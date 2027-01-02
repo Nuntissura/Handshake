@@ -61,6 +61,7 @@ handshake_page_view = { path = "../../handshake_page_view" }
 handshake_note_names_source = { path = "../../handshake_note_screens/names_source" }
 handshake_note_links_screen = { path = "../../handshake_note_screens/links" }
 handshake_note_search = { path = "../../handshake_note_screens/search" }
+handshake_note_media = { path = "../../handshake_note_media" }
 handshake_notes_in_tree = { path = "../../handshake_note_client/in_tree" }
 handshake_note_part = { path = "../../handshake_note_editor/part" }
 handshake_messages = { path = "../../handshake_workbench/messages" }

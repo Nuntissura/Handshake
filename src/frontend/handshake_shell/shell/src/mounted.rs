@@ -65,6 +65,8 @@ pub(crate) struct Mounted {
     pub(crate) typing: CodeHelp,
     /// The file tree, the compare view and the history of saves, for the settings.
     pub(crate) file_views: FileViews,
+    /// The links of the notes, and the folder with their files.
+    pub(crate) note_links: handshake_note_links_screen::Desk,
 }
 
 /// The runtime of `backend` does the work of the parts that is not done on the window's thread. `files` are the open
@@ -125,7 +127,7 @@ pub(crate) fn parts(
         Box::new(move || found_again.look_again()),
     );
     let own: Vec<(Place, Box<dyn Page>)> = vec![
-        (Place::Notes, Box::new(MediaPage::new(Rc::clone(&settings), None))),
+        (Place::Notes, Box::new(MediaPage::new(Rc::clone(&settings), Some(Arc::new(handshake_note_media::move_files))))),
         (Place::Dependencies, Box::new(dependencies)),
         (Place::Shortcuts, pages.shortcuts()),
         (Place::UpdatesAndSafety, pages.health()),
@@ -158,6 +160,8 @@ pub(crate) fn parts(
         }),
         wake: waker.wake(),
     });
+    let asked = Rc::clone(&settings);
+    note_links.keeps_media_in(Box::new(move || asked.borrow().options().media_folder.clone()));
     let notes = handshake_note_part::Given {
         workspace: Box::new(move || seen.seen().workspace.clone()),
         choices: Box::new(move || {
@@ -286,7 +290,7 @@ pub(crate) fn parts(
     parts.extend(handshake_code_language::parts(&languages));
     parts.extend(handshake_code_places::parts(&places));
     parts.extend(handshake_workbench_pages::parts(&workbench));
-    Ok(Mounted { parts, pages, menus, messages, languages, typing, file_views })
+    Ok(Mounted { parts, pages, menus, messages, languages, typing, file_views, note_links })
 }
 
 /// The history of saves follows who is signed in, and what it still holds is stored before the session ends.

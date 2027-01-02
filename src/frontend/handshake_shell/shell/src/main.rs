@@ -88,6 +88,7 @@ fn run() -> ExitCode {
         })?;
         // The Palmistry session: the lease, the version 2 ring, the signed launch and its handshake marker. A refusal at any
         // step is a degrade (no watcher), never a failed start.
+        let note_links = mounted.note_links;
         let started = palmistry::start(ring_path);
         println!("{}", started.state_line());
         let Started {
@@ -128,7 +129,8 @@ fn run() -> ExitCode {
                     notes_in_tree: handshake_notes_in_tree::NotesInTree::new(
                         mounted.file_views.signs.clone(),
                         handshake_note_part::FOLDER,
-                    ),
+                    )
+                    .with_media(Box::new(move || note_links.media())),
                     file_views: mounted.file_views,
                 }),
                 backend: Some(backend),

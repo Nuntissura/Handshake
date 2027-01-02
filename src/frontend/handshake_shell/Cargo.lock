@@ -3158,6 +3158,7 @@ dependencies = [
  "handshake_kernel_authority",
  "handshake_messages",
  "handshake_note_links_screen",
+ "handshake_note_media",
  "handshake_note_names_source",
  "handshake_note_part",
  "handshake_note_search",
