@@ -313,7 +313,16 @@ async fn install_production_module_schemas(storage: &SurrealStorage) -> Result<(
     initialize_watcher_admission_verifier(storage).await;
     swarm_outbox::install_swarm_outbox_schema(storage).await?;
     user_manual_knowledge::bootstrap_user_manual_knowledge_schema(storage).await?;
+    storage
+        .with_admin_operation(|database| Box::pin(async move { database.query(handshake_remarks_store::SCHEMA).await }))
+        .await?;
     workspace_settings::install_workspace_settings_schema(storage).await?;
+    storage
+        .with_admin_operation(|database| Box::pin(async move { database.query(handshake_editor_store::SCHEMA).await }))
+        .await?;
+    storage
+        .with_admin_operation(|database| Box::pin(async move { database.query(handshake_note_server::SCHEMA).await }))
+        .await?;
     Ok(())
 }
 

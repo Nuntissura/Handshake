@@ -16,7 +16,7 @@ use super::{
 };
 
 pub const SCHEMA_VERSION: &str = "wp-kernel-012-surreal-v1";
-pub const SCHEMA_REVISION: i64 = 182;
+pub const SCHEMA_REVISION: i64 = 183;
 
 // Enroll these pins only after independent BASE and FINAL engine INFO measurement.
 // DX-172-ROW8-BEFORE-AFTER-PERMS-01 re-pin: measured by
@@ -87,10 +87,11 @@ pub const SCHEMA_REVISION: i64 = 182;
 // Revision 180 (MT-225): MEASURED by the engine on a copy of a store with the changed definitions; previous db8f3f974e43a9bd38decefbb54a33a0d7c661cce54e3551658538a16e1fa9e5.
 // Revision 181 (MT-225): MEASURED by the engine on a copy of a store with the changed definitions; previous 08334a6bed8aa05ba357b9f66ca0f1f7b41a61c96660af06ab4e5548791d7dad.
 // Revision 182 (MT-120): MEASURED by the engine on a fresh store; previous b82d8863db40b9356b1ec60b60a580f910a6206453e0278f4b31a69e9c9c7c58.
+// Revision 183 (MT-283, MT-284, MT-299): MEASURED by the engine on a fresh store; previous 9ca19e4898682db2283ff28c033c1d11878380abe65d67dc2971f514f89ac678.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "9ca19e4898682db2283ff28c033c1d11878380abe65d67dc2971f514f89ac678",
-    3576,
-    718,
+    "e830e508f700562dbadb53fdc3db2dc53a981712fe182296a1b2fb0c6a52f6d0",
+    3677,
+    729,
 ));
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b.
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 60c6f110bbbf74dc284611fa92be80cd6fbcd6d78d36b8c6256737d3732d7dab.
@@ -1619,8 +1620,11 @@ fn production_schema_sources() -> Vec<(&'static str, &'static str)> {
         ("swarm_outbox_state", super::swarm_outbox::SCHEMA_STATE),
         ("swarm_outbox", include_str!("swarm_outbox_schema.surql")),
         ("user_manual_knowledge", include_str!("user_manual_knowledge_schema.surql")),
+        ("remarks", handshake_remarks_store::SCHEMA),
         ("workspace_settings_state", super::workspace_settings::SCHEMA_STATE),
         ("workspace_settings", include_str!("workspace_settings_schema.surql")),
+        ("editor_store", handshake_editor_store::SCHEMA),
+        ("notes", handshake_note_server::SCHEMA),
     ]
 }
 
@@ -1804,7 +1808,7 @@ async fn production_reopen_report(storage: &SurrealStorage) -> Result<Option<Sch
             || state.info_fingerprint_sha256 != observed.info_fingerprint_sha256 {
             return fail_closed(&database, "HANDSHAKE_SURREAL_PRODUCTION_RECEIPT_MISMATCH".to_owned()).await;
         }
-        Ok(Some(build_schema_report(state, observed, SchemaBootstrapOutcome::ReusedExactCurrent, 10)))
+        Ok(Some(build_schema_report(state, observed, SchemaBootstrapOutcome::ReusedExactCurrent, 13)))
     })).await
 }
 
@@ -1871,7 +1875,7 @@ pub(super) async fn finish_production_schema(storage: &SurrealStorage, outcome: 
             || complete.info_fingerprint_sha256 != observed.info_fingerprint_sha256 {
             return fail_closed(&database, "HANDSHAKE_SURREAL_PRODUCTION_FINALIZED_RECEIPT_MISMATCH".to_owned()).await;
         }
-        Ok(build_schema_report(complete, observed, outcome, 10))
+        Ok(build_schema_report(complete, observed, outcome, 13))
     })).await
 }
 

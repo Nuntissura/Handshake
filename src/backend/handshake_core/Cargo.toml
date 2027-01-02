@@ -103,9 +103,13 @@ handshake_producer_association = { git = "https://github.com/Nuntissura/Handshak
 handshake_runtime_instance = { path = "../handshake_runtime_instance" }
 handshake_workflow_lifecycle = { path = "../handshake_workflow_lifecycle" }
 handshake_model_lane_routing = { path = "../handshake_model_lane_routing" }
+handshake_remarks_store = { path = "../handshake_remarks_store" }
 handshake_resource_scope = { path = "../handshake_resource_scope" }
 handshake_document_surreal = { path = "../handshake_document_surreal" }
 handshake_editor_store = { path = "../handshake_editor_store" }
+handshake_loom_search_notes = { path = "../handshake_loom_search/notes" }
+handshake_note_interface = { path = "../handshake_note/interface" }
+handshake_note_server = { path = "../handshake_note/server" }
 handshake_companion = { path = "../handshake_companion" }
 handshake_capability_registry_document = { path = "../handshake_capability_registry_document" }
 handshake_contact_sheet = { path = "../handshake_contact_sheet" }
