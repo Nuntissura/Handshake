@@ -587,7 +587,7 @@ impl OpenFiles {
                 Ok(own) => (own, None),
                 Err(problem) => (OnSave::default(), Some(problem)),
             };
-            let form = FileForm::of_new_file(own.charset.as_deref(), own.eol.unwrap_or(crate::NEW_EOL));
+            let form = FileForm::of_new_file(own.charset.as_deref(), own.eol.or(own.eol_of_new).unwrap_or(crate::NEW_EOL));
             let text = TextDocument::new("", None);
             text.set_eol(form.eol);
             set_indent(&text, None, &own, &typing);
@@ -956,6 +956,7 @@ impl OpenFiles {
             watch.before_save(&path);
         }
         let chosen = form;
+        // Only an .editorconfig changes the line ends of a file.
         if let Some(eol) = own.eol {
             (form.eol, form.is_mixed) = (eol, false);
         }

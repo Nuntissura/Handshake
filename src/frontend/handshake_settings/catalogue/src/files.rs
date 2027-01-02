@@ -162,7 +162,7 @@ pub fn on_save(settings: &Settings, language: &Language, own: OnSave) -> Result<
     Ok(OnSave {
         trim_trailing_whitespace: own.trim_trailing_whitespace.or(Some(settings.get("files.trimTrailingWhitespace", name)?)),
         insert_final_newline: own.insert_final_newline.or(Some(settings.get("files.insertFinalNewline", name)?)),
-        eol: own.eol.or(Some(eol)),
+        eol_of_new: Some(eol),
         ..own
     })
 }

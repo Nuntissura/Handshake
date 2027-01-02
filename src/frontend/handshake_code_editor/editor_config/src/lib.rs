@@ -12,7 +12,10 @@ pub struct Settings {
     pub indent: Option<IndentStyle>,
     /// The columns of a tab character.
     pub tab_width: Option<usize>,
+    /// Only what an `.editorconfig` says: a save gives an existing file these line ends.
     pub eol: Option<Eol>,
+    /// The choice of the person, for a new file where `eol` is `None`. An existing file keeps its own.
+    pub eol_of_new: Option<Eol>,
     /// The name in the file, such as `utf-8` or `utf-8-bom`. For a new file; an existing one keeps its own.
     pub charset: Option<String>,
     pub trim_trailing_whitespace: Option<bool>,
@@ -55,6 +58,7 @@ pub fn settings_for(file: &Path) -> Result<Settings, String> {
             // The editor has no files with only carriage returns.
             _ => None,
         },
+        eol_of_new: None,
         charset: read.get::<Charset>().ok().map(|charset| charset.to_string()),
         trim_trailing_whitespace: read.get::<TrimTrailingWs>().ok().map(|TrimTrailingWs::Value(trim)| trim),
         insert_final_newline: read.get::<FinalNewline>().ok().map(|FinalNewline::Value(insert)| insert),
