@@ -109,13 +109,19 @@ impl Shown {
     fn name(&self) -> String {
         match &self.from {
             From::File(file) => file.display().to_string(),
-            From::Debugger(source) => source.name.clone().unwrap_or_else(|| "A source of the debugger".to_owned()),
+            From::Debugger(source) => source_name(source),
         }
     }
 
     fn lines(&self) -> Result<Arc<Vec<String>>, String> {
         self.lines.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
+}
+
+/// Not every debugger gives a name beside the path.
+pub(crate) fn source_name(source: &Source) -> String {
+    let of_path = || Some(Path::new(source.path.as_ref()?).file_name()?.to_string_lossy().into_owned());
+    source.name.clone().or_else(of_path).unwrap_or_else(|| "A source of the debugger".to_owned())
 }
 
 type Lines = Arc<Mutex<Result<Arc<Vec<String>>, String>>>;
@@ -188,7 +194,7 @@ impl Page for SourcePage {
             let arrow = if here { "\u{25B6}" } else { " " };
             let mut words = vec![
                 Words::new(format!("{arrow} {:>digits$}  ", at + 1), if here { Look::Busy } else { Look::Code }),
-                Words::new(line.clone(), if here { Look::Found } else { Look::Code }),
+                Words::new(line.clone(), Look::Code),
             ];
             let mark = marks.get(&at);
             if let Some((_, about, look)) = mark.filter(|(_, about, _)| !about.is_empty()) {

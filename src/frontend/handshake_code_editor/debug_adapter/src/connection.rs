@@ -15,7 +15,7 @@ use crate::lock;
 use crate::protocol::error_text;
 
 /// How long a debugger that is a server may take to say where it listens.
-const SERVER_START: Duration = Duration::from_secs(30);
+const SERVER_START: Duration = Duration::from_secs(3 * 60);
 const CONNECT: Duration = Duration::from_secs(10);
 /// How long the last output of a program may take after its debugger has gone.
 const LAST_OUTPUT: Duration = Duration::from_secs(1);

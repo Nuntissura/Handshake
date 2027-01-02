@@ -9,7 +9,7 @@ use handshake_code_programs::debug::{watch_node, Focus, Rule, SessionId, Step};
 use handshake_code_programs::{Answer, Ask as Asked, Programs, Waiting};
 use handshake_page_view::{Act, Actor, Ask, Block, Button, Card, Choice, Field, List, Look, Page, PartWaker, Row, Words};
 
-use crate::source::{about, stopped_reason};
+use crate::source::{about, source_name, stopped_reason};
 use crate::state::{phase, State};
 use crate::values::{number, ValueRows};
 
@@ -290,6 +290,9 @@ fn start(state: &State, programs: &Programs) -> Vec<Block> {
         button("debug.start.read", "Read tasks.json and launch.json again"),
     ]));
     blocks.extend(offer.problems.into_iter().map(|why| text(why, Look::Bad)));
+    // Building can take long before the program itself is in the list below.
+    let busy = programs.tasks().runs().into_iter().filter(|run| !run.has_ended());
+    blocks.extend(busy.map(|run| text(format!("{} runs", run.task().label), Look::Busy)));
     blocks
 }
 
@@ -408,7 +411,7 @@ fn calls(now: &handshake_code_programs::debug::SessionState, drawn: &mut Vec<Cal
             if now.focus.is_some_and(|focus| focus.thread == thread.id && focus.depth == depth) {
                 selected = Some(rows.len());
             }
-            let name = frame.source.as_ref().and_then(|source| source.name.clone()).unwrap_or_default();
+            let name = frame.source.as_ref().map(source_name).unwrap_or_default();
             let place = frame.line.map(|line| format!("  {name}:{}", line + 1)).unwrap_or_default();
             let look = if frame.subtle { Look::Quiet } else { Look::Normal };
             let words = vec![Words::new(frame.name.as_str(), look), Words::new(place, Look::Small)];
@@ -503,6 +506,7 @@ fn change(state: &State, drawn: &Drawn, wanted: &str, value: String) -> Result<(
 fn entered(state: &mut State, id: &str, by: Actor) -> Result<(), String> {
     let typed = state.text(id).trim().to_owned();
     match id {
+        FILE if typed.trim().is_empty() => Ok(()),
         FILE => state.show_file(Path::new(&typed), 0),
         NEW_WATCH if !typed.is_empty() => {
             state.programs()?.debugger().add_watch(&typed);

@@ -37,7 +37,6 @@ const RUNS: &[&str] = &[
     "toggle_breakpoint",
     "run_build_task",
     "show_debug",
-    "show_problems",
     "show_output",
 ];
 /// Those of them that bring the part into view.
@@ -46,7 +45,6 @@ const SHOWS: &[&str] = &[
     "run_without_debugging",
     "run_build_task",
     "show_debug",
-    "show_problems",
     "show_output",
 ];
 /// Narrower than this the pages stand below each other.
@@ -214,8 +212,8 @@ impl Part for DebugPart {
                 self.focus = 0;
                 Ok(())
             }
-            "show_problems" | "show_output" => {
-                state.results = if command.name == "show_problems" { Results::Problems } else { Results::Tasks };
+            "show_output" => {
+                state.results = Results::Tasks;
                 self.focus = 2;
                 Ok(())
             }

@@ -171,6 +171,8 @@ impl State {
             Some(programs) => programs.project().join(file),
             None => file.to_path_buf(),
         };
+        // With one kind of separator.
+        let file: PathBuf = file.components().collect();
         if !file.is_file() {
             return Err(format!("There is no file {}.", file.display()));
         }
