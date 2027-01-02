@@ -9,6 +9,8 @@ description = "What an embed in a note shows and what can be done with it, witho
 
 [dependencies]
 handshake_asset_resolver = { path = "../../handshake_asset_resolver" }
+# The published half of the embed views that needs no screen toolkit.
+handshake_embed_views_core = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 
 [profile.dev]

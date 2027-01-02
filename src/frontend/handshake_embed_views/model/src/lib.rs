@@ -10,10 +10,13 @@ pub use size::{asked_size, fit, Asked};
 use std::ops::Range;
 use std::sync::Arc;
 
-/// How many pictures an album shows beside each other.
-pub const ALBUM_COLUMNS: usize = 3;
+pub use handshake_embed_views_core::album_view::ALBUM_COLUMNS;
+pub use handshake_embed_views_core::slideshow_view::SlideshowViewState;
+
 /// Between the pictures of an album.
 pub const ALBUM_GAP: f32 = 8.0;
+/// Around an enlarged picture, for its name and the button that closes it.
+pub const ENLARGED_MARGIN: f32 = 56.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Picture {

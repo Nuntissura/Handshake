@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "handshake_embed_views_kumihimo"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Draws the embeds of a note in the product window: pictures, videos, albums, slideshows, parts of notes, and the enlarged picture."
+
+[dependencies]
+handshake_embed_views_model = { path = "../model" }
+# The one Kumihimo revision of the product window.
+kumihimo-ui = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c", version = "=0.3.0", default-features = false }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

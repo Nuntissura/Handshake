@@ -1,0 +1,16 @@
+[package]
+name = "handshake_backend_embeds"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The calls that find and fetch the files that a note embeds."
+
+[dependencies]
+handshake_app_state_search_hits = { path = "../../handshake_app_state/search_hits" }
+handshake_asset_resolver = { path = "../../handshake_asset_resolver" }
+handshake_backend_loom = { path = "../loom" }
+handshake_backend_search = { path = "../search" }
+handshake_rich_editor_embed_loading = { path = "../../handshake_rich_editor/embed_loading" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = "1"
+serde_json = "1"

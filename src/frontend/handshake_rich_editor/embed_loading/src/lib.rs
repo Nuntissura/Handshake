@@ -19,9 +19,9 @@ use handshake_asset_resolver::{
     MediaTier, SequenceItem, MAX_CONCURRENT_RESOLUTIONS,
 };
 use handshake_embed_views_model::{
-    asked_size, Asked, Embed, EmbedAct, Enlarged, Failure, Line, Shown, Tile, View, ALBUM_COLUMNS, ALBUM_GAP,
+    asked_size, Asked, Embed, EmbedAct, Enlarged, Failure, Line, Shown, SlideshowViewState, Tile, View, ALBUM_COLUMNS, ALBUM_GAP,
+    ENLARGED_MARGIN,
 };
-use handshake_rich_editor_embed_model::slideshow_view::SlideshowViewState;
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -296,7 +296,7 @@ impl NoteEmbeds {
     /// The picture that is shown at its full size, above the page.
     pub fn enlarged(&mut self) -> Option<Enlarged> {
         let item = self.enlarged.as_ref()?.item.clone();
-        let page = self.room.page;
+        let page = (self.room.page.0 - 2.0 * ENLARGED_MARGIN, self.room.page.1 - 2.0 * ENLARGED_MARGIN);
         let view = self.picture(Owner::Enlarged, &item, MediaEmbedKind::Images, MediaTier::Full, Asked::default(), page);
         Some(Enlarged { tile: Tile { name: item_name(&item), view } })
     }
