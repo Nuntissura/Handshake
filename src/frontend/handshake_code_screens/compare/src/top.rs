@@ -33,7 +33,7 @@ pub(crate) struct Shown {
 pub(crate) struct Top(pub Rc<RefCell<Shown>>);
 
 fn id_of(command: &str) -> String {
-    format!("compare.bar.{command}")
+    format!("compare.bar.{}", command.replace('_', "-"))
 }
 
 impl Page for Top {

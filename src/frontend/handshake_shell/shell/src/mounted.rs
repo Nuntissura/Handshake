@@ -4,8 +4,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 use handshake_app_pages::{AppPages, StartPages};
 use handshake_app_state_debug_export::App as Program;
@@ -18,7 +18,9 @@ use handshake_code_language::{Home, Languages};
 use handshake_backend_editor_store::Words;
 use handshake_code_assist_view::CodeHelp;
 use handshake_code_search::{Rules, SearchRules};
+use handshake_compare_screen::{Comparisons, Sources};
 use handshake_explorer_screen::Signs;
+use handshake_kept_saves::Saves;
 use handshake_messages::{Messages, Weight};
 use handshake_page_view::Page;
 use handshake_settings_registry::Place;
@@ -35,7 +37,7 @@ use handshake_terminal_part::Door;
 use handshake_text_part::OpenFiles;
 use handshake_workbench_pages::Workbench;
 
-use crate::following::{SharedOwner, Waker, THIS_COMPUTER};
+use crate::following::{FileViews, SharedOwner, Waker, THIS_COMPUTER};
 
 /// The parts, and what the window itself needs of them.
 pub(crate) struct Mounted {
@@ -47,6 +49,8 @@ pub(crate) struct Mounted {
     pub(crate) languages: Languages,
     /// Snippets, file paths and spelling.
     pub(crate) typing: CodeHelp,
+    /// The file tree, the compare view and the history of saves, for the settings.
+    pub(crate) file_views: FileViews,
 }
 
 /// The runtime of `backend` does the work of the parts that is not done on the window's thread. `files` are the open
@@ -117,7 +121,7 @@ pub(crate) fn parts(
     ];
     let bring = bring(backend, app, files, trust.clone(), &pages);
     let source_control = BackendHost::new(source_control(backend, app, files, owner, &settings), runtime.clone());
-    let (source_control, _margin) = handshake_source_control_screen::part(Box::new(source_control));
+    let (source_control, margin) = handshake_source_control_screen::part(Box::new(source_control));
     let (seen, chosen) = (Rc::clone(app), Rc::clone(&settings));
     let notes = handshake_note_part::Given {
         workspace: Box::new(move || seen.seen().workspace.clone()),
@@ -155,15 +159,19 @@ pub(crate) fn parts(
             helped.set_account(account.as_ref().map(|account| words(&address, account)));
         }
     });
+    let file_views = file_views(backend, files, waker);
+    let (signs, comparisons) = (file_views.signs.clone(), file_views.comparisons.clone());
+    let sources = Sources { saves: file_views.saves.clone(), git: margin };
     let views = typing.clone();
     let assist: handshake_text_part::MakeAssist = Box::new(move || Box::new(views.view()));
     let mut parts = vec![
-        handshake_explorer_screen::part(files.clone(), Signs::default()),
+        handshake_explorer_screen::part(files.clone(), signs),
         handshake_text_part::part_with(files.clone(), assist, given),
         handshake_code_tools::insert_snippet(typing.snippet_target()),
         handshake_note_part::part(notes),
         handshake_terminal_part::part(runtime.clone(), handshake_terminal_part::Settings::default(), terminals),
         source_control,
+        handshake_compare_screen::part(files.clone(), comparisons, sources),
         handshake_code_search::search_view(files.clone(), Rc::clone(&rules)),
         handshake_code_search::todo_list(files.clone(), Rc::clone(&rules)),
         handshake_code_search::quick_search(files.clone(), rules),
@@ -181,7 +189,32 @@ pub(crate) fn parts(
     parts.extend(handshake_code_language::parts(&languages));
     parts.extend(handshake_code_places::parts(&places));
     parts.extend(handshake_workbench_pages::parts(&workbench));
-    Ok(Mounted { parts, pages, menus, messages, languages, typing })
+    Ok(Mounted { parts, pages, menus, messages, languages, typing, file_views })
+}
+
+/// The history of saves follows who is signed in, and what it still holds is stored before the session ends.
+fn file_views(backend: &Backend, files: &OpenFiles, waker: &Waker) -> FileViews {
+    let wake = waker.wake();
+    let saves = Saves::new(files, THIS_COMPUTER, backend.runtime().clone(), move || wake());
+    saves.set_account(backend.address(), backend.account().as_ref());
+    let (followed, address) = (saves.clone(), backend.address().to_owned());
+    backend.follow(move |event| {
+        if let Event::Account(account) = event {
+            followed.set_account(&address, account.as_ref());
+        }
+    });
+    let stored = saves.clone();
+    backend.store_first(move || {
+        let (done, ended) = mpsc::channel();
+        let saves = stored.clone();
+        // It waits for the backend, and the window goes on meanwhile.
+        std::thread::spawn(move || {
+            let _ = saves.finish(Duration::from_secs(2));
+            let _ = done.send(());
+        });
+        ended
+    });
+    FileViews { signs: Signs::default(), comparisons: Comparisons::default(), saves }
 }
 
 /// Around the keeper of the layout: what the person chose to see first. The pages to choose from add themselves here as

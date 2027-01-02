@@ -7,12 +7,16 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use handshake_app_state_settings_host::Shared;
+use handshake_app_state_settings_host::{SettingsHost, Shared};
 use handshake_code_assist_view::CodeHelp;
+use handshake_code_editor_explorer::View;
 use handshake_code_editor_files::recovery_dir;
 use handshake_code_language::Languages;
+use handshake_compare_screen::{Comparison, Comparisons};
+use handshake_explorer_screen::Signs;
+use handshake_kept_saves::Saves;
 use handshake_messages::{Messages, Weight};
-use handshake_settings_catalogue::terminal;
+use handshake_settings_catalogue::{editor, terminal};
 use handshake_shell_app::App;
 use handshake_shell_backend::Backend;
 use handshake_shell_part::{Layout, MotionPreference, PartWaker, WindowKeeper};
@@ -43,6 +47,30 @@ impl Waker {
     }
 }
 
+/// What shows files beside the editor.
+pub(crate) struct FileViews {
+    pub(crate) signs: Signs,
+    pub(crate) comparisons: Comparisons,
+    pub(crate) saves: Saves,
+}
+
+impl FileViews {
+    fn follow_settings(&self, host: &SettingsHost) -> Result<(), String> {
+        let options = host.options();
+        self.signs.set_view(View {
+            hidden: options.hidden.clone(),
+            nesting: options.nesting.clone(),
+            compact: options.compact_folders,
+            hide_ignored: options.hide_ignored,
+            hidden_from_filter: options.hidden_from_search.clone(),
+        });
+        self.saves.set_rules(options.history.clone());
+        self.comparisons.set_other_encoding(options.other_encoding);
+        self.comparisons.set_look(editor::look(host.settings(), None)?);
+        Ok(())
+    }
+}
+
 /// Goes around the keeper of the layout, because that is asked after everything that happens in the window.
 pub(crate) struct Following {
     pub(crate) keeper: Box<dyn WindowKeeper>,
@@ -62,6 +90,7 @@ pub(crate) struct Following {
     pub(crate) messages: Rc<RefCell<Messages>>,
     pub(crate) languages: Languages,
     pub(crate) typing: CodeHelp,
+    pub(crate) file_views: FileViews,
 }
 
 impl Following {
@@ -100,6 +129,9 @@ impl Following {
             if let Err(problem) = handshake_code_choices::follow(&host, &self.files) {
                 told.push(problem);
             }
+            if let Err(problem) = self.file_views.follow_settings(&host) {
+                told.push(problem);
+            }
         }
         for told in told {
             self.messages.borrow_mut().say(Weight::Warning, "Settings", told, Vec::new(), Instant::now());
@@ -118,6 +150,7 @@ impl Following {
             if before.is_some() && self.backend.was_logged_out() {
                 *self.owner.borrow_mut() = Some(None);
                 self.files.logged_out();
+                self.file_views.comparisons.show(Comparison { title: String::new(), pairs: Vec::new() });
             }
             return;
         };

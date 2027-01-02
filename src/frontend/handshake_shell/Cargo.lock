@@ -2257,6 +2257,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_compare_screen"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "handshake_code_documents",
+ "handshake_code_editor_text_encoding",
+ "handshake_code_editor_view_model",
+ "handshake_file_dialog",
+ "handshake_git",
+ "handshake_kept_saves",
+ "handshake_page_view",
+ "handshake_shell_part",
+ "handshake_shell_window",
+ "handshake_source_control_screen",
+ "handshake_text_drawing",
+ "handshake_text_look",
+ "handshake_text_pane",
+ "handshake_text_view_session",
+ "kumihimo-ui",
+ "serde_json",
+ "similar",
+]
+
+[[package]]
 name = "handshake_dependencies"
 version = "0.1.0"
 dependencies = [
@@ -2404,6 +2428,17 @@ dependencies = [
  "handshake-diag-ring",
  "serde",
  "uuid",
+]
+
+[[package]]
+name = "handshake_kept_saves"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_session",
+ "handshake_backend_editor_store",
+ "handshake_code_documents",
+ "handshake_code_editor_file_history",
+ "tokio",
 ]
 
 [[package]]
@@ -2820,16 +2855,19 @@ dependencies = [
  "handshake_code_assist_view",
  "handshake_code_choices",
  "handshake_code_debug_screen",
+ "handshake_code_editor_explorer",
  "handshake_code_editor_files",
  "handshake_code_language",
  "handshake_code_places",
  "handshake_code_search",
  "handshake_code_tools",
+ "handshake_compare_screen",
  "handshake_explorer_screen",
  "handshake_git",
  "handshake_gpu_start_allowance",
  "handshake_help_page",
  "handshake_internal_diagnostics",
+ "handshake_kept_saves",
  "handshake_kernel_authority",
  "handshake_messages",
  "handshake_note_part",
