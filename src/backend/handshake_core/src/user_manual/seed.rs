@@ -1702,7 +1702,7 @@ fn page_terminals_surface() -> NewUserManualPage {
                  only watches the models of their own account. A terminal that a login may not see answers 404.",
             ),
             section(
-                "own-terminal",
+                "workflows",
                 "A terminal of a person",
                 "- `POST /workspaces/{workspace_id}/terminals` body `{\"cwd\", \"rows\", \"cols\", \"shell\"}`. `cwd` is the \
                  full name of an existing folder. `shell` is optional: `{\"program\", \"args\", \"env\", \"startup\"}`. \
@@ -1716,7 +1716,7 @@ fn page_terminals_surface() -> NewUserManualPage {
                  - It ends when the login ends, or when nobody has read its output for 60 seconds.",
             ),
             section(
-                "model-terminals",
+                "workflows",
                 "The terminal of a model",
                 "- `GET /workspaces/{workspace_id}/model-terminals`: for each terminal `terminal_id`, `title`, `model`, \
                  `rows`, `cols`, `rights` (`watch`, `take_over`), `hands` (`holder`, `turn`, `record`), `exit_code`.\n\
@@ -1729,7 +1729,7 @@ fn page_terminals_surface() -> NewUserManualPage {
                  seconds. Every change is in the Flight Recorder (`FR-EVT-TERMINAL-HANDS`) before it holds.",
             ),
             section(
-                "environment-and-records",
+                "safety",
                 "Environment and records",
                 "- A shell never gets the environment of the backend. A person's shell gets the variables of Windows and \
                  of the person's account, plus those of the profile. A model's shell or command gets those of Windows and \
