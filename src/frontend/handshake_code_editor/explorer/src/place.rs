@@ -15,8 +15,8 @@ pub struct Entry {
 }
 
 /// Stands in the tree beside the folders on disk. Its paths begin with the root that it was added under, which is no
-/// path on a disk. Everything but [`name`](Self::name), [`new_file`](Self::new_file), [`record`](Self::record) and
-/// [`path_of`](Self::path_of) is called on a thread of its own and may wait.
+/// path on a disk. Everything but [`name`](Self::name), [`new_file`](Self::new_file), [`record`](Self::record),
+/// [`path_of`](Self::path_of), [`takes_files`](Self::takes_files) and [`on_disk`](Self::on_disk) is called on a thread of its own and may wait.
 pub trait Place: Send + Sync {
     /// Shown for the root.
     fn name(&self) -> String;
@@ -30,8 +30,24 @@ pub trait Place: Send + Sync {
     /// Every file, for the filter: whole paths.
     fn names(&self) -> Result<Vec<PathBuf>, String>;
 
-    /// Carries out what the person did. Every path in it is of this place.
+    /// Carries out what the person did. Every path in it is of this place, but for the files that
+    /// are copied from the disk.
     fn work(&self, work: Work) -> Done;
+
+    /// What the person is asked before this is done. `None`: it is done at once, because it can be taken back.
+    fn question(&self, _work: &Work) -> Option<String> {
+        None
+    }
+
+    /// Whether files of the disk can be copied into it, as a [`Work::Copy`].
+    fn takes_files(&self) -> bool {
+        false
+    }
+
+    /// Where this file is on the disk, when it is there. This does not wait.
+    fn on_disk(&self, _path: &Path) -> Option<PathBuf> {
+        None
+    }
 
     /// Takes back work whose [`Done`] had [`Back::InPlace`](crate::Back::InPlace) with this action.
     fn take_back(&self, action: &str) -> Done;

@@ -27,6 +27,7 @@ use handshake_text_view_session::{Assist, TextDocument};
 pub use arriving::{Arrived, Arriving};
 pub use handshake_note_interface::NoteId;
 pub use handshake_note_media::Media;
+pub use handshake_note_pane::embed_loading::naming;
 pub use handshake_note_pane::{CalloutType, Followed, LinkKind, NoteOptions, View};
 pub use quick::{name_of, Back, Earlier, Keeping, QuickNotes, FOLDER};
 

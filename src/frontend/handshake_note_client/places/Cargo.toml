@@ -10,7 +10,11 @@ description = "Notes and their folders in the file tree: names in the chosen ord
 
 [dependencies]
 handshake_code_editor_explorer = { path = "../../handshake_code_editor/explorer" }
+handshake_code_editor_files = { path = "../../handshake_code_editor/files" }
 handshake_note_interface = { path = "../../../backend/handshake_note/interface" }
+handshake_note_links = { path = "../../../backend/handshake_note/links" }
+handshake_note_media = { path = "../../handshake_note_media" }
+handshake_note_parse = { path = "../../../backend/handshake_note/parse" }
 
 [profile.dev]
 debug = "line-tables-only"

@@ -69,7 +69,7 @@ impl ExplorerPart {
     pub(crate) fn open(&self, path: PathBuf, context: &mut PartContext<'_>) {
         context.open(match self.explorer.record(&path) {
             Some((kind, id)) => OpenTarget::Record { kind, id },
-            None => OpenTarget::File { path, line: None, column: None },
+            None => OpenTarget::File { path: self.explorer.disk_path(&path).unwrap_or(path), line: None, column: None },
         });
     }
 
@@ -380,8 +380,7 @@ impl ExplorerPart {
                 let target = |path: PathBuf| match self.explorer.record(&path) {
                     Some((kind, id)) => Some(OpenTarget::Record { kind, id }),
                     // A folder of a place is nothing for another part.
-                    None if self.explorer.is_in_place(&path) => None,
-                    None => Some(OpenTarget::File { path, line: None, column: None }),
+                    None => Some(OpenTarget::File { path: self.explorer.disk_path(&path)?, line: None, column: None }),
                 };
                 context.carry(self.explorer.meant(Some(&dragged.path)).into_iter().filter_map(target).collect());
                 return context.redraw();
@@ -462,7 +461,10 @@ impl ExplorerPart {
         let mut without = without.to_vec();
         if self.explorer.focus().is_some_and(|path| self.explorer.is_in_place(path)) {
             // These are about files on the disk.
-            without.extend(["explorer_reveal", "explorer_copy_path", "explorer_copy_relative_path"]);
+            without.extend(["explorer_copy_path", "explorer_copy_relative_path"]);
+            if !self.explorer.focus().is_some_and(|path| self.explorer.disk_path(path).is_some()) {
+                without.push("explorer_reveal");
+            }
             without.extend(["explorer_terminal", "explorer_find_in_folder", "remove_folder"]);
         }
         let file = self.file_to_compare();

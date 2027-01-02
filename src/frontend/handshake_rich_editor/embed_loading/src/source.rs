@@ -100,9 +100,11 @@ impl Target {
     }
 }
 
-/// Whether a file with this name is shown in a note that embeds it: as a picture, a video or a card.
-pub fn shows_file(name: &str) -> bool {
-    matches!(Target::read(name), Target::Named(..) | Target::OtherFile(_))
+/// How a note names a file by its name alone: shown in the note as a picture, a video or a card when it can be, else as a
+/// link.
+pub fn naming(name: &str) -> String {
+    let is_shown = matches!(Target::read(name), Target::Named(..) | Target::OtherFile(_));
+    format!("{}[[{name}]]", if is_shown { "!" } else { "" })
 }
 
 /// The last part of a path.

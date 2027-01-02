@@ -1,6 +1,7 @@
 //! The notes of a workspace in the file tree, which shows them beside the folders on disk. A note is the file
 //! `folder/title.md` below [`ROOT`]; nothing of it is on the disk.
 
+mod media;
 mod order;
 
 use std::collections::{BTreeMap, HashMap};
@@ -8,14 +9,23 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use handshake_code_editor_explorer::{Back, Done, Entry, Place, Work};
+use handshake_note_media::Media;
 use handshake_note_interface::{Acted, AllNotes, Arrange, NoteError, NoteId, NoteInfo};
 
+pub use media::MediaPlace;
 pub use order::Order;
 
 /// The kind of a note for the rest of the app.
 pub const KIND: &str = "note";
 /// Begins the paths of the notes. No file on Windows can have such a name.
 pub const ROOT: &str = "notes:";
+
+/// Where files go that are dropped on a folder of notes, and how a note names one.
+#[derive(Clone)]
+pub struct Files {
+    pub media: Media,
+    pub naming: fn(&str) -> String,
+}
 
 /// A clone is the same place.
 #[derive(Clone)]
@@ -25,6 +35,7 @@ struct Shared {
     notes: Arc<dyn AllNotes>,
     /// Stands first, also while there is nothing in it, and keeps its place and name.
     first: &'static str,
+    files: Option<Files>,
     shown: Mutex<Shown>,
 }
 
@@ -43,9 +54,10 @@ struct Shown {
 
 impl NotePlace {
     /// `notes` are those of the open workspace, for one sign-in. `first` is the folder of the quick notes.
-    pub fn new(notes: Arc<dyn AllNotes>, order: Order, first: &'static str) -> Self {
+    /// Without `files` nothing can be dropped here from the disk.
+    pub fn new(notes: Arc<dyn AllNotes>, order: Order, first: &'static str, files: Option<Files>) -> Self {
         let shown = Mutex::new(Shown { order, ..Shown::default() });
-        NotePlace(Arc::new(Shared { notes, first, shown }))
+        NotePlace(Arc::new(Shared { notes, first, files, shown }))
     }
 
     pub fn root() -> PathBuf {
@@ -143,6 +155,45 @@ impl NotePlace {
         }
     }
 
+    /// Makes a note in the folder of each file: of a Markdown file the note has the text, of another file it shows the one
+    /// that was copied into Notes Media. Taking it back takes the notes away, and the files stay there.
+    fn take_files(&self, from: &[PathBuf], into: &str, done: &mut Done) {
+        let Some(files) = &self.0.files else {
+            return done.failed.push("Files cannot be copied to the notes now.".to_owned());
+        };
+        let mut actions = Vec::new();
+        for file in from {
+            match self.take_file(files, file, into) {
+                Ok(acted) => {
+                    done.made.extend(acted.made.iter().filter_map(|id| self.path_of(KIND, &id.0)));
+                    done.failed.extend(acted.left.into_iter().map(|left| format!("{}: {}", left.name, left.reason)));
+                    actions.push(acted.action);
+                }
+                Err(why) => done.failed.push(why),
+            }
+        }
+        actions.retain(|action| !action.is_empty());
+        if !actions.is_empty() {
+            done.undo.push(Back::InPlace { root: Self::root(), action: actions.join("\n") });
+        }
+    }
+
+    fn take_file(&self, files: &Files, file: &Path, into: &str) -> Result<Acted, String> {
+        let name = file.file_name().and_then(|name| name.to_str()).ok_or("The name of this file cannot be used.")?;
+        if file.is_dir() {
+            return Err(format!("“{name}” is a folder. Drop the files in it."));
+        }
+        let is_note = file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("md"));
+        let text = if is_note {
+            std::fs::read_to_string(file).map_err(|error| format!("“{name}” cannot be read as text: {error}"))?
+        } else {
+            (files.naming)(&files.media.take_in(file)?)
+        };
+        let stem = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or(name);
+        let title = stem.replace(['#', '^', '[', ']', '|'], "-").trim().trim_end_matches('.').trim_end().to_owned();
+        self.arrange(&Arrange::New { folder: into.to_owned(), title, text })
+    }
+
     fn is_first(&self, path: &Path) -> bool {
         inside(path).to_lowercase() == self.0.first.to_lowercase()
     }
@@ -189,6 +240,10 @@ impl NotePlace {
                 done.moved.push((path, now));
                 acted
             }
+            Work::Copy { from, into } if from.iter().any(|path| !path.starts_with(ROOT)) => {
+                self.take_files(&from, &inside(&into), &mut done);
+                return Ok(done);
+            }
             Work::Copy { from, into } => {
                 let (notes, folders) = self.split(&from);
                 let acted = self.arrange(&Arrange::Copy { notes, folders, into: inside(&into) })?;
@@ -220,14 +275,19 @@ impl NotePlace {
 
     fn taken_back(&self, action: &str) -> Result<Done, String> {
         let before = self.shown().paths.clone();
-        let acted = self.0.notes.take_back(action).map_err(why)?;
+        let mut done = Done::default();
+        // The last one first.
+        for action in action.lines().rev() {
+            match self.0.notes.take_back(action) {
+                Ok(acted) => done.failed.extend(acted.left.into_iter().map(|left| format!("{}: {}", left.name, left.reason))),
+                Err(error) => done.failed.push(why(error)),
+            }
+        }
         self.read().map_err(why)?;
         let after = self.shown().paths.clone();
-        let mut done = Done::default();
         done.made.extend(after.iter().filter(|(id, _)| !before.contains_key(*id)).map(|(_, path)| path.clone()));
         let moved = before.into_iter().map(|(id, path)| (path, after.get(&id).cloned()));
         done.moved.extend(moved.filter(|(from, to)| to.as_ref() != Some(from)));
-        done.failed.extend(acted.left.into_iter().map(|left| format!("{}: {}", left.name, left.reason)));
         Ok(done)
     }
 
@@ -289,6 +349,10 @@ impl Place for NotePlace {
 
     fn work(&self, work: Work) -> Done {
         self.done(work).unwrap_or_else(|why| Done { failed: vec![why], ..Done::default() })
+    }
+
+    fn takes_files(&self) -> bool {
+        self.0.files.is_some()
     }
 
     fn take_back(&self, action: &str) -> Done {

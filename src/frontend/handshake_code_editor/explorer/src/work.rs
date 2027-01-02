@@ -36,6 +36,8 @@ pub struct Done {
     pub moved: Vec<(PathBuf, Option<PathBuf>)>,
     /// How it is taken back, in the order in which it was done.
     pub undo: Vec<Back>,
+    /// Nothing was done yet: the person is asked this first, and [`start_sure`](crate::Explorer::start_sure) does it.
+    pub ask: Option<(String, Work)>,
     /// Sentences for the person.
     pub failed: Vec<String>,
 }

@@ -28,7 +28,7 @@ use tokio::task::JoinSet;
 
 pub use handshake_embed_views_model as model;
 pub use pictures::FIRST_IMAGE;
-pub use source::{shows_file, EmbedSource};
+pub use source::{naming, EmbedSource};
 
 use pictures::{Owner, Pictures, Wish};
 use source::Target;

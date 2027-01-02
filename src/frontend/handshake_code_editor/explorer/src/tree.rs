@@ -632,19 +632,63 @@ impl Explorer {
         self.meant(at).into_iter().map(text).collect::<Vec<_>>().join("\n")
     }
 
+    /// Where a file is on the disk. `None`: it is only in its place, as a note is.
+    pub fn disk_path(&self, path: &Path) -> Option<PathBuf> {
+        self.place_of(path).map_or_else(|| Some(path.to_owned()), |place| place.on_disk(path))
+    }
+
+    /// Whether one of them is in a place and the other is not in the same one. Such files are copied, never moved.
+    pub fn crosses(&self, path: &Path, into: &Path) -> bool {
+        (self.is_in_place(path) || self.is_in_place(into)) && self.root_of(path) != self.root_of(into)
+    }
+
+    /// Files that go from the disk into a place, or the other way, are copied from where they are on the disk.
+    fn across(&self, work: Work) -> Result<Work, String> {
+        let Work::Copy { from, into } = work else { return Ok(work) };
+        if !from.iter().any(|path| self.crosses(path, &into)) {
+            return Ok(Work::Copy { from, into });
+        }
+        let can_come = self.place_of(&into).is_none_or(|place| place.takes_files());
+        let files: Option<Vec<PathBuf>> = from.iter().map(|path| self.disk_path(path)).collect();
+        match files.filter(|_| can_come) {
+            Some(from) => Ok(Work::Copy { from, into }),
+            None => {
+                let places = from.iter().chain([&into]).filter_map(|path| self.root_of(path));
+                let place = places.into_iter().find(|root| self.places.contains_key(*root)).unwrap_or(&into);
+                Err(format!("Nothing can be copied between {} and another folder.", self.name_of(place)))
+            }
+        }
+    }
+
     /// Only for a person. `open` are the files in the tabs: one with unsaved text stays where it is.
     pub fn start(&mut self, work: Work, open: Vec<OpenFile>) -> Result<(), String> {
+        let work = self.across(work)?;
+        if let Work::Copy { into, .. } = &work {
+            if let Some(place) = self.place_of(into).cloned() {
+                self.background.start_in(work, place, false)?;
+                self.working += 1;
+                return Ok(());
+            }
+        }
         let paths = place::paths(&work);
         let of_place = paths.iter().find_map(|path| self.root_of(path).filter(|root| self.places.contains_key(*root)));
         if let Some(root) = of_place {
             if paths.iter().any(|path| self.root_of(path) != Some(root)) {
-                return Err(format!("Nothing can be copied or moved between {} and another folder.", self.name_of(root)));
+                return Err(format!("Nothing can be moved between {} and another folder.", self.name_of(root)));
             }
             let place = Arc::clone(&self.places[root]);
-            self.background.start_in(work, place)?;
+            self.background.start_in(work, place, false)?;
         } else {
             self.background.start(work, open, self.roots_on_disk())?;
         }
+        self.working += 1;
+        Ok(())
+    }
+
+    /// Does what the person was asked about with [`Done::ask`].
+    pub fn start_sure(&mut self, work: Work) -> Result<(), String> {
+        let place = place::paths(&work).first().and_then(|path| self.place_of(path)).cloned();
+        self.background.start_in(work, place.ok_or("It is not there any more.")?, true)?;
         self.working += 1;
         Ok(())
     }

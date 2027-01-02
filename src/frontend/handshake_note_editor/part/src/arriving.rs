@@ -5,7 +5,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use handshake_note_interface::NoteId;
 use handshake_note_media::Media;
-use handshake_note_pane::{embed_loading, Actor};
+use handshake_note_pane::embed_loading::naming;
+use handshake_note_pane::Actor;
 use handshake_shell_part::PartWaker;
 
 use crate::Links;
@@ -75,12 +76,6 @@ fn followed(before: &str, now: &str, place: usize) -> usize {
     (0..=same_front).rev().find(|at| now.is_char_boundary(*at)).unwrap_or(0)
 }
 
-/// How a note names a file of Notes Media: shown in the note when it can be, else a link.
-fn named(name: &str) -> String {
-    let sign = if embed_loading::shows_file(name) { "!" } else { "" };
-    format!("{sign}[[{name}]]")
-}
-
 impl<K> Arriving<K> {
     /// Begins to copy the files, for this place in the `text` of the note. `id` is the note for its links.
     #[allow(clippy::too_many_arguments)]
@@ -138,7 +133,7 @@ fn bring(steps: Vec<Step>, media: &Media) -> Brought {
             Step::Text(text) => texts.push(text),
             Step::Fault(why) => faults.push(why),
             Step::Copy(file) => match media.take_in(&file) {
-                Ok(name) => texts.push(named(&name)),
+                Ok(name) => texts.push(naming(&name)),
                 Err(why) => faults.push(why),
             },
         }

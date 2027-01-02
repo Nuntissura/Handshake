@@ -8,7 +8,7 @@ use handshake_note_interface::{AllNotes, Arrange, NoteId};
 use handshake_note_link_typing::LinkTyping;
 use handshake_note_links::{find_heading, write, links, Heading, Link, LinkedNotes, Spot, SpotKind, Spots};
 use handshake_note_parse::Derived;
-use handshake_note_part::{Followed, LinkKind, Links, Media};
+use handshake_note_part::{naming, Followed, LinkKind, Links, Media};
 use handshake_note_place::{read_target, target};
 use handshake_shell_part::OpenTarget;
 use handshake_text_view_session::Assist;
@@ -84,6 +84,9 @@ impl Links for Following {
     }
 
     fn to_file(&mut self, _note: &NoteId, path: &Path) -> Option<String> {
+        if let Some(name) = self.desk.media().name_of(path) {
+            return Some(naming(&name));
+        }
         let name = path.file_name()?.to_string_lossy().replace('\\', "\\\\").replace('[', "\\[").replace(']', "\\]");
         let address = Url::from_file_path(path).ok()?.to_string().replace('(', "%28").replace(')', "%29");
         Some(format!("[{name}]({address})"))
@@ -135,7 +138,9 @@ fn lead(notes: &Notes, media: &Media, from: &NoteId, address: &str, kind: LinkKi
     let link = read(address, kind).ok_or_else(|| format!("{address} is no link to a note."))?;
     let names = notes.finder.names()?;
     let Some((found, _)) = names.find(&link.path, &from.0) else {
-        return match media.find(&link.path) {
+        // The path of a link has no `.md`.
+        let file = media.find(&link.path).or_else(|| media.find(&format!("{}.md", link.path)));
+        return match file {
             Some(path) => Ok(OpenTarget::File { path, line: None, column: None }),
             None => make(notes, &link.path),
         };

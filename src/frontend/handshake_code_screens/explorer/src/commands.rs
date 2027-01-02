@@ -9,7 +9,7 @@ use handshake_shell_part::{ClipboardFiles, OpenTarget, PartContext};
 use handshake_shell_window::Origin;
 
 use crate::field::Field;
-use crate::foot::Question;
+use crate::foot::{AfterYes, Question};
 use crate::part::{actor, ExplorerPart, Typing};
 use crate::PART;
 
@@ -83,7 +83,7 @@ impl ExplorerPart {
                     self.error = Some(CLIPBOARD_BUSY.to_owned());
                 }
             }
-            "explorer_reveal" => match focus.filter(|path| !self.explorer.is_in_place(path)) {
+            "explorer_reveal" => match focus.and_then(|path| self.explorer.disk_path(&path)) {
                 Some(path) if actor(context.origin) == Actor::Person => self.error = handshake_file_dialog::reveal(&path).err(),
                 Some(_) => self.error = Some("Only a person can open another program.".to_owned()),
                 None => return false,
@@ -371,13 +371,13 @@ impl ExplorerPart {
         let last = names.pop().unwrap_or_default();
         let names = if names.is_empty() { last } else { format!("{} and {last}", names.join(", ")) };
         let text = format!("Delete {names} permanently? It does not go to the Recycle Bin, and this cannot be undone.");
-        self.question = Some(Question { text, yes: "Delete", delete_for_good: paths });
+        self.question = Some(Question { text, yes: "Delete", after: AfterYes::DeleteForGood(paths) });
         true
     }
 
     /// Files were dropped on a folder: from this tree, or from another program.
     pub(crate) fn dropped(&mut self, from: Vec<PathBuf>, into: PathBuf, copies: bool, origin: Origin) {
-        if copies {
+        if copies || from.iter().any(|path| self.explorer.crosses(path, &into)) {
             return self.start(Work::Copy { from, into }, origin);
         }
         let from: Vec<_> = from.into_iter().filter(|path| path.parent() != Some(&into) && self.explorer.may_move(path, &into)).collect();
@@ -391,7 +391,11 @@ impl ExplorerPart {
             return;
         }
         if let Some(question) = self.question.take().filter(|_| yes) {
-            self.error = self.explorer.delete_for_good(question.delete_for_good, self.open_files()).err();
+            self.error = match question.after {
+                AfterYes::DeleteForGood(paths) => self.explorer.delete_for_good(paths, self.open_files()),
+                AfterYes::Start(work) => self.explorer.start_sure(work),
+            }
+            .err();
         }
     }
 
@@ -420,6 +424,10 @@ impl ExplorerPart {
         for done in self.explorer.take_finished() {
             if !done.moved.is_empty() {
                 self.files.moved(&done.moved);
+            }
+            if let Some((text, work)) = done.ask {
+                let yes = if matches!(work, Work::Delete { .. }) { "Delete" } else { "Go on" };
+                self.question = Some(Question { text, yes, after: AfterYes::Start(work) });
             }
             if let Some(path) = done.to_open {
                 self.open(path, context);

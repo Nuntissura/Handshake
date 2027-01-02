@@ -81,8 +81,12 @@ impl Background {
         self.run(move || Answer::Done(work::run_for_good(paths, &open, &roots)))
     }
 
-    pub fn start_in(&self, work: Work, place: Arc<dyn Place>) -> Result<(), String> {
-        self.run(move || Answer::Done(place.work(work)))
+    /// `is_sure`: the person was asked already.
+    pub fn start_in(&self, work: Work, place: Arc<dyn Place>, is_sure: bool) -> Result<(), String> {
+        self.run(move || match place.question(&work).filter(|_| !is_sure) {
+            Some(text) => Answer::Done(Done { ask: Some((text, work)), ..Done::default() }),
+            None => Answer::Done(place.work(work)),
+        })
     }
 
     pub fn undo(&self, steps: Vec<Back>, open: Vec<OpenFile>, roots: Vec<PathBuf>) -> Result<(), String> {

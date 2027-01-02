@@ -2790,7 +2790,11 @@ name = "handshake_note_places"
 version = "0.1.0"
 dependencies = [
  "handshake_code_editor_explorer",
+ "handshake_code_editor_files",
  "handshake_note_interface",
+ "handshake_note_links",
+ "handshake_note_media",
+ "handshake_note_parse",
 ]
 
 [[package]]
@@ -2860,7 +2864,9 @@ dependencies = [
  "handshake_explorer_screen",
  "handshake_note_client",
  "handshake_note_interface",
+ "handshake_note_media",
  "handshake_note_places",
+ "handshake_rich_editor_embed_loading",
  "handshake_shell_backend",
 ]
 
