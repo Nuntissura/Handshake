@@ -1,0 +1,13 @@
+[package]
+name = "handshake_backend_engine_profiles"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The calls for the engine profiles of a workspace and for the folder with model files."
+
+[dependencies]
+handshake_app_state_engine_profiles = { path = "../../handshake_app_state/engine_profiles" }
+handshake_backend_loom = { path = "../loom" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = "1"
+serde_json = "1"

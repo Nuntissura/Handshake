@@ -1,29 +1,31 @@
 //! Native host motion preference and complete theme-toggle presentation.
 
 use egui::Context;
+use handshake_app_state_motion::MotionPreference;
 
 #[derive(Clone, Copy)]
-struct MotionPreference {
-    reduced: bool,
+struct Applied {
+    preference: MotionPreference,
     normal_light: f32,
     normal_dark: f32,
 }
 
 pub fn is_reduced_motion(ctx: &Context) -> bool {
-    ctx.data(|data| data.get_temp::<MotionPreference>(egui::Id::new("handshake.motion-preference")))
-        .is_some_and(|state| state.reduced)
+    ctx.data(|data| data.get_temp::<Applied>(egui::Id::new("handshake.motion-preference")))
+        .is_some_and(|state| state.preference == MotionPreference::Reduced)
 }
 
-pub fn apply_motion_preference(ctx: &Context, reduced: bool) {
+pub fn apply_motion_preference(ctx: &Context, preference: MotionPreference) {
+    let reduced = preference == MotionPreference::Reduced;
     let id = egui::Id::new("handshake.motion-preference");
-    let previous = ctx.data(|data| data.get_temp::<MotionPreference>(id));
-    if previous.is_some_and(|state| state.reduced == reduced)
+    let previous = ctx.data(|data| data.get_temp::<Applied>(id));
+    if previous.is_some_and(|state| state.preference == preference)
         || (previous.is_none() && !reduced)
     {
         return;
     }
     let (normal_light, normal_dark) = match previous {
-        Some(state) if state.reduced => (state.normal_light, state.normal_dark),
+        Some(state) if state.preference == MotionPreference::Reduced => (state.normal_light, state.normal_dark),
         _ => (
             ctx.style_of(egui::Theme::Light).animation_time,
             ctx.style_of(egui::Theme::Dark).animation_time,
@@ -36,8 +38,8 @@ pub fn apply_motion_preference(ctx: &Context, reduced: bool) {
         style.animation_time = if reduced { 0.0 } else { normal_dark };
     });
     ctx.clear_animations();
-    ctx.data_mut(|data| data.insert_temp(id, MotionPreference {
-        reduced, normal_light, normal_dark,
+    ctx.data_mut(|data| data.insert_temp(id, Applied {
+        preference, normal_light, normal_dark,
     }));
 }
 

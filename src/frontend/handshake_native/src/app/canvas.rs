@@ -73,11 +73,6 @@ impl CanvasHost {
     pub(super) fn view(&self) -> MutexGuard<'_, LoomCanvasBoard> {
         self.view.lock().unwrap_or_else(|error| error.into_inner())
     }
-
-    /// A card was added to this canvas outside its pane.
-    pub(super) fn reload(&mut self, board: Board) {
-        self.acts.push(Act::Reload(board));
-    }
 }
 
 fn frame(x: f32, y: f32) -> Frame {

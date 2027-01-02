@@ -1,0 +1,6 @@
+[package]
+name = "handshake_app_state_drawer_counts"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The numbers on the cards of the bottom drawer: agenda, lists and notes."

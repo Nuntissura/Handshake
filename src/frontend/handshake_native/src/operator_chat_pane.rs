@@ -18,7 +18,8 @@ use egui::accesskit;
 use serde::{Deserialize, Serialize};
 use handshake_layout_snapshot::ChatChoice;
 
-use crate::backend_client::{OperatorChatClient, OperatorChatRoutingFailure, EngineProfileSnapshotV1, EngineProfileIdentityV1};
+use crate::backend_client::{OperatorChatClient, OperatorChatRoutingFailure};
+use handshake_app_state_engine_profiles::wire::{ProfileIdentity, ProfileSnapshot};
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
 use crate::runtime_chat::live::{LiveAnswer, WrittenCell};
 
@@ -108,7 +109,7 @@ pub fn model_selection_author_id(
     )
 }
 
-pub fn profile_selection_author_id(profile: &EngineProfileSnapshotV1) -> String {
+pub fn profile_selection_author_id(profile: &ProfileSnapshot) -> String {
     format!("operator-chat.profile.{}", profile.fingerprint)
 }
 
@@ -165,10 +166,10 @@ pub struct OperatorChatModelRow {
     #[serde(default)]
     pub ready: bool,
     #[serde(default)]
-    pub engine_profile: Option<EngineProfileSnapshotV1>,
+    pub engine_profile: Option<ProfileSnapshot>,
     /// For a loaded model without a profile: the profile with ordinary settings that one click makes.
     #[serde(default)]
-    pub standard_engine_profile: Option<EngineProfileSnapshotV1>,
+    pub standard_engine_profile: Option<ProfileSnapshot>,
     #[serde(default)]
     pub no_engine_profile_reason: Option<String>,
 }
@@ -206,11 +207,11 @@ pub struct OperatorChatLaunchSelection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli_provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub engine_profile: Option<EngineProfileSnapshotV1>,
+    pub engine_profile: Option<ProfileSnapshot>,
 }
 
 impl OperatorChatLaunchSelection {
-    pub fn local(profile: EngineProfileSnapshotV1) -> Self {
+    pub fn local(profile: ProfileSnapshot) -> Self {
         Self {
             lane_kind: "local".to_string(),
             model_id: profile.profile.model.id.clone(),
@@ -254,7 +255,7 @@ impl OperatorChatLaunchSelection {
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct OperatorChatModelInventory {
     #[serde(default)]
-    pub active_engine_profile: Option<EngineProfileIdentityV1>,
+    pub active_engine_profile: Option<ProfileIdentity>,
     #[serde(default)]
     pub inventory_source: String,
     /// The chat session of this person in this workspace. The backend opens it at the first launch.
@@ -289,7 +290,7 @@ pub struct OperatorChatSubagentRow {
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct OperatorChatLaunched {
     #[serde(default)]
-    pub engine_profile: Option<EngineProfileSnapshotV1>,
+    pub engine_profile: Option<ProfileSnapshot>,
     #[serde(default)]
     pub instance_id: String,
     #[serde(default)]
@@ -489,7 +490,7 @@ impl WantedModel {
 
 /// The button at a loaded model that has no engine profile yet.
 pub(crate) struct ProfileOffer {
-    pub profile: EngineProfileSnapshotV1,
+    pub profile: ProfileSnapshot,
     pub label: String,
     pub author_id: String,
 }
@@ -1274,7 +1275,7 @@ pub trait OperatorChatBackend: Send + Sync {
     /// Enumerate the picker inventory into `cell` (`GET /operator-chat/models`).
     fn fetch_models(&self, cell: ModelsCell);
     /// Store a new engine profile in the workspace, after a click of the person.
-    fn make_engine_profile(&self, _workspace_id: &str, _profile: EngineProfileSnapshotV1, cell: MadeProfileCell) {
+    fn make_engine_profile(&self, _workspace_id: &str, _profile: ProfileSnapshot, cell: MadeProfileCell) {
         if let Ok(mut slot) = cell.lock() {
             *slot = Some(Err(()));
         }
@@ -1494,8 +1495,8 @@ struct OperatorChatUiState {
     pending_launch_request: Option<PendingLaunch>,
     local_candidate: Option<(OperatorChatLaunchSelection, String)>,
     /// The profile that is being made, and then the one to choose when the models are read again.
-    making_profile: Option<(EngineProfileSnapshotV1, MadeProfileCell)>,
-    choose_profile: Option<EngineProfileSnapshotV1>,
+    making_profile: Option<(ProfileSnapshot, MadeProfileCell)>,
+    choose_profile: Option<ProfileSnapshot>,
     routing_request_json: String,
     routing_results: std::collections::BTreeMap<OperatorChatRoutingAction, RoutingExecutionProjection>,
     routing_errors: std::collections::BTreeMap<OperatorChatRoutingAction, String>,

@@ -48,6 +48,14 @@ pub enum SettingsViewMode {
 }
 
 impl SettingsViewMode {
+    /// The other mode: the View Mode menu and its command toggle between the two.
+    pub fn toggled(self) -> Self {
+        match self {
+            SettingsViewMode::Nsfw => SettingsViewMode::Sfw,
+            SettingsViewMode::Sfw => SettingsViewMode::Nsfw,
+        }
+    }
+
     /// The persisted string form (React parity: `"NSFW"` / `"SFW"`).
     pub fn as_str(self) -> &'static str {
         match self {

@@ -3,29 +3,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-/// The content-presentation mode the shell is in (MT-015 VIEW menu). Mirrors the React workspace
-/// `viewMode` (`NSFW`/`SFW`): NSFW shows adult content surfaces, SFW hides them. The native shell
-/// owns the flag (MT-015 toggles it from the VIEW menu); the surfaces that consume it land in later
-/// MTs, so this is an in-memory flag in MT-015 (not yet persisted), mirroring how MT-003 introduced
-/// the theme flag before the settings-persistence MT wired it to the backend.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViewMode {
-    /// Adult content surfaces shown (the production default).
-    Nsfw,
-    /// Adult content surfaces hidden.
-    Sfw,
-}
-
-impl ViewMode {
-    /// The other mode (the VIEW > View Mode menu toggles between the two).
-    pub fn toggled(self) -> Self {
-        match self {
-            ViewMode::Nsfw => ViewMode::Sfw,
-            ViewMode::Sfw => ViewMode::Nsfw,
-        }
-    }
-}
-
 /// Opening content and switching modules share the same fallback when focus is stale.
 pub fn module_target_pane<B>(
     active: Option<&Arc<str>>,

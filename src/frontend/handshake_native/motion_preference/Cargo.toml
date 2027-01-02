@@ -5,4 +5,5 @@ edition = "2021"
 publish = false
 
 [dependencies]
+handshake_app_state_motion = { path = "../../handshake_app_state/motion" }
 egui = { version = "=0.33.3", default-features = false, features = ["accesskit"] }

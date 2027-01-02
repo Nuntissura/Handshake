@@ -290,6 +290,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_drawer_counts"
+version = "0.1.0"
+
+[[package]]
+name = "handshake_app_state_engine_profiles"
+version = "0.1.0"
+dependencies = [
+ "handshake_dexterity",
+ "serde",
+ "uuid",
+]
+
+[[package]]
+name = "handshake_app_state_flight_recorder"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_operations",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_app_state_folders"
 version = "0.1.0"
 dependencies = [
@@ -435,6 +456,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_canonical_json"
+version = "0.1.0"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=480a838c4e366951798d9092209cf77b35d77b28#480a838c4e366951798d9092209cf77b35d77b28"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "serde_json_canonicalizer",
+ "sha2",
+]
+
+[[package]]
+name = "handshake_dexterity"
+version = "0.2.0"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=480a838c4e366951798d9092209cf77b35d77b28#480a838c4e366951798d9092209cf77b35d77b28"
+dependencies = [
+ "handshake_canonical_json",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_rich_editor_account"
 version = "0.1.0"
 
@@ -470,6 +513,12 @@ dependencies = [
  "unicode-linebreak",
  "unicode-segmentation",
 ]
+
+[[package]]
+name = "hex"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "iana-time-zone"
@@ -763,6 +812,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b39cdef0fa800fc44525c84ccb54a029961a8215f9619753635a9c0d2538d46d"
 
 [[package]]
+name = "ryu-js"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1f232fd0249f55adbe7f15bee58bbbd3d40708000b84e6482066d2ba599e08a9"
+
+[[package]]
 name = "semantic_snapshot"
 version = "0.1.0"
 dependencies = [
@@ -813,6 +868,17 @@ dependencies = [
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "serde_json_canonicalizer"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87f7bb64f8c7e9f783fdfe883b5fe93a90bee1597c63705baa91842c5f698620"
+dependencies = [
+ "ryu-js",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -990,6 +1056,7 @@ checksum = "144d6b123cef80b301b8f72a9e2ca4370ddec21950d0a103dd22c437006d2db7"
 dependencies = [
  "getrandom",
  "js-sys",
+ "serde_core",
  "wasm-bindgen",
 ]
 

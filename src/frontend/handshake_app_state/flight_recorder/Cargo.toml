@@ -1,0 +1,10 @@
+[package]
+name = "handshake_app_state_flight_recorder"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Reading the editor and memory events of a workspace from the flight recorder."
+
+[dependencies]
+handshake_app_state_operations = { path = "../operations" }
+serde_json = "1"

@@ -53,7 +53,11 @@
 //! The dialog renders ONLY while `settings_open` is true (closed by default), so the default-seed live
 //! tree never contains any of these nodes — exactly like the palette / switcher overlays.
 
+mod engine_profiles;
+
 use egui::accesskit;
+
+use handshake_app_state_engine_profiles::{Act as ProfileAct, EngineProfiles};
 
 use crate::local_account::{SignInLifetime, SignInSettings, SignInStatus, DEFAULT_SIGN_IN_MINUTES};
 use crate::module_switcher::{ModuleId, MODULE_DEFINITIONS, pane_type_tab_id};
@@ -296,11 +300,7 @@ pub fn cloud_consent_posture_line(provider_label: &str) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingsOutcome {
     SignInLifetimeChanged(SignInLifetime),
-    EngineProfilesRefreshRequested,
-    EngineProfileMutationRequested {
-        token: EngineProfileUiToken,
-        request: EngineProfileMutationRequestV1,
-    },
+    EngineProfiles(ProfileAct),
     /// Nothing happened this frame; keep the dialog open.
     None,
     CloudByokKeySaveRequested {
@@ -384,7 +384,6 @@ pub enum SettingsOutcome {
 /// Result of one Settings frame. The shell retains `query` so its fresh, side-effect-free canonical
 /// MCP capture context reproduces the same filtered dialog the operator and model just changed.
 pub struct SettingsFrame {
-    pub orphaned_engine_profile_operations: Vec<EngineProfileUiToken>,
     pub outcome: SettingsOutcome,
     pub query: String,
 }
@@ -392,7 +391,8 @@ pub struct SettingsFrame {
 /// Read-only inputs the dialog renders from (the live settings + the open generation). The dialog never
 /// borrows `&mut HandshakeApp`; the shell applies the returned [`SettingsOutcome`].
 pub struct SettingsView<'a> {
-    pub engine_profiles: &'a mut EngineProfilesSettingsState,
+    pub pages: &'a mut SettingsPages,
+    pub engine_profiles: &'a mut EngineProfiles,
     pub sign_in: SignInSettings,
     pub registered_features: &'a [PaneType],
     pub cloud: &'a mut CloudAccess,
@@ -620,7 +620,7 @@ fn show_host(
     content_ui: Option<&mut egui::Ui>,
 ) -> SettingsFrame {
     let mounted = content_ui.is_some();
-    view.engine_profiles.begin_open(view.open_count);
+    view.pages.begin_open(view.open_count);
     let state_id = egui::Id::new("settings.state");
     let mut state: DialogState = ctx
         .data_mut(|d| d.get_temp::<DialogState>(state_id))
@@ -692,9 +692,7 @@ fn show_host(
         if !popup_open {
             clear_cloud_key_state(ctx, view.cloud);
             persist(ctx, state_id, &state);
-            view.engine_profiles.exit();
             return SettingsFrame {
-                orphaned_engine_profile_operations: view.engine_profiles.take_orphaned(),
                 outcome: SettingsOutcome::Close,
                 query: state.query,
             };
@@ -718,9 +716,7 @@ fn show_host(
     if backdrop.is_some_and(|backdrop| backdrop.inner.clicked()) {
         persist(ctx, state_id, &state);
         clear_cloud_key_state(ctx, view.cloud);
-        view.engine_profiles.exit();
         return SettingsFrame {
-            orphaned_engine_profile_operations: view.engine_profiles.take_orphaned(),
             outcome: SettingsOutcome::Close,
             query: state.query,
         };
@@ -753,7 +749,7 @@ fn show_host(
             ui.add_space(6.0);
 
             ui.add_enabled_ui(outcome == SettingsOutcome::None, |ui| {
-                render_settings_tabs(ui, view.engine_profiles);
+                render_settings_tabs(ui, view.pages);
             });
 
             // Search input, pinned to the fixed search id so its AccessKit NodeId is stable.
@@ -777,20 +773,20 @@ fn show_host(
                 state.focus_requested = true;
             }
             if previous_query != state.query {
-                let was_general = view.engine_profiles.is_general_tab();
-                let navigated = view.engine_profiles.tab != EngineProfilesTab::General
-                    || view.engine_profiles.section.is_some();
-                view.engine_profiles.tab = EngineProfilesTab::General;
-                view.engine_profiles.section = None;
-                view.engine_profiles.navigation_error = None;
+                let was_general = view.pages.is_general_tab();
+                let navigated = view.pages.tab != SettingsTab::General
+                    || view.pages.section.is_some();
+                view.pages.tab = SettingsTab::General;
+                view.pages.section = None;
+                view.pages.navigation_error = None;
                 if navigated {
                     record_settings_navigation(ui, was_general);
                 }
             }
             emit_search_node(ui.ctx(), search_egui_id);
             if !state.query.trim().is_empty()
-                && (view.engine_profiles.tab != EngineProfilesTab::General
-                    || view.engine_profiles.section.is_some())
+                && (view.pages.tab != SettingsTab::General
+                    || view.pages.section.is_some())
             {
                 let label = "Search paused. Edit Search settings or select General to search all settings.";
                 let response = ui.add(egui::Label::new(label).wrap());
@@ -817,19 +813,19 @@ fn show_host(
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let mut rendered_features = false;
-                        if matches!(view.engine_profiles.tab, EngineProfilesTab::General | EngineProfilesTab::SharedFeature)
-                            && view.engine_profiles.section.is_none()
+                        if matches!(view.pages.tab, SettingsTab::General | SettingsTab::SharedFeature)
+                            && view.pages.section.is_none()
                         {
                             rendered_features = render_registered_features(
-                                ui, view.registered_features, &query, view.engine_profiles,
+                                ui, view.registered_features, &query, view.pages,
                             );
                         }
-                        match view.engine_profiles.tab {
-                            EngineProfilesTab::General => {
-                                if view.engine_profiles.section.is_some() {
+                        match view.pages.tab {
+                            SettingsTab::General => {
+                                if view.pages.section.is_some() {
                                     ui.label("Showing the selected section.");
                                 }
-                                let section_query = if view.engine_profiles.section.is_some() { "" } else { query.as_str() };
+                                let section_query = if view.pages.section.is_some() { "" } else { query.as_str() };
                                 let (section_outcome, rendered_sections) = render_sections(
                                     ui, section_query, &mut state, &mut view,
                                     &mut editor_section, outcome.clone(),
@@ -841,18 +837,18 @@ fn show_host(
                                     set_author_id_and_label(ui, response.id, "settings.search.empty", label);
                                 }
                             }
-                            EngineProfilesTab::Account if outcome == SettingsOutcome::None => {
-                                outcome = render_account_tab(ui, view.sign_in, &mut view.engine_profiles.sign_in);
+                            SettingsTab::Account if outcome == SettingsOutcome::None => {
+                                outcome = render_account_tab(ui, view.sign_in, &mut view.pages.sign_in);
                             }
-                            EngineProfilesTab::EngineProfiles if outcome == SettingsOutcome::None => {
-                                outcome = render_engine_profiles_tab(ui, view.engine_profiles);
+                            SettingsTab::EngineProfiles if outcome == SettingsOutcome::None => {
+                                outcome = engine_profiles::render(ui, view.engine_profiles);
                             }
-                            EngineProfilesTab::Module(module) if outcome == SettingsOutcome::None => {
-                                outcome = render_module_settings(ui, module, view.engine_profiles);
+                            SettingsTab::Module(module) if outcome == SettingsOutcome::None => {
+                                outcome = render_module_settings(ui, module, view.pages);
                             }
-                            EngineProfilesTab::SharedFeature if outcome == SettingsOutcome::None => {
-                                if let Some(feature) = view.engine_profiles.feature.clone() {
-                                    outcome = render_feature_settings(ui, feature, view.engine_profiles, false);
+                            SettingsTab::SharedFeature if outcome == SettingsOutcome::None => {
+                                if let Some(feature) = view.pages.feature.clone() {
+                                    outcome = render_feature_settings(ui, feature, view.pages, false);
                                 }
                             }
                             _ => {}
@@ -891,11 +887,7 @@ fn show_host(
     ) {
         clear_cloud_key_state(ctx, view.cloud);
     }
-    if outcome == SettingsOutcome::Close {
-        view.engine_profiles.exit();
-    }
     SettingsFrame {
-        orphaned_engine_profile_operations: view.engine_profiles.take_orphaned(),
         outcome, query,
     }
 }
@@ -1051,14 +1043,14 @@ fn render_account_tab(
     outcome
 }
 
-fn render_settings_tabs(ui: &mut egui::Ui, state: &mut EngineProfilesSettingsState) {
+fn render_settings_tabs(ui: &mut egui::Ui, state: &mut SettingsPages) {
     ui.horizontal_wrapped(|ui| {
         for (tab, label, author) in [
-            (EngineProfilesTab::General, "General", "settings.tab.general"),
-            (EngineProfilesTab::Account, "Account", "settings.tab.account"),
-            (EngineProfilesTab::EngineProfiles, "Engine Profiles", "settings.tab.engine-profiles"),
+            (SettingsTab::General, "General", "settings.tab.general"),
+            (SettingsTab::Account, "Account", "settings.tab.account"),
+            (SettingsTab::EngineProfiles, "Engine Profiles", "settings.tab.engine-profiles"),
         ] {
-            let selected = state.tab == tab && (tab != EngineProfilesTab::General || state.section.is_none());
+            let selected = state.tab == tab && (tab != SettingsTab::General || state.section.is_none());
             let response = ui.selectable_label(selected, label);
             set_author_id(ui, response.id, author);
             if response.clicked() && !selected {
@@ -1071,13 +1063,13 @@ fn render_settings_tabs(ui: &mut egui::Ui, state: &mut EngineProfilesSettingsSta
             }
         }
         for module in &MODULE_DEFINITIONS {
-            let selected = state.tab == EngineProfilesTab::Module(module.id);
+            let selected = state.tab == SettingsTab::Module(module.id);
             let response = ui.selectable_label(selected, module.id.menu_label());
             let author = module_settings_author_id(module.id);
             set_author_id(ui, response.id, &author);
             if response.clicked() && !selected {
                 let was_general = state.is_general_tab();
-                state.tab = EngineProfilesTab::Module(module.id);
+                state.tab = SettingsTab::Module(module.id);
                 state.feature = Some(module.default_tab.clone());
                 state.section = None;
                 state.navigation_error = None;
@@ -1088,7 +1080,7 @@ fn render_settings_tabs(ui: &mut egui::Ui, state: &mut EngineProfilesSettingsSta
     });
 }
 
-fn shared_section_link(ui: &mut egui::Ui, state: &mut EngineProfilesSettingsState, key: &'static str, label: &str) {
+fn shared_section_link(ui: &mut egui::Ui, state: &mut SettingsPages, key: &'static str, label: &str) {
     let response = ui.button(label);
     let author = format!("settings.feature.section.{key}");
     set_author_id(ui, response.id, &author);
@@ -1111,7 +1103,7 @@ fn render_registered_features(
     ui: &mut egui::Ui,
     registered: &[PaneType],
     query: &str,
-    state: &mut EngineProfilesSettingsState,
+    state: &mut SettingsPages,
 ) -> bool {
     let matches: Vec<_> = registered.iter().filter(|feature| {
         let assigned = MODULE_DEFINITIONS.iter().any(|module| module.tabs.contains(feature));
@@ -1122,19 +1114,19 @@ fn render_registered_features(
     }
     let header = egui::CollapsingHeader::new("Features")
         .default_open(crate::person_view::section_open(ui.ctx(), "features", false))
-        .open((!query.is_empty() || state.tab == EngineProfilesTab::SharedFeature).then_some(true))
+        .open((!query.is_empty() || state.tab == SettingsTab::SharedFeature).then_some(true))
         .show(ui, |ui| {
             ui.label("Select a feature to view its settings.");
             ui.horizontal_wrapped(|ui| {
                 for feature in matches {
-                    let selected = state.tab == EngineProfilesTab::SharedFeature
+                    let selected = state.tab == SettingsTab::SharedFeature
                         && state.feature.as_ref() == Some(feature);
                     let response = ui.selectable_label(selected, feature.label());
                     let author = registered_feature_author_id(feature);
                     set_author_id(ui, response.id, &author);
                     if response.clicked() && !selected {
                         let was_general = state.is_general_tab();
-                        state.tab = EngineProfilesTab::SharedFeature;
+                        state.tab = SettingsTab::SharedFeature;
                         state.feature = Some(feature.clone());
                         state.section = None;
                         state.navigation_error = None;
@@ -1146,14 +1138,14 @@ fn render_registered_features(
         });
     keep_section_choice(ui, "features", &header.header_response);
     set_author_id(ui, header.header_response.id, "settings.features.shared");
-    if header.header_response.clicked() && query.is_empty() && state.tab != EngineProfilesTab::SharedFeature {
+    if header.header_response.clicked() && query.is_empty() && state.tab != SettingsTab::SharedFeature {
         record_settings_navigation(ui, true);
         crate::mcp::argus::acknowledge_action_effect(ui.ctx(), "settings.features.shared");
     }
     true
 }
 
-fn render_module_settings(ui: &mut egui::Ui, module: ModuleId, state: &mut EngineProfilesSettingsState) -> SettingsOutcome {
+fn render_module_settings(ui: &mut egui::Ui, module: ModuleId, state: &mut SettingsPages) -> SettingsOutcome {
     let definition = module.definition();
     ui.horizontal_wrapped(|ui| {
         for feature in definition.tabs {
@@ -1174,7 +1166,7 @@ fn render_module_settings(ui: &mut egui::Ui, module: ModuleId, state: &mut Engin
     render_feature_settings(ui, feature, state, can_open)
 }
 
-fn render_feature_settings(ui: &mut egui::Ui, feature: PaneType, state: &mut EngineProfilesSettingsState, can_open: bool) -> SettingsOutcome {
+fn render_feature_settings(ui: &mut egui::Ui, feature: PaneType, state: &mut SettingsPages, can_open: bool) -> SettingsOutcome {
     ui.heading(feature.label());
     let note = match &feature {
         PaneType::CodeSymbol => "Font size is shared with rich documents. Other code settings remain in Editor, Syntax and Keybindings.",
@@ -1274,7 +1266,7 @@ fn render_sections(
     mut outcome: SettingsOutcome,
 ) -> (SettingsOutcome, bool) {
     let settings = view.settings;
-    let selected_section = view.engine_profiles.section;
+    let selected_section = view.pages.section;
     let mut rendered = false;
 
     // MT-072: the read-only editor view the three new sections render from (the live settings + the
@@ -2804,32 +2796,19 @@ fn emit_list_node(ctx: &egui::Context, list_id: egui::Id) {
 }
 
 
-use handshake_dexterity::{Device, Engine, EngineProfile, Model, ModelFormat, Preset, Sampling};
-use crate::backend_client::{
-    EngineProfileSnapshotV1, EngineProfileIdentityV1, EngineProfileRegistryV1,
-    EngineProfileMutationV1, EngineProfileMutationRequestV1,
-    ModelFolderAnswer, ModelFolderCall, ModelFolderCell, ModelFolderView, ModelPreparation,
-};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EngineProfilesScope {
-    pub account_id: String,
-    pub principal_id: String,
-    pub session_id: String,
-    pub access_space_id: String,
-    pub workspace_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EngineProfileUiToken {
-    pub scope: EngineProfilesScope,
-    pub open_count: u64,
-    pub editor_generation: u64,
-    pub sequence: u64,
+/// Which page of the settings shows, and what the person types there. A new opening starts again.
+#[derive(Debug, Clone, Default)]
+pub struct SettingsPages {
+    open_count: u64,
+    tab: SettingsTab,
+    feature: Option<PaneType>,
+    section: Option<&'static str>,
+    navigation_error: Option<&'static str>,
+    sign_in: Option<SignInDraft>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum EngineProfilesTab {
+enum SettingsTab {
     #[default]
     General,
     Account,
@@ -2838,219 +2817,20 @@ enum EngineProfilesTab {
     Module(ModuleId),
 }
 
-#[derive(Debug, Clone)]
-struct EngineProfileEditor {
-    expected: Option<EngineProfileSnapshotV1>,
-    expected_head_generation: u64,
-    registry_generation: u64,
-    active_generation: u64,
-    profile: EngineProfile,
-    inspect_only: bool,
-}
+impl SettingsPages {
+    pub fn is_general_tab(&self) -> bool { self.tab == SettingsTab::General }
 
-impl EngineProfileEditor {
-    fn create(registry: &EngineProfileRegistryV1) -> Self {
-        Self {
-            expected: None,
-            expected_head_generation: 0,
-            registry_generation: registry.registry_generation,
-            active_generation: registry.active_generation,
-            inspect_only: false,
-            profile: EngineProfile {
-                id: String::new(), revision: 1,
-                model: Model {
-                    id: String::new(), format: ModelFormat::QairtW4a16,
-                    content_sha256: String::new(), compiled_context: None,
-                },
-                engine: Engine::GenieXQairt, device: Device::Npu,
-                preset: Preset {
-                    name: String::new(), context_limit: 0, max_tokens: 0,
-                    sampling: Sampling::Qairt { temperature: 0.0, seed: 0 },
-                },
-            },
+    pub fn shows_engine_profiles(&self) -> bool { self.tab == SettingsTab::EngineProfiles }
+
+    pub fn begin_open(&mut self, open_count: u64) {
+        if self.open_count != open_count {
+            *self = Self { open_count, ..Self::default() };
         }
     }
-
-    fn request(&self) -> Option<EngineProfileMutationRequestV1> {
-        if self.inspect_only { return None; }
-        let mut profile = self.profile.clone();
-        if let Some(expected) = &self.expected {
-            if profile.id != expected.profile.id { return None; }
-            profile.id = expected.profile.id.clone();
-            profile.revision = expected.profile.revision.checked_add(1)?;
-        } else {
-            profile.revision = 1;
-        }
-        let resolved = handshake_dexterity::Registry::new(vec![profile.clone()])
-            .and_then(|registry| registry.resolve(&profile.id)).ok()?;
-        let snapshot = EngineProfileSnapshotV1 {
-            profile: resolved.profile().clone(),
-            fingerprint: resolved.fingerprint().to_owned(),
-        };
-        let mutation = match &self.expected {
-            Some(expected) => EngineProfileMutationV1::NewRevision {
-                expected_head: engine_profile_identity(expected),
-                expected_head_generation: self.expected_head_generation,
-                snapshot,
-            },
-            None => EngineProfileMutationV1::Create { snapshot },
-        };
-        Some(EngineProfileMutationRequestV1 {
-            request_id: uuid::Uuid::new_v4(),
-            reason: "operator_engine_profile_save".to_owned(),
-            expected_registry_generation: self.registry_generation,
-            expected_active_generation: self.active_generation,
-            mutation,
-        })
-    }
-
-    fn head_request(&self, activate: bool) -> Option<EngineProfileMutationRequestV1> {
-        let expected = self.expected.as_ref()?;
-        let identity = engine_profile_identity(expected);
-        let mutation = if activate {
-            EngineProfileMutationV1::Activate {
-                expected_head: identity,
-                expected_head_generation: self.expected_head_generation,
-            }
-        } else {
-            EngineProfileMutationV1::Tombstone {
-                expected_head: identity,
-                expected_head_generation: self.expected_head_generation,
-            }
-        };
-        Some(EngineProfileMutationRequestV1 {
-            request_id: uuid::Uuid::new_v4(),
-            reason: if activate { "operator_engine_profile_activate" }
-                else { "operator_engine_profile_delete" }.to_owned(),
-            expected_registry_generation: self.registry_generation,
-            expected_active_generation: self.active_generation,
-            mutation,
-        })
-    }
-}
-
-fn engine_profile_identity(snapshot: &EngineProfileSnapshotV1) -> EngineProfileIdentityV1 {
-    EngineProfileIdentityV1 {
-        profile_id: snapshot.profile.id.clone(),
-        revision: snapshot.profile.revision,
-        fingerprint: snapshot.fingerprint.clone(),
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum ModelPreset {
-    #[default]
-    Candle,
-    LlamaCpp,
-    GenieX,
-}
-
-impl ModelPreset {
-    const ALL: [Self; 3] = [Self::Candle, Self::LlamaCpp, Self::GenieX];
-
-    fn engine(self) -> &'static str {
-        match self { Self::Candle => "candle", Self::LlamaCpp => "llama_cpp", Self::GenieX => "genie_x" }
-    }
-
-    fn name(self) -> &'static str {
-        match self { Self::Candle => "Candle", Self::LlamaCpp => "llama.cpp", Self::GenieX => "GenieX" }
-    }
-
-    fn author_id(self) -> &'static str {
-        match self {
-            Self::Candle => "settings.engine-profiles.preset.candle",
-            Self::LlamaCpp => "settings.engine-profiles.preset.llama-cpp",
-            Self::GenieX => "settings.engine-profiles.preset.genie-x",
-        }
-    }
-}
-
-/// MT-196: a new profile from a model of the person's folder.
-#[derive(Debug, Clone, Default)]
-struct ModelFolderState {
-    view: Option<ModelFolderView>,
-    /// Where the answer to the request on its way arrives.
-    waiting: Option<ModelFolderCell>,
-    next: Option<ModelFolderCall>,
-    /// The request for the chosen model, asked again while the backend reads the model.
-    preparing: Option<ModelFolderCall>,
-    not_before: Option<std::time::Instant>,
-    asked: bool,
-    folder_field: String,
-    preset: ModelPreset,
-    selected: Option<String>,
-    /// Bytes read and bytes to read, while the backend reads the chosen model.
-    progress: Option<(u64, u64)>,
-    /// The profile to store with the next frame.
-    to_save: Option<EngineProfileSnapshotV1>,
-    /// The name of the profile whose storing is on its way.
-    saving: Option<String>,
-    message: Option<String>,
-}
-
-impl ModelFolderState {
-    fn busy(&self) -> bool { self.progress.is_some() || self.to_save.is_some() || self.saving.is_some() }
-
-    fn take_answer(&mut self, answer: Result<ModelFolderAnswer, String>) {
-        match answer {
-            Ok(ModelFolderAnswer::Folder(view)) => {
-                if self.view.as_ref().and_then(|old| old.folder.as_ref()) != view.folder.as_ref() {
-                    self.folder_field = view.folder.clone().unwrap_or_default();
-                    self.selected = None;
-                }
-                self.view = Some(view);
-            }
-            Ok(ModelFolderAnswer::Prepared(ModelPreparation::Working { done_bytes, total_bytes })) => {
-                self.progress = Some((done_bytes, total_bytes));
-            }
-            Ok(ModelFolderAnswer::Prepared(ModelPreparation::Ready { snapshot, already_saved })) => {
-                self.progress = None;
-                if already_saved {
-                    self.message = Some(format!(
-                        "This model already has the profile {}. Choose it in a chat.", snapshot.profile.preset.name,
-                    ));
-                } else {
-                    self.to_save = Some(snapshot);
-                }
-            }
-            Ok(ModelFolderAnswer::Prepared(ModelPreparation::Failed { reason })) | Err(reason) => {
-                self.progress = None;
-                self.message = Some(reason);
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct EngineProfilesSettingsState {
-    models: ModelFolderState,
-    sign_in: Option<SignInDraft>,
-    scope: Option<EngineProfilesScope>,
-    open_count: u64,
-    editor_generation: u64,
-    sequence: u64,
-    exhausted: bool,
-    tab: EngineProfilesTab,
-    feature: Option<PaneType>,
-    section: Option<&'static str>,
-    navigation_error: Option<&'static str>,
-    pub registry: Option<EngineProfileRegistryV1>,
-    refresh_attempted: bool,
-    editor: Option<EngineProfileEditor>,
-    delete_candidate: Option<EngineProfileEditor>,
-    pending: Option<(EngineProfileUiToken, bool)>,
-    orphaned: Vec<EngineProfileUiToken>,
-    error: Option<String>,
-}
-
-impl EngineProfilesSettingsState {
-    pub fn snapshot_projection(&self) -> Self { self.clone() }
-
-    pub fn is_general_tab(&self) -> bool { self.tab == EngineProfilesTab::General }
 
     /// Show one section of the General tab, as its link does.
     pub fn show_section(&mut self, key: &'static str) {
-        self.tab = EngineProfilesTab::General;
+        self.tab = SettingsTab::General;
         self.section = Some(key);
         self.navigation_error = None;
     }
@@ -3062,759 +2842,4 @@ impl EngineProfilesSettingsState {
         );
         self.navigation_error = Some("The feature could not be opened. Finish any pending navigation, then retry.");
     }
-
-    /// The request about the model folder that is due, with the place for its answer. The caller sends it.
-    pub fn poll_model_folder(&mut self) -> Option<(ModelFolderCall, ModelFolderCell)> {
-        if self.scope.is_none() || self.tab != EngineProfilesTab::EngineProfiles { return None; }
-        if let Some(cell) = self.models.waiting.clone() {
-            let answer = cell.try_lock().ok().and_then(|mut slot| slot.take())?;
-            self.models.waiting = None;
-            if matches!(&answer, Ok(ModelFolderAnswer::Prepared(ModelPreparation::Working { .. }))) {
-                self.models.next = self.models.preparing.clone();
-                self.models.not_before = Some(std::time::Instant::now() + std::time::Duration::from_millis(500));
-            }
-            self.models.take_answer(answer);
-        }
-        if self.models.not_before.is_some_and(|at| std::time::Instant::now() < at) { return None; }
-        self.models.not_before = None;
-        let call = match self.models.next.take() {
-            Some(call) => call,
-            None if !self.models.asked => ModelFolderCall::Read,
-            None => return None,
-        };
-        self.models.asked = true;
-        let cell = ModelFolderCell::default();
-        self.models.waiting = Some(cell.clone());
-        Some((call, cell))
-    }
-
-    pub fn bind_scope(&mut self, scope: Option<EngineProfilesScope>) {
-        if self.scope != scope {
-            self.exit();
-            self.models = ModelFolderState::default();
-            self.scope = scope;
-            self.registry = None;
-            self.refresh_attempted = false;
-            self.error = None;
-        }
-    }
-
-    pub fn begin_open(&mut self, open_count: u64) {
-        if self.open_count != open_count {
-            self.exit();
-            self.open_count = open_count;
-            self.editor_generation = 0;
-            self.sequence = 0;
-            self.exhausted = false;
-            self.registry = None;
-            self.refresh_attempted = false;
-            self.tab = EngineProfilesTab::General;
-            self.feature = None;
-            self.section = None;
-            self.navigation_error = None;
-            self.models = ModelFolderState::default();
-        }
-    }
-
-    pub fn exit(&mut self) {
-        self.sign_in = None;
-        if let Some((token, _)) = self.pending.take() { self.orphaned.push(token); }
-        self.models.saving = None;
-        self.editor = None;
-        self.delete_candidate = None;
-    }
-
-    fn replace_editor(&mut self, editor: Option<EngineProfileEditor>) {
-        if let Some((token, _)) = self.pending.take() { self.orphaned.push(token); }
-        self.models.saving = None;
-        let Some(generation) = self.editor_generation.checked_add(1) else {
-            self.exhausted = true;
-            self.error = Some("Close and reopen Settings to continue editing profiles.".to_owned());
-            return;
-        };
-        self.editor_generation = generation;
-        self.editor = editor;
-        self.delete_candidate = None;
-        self.error = None;
-    }
-
-    pub fn take_orphaned(&mut self) -> Vec<EngineProfileUiToken> {
-        std::mem::take(&mut self.orphaned)
-    }
-
-    pub fn needs_registry_refresh(&self) -> bool {
-        self.registry.is_none() && self.pending.is_none()
-            && self.scope.is_some() && !self.exhausted && !self.refresh_attempted
-    }
-
-    fn begin_pending(&mut self, clear_editor: bool) -> Option<EngineProfileUiToken> {
-        if self.pending.is_some() || self.exhausted { return None; }
-        let scope = self.scope.clone()?;
-        let Some(sequence) = self.sequence.checked_add(1) else {
-            self.exhausted = true;
-            self.error = Some("Close and reopen Settings to continue editing profiles.".to_owned());
-            return None;
-        };
-        self.sequence = sequence;
-        let token = EngineProfileUiToken {
-            scope, open_count: self.open_count,
-            editor_generation: self.editor_generation, sequence,
-        };
-        self.pending = Some((token.clone(), clear_editor));
-        self.error = None;
-        Some(token)
-    }
-
-    pub fn begin_refresh(&mut self) -> Option<EngineProfileUiToken> {
-        let token = self.begin_pending(false)?;
-        self.refresh_attempted = true;
-        Some(token)
-    }
-
-    fn emit(
-        &mut self,
-        request: EngineProfileMutationRequestV1,
-        clear_editor: bool,
-    ) -> SettingsOutcome {
-        let Some(token) = self.begin_pending(clear_editor) else {
-            return SettingsOutcome::None;
-        };
-        SettingsOutcome::EngineProfileMutationRequested { token, request }
-    }
-
-    pub fn complete(
-        &mut self,
-        token: &EngineProfileUiToken,
-        result: Result<EngineProfileRegistryV1, String>,
-    ) -> bool {
-        use crate::diagnostics::gui_events::{record_gui_observation, GuiDiagnosticOperation as GuiOp, GuiDiagnosticPhase as GuiPhase};
-        let Some((expected, clear_editor)) = self.pending.as_ref() else {
-            record_gui_observation(GuiOp::SettingsOutcome, GuiPhase::Stale);
-            return false;
-        };
-        if expected != token
-            || self.scope.as_ref() != Some(&token.scope)
-            || self.open_count != token.open_count
-            || self.editor_generation != token.editor_generation
-        {
-            record_gui_observation(GuiOp::SettingsOutcome, GuiPhase::Stale);
-            return false;
-        }
-        let clear_editor = *clear_editor;
-        self.pending = None;
-        let saving = self.models.saving.take();
-        match result {
-            Ok(registry) => {
-                if let Some(name) = saving {
-                    self.models.message = Some(format!("The profile {name} is saved. Choose it in a chat."));
-                }
-                self.registry = Some(registry);
-                if clear_editor { self.editor = None; }
-                self.delete_candidate = None;
-                self.error = None;
-                record_gui_observation(GuiOp::SettingsOutcome, GuiPhase::Completed);
-                true
-            }
-            Err(_) => {
-                self.error = Some(
-                    "Engine profile request failed. Refresh and choose a current profile; failed edits remain available."
-                        .to_owned(),
-                );
-                record_gui_observation(GuiOp::SettingsOutcome, GuiPhase::Failed);
-                false
-            }
-        }
-    }
-}
-
-fn render_engine_profiles_tab(
-    ui: &mut egui::Ui,
-    state: &mut EngineProfilesSettingsState,
-) -> SettingsOutcome {
-    ui.heading("Engine Profiles");
-    if state.scope.is_none() {
-        ui.label("Sign in and open a workspace to manage Engine Profiles.");
-        return SettingsOutcome::None;
-    }
-    let mut outcome = SettingsOutcome::None;
-    if let Some(error) = &state.error {
-        ui.colored_label(ui.visuals().error_fg_color, error);
-    }
-    if state.pending.is_some() { ui.label("Saving Engine Profiles..."); }
-
-    let mut refresh = false;
-    ui.add_enabled_ui(state.pending.is_none() && !state.exhausted, |ui| {
-        refresh = engine_profile_button(ui, "settings.engine-profiles.refresh", "Refresh");
-    });
-    if refresh { return SettingsOutcome::EngineProfilesRefreshRequested; }
-
-    if let Some(request) = render_model_folder(ui, state) {
-        return state.emit(request, false);
-    }
-
-    let Some(registry) = state.registry.clone() else {
-        ui.label("Refresh to load the workspace profile registry.");
-        return outcome;
-    };
-    for definition in &registry.profiles {
-        if definition.tombstoned { continue; }
-        let Some(snapshot) = definition.revisions.last() else { continue; };
-        let captured = EngineProfileEditor {
-            expected: Some(snapshot.clone()),
-            expected_head_generation: definition.head_generation,
-            registry_generation: registry.registry_generation,
-            active_generation: registry.active_generation,
-            profile: snapshot.profile.clone(),
-            inspect_only: false,
-        };
-        let profile = &snapshot.profile;
-        let prefix = format!("settings.engine-profiles.{}", snapshot.fingerprint);
-        ui.separator();
-        ui.label(format!(
-            "{} · revision {} · {} · {:?} · {:?} · {}",
-            profile.id, profile.revision, profile.model.id,
-            profile.engine, profile.device, profile.preset.name,
-        ));
-        let active = registry.active.as_ref() == Some(&engine_profile_identity(snapshot));
-        if active { ui.label("Active"); }
-        let mut inspect = false;
-        let mut edit = false;
-        let mut delete = false;
-        let mut activate = false;
-        ui.add_enabled_ui(state.pending.is_none() && !state.exhausted, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                inspect = engine_profile_button(ui, &format!("{prefix}.inspect"), "Inspect");
-                edit = engine_profile_button(ui, &format!("{prefix}.edit"), "Edit");
-                delete = engine_profile_button(ui, &format!("{prefix}.delete"), "Delete");
-                if !active {
-                    activate = engine_profile_button(
-                        ui, &format!("{prefix}.activate"), "Make active",
-                    );
-                }
-            });
-        });
-        if inspect || edit {
-            let mut editor = captured.clone();
-            editor.inspect_only = inspect;
-            state.replace_editor(Some(editor));
-        } else if delete {
-            state.delete_candidate = Some(captured.clone());
-        } else if activate {
-            if let Some(request) = captured.head_request(true) {
-                return state.emit(request, false);
-            }
-        }
-    }
-
-    if let Some(candidate) = state.delete_candidate.clone() {
-        ui.separator();
-        ui.label(format!("Delete {} revision {}?",
-            candidate.profile.id, candidate.profile.revision));
-        ui.label("Started runs retain their original profile snapshot.");
-        let mut confirm = false;
-        let mut cancel = false;
-        ui.add_enabled_ui(state.pending.is_none(), |ui| {
-            confirm = engine_profile_button(
-                ui, "settings.engine-profiles.delete.confirm", "Confirm delete",
-            );
-            cancel = engine_profile_button(
-                ui, "settings.engine-profiles.delete.cancel", "Cancel delete",
-            );
-        });
-        if cancel { state.delete_candidate = None; }
-        if confirm {
-            if let Some(request) = candidate.head_request(false) {
-                return state.emit(request, false);
-            }
-        }
-    }
-
-    ui.separator();
-    let mut create = false;
-    let mut close_editor = false;
-    let mut request = None;
-    // Everything typed by hand: numbers and digests. Open while a profile is in the editor.
-    let advanced = egui::CollapsingHeader::new("Advanced")
-        .id_salt("settings.engine-profiles.advanced")
-        .open(state.editor.is_some().then_some(true))
-        .show(ui, |ui| {
-            ui.add_enabled_ui(state.pending.is_none() && !state.exhausted, |ui| {
-                create = engine_profile_button(ui, ENGINE_PROFILE_CREATE_AUTHOR_ID, "Create profile");
-            });
-            if let Some(editor) = state.editor.as_mut() {
-                ui.separator();
-                ui.add_enabled_ui(state.pending.is_none() && !state.exhausted, |ui| {
-                    render_engine_profile_editor(ui, editor);
-                    let profile = &editor.profile;
-                    let chat_format = match profile.engine {
-                        Engine::BuiltInLlamaCpp => state.models.view.as_ref()
-                            .and_then(|view| view.chat_formats.get(&profile.model.content_sha256))
-                            .map(String::as_str),
-                        Engine::BuiltInCandle => Some("plain text; Candle does not apply a chat template"),
-                        _ => None,
-                    };
-                    if let Some(chat_format) = chat_format {
-                        let line = ui.label(format!("Chat format: {chat_format}"));
-                        set_author_id(ui, line.id, "settings.engine-profiles.draft.chat-format");
-                    }
-                    let can_save = !editor.inspect_only && !candidate_profile_invalid(editor);
-                    ui.add_enabled_ui(can_save, |ui| {
-                        if engine_profile_button(
-                            ui, "settings.engine-profiles.draft.save", "Save profile",
-                        ) { request = editor.request(); }
-                    });
-                    if !editor.inspect_only && candidate_profile_invalid(editor) {
-                        ui.label(engine_profile_problem(&editor.profile));
-                    }
-                });
-                close_editor = engine_profile_button(
-                    ui, "settings.engine-profiles.draft.close", "Close editor",
-                );
-            }
-        });
-    set_author_id(ui, advanced.header_response.id, "settings.engine-profiles.advanced");
-    if close_editor {
-        state.replace_editor(None);
-    } else if let Some(request) = request {
-        outcome = state.emit(request, true);
-    } else if create {
-        let previous_generation = state.editor_generation;
-        let editor = EngineProfileEditor::create(&registry);
-        state.replace_editor(Some(editor));
-        if state.editor_generation != previous_generation {
-            crate::mcp::argus::acknowledge_action_effect(
-                ui.ctx(),
-                "settings.engine-profiles.create",
-            );
-        }
-    }
-    outcome
-}
-
-/// MT-196: the model folder, a preset, a model and Save. Returns the request that stores a prepared profile.
-fn render_model_folder(
-    ui: &mut egui::Ui,
-    state: &mut EngineProfilesSettingsState,
-) -> Option<EngineProfileMutationRequestV1> {
-    ui.separator();
-    ui.strong("New profile from a model file");
-    let pending = state.pending.is_some() || state.exhausted;
-    let models = &mut state.models;
-    if !models.asked || models.waiting.is_some() || models.next.is_some() || models.to_save.is_some() {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
-    }
-    let free = !pending && !models.busy();
-
-    let mut choose = None;
-    ui.add_enabled_ui(free, |ui| {
-        engine_profile_text(ui, "settings.engine-profiles.folder.path", "Model folder", &mut models.folder_field);
-        ui.horizontal(|ui| {
-            if engine_profile_button(ui, "settings.engine-profiles.folder.use", "Use this folder") {
-                choose = Some(ModelFolderCall::Choose { folder: models.folder_field.clone() });
-            }
-            if engine_profile_button(ui, "settings.engine-profiles.folder.reload", "Look again") {
-                choose = Some(ModelFolderCall::Read);
-            }
-        });
-    });
-    let Some(view) = models.view.clone() else {
-        if let Some(message) = &models.message {
-            ui.label(message);
-        } else {
-            ui.label("Loading the model folder...");
-        }
-        if choose.is_some() { models.next = choose; }
-        return None;
-    };
-    if let Some(suggestion) = &view.suggestion {
-        ui.label(format!("LM Studio keeps its models in {suggestion}"));
-        ui.add_enabled_ui(free, |ui| {
-            if engine_profile_button(ui, "settings.engine-profiles.folder.suggestion", "Use LM Studio's folder") {
-                choose = Some(ModelFolderCall::Choose { folder: suggestion.clone() });
-            }
-        });
-    }
-    if let Some(problem) = &view.problem {
-        ui.colored_label(ui.visuals().warn_fg_color, problem);
-    } else if view.folder.is_none() {
-        ui.label("Choose the folder that holds your model files.");
-    }
-
-    ui.add_enabled_ui(free, |ui| {
-        ui.horizontal(|ui| {
-            ui.label("Preset");
-            for preset in ModelPreset::ALL {
-                let choice = ui.selectable_value(&mut models.preset, preset, preset.name());
-                set_author_id(ui, choice.id, preset.author_id());
-            }
-        });
-    });
-    let preset = models.preset;
-    let preset_problem = view.genie_x_problem.as_ref().filter(|_| preset == ModelPreset::GenieX);
-    if let Some(problem) = preset_problem {
-        ui.colored_label(ui.visuals().warn_fg_color, problem);
-    }
-
-    // The models that the chosen preset opens come first, in the order of the list.
-    let (mut listed, closed): (Vec<_>, Vec<_>) = view.models.iter().partition(|model| match preset {
-        ModelPreset::Candle => model.candle.is_none(),
-        ModelPreset::LlamaCpp => model.llama_cpp.is_none(),
-        ModelPreset::GenieX => model.genie_x.is_none(),
-    });
-    let saveable = preset_problem.is_none()
-        && listed.iter().any(|model| models.selected.as_ref() == Some(&model.model));
-    listed.extend(closed);
-    let mut to_llama_cpp = None;
-
-    // Above the list, so that a long list never pushes it out of the window.
-    let mut save = false;
-    ui.add_enabled_ui(free && saveable && state.registry.is_some(), |ui| {
-        save = engine_profile_button(ui, "settings.engine-profiles.model.save", "Save profile of this model");
-    });
-    if save {
-        if let Some(model) = models.selected.clone() {
-            let call = ModelFolderCall::Prepare { model, engine: preset.engine() };
-            models.preparing = Some(call.clone());
-            models.progress = Some((0, 0));
-            models.message = None;
-            choose = Some(call);
-        }
-    }
-    if let Some((done, total)) = models.progress {
-        if total > 0 {
-            ui.add(egui::ProgressBar::new(done as f32 / total as f32).text(format!(
-                "Reading the model: {:.1} of {:.1} GB", done as f64 / 1e9, total as f64 / 1e9,
-            )));
-        } else {
-            ui.label("Reading the model...");
-        }
-    }
-    if let Some(message) = &models.message {
-        ui.label(message);
-    }
-    egui::ScrollArea::vertical()
-        .id_salt("settings.engine-profiles.models")
-        .max_height(260.0)
-        .show(ui, |ui| {
-            for model in listed {
-                let (reason, memory) = match preset {
-                    ModelPreset::Candle => (&model.candle, &model.candle_memory),
-                    ModelPreset::LlamaCpp => (&model.llama_cpp, &model.llama_cpp_memory),
-                    ModelPreset::GenieX => (&model.genie_x, &None),
-                };
-                let opens: Vec<&str> = ModelPreset::ALL.into_iter().filter(|preset| match preset {
-                    ModelPreset::Candle => model.candle.is_none(),
-                    ModelPreset::LlamaCpp => model.llama_cpp.is_none(),
-                    ModelPreset::GenieX => model.genie_x.is_none() && view.genie_x_problem.is_none(),
-                }).map(ModelPreset::name).collect();
-                let opens = if opens.is_empty() {
-                    "no preset opens it".to_owned()
-                } else {
-                    format!("opens with {}", opens.join(", "))
-                };
-                let selected = models.selected.as_ref() == Some(&model.model);
-                ui.add_enabled_ui(free && reason.is_none() && preset_problem.is_none(), |ui| {
-                    let row = ui.selectable_label(selected, &model.name);
-                    set_author_id(ui, row.id, &format!("settings.engine-profiles.model.{}", model.model));
-                    if row.clicked() { models.selected = Some(model.model.clone()); }
-                });
-                ui.weak(format!("{}; {opens}", model.detail));
-                // The reason that holds for every model is above the list.
-                if let Some(reason) = reason.as_ref().filter(|_| preset_problem.is_none()) {
-                    ui.weak(reason);
-                    if preset == ModelPreset::Candle && model.llama_cpp.is_none() {
-                        ui.add_enabled_ui(free, |ui| {
-                            let author_id = format!("settings.engine-profiles.model.{}.llama-cpp", model.model);
-                            if engine_profile_button(ui, &author_id, "Use llama.cpp") {
-                                to_llama_cpp = Some(model.model.clone());
-                            }
-                        });
-                    }
-                } else if let Some(memory) = memory {
-                    ui.colored_label(ui.visuals().warn_fg_color, memory);
-                }
-            }
-        });
-
-    if to_llama_cpp.is_some() {
-        models.preset = ModelPreset::LlamaCpp;
-        models.selected = to_llama_cpp;
-    }
-    if choose.is_some() { models.next = choose; }
-
-    if pending { return None; }
-    let registry = state.registry.as_ref()?;
-    let snapshot = models.to_save.take()?;
-    models.saving = Some(snapshot.profile.preset.name.clone());
-    Some(EngineProfileMutationRequestV1 {
-        request_id: uuid::Uuid::new_v4(),
-        reason: "operator_model_folder_profile_save".to_owned(),
-        expected_registry_generation: registry.registry_generation,
-        expected_active_generation: registry.active_generation,
-        mutation: EngineProfileMutationV1::Create { snapshot },
-    })
-}
-
-fn candidate_profile_invalid(editor: &EngineProfileEditor) -> bool {
-    if editor.profile.validate().is_err() { return true; }
-    editor.expected.as_ref().is_some_and(|expected|
-        editor.profile.id != expected.profile.id
-        || expected.profile.revision.checked_add(1).is_none())
-}
-
-/// What is still wrong with a draft. The asset names the numbers when a limit does not fit.
-fn engine_profile_problem(profile: &EngineProfile) -> String {
-    use handshake_dexterity::Error;
-    match profile.validate() {
-        Err(error @ (Error::MissingModelContext | Error::ContextExceedsModel { .. }
-            | Error::AnswerExceedsContext { .. })) => format!("This cannot be saved: {error}."),
-        _ => "Complete the identity, artifact digest and compatible settings.".to_owned(),
-    }
-}
-
-fn engine_profile_button(
-    ui: &mut egui::Ui,
-    author_id: &str,
-    label: &str,
-) -> bool {
-    let response = ui.button(label);
-    set_author_id(ui, response.id, author_id);
-    response.clicked()
-}
-
-fn engine_profile_text(
-    ui: &mut egui::Ui,
-    author_id: &str,
-    label: &str,
-    value: &mut String,
-) {
-    ui.label(label);
-    let id = ui.make_persistent_id(author_id);
-    let mut response = ui.add(egui::TextEdit::singleline(&mut *value).id(id));
-    set_author_id(ui, response.id, author_id);
-    crate::mcp::accesskit_text_field(ui, &mut response, value);
-}
-
-fn engine_profile_u32(
-    ui: &mut egui::Ui,
-    author_id: &str,
-    label: &str,
-    value: &mut u32,
-) {
-    ui.label(label);
-    let response = ui.add(egui::DragValue::new(value));
-    set_author_id(ui, response.id, author_id);
-}
-
-fn engine_profile_f64(
-    ui: &mut egui::Ui,
-    author_id: &str,
-    label: &str,
-    value: &mut f64,
-) {
-    ui.label(label);
-    let response = ui.add(egui::DragValue::new(value).speed(0.01));
-    set_author_id(ui, response.id, author_id);
-}
-
-fn render_engine_profile_editor(ui: &mut egui::Ui, editor: &mut EngineProfileEditor) {
-    ui.add_enabled_ui(!editor.inspect_only, |ui| {
-        ui.add_enabled_ui(editor.expected.is_none(), |ui| {
-            engine_profile_text(
-                ui, "settings.engine-profiles.draft.id", "Profile ID",
-                &mut editor.profile.id,
-            );
-        });
-        engine_profile_text(
-            ui, "settings.engine-profiles.draft.model", "Registered model ID",
-            &mut editor.profile.model.id,
-        );
-        engine_profile_text(
-            ui, "settings.engine-profiles.draft.digest", "Model artifact SHA-256",
-            &mut editor.profile.model.content_sha256,
-        );
-        engine_profile_text(
-            ui, "settings.engine-profiles.draft.preset", "Preset name",
-            &mut editor.profile.preset.name,
-        );
-
-        ui.label(format!("Revision: {}", editor.profile.revision));
-
-        ui.horizontal(|ui| {
-            ui.label("Engine");
-            let qairt = ui.selectable_value(
-                &mut editor.profile.engine, Engine::GenieXQairt, "GenieX QAIRT",
-            );
-            set_author_id(ui, qairt.id, "settings.engine-profiles.draft.engine.qairt");
-            let llama = ui.selectable_value(
-                &mut editor.profile.engine, Engine::GenieXLlamaCpp, "GenieX llama_cpp",
-            );
-            set_author_id(ui, llama.id, "settings.engine-profiles.draft.engine.llama-cpp");
-            // An engine inside the backend runs on the CPU only, so its other choices follow from it.
-            for (engine, name, author, format, sampling) in [
-                (Engine::BuiltInCandle, "Built-in Candle", "settings.engine-profiles.draft.engine.built-in-candle",
-                    ModelFormat::Safetensors, built_in_candle_sampling()),
-                (Engine::BuiltInLlamaCpp, "Built-in llama.cpp",
-                    "settings.engine-profiles.draft.engine.built-in-llama-cpp",
-                    ModelFormat::Gguf, built_in_llama_cpp_sampling()),
-            ] {
-                let choice = ui.selectable_value(&mut editor.profile.engine, engine, name);
-                set_author_id(ui, choice.id, author);
-                if choice.changed() {
-                    editor.profile.device = Device::Cpu;
-                    editor.profile.model.format = format;
-                    editor.profile.model.compiled_context.get_or_insert(0);
-                    editor.profile.preset.sampling = sampling;
-                }
-            }
-        });
-
-        ui.horizontal(|ui| {
-            ui.label("Device");
-            let cpu = ui.selectable_value(
-                &mut editor.profile.device, Device::Cpu, "CPU",
-            );
-            set_author_id(ui, cpu.id, "settings.engine-profiles.draft.device.cpu");
-            let npu = ui.selectable_value(
-                &mut editor.profile.device, Device::Npu, "NPU",
-            );
-            set_author_id(ui, npu.id, "settings.engine-profiles.draft.device.npu");
-        });
-
-        ui.horizontal(|ui| {
-            ui.label("Artifact format");
-            let qairt = ui.selectable_value(
-                &mut editor.profile.model.format,
-                ModelFormat::QairtW4a16,
-                "QAIRT W4A16",
-            );
-            set_author_id(ui, qairt.id, "settings.engine-profiles.draft.format.qairt");
-            let gguf = ui.selectable_value(
-                &mut editor.profile.model.format,
-                ModelFormat::GgufQ4_0,
-                "GGUF Q4_0",
-            );
-            set_author_id(ui, gguf.id, "settings.engine-profiles.draft.format.gguf");
-            for (format, name, author) in [
-                (ModelFormat::Safetensors, "Safetensors", "settings.engine-profiles.draft.format.safetensors"),
-                (ModelFormat::Gguf, "GGUF (any)", "settings.engine-profiles.draft.format.gguf-any"),
-            ] {
-                let choice = ui.selectable_value(&mut editor.profile.model.format, format, name);
-                set_author_id(ui, choice.id, author);
-            }
-        });
-
-        let mut compiled = editor.profile.model.compiled_context.is_some();
-        let (known, length) = if editor.profile.engine.is_built_in() {
-            ("The model states its context length", "Context length of the model")
-        } else {
-            ("Compiled context limit", "Compiled context")
-        };
-        let response = ui.checkbox(&mut compiled, known);
-        set_author_id(ui, response.id, "settings.engine-profiles.draft.compiled-context.enabled");
-        if response.changed() {
-            editor.profile.model.compiled_context = compiled.then_some(0);
-        }
-        if let Some(limit) = &mut editor.profile.model.compiled_context {
-            engine_profile_u32(
-                ui, "settings.engine-profiles.draft.compiled-context",
-                length, limit,
-            );
-        }
-
-        engine_profile_u32(
-            ui, "settings.engine-profiles.draft.context",
-            "Context limit", &mut editor.profile.preset.context_limit,
-        );
-        engine_profile_u32(
-            ui, "settings.engine-profiles.draft.max-tokens",
-            "Maximum generated tokens", &mut editor.profile.preset.max_tokens,
-        );
-
-        ui.horizontal(|ui| {
-            let is_qairt = matches!(
-                editor.profile.preset.sampling, Sampling::Qairt { .. }
-            );
-            if engine_profile_button(
-                ui, "settings.engine-profiles.draft.sampling.qairt", "QAIRT sampling",
-            ) && !is_qairt {
-                editor.profile.preset.sampling =
-                    Sampling::Qairt { temperature: 0.0, seed: 0 };
-            }
-            if engine_profile_button(
-                ui, "settings.engine-profiles.draft.sampling.llama-cpp",
-                "llama_cpp sampling",
-            ) && !matches!(editor.profile.preset.sampling, Sampling::LlamaCpp { .. }) {
-                editor.profile.preset.sampling = Sampling::LlamaCpp {
-                    temperature: 0.0, top_k: 0, top_p: 0.0, min_p: 0.0,
-                };
-            }
-            if engine_profile_button(
-                ui, "settings.engine-profiles.draft.sampling.built-in-candle", "Built-in Candle sampling",
-            ) && !matches!(editor.profile.preset.sampling, Sampling::BuiltInCandle { .. }) {
-                editor.profile.preset.sampling = built_in_candle_sampling();
-            }
-            if engine_profile_button(
-                ui, "settings.engine-profiles.draft.sampling.built-in-llama-cpp", "Built-in llama.cpp sampling",
-            ) && !matches!(editor.profile.preset.sampling, Sampling::BuiltInLlamaCpp { .. }) {
-                editor.profile.preset.sampling = built_in_llama_cpp_sampling();
-            }
-        });
-
-        match &mut editor.profile.preset.sampling {
-            Sampling::Qairt { temperature, seed } => {
-                engine_profile_f64(
-                    ui, "settings.engine-profiles.draft.temperature",
-                    "Temperature", temperature,
-                );
-                ui.label("Seed");
-                let response = ui.add(egui::DragValue::new(seed));
-                set_author_id(ui, response.id, "settings.engine-profiles.draft.seed");
-            }
-            Sampling::LlamaCpp { temperature, top_k, top_p, min_p } => {
-                engine_profile_f64(
-                    ui, "settings.engine-profiles.draft.temperature",
-                    "Temperature", temperature,
-                );
-                engine_profile_u32(
-                    ui, "settings.engine-profiles.draft.top-k", "Top K", top_k,
-                );
-                engine_profile_f64(
-                    ui, "settings.engine-profiles.draft.top-p", "Top P", top_p,
-                );
-                engine_profile_f64(
-                    ui, "settings.engine-profiles.draft.min-p", "Min P", min_p,
-                );
-            }
-            Sampling::BuiltInCandle { temperature, top_k, top_p, seed } =>
-                built_in_sampling_fields(ui, temperature, top_k, top_p, None, seed),
-            Sampling::BuiltInLlamaCpp { temperature, top_k, top_p, min_p, seed } =>
-                built_in_sampling_fields(ui, temperature, top_k, top_p, Some(min_p), seed),
-        }
-    });
-}
-
-fn built_in_candle_sampling() -> Sampling {
-    Sampling::BuiltInCandle { temperature: 0.7, top_k: 40, top_p: 0.95, seed: 0 }
-}
-
-fn built_in_llama_cpp_sampling() -> Sampling {
-    Sampling::BuiltInLlamaCpp { temperature: 0.7, top_k: 40, top_p: 0.95, min_p: 0.05, seed: 0 }
-}
-
-fn built_in_sampling_fields(
-    ui: &mut egui::Ui,
-    temperature: &mut f64,
-    top_k: &mut u32,
-    top_p: &mut f64,
-    min_p: Option<&mut f64>,
-    seed: &mut u32,
-) {
-    engine_profile_f64(ui, "settings.engine-profiles.draft.temperature", "Temperature", temperature);
-    engine_profile_u32(ui, "settings.engine-profiles.draft.top-k", "Top K (0 is no limit)", top_k);
-    engine_profile_f64(ui, "settings.engine-profiles.draft.top-p", "Top P (1 is no limit)", top_p);
-    if let Some(min_p) = min_p {
-        engine_profile_f64(ui, "settings.engine-profiles.draft.min-p", "Min P (0 is no limit)", min_p);
-    }
-    engine_profile_u32(ui, "settings.engine-profiles.draft.seed", "Seed", seed);
 }

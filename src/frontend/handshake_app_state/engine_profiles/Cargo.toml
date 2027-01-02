@@ -1,0 +1,11 @@
+[package]
+name = "handshake_app_state_engine_profiles"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The engine profiles of a workspace, the draft that a person edits, and the folder with model files."
+
+[dependencies]
+handshake_dexterity = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "480a838c4e366951798d9092209cf77b35d77b28" }
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4", "serde"] }

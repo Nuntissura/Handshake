@@ -21,6 +21,13 @@ pub enum MotionPreference {
     Reduced,
 }
 
+impl MotionPreference {
+    /// From the saved setting "Reduce motion", which every window of the app shares.
+    pub fn reduced_if(reduce_motion: bool) -> Self {
+        if reduce_motion { Self::Reduced } else { Self::Normal }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MotionVisibility {
     Visible,

@@ -16,6 +16,10 @@ mod code_recovery_view;
 mod folders;
 mod graph;
 mod node_menu;
+use handshake_app_state_motion::MotionPreference;
+use handshake_app_state_navigation::{
+    module_start, module_target_pane, resume_close, Damage, OpenRequest, PendingTabCloseTarget,
+};
 use handshake_app_state_cloud_access::{login::Act as LoginAct, providers::Act as KeyAct};
 use handshake_app_state_session_limit::Act as SessionLimitAct;
 use handshake_app_state_settings::shortcut;
@@ -24,6 +28,9 @@ mod journal_editor;
 mod layout_restore;
 mod new_note;
 mod note_reference_navigation;
+pub(crate) mod drawer;
+mod engine_profiles;
+mod flight_recorder;
 mod session_limit;
 mod settings_saving;
 mod backend_watch;
@@ -358,29 +365,6 @@ const THEME_TOGGLE_AUTHOR_ID: &str = "shell.chrome.theme-toggle";
 /// operator and addressable to a no-context model.
 pub const TERMINAL_LAUNCH_STATUS_AUTHOR_ID: &str = "terminal-launch-status";
 
-/// The content-presentation mode the shell is in (MT-015 VIEW menu). Mirrors the React workspace
-/// `viewMode` (`NSFW`/`SFW`): NSFW shows adult content surfaces, SFW hides them. The native shell
-/// owns the flag (MT-015 toggles it from the VIEW menu); the surfaces that consume it land in later
-/// MTs, so this is an in-memory flag in MT-015 (not yet persisted), mirroring how MT-003 introduced
-/// the theme flag before the settings-persistence MT wired it to the backend.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViewMode {
-    /// Adult content surfaces shown (the production default).
-    Nsfw,
-    /// Adult content surfaces hidden.
-    Sfw,
-}
-
-impl ViewMode {
-    /// The other mode (the VIEW > View Mode menu toggles between the two).
-    pub fn toggled(self) -> Self {
-        match self {
-            ViewMode::Nsfw => ViewMode::Sfw,
-            ViewMode::Sfw => ViewMode::Nsfw,
-        }
-    }
-}
-
 /// The project id a fresh shell shows before any project switch. Must match the `project_id` the
 /// default panes are seeded with (see [`default_panes`]) so the captured snapshot is self-consistent.
 pub const DEFAULT_PROJECT_ID: &str = "default-project";
@@ -481,13 +465,6 @@ type RichDocumentViewKey = notes::View;
 /// Stable AccessKit targets for the mounted Notes load failure and its explicit retry action.
 pub const NOTES_LOAD_ERROR_AUTHOR_ID: &str = "notes-document-load-error";
 pub const NOTES_LOAD_RETRY_AUTHOR_ID: &str = "notes-document-load-retry";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PendingTabCloseTarget {
-    pane_id: PaneId,
-    pane_type: PaneType,
-    content_id: Option<String>,
-}
 
 /// WP-KERNEL-012 MT-008 REMEDIATION: the typed LSP attach state the shell keeps for the mounted code
 /// pane. The HONEST absent-state is a first-class variant — when no language server exists on the host
@@ -676,7 +653,7 @@ pub struct HandshakeApp {
     /// What the tabs of a restored layout show, while it is fetched.
     layout_restore: layout_restore::LayoutRestore,
     /// Stable remainder of a Close All/Close Others operation paused by a dirty prompt.
-    pending_tab_close_batch: VecDeque<PendingTabCloseTarget>,
+    pending_tab_close_batch: VecDeque<PendingTabCloseTarget<PaneType>>,
     /// WP-KERNEL-012 MT-079: the last code-editor host-routed command the shell drained
     /// (`Save`/`OpenCommandPalette` — Undo/Redo dispatch directly to the bus). Exposed via
     /// [`last_editor_command`](Self::last_editor_command) so the dispatch is perceivable + testable (the
@@ -777,9 +754,6 @@ pub struct HandshakeApp {
     /// A clonable producer handle onto [`event_bus_rx`](Self::event_bus_rx). Stored so the app can hand
     /// copies to producers; the bus stays alive as long as the app does.
     event_bus_tx: ShellEventSender,
-    /// The content-presentation mode (MT-015 VIEW menu). In-memory in MT-015 (the consuming surfaces +
-    /// persistence land in later MTs). Defaults to NSFW (the production default).
-    view_mode: ViewMode,
     /// Whether the command-palette overlay is requested open (MT-015 GO menu sets this; the overlay UI
     /// is MT-016). The MT-016 overlay (`crate::command_palette`) renders when this is true.
     command_palette_open: bool,
@@ -799,8 +773,8 @@ pub struct HandshakeApp {
     pending_backlink_open_retry: VecDeque<String>,
     /// Whether the settings overlay is requested open (MT-015 HELP menu sets this; UI is MT-018).
     settings_open: bool,
-    engine_profiles: crate::settings_dialog::EngineProfilesSettingsState,
-    engine_profiles_response: Option<PendingEngineProfileResponse>,
+    settings_pages: crate::settings_dialog::SettingsPages,
+    engine_profiles: engine_profiles::EngineProfilesHost,
     operator_chat_inventory_refresh: Option<crate::operator_chat_pane::EngineProfileInventoryRefresh>,
     /// The line "2 things wait for you" at the top and the tab "Jobs".
     waiting_items: crate::waiting_items::WaitingItems,
@@ -878,64 +852,8 @@ pub struct HandshakeApp {
     /// execution + results display are deferred to that consumer per the contract).
     search_rail_query: crate::search_rail::RailQuerySlot,
     handpick_header: crate::search_rail::HandpickHost,
-    /// MT-023 bottom drawer stash shelf (C6): the collapsible panel ABOVE the MT-022 rail with the four
-    /// typed cards (Agenda/Mail/Lists/Notes). Owns the resizable height + per-card live data; the app
-    /// owns the persisted open flag ([`bottom_drawer_open`](Self::bottom_drawer_open), MT-014
-    /// `drawers.bottom`) and the off-thread fetch wiring below.
-    drawer: crate::stash_shelf::DrawerStashShelf,
-    /// MT-023 off-thread client for the drawer card data (verified `/loom/views/all` view-count +
-    /// `/loom/journals/{today}` daily-journal endpoints — the contract's `table`/`calendar`/`total` were
-    /// STALE). `None` in the no-runtime test shell (the cards then show their pre-fetch state and never do
-    /// I/O).
-    drawer_data_client: Option<crate::backend_client::DrawerDataClient>,
-    /// The async cell the spawned drawer fetches write `(kind, Ok/Err)` into; drained (try_lock) each
-    /// frame and folded into the matching card (HBR-QUIET — the network ran off the UI thread). One slot:
-    /// the three fetches deliver sequentially and the UI drains between frames, so a single cell suffices.
-    drawer_data_cell: crate::backend_client::DrawerDataCell,
-    /// Set true when the drawer opens so the one-shot card fetches fire ONCE on open (not per frame —
-    /// RISK-023-C). Cleared after the fetches are dispatched.
-    drawer_fetch_pending: bool,
-    /// The drawer open flag as of the last frame, so [`drive_drawer`](Self::drive_drawer) detects the
-    /// closed→open transition and fires the one-shot fetches exactly once per open (no matter which
-    /// surface toggled `bottom_drawer_open`: the affordance, the left-rail stash button, or the palette).
-    drawer_prev_open: bool,
-    /// MT-024 off-thread client for the drawer CARD ACTION backend mutations (pin/discard/stow/
-    /// attach-evidence — all VERIFIED endpoints). `None` without a runtime. Genuinely CONSUMED by
-    /// [`apply_drawer_action`](Self::apply_drawer_action).
-    drawer_action_client: Option<crate::backend_client::DrawerActionClient>,
-    /// The cell the spawned drawer-action tasks write `Ok(())`/`Err(msg)` into; drained each frame into
-    /// [`drawer_action_error`](Self::drawer_action_error) (the SCM/canvas receipt-cell pattern).
-    drawer_action_cell: crate::backend_client::DrawerActionCell,
-    /// The last drawer-action error (drained from `drawer_action_cell`), surfaced on the drawer; `None`
-    /// when the last action succeeded or none has run. Readable out-of-process via the drawer debug state.
-    drawer_action_error: Option<String>,
-    /// MT-024: pending typed promote / send-to-pane intents a swarm reader can observe + the UI applies
-    /// (the LOCAL, no-backend actions). Wrapped in `Arc<Mutex<..>>` so a swarm agent reader does not race
-    /// the UI writer (HBR-SWARM). The most recent intent of each kind is retained until consumed.
-    drawer_intents: std::sync::Arc<std::sync::Mutex<DrawerIntents>>,
-    /// MT-024: the active job id (if any) an Attach-evidence action records the block against. `None` when
-    /// no job is active — Attach-evidence then shows a tooltip and makes NO backend call (AC-024-9).
-    active_job_id: Option<String>,
-    /// MT-024 BLOCKER FIX (HBR-STOP / RISK-024-A / AC-024-11 / CONTROL-024-A): the ARMED confirm-discard
-    /// state — the card kind plus its backend target. Selecting Discard does NOT dispatch the DELETE; it
-    /// sets this to `Some((kind, target))`, which makes [`drive_drawer`](Self::drive_drawer) render the
-    /// in-app "Confirm Discard" `egui::Window` (HBR-QUIET — never an OS dialog). The DELETE fires ONLY when
-    /// the window's OK is pressed; Cancel clears this with NO backend call. `None` when no discard is
-    /// awaiting confirmation.
-    confirm_discard: Option<(
-        crate::stash_shelf::DrawerCardKind,
-        crate::stash_shelf::DrawerActionTarget,
-    )>,
-    /// MT-024 MAJOR FIX (AC-024-4/5): the kind of the card whose last action SUCCEEDED, retained so the
-    /// drawer shows a brief success indicator (the contract's card-removal/reorder lifecycle assumes a
-    /// per-block item list; the MT-023 TYPE-card drawer's success effect is feedback + count refresh, not
-    /// removal/reorder — disclosed deviation). `None` when the last action failed or none has run.
-    drawer_action_success: Option<crate::stash_shelf::DrawerCardKind>,
-    /// MT-024 MAJOR FIX (AC-024-4/5): the card kind whose persisting action is in flight, set at dispatch
-    /// so the receipt drain can attribute the success/failure to the right card (the `DrawerActionCell`
-    /// carries only `Result<(), String>`). Actions deliver sequentially and the UI drains between frames,
-    /// so the most-recent in-flight kind is the one the next receipt belongs to. `None` between actions.
-    drawer_action_in_flight: Option<crate::stash_shelf::DrawerCardKind>,
+    /// The bottom drawer with its cards. Whether it is open is `bottom_drawer_open`, which the layout keeps.
+    drawer: drawer::DrawerHost,
     /// MT-027 model-steering: the running out-of-process MCP transport (localhost TCP + Windows named
     /// pipe), bound at startup on the app runtime. `None` in the headless/test shell and until bind
     /// completes. Dropping it on app exit removes the discovery binding file.
@@ -1043,16 +961,6 @@ pub struct HandshakeApp {
     /// document load); a grown index (the MT-057 seed enumeration landing) re-buckets so links resolve
     /// once the index is fed.
     outgoing_links_index_watermark: Option<(usize, usize)>,
-}
-
-/// MT-024 LOCAL drawer-action intents (no backend): the most recent Promote / SendToPane signal a swarm
-/// reader observes and the host applies. Concurrency-safe (HBR-SWARM): held behind an `Arc<Mutex<..>>`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DrawerIntents {
-    /// `Some(block_id)` when a Promote action asked to promote a stashed block into the active pane.
-    pub promote_block_id: Option<String>,
-    /// `Some((block_id, pane_id))` when a Send-to-pane action asked to route a block to a pane.
-    pub send_to_pane: Option<(String, String)>,
 }
 
 /// The seed panes for a fresh editor-first work surface. MT-098 keeps feature pane factories registered,
@@ -1219,11 +1127,7 @@ struct SecondaryMountHandles {
     diff_slot: Arc<Mutex<Option<Arc<crate::code_editor::DiffEditorPanel>>>>,
 
     /// MT-036: the flight-recorder pane + its fetch cell + lifecycle flags.
-    fr_pane: Arc<Mutex<crate::flight_recorder_pane::FlightRecorderPane>>,
-    fr_fetch: crate::editor_pane_factories::FlightRecorderFetchCell,
-    fr_load_requested: Arc<std::sync::atomic::AtomicBool>,
-    fr_fetch_started: std::sync::atomic::AtomicBool,
-    fr_delivered: std::sync::atomic::AtomicBool,
+    flight_recorder: flight_recorder::FlightRecorderHost,
 
     /// MT-019: the bound journal editing panel (None until runtime + workspace bind).
     journal_slot: crate::editor_pane_factories::SharedJournalPanel,
@@ -1414,7 +1318,7 @@ fn install_secondary_mounts(
 ) -> SecondaryMountHandles {
     use crate::editor_pane_factories::{
         BlockCollectionPaneMount, CalendarEventPaneMount, CanvasBoardPaneMount,
-        DailyJournalPaneMount, DiffMergePaneMount, FlightRecorderPaneMount, FolderTreePaneMount,
+        DailyJournalPaneMount, DiffMergePaneMount, FolderTreePaneMount,
         GraphViewPaneMount, ManualPaneMount, OutgoingLinksPaneMount, OutlinePaneMount,
         RelevantMemoryPaneMount, SidebarPaneMount, StagePaneMount, TagsPaneMount,
         WikiPagePaneMount,
@@ -1642,22 +1546,8 @@ fn install_secondary_mounts(
 
     // ── MT-036: Flight-recorder pane (the REAL PaneType::FlightRecorder key — the existing
     // `flightrecorder.open` palette command + RUN menu entry now render the real pane) ────────────────
-    let fr_fetch = crate::editor_pane_factories::FlightRecorderFetchCell::new();
-    let fr_pane = Arc::new(Mutex::new(
-        crate::flight_recorder_pane::FlightRecorderPane::new(
-            std::sync::Arc::new(fr_fetch.clone()),
-            crate::event_emitter::ErrorRing::new(),
-        ),
-    ));
-    let fr_load_requested = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    map.insert(
-        PaneType::FlightRecorder,
-        Box::new(FlightRecorderPaneMount::new(
-            Arc::clone(&fr_pane),
-            Arc::clone(&palette),
-            Arc::clone(&fr_load_requested),
-        )),
-    );
+    let flight_recorder = flight_recorder::FlightRecorderHost::default();
+    map.insert(PaneType::FlightRecorder, Box::new(flight_recorder.mount(&palette)));
 
     SecondaryMountHandles {
         palette,
@@ -1682,11 +1572,7 @@ fn install_secondary_mounts(
         wiki,
         folders,
         diff_slot,
-        fr_pane,
-        fr_fetch,
-        fr_load_requested,
-        fr_fetch_started: std::sync::atomic::AtomicBool::new(false),
-        fr_delivered: std::sync::atomic::AtomicBool::new(false),
+        flight_recorder,
         journal_slot,
         _knowledge_registry: knowledge_registry,
     }
@@ -2143,7 +2029,6 @@ impl HandshakeApp {
             runtime_handle: Some(rt_handle.clone()),
             event_bus_rx,
             event_bus_tx,
-            view_mode: ViewMode::Nsfw,
             command_palette_open: false,
             command_palette_open_count: 0,
             quick_switcher: Default::default(),
@@ -2151,8 +2036,8 @@ impl HandshakeApp {
             nav_pending_label: None,
             pending_backlink_open_retry: VecDeque::new(),
             settings_open: false,
-            engine_profiles: crate::settings_dialog::EngineProfilesSettingsState::default(),
-            engine_profiles_response: None,
+            settings_pages: Default::default(),
+            engine_profiles: Default::default(),
             operator_chat_inventory_refresh: None,
             waiting_items: crate::waiting_items::WaitingItems::default(),
             session_limit: session_limit::SessionLimitHost::default(),
@@ -2183,28 +2068,7 @@ impl HandshakeApp {
             // NO backend call; a downstream search-results consumer reads the slot and executes the search.
             search_rail_query: Arc::new(Mutex::new(None)),
             handpick_header: crate::search_rail::HandpickHost::default(),
-            // MT-023: the bottom drawer + its off-thread card-data client bridged onto the app runtime
-            // (the MT-009 off-thread pattern). The drawer is collapsed by default (only the affordance
-            // shows); the fetches fire when it opens.
-            drawer: crate::stash_shelf::DrawerStashShelf::new(),
-            drawer_data_client: Some(crate::backend_client::DrawerDataClient::production(
-                rt_handle.clone(),
-            )),
-            drawer_data_cell: Arc::new(Mutex::new(None)),
-            drawer_fetch_pending: false,
-            drawer_prev_open: false,
-            // MT-024: the card-action client bridged onto the app runtime (same pattern as the
-            // SCM/canvas/loom-block clients). Genuinely consumed by apply_drawer_action.
-            drawer_action_client: Some(crate::backend_client::DrawerActionClient::production(
-                rt_handle.clone(),
-            )),
-            drawer_action_cell: Arc::new(Mutex::new(None)),
-            drawer_action_error: None,
-            drawer_intents: Arc::new(Mutex::new(DrawerIntents::default())),
-            active_job_id: None,
-            confirm_discard: None,
-            drawer_action_success: None,
-            drawer_action_in_flight: None,
+            drawer: drawer::DrawerHost::default(),
             mcp_server: None,
             mcp_durability: mcp.durability,
             mcp_durability_generation: 0,
@@ -2665,9 +2529,7 @@ impl HandshakeApp {
         // A failed Retry uses a transient target. Keep it absent until the exact projected tree
         // has terminalized the receipt and been published, then permit a later fresh snapshot to
         // discover a new Retry declaration.
-        if let Ok(pane) = self.editor_mounts.secondary.fr_pane.lock() {
-            pane.acknowledge_action_terminal_snapshot();
-        }
+        self.editor_mounts.secondary.flight_recorder.view().state.verdict_was_read();
         // Canvas viewport/removal declarations include action-specific prior/requested state.
         // Retain that semantic through the terminal snapshot above, then rearm so the next inspect
         // of the same control cannot inherit stale action context.
@@ -3326,11 +3188,6 @@ impl HandshakeApp {
 
     // ── MT-015 top menu bar: state the VIEW/GO/HELP menus read + mutate ─────────────────────────────
 
-    /// The active content-presentation mode (MT-015 VIEW menu). Read by tests + the View Mode checkmark.
-    pub fn view_mode(&self) -> ViewMode {
-        self.view_mode
-    }
-
     /// Whether the command-palette overlay is requested open (MT-015 GO menu; overlay UI is MT-016).
     pub fn command_palette_open(&self) -> bool {
         self.command_palette_open
@@ -3409,7 +3266,8 @@ impl HandshakeApp {
                 true
             }
             "viewmode.toggle" => {
-                self.view_mode = self.view_mode.toggled();
+                let other = self.settings.state.current.view_mode.toggled();
+                self.apply_settings_outcome(crate::settings_dialog::SettingsOutcome::ViewModeChanged(other));
                 true
             }
             "layout.reset" => {
@@ -3422,16 +3280,7 @@ impl HandshakeApp {
             "swarmdiagnostics.open" => self.navigate_to_tab("swarm-lane-diagnostics"),
             "inferencelab.open" => self.navigate_to_tab("inference-lab"),
             "flightrecorder.open" => {
-                // MT-036: opening Flight Recorder is an operator-requested observation of the
-                // current EventLedger state, not merely tab navigation. The pane may already
-                // have consumed its one-time mount load before later editor events were emitted,
-                // so every explicit open queues a refresh. `drive_flight_recorder_pane` preserves
-                // this flag while another GET is active and starts the queued refresh after that
-                // delivery, avoiding both stale rows and overlapping requests.
-                self.editor_mounts
-                    .secondary
-                    .fr_load_requested
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                self.editor_mounts.secondary.flight_recorder.open();
                 self.navigate_to_tab("flight-recorder")
             }
             "pane.next" => self.focus_pane(true),
@@ -3739,7 +3588,7 @@ impl HandshakeApp {
                 self.open_content_on_active_pane(PaneType::LoomWikiPage, None)
             }
             crate::command_registry::CMD_VIEW_WIKI_PROJECTION => {
-                self.open_last_wiki_page(ctx)
+                self.open_last_wiki_page()
             }
             crate::command_registry::CMD_VIEW_CANVAS => {
                 self.open_content_on_active_pane(PaneType::AtelierEditor, None)
@@ -6723,12 +6572,6 @@ impl HandshakeApp {
         self.mcp_windows.lock().unwrap_or_else(|p| p.into_inner()).unregister(
             &crate::popout_window::argus_window_id(crate::settings_dialog::SETTINGS_POPOUT_KEY));
         self.quick_switcher.forget();
-        // MT-024: the drawer card-action client too, so the confirm-discard -> DELETE wire test (mirroring
-        // PROOF-024-2(e)) can drive the REAL dispatch path against a localhost capture server.
-        self.drawer_action_client = Some(crate::backend_client::DrawerActionClient::new(
-            base_url,
-            handle.clone(),
-        ));
         // MT-156: /atelier/* requires the account session.
         self.rebind_atelier_client(Some(
             crate::backend_client::AtelierClient::new(base_url, handle.clone())
@@ -7151,523 +6994,6 @@ impl HandshakeApp {
         }
     }
 
-    /// Read-only view of the bottom drawer stash shelf (MT-023): tests assert card data + the open flag.
-    pub fn drawer(&self) -> &crate::stash_shelf::DrawerStashShelf {
-        &self.drawer
-    }
-
-    /// Drain any delivered drawer-card fetch result into the matching card, then render the MT-023 bottom
-    /// drawer: the always-visible affordance tab (open or collapsed) plus — when open — the shelf panel
-    /// ABOVE the rail with the four cards + the resize handle.
-    ///
-    /// PANEL ORDER (RISK-023-A): called AFTER [`drive_search_rail`](Self::drive_search_rail). In THIS
-    /// codebase egui stacks bottom panels in registration order with the LATER panel ABOVE the earlier
-    /// (the rail sits above the status bar because it registers after it), so registering the drawer
-    /// AFTER the rail puts the drawer ABOVE the rail — its required position. This is the egui-correct
-    /// order for this codebase; the contract's "drawer→rail→central" assumed the opposite egui
-    /// convention (disclosed deviation — see stash_shelf module docs).
-    fn drive_drawer(&mut self, ctx: &egui::Context) {
-        // 1) Drain a delivered fetch result into the matching card (HBR-QUIET: the network already ran
-        //    off the UI thread; this only reads the delivery cell + folds the result in).
-        if let Ok(mut slot) = self.drawer_data_cell.lock() {
-            if let Some((kind, result)) = slot.take() {
-                // Map the backend-data kind to the shelf card kind.
-                let card_kind = match kind {
-                    crate::backend_client::DrawerDataKind::Agenda => {
-                        crate::stash_shelf::DrawerCardKind::Agenda
-                    }
-                    crate::backend_client::DrawerDataKind::Lists => {
-                        crate::stash_shelf::DrawerCardKind::Lists
-                    }
-                    crate::backend_client::DrawerDataKind::Notes => {
-                        crate::stash_shelf::DrawerCardKind::Notes
-                    }
-                };
-                if let Some(card) = self.drawer.card_mut(card_kind) {
-                    card.apply_result(result);
-                }
-                ctx.request_repaint();
-            }
-        }
-
-        // 2) Detect the closed→open transition (from ANY toggle surface) and fire the one-shot fetches
-        //    ONCE (RISK-023-C: never per frame). Re-clamp the height to the window each frame so the
-        //    drawer + rail + status bar can never collapse the CentralPanel (CONTROL-023-B).
-        let open = self.bottom_drawer_open;
-        if open && !self.drawer_prev_open {
-            self.drawer_fetch_pending = true;
-        }
-        self.drawer_prev_open = open;
-        if self.drawer_fetch_pending {
-            self.drawer_fetch_pending = false;
-            self.fire_drawer_fetches();
-        }
-
-        // 3) Theme tokens for the drawer.
-        let palette = self.current_theme.palette();
-        let colors = crate::stash_shelf::DrawerColors {
-            panel_bg: palette.bg,
-            card_bg: palette.surface,
-            card_text: palette.text,
-            muted_text: palette.text_subtle,
-            badge_bg: palette.accent_soft,
-            badge_text: palette.text,
-            error_text: palette.error_text,
-            affordance_bg: palette.raised_bg(),
-            affordance_hover_bg: palette.accent_soft,
-            affordance_text: palette.text,
-            resize_idle: palette.divider_idle,
-            resize_hover: palette.divider_hover,
-        };
-
-        // 3b) Drain a delivered card-action receipt (HBR-QUIET: the backend call already ran off the UI
-        //     thread). MAJOR FIX (AC-024-4/5): the contract's card-removal (Stow) / leftmost-reorder (Pin)
-        //     lifecycle assumes a per-block item list; the MT-023 drawer is FOUR FIXED TYPE cards
-        //     (Agenda/Mail/Lists/Notes), so there is no per-item card to remove or reorder. The honest
-        //     success effect for a TYPE card is FEEDBACK: on Ok, clear the affected card's error state, set
-        //     a brief success indicator, and refresh the affected count (re-fire the open fetches so the
-        //     badge reflects the mutation). On Err, surface the error and clear the success indicator
-        //     (disclosed deviation — feedback + count refresh, not removal/reorder).
-        if let Some(result) = self
-            .drawer_action_cell
-            .lock()
-            .ok()
-            .and_then(|mut s| s.take())
-        {
-            let kind = self.drawer_action_in_flight.take();
-            match result {
-                Ok(()) => {
-                    self.drawer_action_error = None;
-                    self.drawer_action_success = kind;
-                    if let Some(card_kind) = kind {
-                        // Set the card's success indicator + clear any stale error (success supersedes a
-                        // prior failure). The brief "✓ Done" line is cleared on the next count refresh.
-                        if let Some(card) = self.drawer.card_mut(card_kind) {
-                            card.mark_action_succeeded();
-                        }
-                    }
-                    // Refresh the affected counts: re-fire the open fetches so the badge reflects the
-                    // mutation (e.g. a Discard lowers a count). Only meaningful while the drawer is open.
-                    if self.bottom_drawer_open {
-                        self.drawer.mark_data_cards_loading();
-                        self.fire_drawer_fetches();
-                    }
-                }
-                Err(msg) => {
-                    self.drawer_action_error = Some(msg);
-                    self.drawer_action_success = None;
-                }
-            }
-            ctx.request_repaint();
-        }
-
-        // 4) The open drawer panel, registered ABOVE the rail (after it). Re-clamp height first so the
-        //    exact_height never starves the CentralPanel (RISK-023-B). The 32px rail + ~24px status bar
-        //    are the reserved-below budget.
-        let mut card_event: Option<crate::stash_shelf::DrawerEvent> = None;
-        let mut action_event: Option<crate::stash_shelf::DrawerCardActionEvent> = None;
-        if open {
-            let avail = ctx.available_rect().height();
-            self.drawer.use_kept_height(ctx);
-            self.drawer
-                .clamp_height(avail, crate::search_rail::RAIL_HEIGHT + 24.0);
-            let height = self.drawer.height;
-            let drawer = &mut self.drawer;
-            // ORDER: drawer -> rail -> central -- do not reorder. (egui registration order in THIS
-            // codebase: the LATER bottom panel stacks ABOVE the earlier; the rail was registered in
-            // drive_search_rail above, so registering the drawer here puts it ABOVE the rail.)
-            let inner = egui::TopBottomPanel::bottom(crate::stash_shelf::DRAWER_PANEL_ID)
-                .exact_height(height)
-                .frame(egui::Frame::new().fill(colors.panel_bg))
-                .show(ctx, |ui| drawer.show_open_panel(ui, colors))
-                .inner;
-            card_event = inner.nav;
-            action_event = inner.action;
-        }
-
-        // 5) The affordance tab overlay — ALWAYS visible (open or collapsed — AC-023-1).
-        if self.drawer.show_affordance(ctx, open, colors) {
-            self.bottom_drawer_open = !self.bottom_drawer_open;
-            ctx.request_repaint();
-        }
-
-        // 6) Apply a card click (AC-023-12): open the card's pane (Agenda/Lists/Notes) or show the Mail
-        //    "Coming soon" tooltip (no navigation).
-        if let Some(event) = card_event {
-            match event {
-                crate::stash_shelf::DrawerEvent::OpenCard(kind) => {
-                    self.open_drawer_card_pane(kind);
-                    ctx.request_repaint();
-                }
-                crate::stash_shelf::DrawerEvent::MailTooltip => {
-                    // The hover tooltip is shown by the card itself; a click is a no-op navigation
-                    // (AC-023-7) — Mail has no pane to open.
-                    tracing::debug!(
-                        "drawer: Mail card clicked — no backend / pane yet (Coming soon)"
-                    );
-                }
-                crate::stash_shelf::DrawerEvent::ToggleOpen => {
-                    self.bottom_drawer_open = !self.bottom_drawer_open;
-                    ctx.request_repaint();
-                }
-            }
-        }
-
-        // 7) Apply a selected card ACTION (MT-024): dispatch the typed action through the action client
-        //    (non-destructive persisting actions) or as a local intent / clipboard write (local actions).
-        //    Selecting Discard does NOT dispatch — `apply_drawer_action` ARMS the confirm gate
-        //    (`self.confirm_discard`) and the DELETE fires only from the confirm window's OK below
-        //    (HBR-STOP / RISK-024-A / AC-024-11).
-        if let Some(event) = action_event {
-            self.apply_drawer_action(ctx, event);
-            ctx.request_repaint();
-        }
-
-        // 8) HBR-STOP / RISK-024-A / CONTROL-024-A: while a Discard is armed, render the IN-APP
-        //    "Confirm Discard" modal (HBR-QUIET — an egui::Window, never an OS dialog). OK dispatches the
-        //    real DELETE; Cancel clears the arm with NO backend call.
-        self.show_confirm_discard_window(ctx, colors);
-    }
-
-    /// Render the in-app "Confirm Discard" modal while a Discard is armed (HBR-STOP / RISK-024-A /
-    /// AC-024-11 / CONTROL-024-A). This is the ONLY surface that can trigger the destructive DELETE: the
-    /// menu's Discard item merely ARMS [`confirm_discard`](Self::confirm_discard); the actual
-    /// [`crate::backend_client::DrawerActionClient::discard`] call happens in
-    /// [`confirm_pending_discard`](Self::confirm_pending_discard) when OK is pressed. It is an
-    /// `egui::Window` (HBR-QUIET — in-app, never a focus-stealing OS dialog). The OK/Cancel buttons carry
-    /// stable AccessKit author_ids (`hsk.drawer.confirm.ok` / `.cancel`) so a swarm agent can drive the
-    /// confirmation out-of-process; the window container carries `hsk.drawer.confirm.window`.
-    fn show_confirm_discard_window(
-        &mut self,
-        ctx: &egui::Context,
-        colors: crate::stash_shelf::DrawerColors,
-    ) {
-        if self.confirm_discard.is_none() {
-            return;
-        }
-        let title = self
-            .confirm_discard
-            .as_ref()
-            .map(|(_, t)| t.title.clone())
-            .unwrap_or_default();
-        let mut do_confirm = false;
-        let mut do_cancel = false;
-        egui::Window::new("Confirm Discard")
-            .id(egui::Id::new("hsk.drawer.confirm.window"))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                // A stable container author_id on the window body (Role::Group) so the modal itself is
-                // addressable out-of-process by `hsk.drawer.confirm.window`.
-                let window_id = ui.id().with("hsk.drawer.confirm.body");
-                ui.ctx().accesskit_node_builder(window_id, |node| {
-                    node.set_role(egui::accesskit::Role::Group);
-                    node.set_author_id("hsk.drawer.confirm.window".to_owned());
-                    node.set_label("Confirm Discard".to_owned());
-                });
-                ui.label(format!(
-                    "Permanently delete \"{title}\"? This cannot be undone."
-                ));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    // OK = the single destructive trigger. A fixed-id button carrying the stable
-                    // author_id `hsk.drawer.confirm.ok` (the codebase's fixed-id-button + node-builder
-                    // pattern, so the interactive node and the named node are the SAME node).
-                    if Self::confirm_button(
-                        ui,
-                        "Discard",
-                        "hsk.drawer.confirm.ok",
-                        colors.error_text,
-                    ) {
-                        do_confirm = true;
-                    }
-                    if Self::confirm_button(
-                        ui,
-                        "Cancel",
-                        "hsk.drawer.confirm.cancel",
-                        colors.card_text,
-                    ) {
-                        do_cancel = true;
-                    }
-                });
-            });
-
-        // The click closes the window: without the acknowledgement Argus records it as rejected.
-        if do_confirm {
-            if self.confirm_pending_discard(ctx) {
-                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "hsk.drawer.confirm.ok");
-            }
-        } else if do_cancel {
-            // Cancel: clear the arm with NO backend call (the destructive op never runs).
-            self.confirm_discard = None;
-            ctx.request_repaint();
-            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "hsk.drawer.confirm.cancel");
-        }
-    }
-
-    /// A confirm-window button: a labelled egui button carrying an explicit stable AccessKit author_id so
-    /// the `assert_no_unnamed_interactive` gate is satisfied AND a swarm agent can address it
-    /// out-of-process. Returns `true` when clicked.
-    fn confirm_button(
-        ui: &mut egui::Ui,
-        label: &str,
-        author_id: &'static str,
-        text_color: egui::Color32,
-    ) -> bool {
-        let resp = ui.button(egui::RichText::new(label).color(text_color));
-        let id = resp.id;
-        let label_owned = label.to_owned();
-        ui.ctx().accesskit_node_builder(id, move |node| {
-            node.set_role(egui::accesskit::Role::Button);
-            node.set_author_id(author_id.to_owned());
-            node.set_label(label_owned.clone());
-        });
-        resp.clicked()
-    }
-
-    /// Dispatch the DESTRUCTIVE DELETE for the armed discard (HBR-STOP / RISK-024-A). This is the ONLY
-    /// `DrawerActionClient::discard` call site, reached ONLY from the confirm window's OK. Clears the arm,
-    /// then routes through the verified off-thread client (the dispatch -> client -> reqwest -> cell path
-    /// is real). Returns `true` when a backend call was dispatched. A missing runtime/client surfaces a
-    /// disclosed error (the honest-failure path) rather than panicking.
-    fn confirm_pending_discard(&mut self, ctx: &egui::Context) -> bool {
-        let Some((kind, t)) = self.confirm_discard.take() else {
-            return false;
-        };
-        ctx.request_repaint();
-        let Some(client) = self.drawer_action_client.clone() else {
-            self.drawer_action_error =
-                Some("Drawer actions unavailable (no backend runtime)".to_owned());
-            return false;
-        };
-        // MT-153 C3: Loom routes run as the account record user; carry the current account session.
-        let client = client.with_authenticated_context(self.local_account.context().cloned());
-        self.drawer_action_error = None;
-        // Attribute the delivered receipt to this card (MAJOR FIX AC-024-4/5 success feedback).
-        self.drawer_action_in_flight = Some(kind);
-        client.discard(
-            &t.workspace_id,
-            &t.block_id,
-            self.drawer_action_cell.clone(),
-        );
-        true
-    }
-
-    /// Dispatch a confirmed drawer card action (MT-024). Persisting actions (Stow/Pin/Discard/
-    /// AttachEvidence) route through the VERIFIED [`crate::backend_client::DrawerActionClient`] off the UI
-    /// thread (genuinely CONSUMED here — the dispatch -> client -> reqwest -> cell path is real);
-    /// Promote/SendToPane write a typed intent into the concurrency-safe `drawer_intents` (HBR-SWARM);
-    /// CopyToPrompt writes the coder-prompt to the egui clipboard (no backend, headless-safe — no
-    /// `arboard` dependency); ConvertArtifact is a disabled item and never reaches here. Returns `true`
-    /// when a backend call was dispatched. Block-requiring actions with NO target are disabled in the
-    /// menu, so a target is present whenever they reach here; this method still re-checks defensively.
-    pub fn apply_drawer_action(
-        &mut self,
-        ctx: &egui::Context,
-        event: crate::stash_shelf::DrawerCardActionEvent,
-    ) -> bool {
-        use crate::stash_shelf::DrawerCardAction as A;
-        let target = event.target.clone();
-        match event.action {
-            // ── Local, no-backend actions ────────────────────────────────────────────────────────────
-            A::CopyToPrompt => {
-                if let Some(t) = &target {
-                    // egui's native clipboard (the established codebase pattern — debug_console, project
-                    // tree CopyPath). Headless-safe (no panic) and adds NO dependency, so it satisfies
-                    // CONTROL-024-D's graceful-degradation intent better than the contract's `arboard`.
-                    ctx.copy_text(t.coder_prompt());
-                }
-                false
-            }
-            A::Promote => {
-                if let (Some(t), Ok(mut intents)) = (&target, self.drawer_intents.lock()) {
-                    intents.promote_block_id = Some(t.block_id.clone());
-                }
-                false
-            }
-            A::SendToPane => {
-                // Route to the active pane (the host owns pane selection). The MT-023 cards are TYPE
-                // cards, so a per-block pane-PICKER popup is moot; the intent carries the destination the
-                // host resolves. Disclosed deviation from the contract's secondary picker popup.
-                let active_pane = self.active_pane_id();
-                if let (Some(t), Ok(mut intents)) = (&target, self.drawer_intents.lock()) {
-                    intents.send_to_pane = Some((t.block_id.clone(), active_pane));
-                }
-                false
-            }
-            A::ConvertArtifact => {
-                // No backend surface exists to change a block's content_type (disclosed). The menu item
-                // is disabled, so this branch is unreachable in normal flow; kept as an explicit no-op so
-                // the match is exhaustive and a future wiring has a single obvious home.
-                false
-            }
-            // ── Persisting, backend actions ──────────────────────────────────────────────────────────
-            A::Stow | A::Pin | A::AttachEvidence | A::Discard => {
-                let Some(t) = target else {
-                    self.drawer_action_error = Some("This card has no block to act on".to_owned());
-                    return false;
-                };
-                // HBR-STOP / RISK-024-A / AC-024-11 / CONTROL-024-A: a DESTRUCTIVE action
-                // (`needs_confirm()` — only Discard, the irreversible DELETE) must NOT dispatch on
-                // selection. ARM the in-app confirm gate instead: store the target so `drive_drawer`
-                // renders the "Confirm Discard" `egui::Window`. The DELETE fires ONLY from that window's
-                // OK button (see `confirm_pending_discard`). Selecting Discard here makes NO backend call.
-                if event.action.needs_confirm() {
-                    self.drawer_action_error = None;
-                    self.confirm_discard = Some((event.kind, t));
-                    return false;
-                }
-                // AC-024-9: Attach-evidence with no active job short-circuits with the contract message
-                // BEFORE any client/runtime check — it must make NO backend call regardless of runtime.
-                if event.action == A::AttachEvidence && self.active_job_id.is_none() {
-                    self.drawer_action_error =
-                        Some("No active job to attach evidence to".to_owned());
-                    return false;
-                }
-                let Some(client) = self.drawer_action_client.clone() else {
-                    self.drawer_action_error =
-                        Some("Drawer actions unavailable (no backend runtime)".to_owned());
-                    return false;
-                };
-                // MT-153 C3: Loom routes run as the account record user; carry the current account session.
-                let client = client.with_authenticated_context(self.local_account.context().cloned());
-                self.drawer_action_error = None;
-                // Attribute the delivered receipt to this card so the receipt drain shows the success
-                // indicator + refreshes the affected count (MAJOR FIX AC-024-4/5 success feedback).
-                self.drawer_action_in_flight = Some(event.kind);
-                let cell = self.drawer_action_cell.clone();
-                match event.action {
-                    A::Stow => {
-                        client.stow(&t.workspace_id, &t.block_id, cell);
-                        true
-                    }
-                    A::Pin => {
-                        client.pin_to_top(&t.workspace_id, &t.block_id, cell);
-                        true
-                    }
-                    A::AttachEvidence => {
-                        // The no-job case was handled above; here a job is guaranteed present.
-                        let job_id = self
-                            .active_job_id
-                            .clone()
-                            .expect("active job checked above");
-                        client.attach_evidence(
-                            &t.workspace_id,
-                            &t.block_id,
-                            &t.title,
-                            Some(&job_id),
-                            cell,
-                        );
-                        true
-                    }
-                    // Discard returned early above via the `needs_confirm()` arm-gate (it ARMS the
-                    // confirm window instead of dispatching); the real DELETE call site is
-                    // `confirm_pending_discard`, reached only when the window's OK is pressed.
-                    A::Discard => unreachable!(
-                        "Discard is intercepted by the needs_confirm() gate before this match; the \
-                         DELETE is dispatched only from confirm_pending_discard on OK"
-                    ),
-                    _ => unreachable!("outer match already narrowed to the persisting actions"),
-                }
-            }
-        }
-    }
-
-    /// The active pane id the send-to-pane intent routes to (MT-024). Falls back to the first pane when
-    /// there is no explicit active pane, and to a stable placeholder when no pane exists yet.
-    fn active_pane_id(&self) -> String {
-        self.tab_bar_states()
-            .keys()
-            .next()
-            .map(|k| k.to_string())
-            .unwrap_or_else(|| "pane-a".to_owned())
-    }
-
-    /// The most recent LOCAL drawer-action intents (MT-024, HBR-SWARM): Promote / Send-to-pane signals a
-    /// swarm reader or test observes off the shared lock. Cloned snapshot.
-    pub fn drawer_intents(&self) -> DrawerIntents {
-        self.drawer_intents
-            .lock()
-            .map(|i| i.clone())
-            .unwrap_or_default()
-    }
-
-    /// The last drawer card-action error (MT-024), surfaced to tests + the drawer debug state. `None`
-    /// when the last action succeeded or none has run.
-    pub fn drawer_action_error(&self) -> Option<&str> {
-        self.drawer_action_error.as_deref()
-    }
-
-    /// The card kind whose last drawer action SUCCEEDED (MT-024 MAJOR FIX AC-024-4/5), readable by tests
-    /// + the drawer debug state. `None` when the last action failed or none has run.
-    pub fn drawer_action_success(&self) -> Option<crate::stash_shelf::DrawerCardKind> {
-        self.drawer_action_success
-    }
-
-    /// Fire the three one-shot off-thread drawer-card fetches (Agenda/Lists/Notes) against the verified
-    /// backend, marking those cards as loading. Mail makes NO call (AC-023-7). A no-op (no loading flap)
-    /// when there is no workspace (all cards then show their "No workspace" pre-fetch state) or no runtime
-    /// (the headless shell has no client).
-    fn fire_drawer_fetches(&mut self) {
-        let workspace_id = self.active_project_id.clone();
-        if workspace_id.is_empty() {
-            // No workspace: show a "No workspace" state on the data cards, badge 0 (contract).
-            for kind in [
-                crate::stash_shelf::DrawerCardKind::Agenda,
-                crate::stash_shelf::DrawerCardKind::Lists,
-                crate::stash_shelf::DrawerCardKind::Notes,
-            ] {
-                if let Some(card) = self.drawer.card_mut(kind) {
-                    card.loading = false;
-                    card.badge_count = 0;
-                    card.subtitle = "No workspace".to_owned();
-                    card.error = None;
-                }
-            }
-            return;
-        }
-        let Some(client) = self.drawer_data_client.clone() else {
-            return;
-        };
-        // MT-153 C3: Loom routes run as the account record user; carry the current account session.
-        let client = client.with_authenticated_context(self.local_account.context().cloned());
-        self.drawer.mark_data_cards_loading();
-        let cell = self.drawer_data_cell.clone();
-        client.fetch_agenda(&workspace_id, &today_utc_ymd(), cell.clone());
-        client.fetch_count(
-            &workspace_id,
-            crate::backend_client::DrawerDataKind::Lists,
-            cell.clone(),
-        );
-        client.fetch_count(
-            &workspace_id,
-            crate::backend_client::DrawerDataKind::Notes,
-            cell,
-        );
-    }
-
-    /// Open the pane a drawer card links to (AC-023-12): Agenda -> the daily-journal pane, Lists -> the
-    /// block-collections pane, Notes -> the Notes pane. Routes through the same
-    /// `open_content_on_active_pane` primitive the command palette / menu navigation use, so the card
-    /// opens a REAL pane (not a fake nav).
-    fn open_drawer_card_pane(&mut self, kind: crate::stash_shelf::DrawerCardKind) -> bool {
-        use crate::stash_shelf::DrawerCardKind;
-        match kind {
-            DrawerCardKind::Agenda => {
-                self.open_content_on_active_pane(PaneType::LoomDailyJournal, None)
-            }
-            DrawerCardKind::Lists => {
-                self.open_content_on_active_pane(Self::block_collections_pane_type(), None)
-            }
-            DrawerCardKind::Notes => {
-                self.open_content_on_active_pane(PaneType::LoomWikiPage, None)
-            }
-            // Mail has no pane (handled as a tooltip upstream); never routed here.
-            DrawerCardKind::Mail => false,
-        }
-    }
-
     /// Whether the settings overlay is requested open (MT-015 HELP menu; overlay UI is MT-018).
     pub fn settings_open(&self) -> bool {
         self.settings_open
@@ -7702,10 +7028,6 @@ impl HandshakeApp {
     /// closed.
     pub fn close_settings(&mut self) {
         if let Some(owner)=&self.kumihimo_host {owner.lock().unwrap_or_else(|error|error.into_inner()).retire_settings();}
-        self.engine_profiles.exit();
-        self.engine_profiles_response=None;
-        let _=self.engine_profiles.take_orphaned();
-
         if std::mem::take(&mut self.settings_open) {
             self.cloud_settings_moved();
         }
@@ -7959,12 +7281,8 @@ impl HandshakeApp {
                 );
                 dispatched
             }
-            O::EngineProfilesRefreshRequested => {
-                self.request_engine_profile_refresh();
-                true
-            }
-            O::EngineProfileMutationRequested { token, request } => {
-                self.dispatch_engine_profile_request(token, Some(request));
+            O::EngineProfiles(act) => {
+                self.update_engine_profiles(vec![act], Vec::new());
                 true
             }
             O::SwarmLimitChanged { key, value } => {
@@ -7983,11 +7301,11 @@ impl HandshakeApp {
                 let author = crate::settings_dialog::feature_open_author_id(&pane_type);
                 let attributed = self.dispatched_target().as_deref() == Some(author.as_str());
                 if attributed && !self.begin_open_surface(&author) {
-                    self.engine_profiles.navigation_failed();
+                    self.settings_pages.navigation_failed();
                 } else if self.open_content_on_active_pane(pane_type, None) {
                     self.close_settings();
                 } else {
-                    self.engine_profiles.navigation_failed();
+                    self.settings_pages.navigation_failed();
                 }
                 true
             }
@@ -8046,7 +7364,7 @@ impl HandshakeApp {
                     self.settings_detached_context.as_ref(),
                     self.settings_effect_context.as_ref(),
                 ].into_iter().flatten() {
-                    motion_preference::apply_motion_preference(ctx, reduce_motion);
+                    motion_preference::apply_motion_preference(ctx, MotionPreference::reduced_if(reduce_motion));
                     ctx.request_repaint();
                 }
                 self.settings.state.changed(Instant::now());
@@ -8062,11 +7380,6 @@ impl HandshakeApp {
             }
             O::ViewModeChanged(mode) => {
                 self.settings.state.current.view_mode = mode;
-                // Back the in-memory MT-015 view_mode flag.
-                self.view_mode = match mode {
-                    handshake_app_state_settings::model::SettingsViewMode::Nsfw => ViewMode::Nsfw,
-                    handshake_app_state_settings::model::SettingsViewMode::Sfw => ViewMode::Sfw,
-                };
                 self.settings.state.changed(Instant::now());
                 true
             }
@@ -8291,6 +7604,7 @@ impl HandshakeApp {
     fn drive_settings_dialog(&mut self, ctx: &egui::Context) {
         if !self.capturing_snapshot {
             self.drive_cloud_access(ctx);
+            self.drive_engine_profiles(ctx);
         }
         self.drive_settings_saving(ctx);
         if !self.capturing_snapshot {
@@ -8381,20 +7695,9 @@ impl HandshakeApp {
                 code_explorer_view::note_model_acting(ctx, model || inherited);
                 self.render_settings_surface(ctx, true);
                 code_explorer_view::note_model_acting(ctx, main_window);
-                let outer_rect_px = ctx.input(|input| input.viewport().outer_rect).map(|rect| {
-                    let scale = ctx.pixels_per_point();
-                    (
-                        (rect.min.x * scale).round() as i32,
-                        (rect.min.y * scale).round() as i32,
-                        (rect.max.x * scale).round() as i32,
-                        (rect.max.y * scale).round() as i32,
-                    )
-                });
-                crate::mcp::screenshot::record_viewport_window_handle(&windows, &window_id, epoch, ctx, &title, outer_rect_px);
+                crate::mcp::screenshot::record_viewport(&windows, &window_id, epoch, ctx, &title);
                 if closing && self.settings_detached_exit_pending.is_none() {
                     crate::settings_dialog::clear_cloud_key_state(ctx, &mut self.cloud.state);
-                    self.engine_profiles.exit();self.engine_profiles_response=None;
-
                     self.clear_cloud_typed();
                     self.settings_detached_exit_pending =
                         Some(crate::settings_dialog::SettingsOutcome::Close);
@@ -8405,129 +7708,14 @@ impl HandshakeApp {
         );
     }
 
-
-    fn dispatch_engine_profile_request(
-        &mut self,
-        token: crate::settings_dialog::EngineProfileUiToken,
-        request: Option<crate::backend_client::EngineProfileMutationRequestV1>,
-    ) {
-        use crate::diagnostics::gui_events::{record_gui_observation, GuiDiagnosticOperation as GuiOp, GuiDiagnosticPhase as GuiPhase};
-        let mutation = request.is_some();
-        let operation = if mutation { GuiOp::EngineProfileMutation } else { GuiOp::EngineProfileRefresh };
-        let Some(account) = self.local_account.context().cloned()
-            .filter(|account| account.is_active())
-        else {
-            if !self.capturing_snapshot { record_gui_observation(operation, GuiPhase::Rejected); }
-            self.engine_profiles.complete(&token, Err("Account login required".to_owned()));
-            return;
-        };
-        let scope = &token.scope;
-        if scope.workspace_id != self.active_project_id
-            || scope.account_id != account.account_id
-            || scope.principal_id != account.principal_id
-            || scope.session_id != account.session_id
-            || scope.access_space_id != account.access_space_id
-        {
-            if !self.capturing_snapshot { record_gui_observation(operation, GuiPhase::Rejected); }
-            self.engine_profiles.complete(&token, Err("Account context changed".to_owned()));
-            return;
-        }
-        let Some(handle) = self.runtime_handle.clone() else {
-            if !self.capturing_snapshot { record_gui_observation(operation, GuiPhase::Unavailable); }
-            self.engine_profiles.complete(&token, Err("Backend unavailable".to_owned()));
-            return;
-        };
-        let client = crate::backend_client::ModelRuntimeRegistryClient::new(
-            &self.rich_doc_base_url, handle,
-        ).with_authenticated_context(Some(account.clone()));
-        let cell: crate::backend_client::EngineProfileRegistryCell =
-            Arc::new(Mutex::new(None));
-        if let Some(request) = request {
-            client.mutate_engine_profiles(&self.active_project_id, &request, cell.clone());
-        } else {
-            client.fetch_engine_profiles(&self.active_project_id, cell.clone());
-        }
-        self.engine_profiles_response = Some(PendingEngineProfileResponse {
-            token, workspace_id: self.active_project_id.clone(), account, cell, mutation,
-        });
-        if !self.capturing_snapshot { record_gui_observation(operation, GuiPhase::Pending); }
-    }
-
-    /// MT-196: what the Engine Profiles page asks about the model folder.
-    fn send_model_folder_request(&mut self) {
-        let Some(account) = self.local_account.context().cloned().filter(|account| account.is_active()) else { return; };
-        let Some(handle) = self.runtime_handle.clone() else { return; };
-        let Some((call, cell)) = self.engine_profiles.poll_model_folder() else { return; };
-        crate::backend_client::ModelRuntimeRegistryClient::new(&self.rich_doc_base_url, handle)
-            .with_authenticated_context(Some(account))
-            .model_folder(call, cell);
-    }
-
-    fn request_engine_profile_refresh(&mut self) {
-        if let Some(token) = self.engine_profiles.begin_refresh() {
-            self.dispatch_engine_profile_request(token, None);
-        }
-    }
-
-    fn pump_engine_profile_response(&mut self, ctx: &egui::Context) {
-        let Some(pending) = self.engine_profiles_response.as_ref() else { return; };
-        let current = pending.workspace_id == self.active_project_id
-            && pending.token.open_count == self.settings_open_count
-            && pending.account.is_active()
-            && self.local_account.context()
-                .is_some_and(|account| Arc::ptr_eq(account, &pending.account));
-        if !current {
-            if !self.capturing_snapshot {
-                crate::diagnostics::gui_events::record_gui_observation(
-                    crate::diagnostics::gui_events::GuiDiagnosticOperation::SettingsOutcome,
-                    crate::diagnostics::gui_events::GuiDiagnosticPhase::Stale,
-                );
-            }
-            self.engine_profiles_response = None;
-            self.engine_profiles.exit();
-            return;
-        }
-        let delivered = pending.cell.try_lock().ok().and_then(|mut cell| cell.take());
-        if let Some(result) = delivered {
-            if let Some(pending) = self.engine_profiles_response.take() {
-                let applied = self.engine_profiles.complete(&pending.token, result);
-                if applied && pending.mutation && !self.capturing_snapshot {
-                    if let Some(refresh) = &self.operator_chat_inventory_refresh {
-                        refresh.refresh(&pending.workspace_id, &pending.account);
-                    }
-                }
-            }
-            ctx.request_repaint();
-        } else {
-            ctx.request_repaint_after(std::time::Duration::from_millis(50));
-        }
-    }
-
     fn render_settings_surface(&mut self, ctx: &egui::Context, detached: bool) {
-        motion_preference::apply_motion_preference(ctx, self.settings.state.current.reduce_motion);
+        motion_preference::apply_motion_preference(ctx, MotionPreference::reduced_if(self.settings.state.current.reduce_motion));
         if detached && !self.capturing_snapshot {
             self.settings_detached_context=Some(ctx.clone());
             if self.kumihimo_host.is_none() {self.prepare_kumihimo(ctx);}
         }
-        if !self.capturing_snapshot {
-            let scope = self.local_account.context()
-                .filter(|account| account.is_active())
-                .map(|account| crate::settings_dialog::EngineProfilesScope {
-                    account_id: account.account_id.clone(),
-                    principal_id: account.principal_id.clone(),
-                    session_id: account.session_id.clone(),
-                    access_space_id: account.access_space_id.clone(),
-                    workspace_id: self.active_project_id.clone(),
-                });
-            self.engine_profiles.bind_scope(scope);
-            self.engine_profiles.begin_open(self.settings_open_count);
-            self.pump_engine_profile_response(ctx);
-            if self.engine_profiles.needs_registry_refresh() {
-                self.request_engine_profile_refresh();
-            }
-            self.send_model_folder_request();
-        }
-        let was_general_tab = self.engine_profiles.is_general_tab();
+        self.settings_pages.begin_open(self.settings_open_count);
+        let was_general_tab = self.settings_pages.is_general_tab();
         let diagnostics_view = self.diagnostics_view();
         if self.backend_is_down() {
             self.settings_diagnostics_force_open = true;
@@ -8546,17 +7734,20 @@ impl HandshakeApp {
         } else {
             &mut self.cloud.state
         };
-        let mut profiles_projection = self.engine_profiles.snapshot_projection();
-        let engine_profiles = if self.capturing_snapshot {
-            &mut profiles_projection
+        let (mut shown_pages, mut shown_profiles);
+        let (pages, engine_profiles) = if self.capturing_snapshot {
+            shown_pages = self.settings_pages.clone();
+            shown_profiles = self.engine_profiles.state.clone();
+            (&mut shown_pages, &mut shown_profiles)
         } else {
-            &mut self.engine_profiles
+            (&mut self.settings_pages, &mut self.engine_profiles.state)
         };
         let mut registered_features: Vec<_> = self.factories.keys()
             .filter(|feature| !matches!(feature, PaneType::Placeholder(label) if label.is_empty()))
             .cloned().collect();
         registered_features.sort_by_key(|feature| feature.label());
         let view = crate::settings_dialog::SettingsView {
+            pages,
             engine_profiles,
             sign_in: self.local_account.sign_in.settings(),
             registered_features: &registered_features,
@@ -8595,20 +7786,13 @@ impl HandshakeApp {
             crate::settings_dialog::show(ctx, view)
         };
         if !self.capturing_snapshot {
-            if was_general_tab != self.engine_profiles.is_general_tab() {
+            if was_general_tab != self.settings_pages.is_general_tab() {
                 crate::diagnostics::gui_events::record_gui_observation(
                     crate::diagnostics::gui_events::GuiDiagnosticOperation::SettingsTab,
                     crate::diagnostics::gui_events::GuiDiagnosticPhase::Accepted,
                 );
             }
             self.settings_snapshot_query = frame.query;
-            for token in frame.orphaned_engine_profile_operations {
-                if self.engine_profiles_response.as_ref()
-                    .is_some_and(|pending| pending.token == token)
-                {
-                    self.engine_profiles_response = None;
-                }
-            }
         }
         if detached && self.settings_detached_exit_pending.is_some() {
             ctx.request_repaint();
@@ -8852,35 +8036,13 @@ impl HandshakeApp {
         self.close_tab_now(pane_id, index)
     }
 
-    fn find_pending_tab_close_target(
-        &self,
-        target: &PendingTabCloseTarget,
-    ) -> Option<(PaneId, usize)> {
-        let matches_target = |tab: &TabState| {
-            tab.pane_type == target.pane_type && tab.content_id == target.content_id
-        };
-        if let Some(index) = self
-            .tab_bar_states
-            .get(&target.pane_id)
-            .and_then(|bar| bar.tabs.iter().position(matches_target))
-        {
-            return Some((target.pane_id.clone(), index));
-        }
-        let mut pane_ids: Vec<PaneId> = self.tab_bar_states.keys().cloned().collect();
-        pane_ids.sort_by(|left, right| left.as_ref().cmp(right.as_ref()));
-        pane_ids.into_iter().find_map(|pane_id| {
-            self.tab_bar_states
-                .get(&pane_id)
-                .and_then(|bar| bar.tabs.iter().position(matches_target))
-                .map(|index| (pane_id, index))
-        })
-    }
-
     fn resume_pending_tab_close_batch(&mut self) {
-        while let Some(target) = self.pending_tab_close_batch.pop_front() {
-            let Some((pane_id, index)) = self.find_pending_tab_close_target(&target) else {
-                continue;
-            };
+        while let Some((pane_id, index)) = resume_close(
+            &mut self.pending_tab_close_batch,
+            &self.tab_bar_states,
+            |bar| &bar.tabs,
+            |tab| (&tab.pane_type, tab.content_id.as_deref()),
+        ) {
             let _ = self.request_tab_close(pane_id, index);
             if self.pending_dirty_code_tab_close.is_some() || self.new_notes.holds_a_close() {
                 break;
@@ -9048,7 +8210,8 @@ impl HandshakeApp {
                 true
             }
             MenuBarAction::ToggleViewMode => {
-                self.view_mode = self.view_mode.toggled();
+                let other = self.settings.state.current.view_mode.toggled();
+                self.apply_settings_outcome(crate::settings_dialog::SettingsOutcome::ViewModeChanged(other));
                 true
             }
             MenuBarAction::ToggleProjectDrawer => {
@@ -9136,12 +8299,7 @@ impl HandshakeApp {
                 let opened = self.navigate_to_tab(&tab_id);
                 if opened {
                     if tab_id == "flight-recorder" {
-                        // Operator/RUN menu parity with the palette route: every explicit open asks
-                        // the existing one-active/one-queued driver for one current workspace read.
-                        self.editor_mounts
-                            .secondary
-                            .fr_load_requested
-                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                        self.editor_mounts.secondary.flight_recorder.open();
                     }
                     if let (Some(target), Some(pane_id)) =
                         (attributed_target, self.active_pane.as_ref())
@@ -9468,7 +8626,7 @@ impl HandshakeApp {
         MenuBarState {
             active_module: self.active_module(),
             theme_is_dark: self.current_theme == HsTheme::Dark,
-            view_mode_is_nsfw: self.view_mode == ViewMode::Nsfw,
+            view_mode_is_nsfw: self.settings.state.current.view_mode == handshake_app_state_settings::model::SettingsViewMode::Nsfw,
             project_drawer_open: self.left_rail_open,
             bottom_drawer_open: self.bottom_drawer_open,
             has_active_tab,
@@ -9603,13 +8761,7 @@ impl HandshakeApp {
     /// are no panes at all (which the seeded shell never is), so a switch on an empty surface is a safe
     /// no-op rather than a panic.
     fn module_target_pane(&self) -> Option<PaneId> {
-        if let Some(active) = &self.active_pane {
-            if self.tab_bar_states.contains_key(active) {
-                return Some(active.clone());
-            }
-        }
-        // Deterministic fallback: the lowest pane id (BTree-style order) that owns a tab bar.
-        self.tab_bar_states.keys().min().cloned()
+        module_target_pane(self.active_pane.as_ref(), &self.tab_bar_states)
     }
 
     /// Switch the active MODULE (MT-012), mirroring the React `setModule` (`app/src/App.tsx` lines
@@ -9640,13 +8792,10 @@ impl HandshakeApp {
         };
         if let Some(bar) = self.tab_bar_states.get_mut(&target) {
             let start_tab = module_id.start_tab();
-            let is_start = |tab: &&TabState| crate::module_switcher::is_module_page(tab, &start_tab);
-            // The active tab stays when it is a start tab already, for example one of two open notes.
-            let start_content = bar
-                .active()
-                .filter(is_start)
-                .or_else(|| bar.tabs.iter().find(is_start))
-                .and_then(|tab| tab.content_id.clone());
+            let start_content = module_start(bar.active(), &bar.tabs, |tab| {
+                crate::module_switcher::is_module_page(tab, &start_tab)
+            })
+            .and_then(|tab| tab.content_id.clone());
             // Rebuild the bar from the new tab list (pin-stabilize via TabBarState::new), then activate
             // the module's start tab.
             let mut rebuilt = TabBarState::new(
@@ -11297,101 +10446,9 @@ impl HandshakeApp {
         self.drive_folders(ctx, &workspace);
         self.drive_wiki(ctx, &workspace);
         self.drive_collection(ctx, &workspace);
-        self.drive_flight_recorder_pane(ctx);
+        self.drive_flight_recorder(ctx);
         self.drive_journal_and_calendar(ctx, &workspace);
         self.name_journal_tabs();
-    }
-
-    /// MT-036 REMEDIATION: fire ONE real `GET /flight_recorder` when the mounted pane first renders,
-    /// and resolve the pane's load state when the fetch cell delivers (no perpetual spinner).
-    fn drive_flight_recorder_pane(&mut self, ctx: &egui::Context) {
-        use std::sync::atomic::Ordering;
-        let sec = &self.editor_mounts.secondary;
-        if sec.fr_load_requested.load(Ordering::Relaxed)
-            && !sec.fr_fetch_started.swap(true, Ordering::Relaxed)
-        {
-            // Consume the request only after this frame successfully claims an idle fetch slot. A
-            // refresh clicked during an active GET remains queued and starts on the frame after the
-            // current delivery completes.
-            sec.fr_load_requested.store(false, Ordering::Relaxed);
-            sec.fr_delivered.store(false, Ordering::Relaxed);
-            let workspace = self.active_project_id.clone();
-            let generation = sec.fr_fetch.begin(workspace.clone());
-            if let Ok(mut pane) = sec.fr_pane.lock() {
-                pane.begin_loading(generation);
-            }
-            match self.runtime_handle.clone() {
-                Some(rt) => {
-                    let url = format!("{}/api/flight_recorder", self.rich_doc_base_url);
-                    let client = handshake_backend_connection::shared_client();
-                    let cell = sec.fr_fetch.clone();
-                    let repaint = ctx.clone();
-                    let account = self.local_account.context().cloned();
-                    rt.spawn(async move {
-                        let result = async {
-                            // MT-111 / AC-111-4: the recorder read is capability-gated by MT-109. An
-                            // OMITTED OR BLANK `wsid` escalates to `fr.read.global`, which is granted
-                            // to NO profile and therefore always 403s, so a blank active workspace is
-                            // a typed local failure instead of a request that can never succeed.
-                            if workspace.trim().is_empty() {
-                                return Err(
-                                    "no active workspace bound: a scoped GET /api/flight_recorder?wsid= \
-                                     cannot be issued (an unscoped read requires fr.read.global, which \
-                                     is granted to no profile)"
-                                        .to_owned(),
-                                );
-                            }
-                            // MT-111 / AC-111-2: present the same live native-MCP binding credential
-                            // the ingestion path presents. Fail-closed and typed when it is absent —
-                            // never an unauthenticated read that silently renders an empty pane.
-                            let account = account.ok_or_else(|| "Account login required".to_owned())?;
-                            // Workspace is the security/ownership boundary. Do not pre-filter to the
-                            // native-editor `system` actor here: the mounted pane also renders the
-                            // canonical FEMS lifecycle families (FR-EVT-MEM-001..005), whose event
-                            // types and actors intentionally differ. The closed parser below remains
-                            // the trust boundary for which workspace rows become visible.
-                            let request = account.authorize(client.get(&url).query(&[("wsid", workspace.as_str())]))?;
-                            let resp = client.execute(request).await
-                                .map_err(|e| e.to_string())?;
-                            account.observe_status(resp.status());
-                            if !resp.status().is_success() {
-                                return Err(format!("GET /flight_recorder -> {}", resp.status()));
-                            }
-                            let body: serde_json::Value =
-                                resp.json().await.map_err(|e| e.to_string())?;
-                            if !account.is_active() { return Err("Account session is no longer active".into()); }
-                            crate::editor_pane_factories::flight_recorder_rows_from_json(&body)
-                        }
-                        .await;
-                        if cell.deliver_if_current(generation, workspace, result) {
-                            repaint.request_repaint();
-                        }
-                    });
-                }
-                None => {
-                    // Headless: a typed failure, never a hang.
-                    sec.fr_fetch.deliver_if_current(
-                        generation,
-                        workspace,
-                        Err(
-                            "no runtime bound (headless shell): flight recorder fetch unavailable"
-                                .to_owned(),
-                        ),
-                    );
-                }
-            }
-        }
-        if sec.fr_fetch.is_resolved()
-            && !sec
-                .fr_delivered
-                .swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            if let Ok(mut pane) = sec.fr_pane.lock() {
-                pane.load_now();
-            }
-            sec.fr_fetch_started.store(false, Ordering::Relaxed);
-            ctx.request_repaint();
-        }
     }
 
     /// MT-068: resolve the exact clicked WP/MT reference and run its reverse lookup against the live
@@ -11948,23 +11005,16 @@ impl HandshakeApp {
         pane_type: PaneType,
         content_id: Option<String>,
     ) -> bool {
-        let sidebar_block_to_bind = if matches!(pane_type, PaneType::LoomBlock) {
-            content_id.as_ref().filter(|id| !id.is_empty()).cloned()
-        } else {
-            None
-        };
+        let requested_block = matches!(pane_type, PaneType::LoomBlock);
         let pane_type = page_of(pane_type, content_id.as_deref());
-        let doc_to_reload = if matches!(pane_type, PaneType::LoomWikiPage) {
-            content_id.as_ref()
-                .filter(|id| !id.is_empty() && !crate::editor_pane_factories::is_new_note_id(id)).cloned()
-        } else {
-            None
-        };
-        let collection_to_bind = if pane_type == Self::block_collections_pane_type() {
-            content_id.as_ref().filter(|id| !id.is_empty()).cloned()
-        } else {
-            None
-        };
+        let effects = OpenRequest {
+            pane_id: target.clone(),
+            content_id: content_id.as_deref(),
+            requested_block,
+            opens_note: matches!(pane_type, PaneType::LoomWikiPage),
+            opens_collection: pane_type == Self::block_collections_pane_type(),
+        }
+        .update(crate::editor_pane_factories::is_new_note_id);
         if let Some(bar) = self.tab_bar_states.get_mut(&target) {
             let mut tab = TabState::new(pane_type);
             tab.content_id = content_id;
@@ -11972,14 +11022,15 @@ impl HandshakeApp {
         } else {
             return false;
         }
-        self.active_pane = Some(target.clone());
-        if let Some(document_id) = doc_to_reload.as_deref() {
+        let Damage::TabActivated { pane_id } = effects.damage;
+        self.active_pane = Some(pane_id);
+        if let Some(document_id) = effects.reload_document.as_deref() {
             self.invalidate_rich_document_view_load(target.as_ref(), document_id);
         }
-        if let Some(block_id) = sidebar_block_to_bind.as_deref() {
+        if let Some(block_id) = effects.bind_sidebar.as_deref() {
             self.editor_mounts.secondary.sidebar.show_block(block_id);
         }
-        if let Some(view_block_id) = collection_to_bind.as_deref() {
+        if let Some(view_block_id) = effects.bind_collection.as_deref() {
             self.editor_mounts.secondary.collection.show(view_block_id);
         }
         true
@@ -12513,7 +11564,7 @@ impl HandshakeApp {
     /// Apply the active theme's palette to egui, but only when the theme changed since the
     /// last applied frame (CONTROL-1). Returns whether `apply_to_ctx` actually ran.
     fn apply_theme_if_changed(&mut self, ctx: &egui::Context) -> bool {
-        motion_preference::apply_motion_preference(ctx, self.settings.state.current.reduce_motion);
+        motion_preference::apply_motion_preference(ctx, MotionPreference::reduced_if(self.settings.state.current.reduce_motion));
         if self.capturing_snapshot || self.last_applied_theme == Some(self.current_theme) {
             return false;
         }
@@ -12869,7 +11920,7 @@ impl HandshakeApp {
             self.settings_detached_context.as_ref(),
             self.settings_effect_context.as_ref(),
         ].into_iter().flatten() {
-            motion_preference::apply_motion_preference(motion_ctx, false);
+            motion_preference::apply_motion_preference(motion_ctx, MotionPreference::Normal);
         }
         let waiting = crate::event_emitter::waiting_frame_events(ctx)
             + crate::interop::InteractionBus::get_or_init(ctx).lock().unwrap_or_else(|e| e.into_inner()).waiting_events();
@@ -12952,8 +12003,8 @@ impl HandshakeApp {
         });
         if show_record {
             self.open_settings();
-            self.engine_profiles.begin_open(self.settings_open_count);
-            self.engine_profiles.show_section("diagnostics");
+            self.settings_pages.begin_open(self.settings_open_count);
+            self.settings_pages.show_section("diagnostics");
             crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "crash-notices.show-record");
         }
     }
@@ -13358,26 +12409,7 @@ impl HandshakeApp {
                         })
                         .is_some();
                         if installed {
-                            self.editor_mounts
-                                .secondary
-                                .fr_fetch_started
-                                .store(false, std::sync::atomic::Ordering::Relaxed);
-                            self.editor_mounts
-                                .secondary
-                                .fr_delivered
-                                .store(false, std::sync::atomic::Ordering::Relaxed);
-                            self.editor_mounts
-                                .secondary
-                                .fr_load_requested
-                                .store(true, std::sync::atomic::Ordering::Relaxed);
-                            if let Ok(mut pane) = self.editor_mounts.secondary.fr_pane.lock() {
-                                *pane = crate::flight_recorder_pane::FlightRecorderPane::new(
-                                    std::sync::Arc::new(
-                                        self.editor_mounts.secondary.fr_fetch.clone(),
-                                    ),
-                                    ring,
-                                );
-                            }
+                            self.editor_mounts.secondary.flight_recorder.view().unsent = ring;
                             self.event_emitter_bound_ws = Some(emitter_binding);
                         }
                     }
@@ -14292,12 +13324,7 @@ impl HandshakeApp {
                         }
                         if let Some(epoch) = epochs.get(pane_id) {
                             let window_id = crate::popout_window::argus_window_id(pane_id);
-                            let rect = ctx.input(|input| input.viewport().outer_rect).map(|rect| {
-                                let scale = ctx.pixels_per_point();
-                                ((rect.min.x * scale).round() as i32, (rect.min.y * scale).round() as i32,
-                                 (rect.max.x * scale).round() as i32, (rect.max.y * scale).round() as i32)
-                            });
-                            crate::mcp::screenshot::record_viewport_window_handle(&windows, &window_id, *epoch, ctx, title, rect);
+                            crate::mcp::screenshot::record_viewport(&windows, &window_id, *epoch, ctx, title);
                         }
                         true
                     }
@@ -14338,7 +13365,7 @@ impl HandshakeApp {
             }
         }
         if self.pending_dirty_code_tab_close.is_none() {
-            let stable_targets: Vec<PendingTabCloseTarget> = popout_tab_close_requests
+            let stable_targets: Vec<PendingTabCloseTarget<PaneType>> = popout_tab_close_requests
                 .into_iter()
                 .filter_map(|request| {
                     self.tab_bar_states
@@ -15122,14 +14149,6 @@ impl Drop for HandshakeApp {
         self.shutdown_kumihimo();
         self.shutdown_runtime_once();
     }
-}
-
-struct PendingEngineProfileResponse {
-    mutation: bool,
-    token: crate::settings_dialog::EngineProfileUiToken,
-    workspace_id: String,
-    account: Arc<crate::local_account::AuthenticatedContext>,
-    cell: crate::backend_client::EngineProfileRegistryCell,
 }
 
 /// Copies what a pane shows from its active tab into its record. Returns whether the record changed.

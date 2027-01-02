@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::live::LiveAnswer;
-use crate::backend_client::EngineProfileSnapshotV1;
+use handshake_app_state_engine_profiles::wire::ProfileSnapshot;
 use handshake_layout_snapshot::ChatChoice;
 use crate::operator_chat_pane::{
     launch_refusal_reason, model_gone, models_that_cannot_have_a_profile, profile_offers, usable_models, WantedModel,
@@ -72,8 +72,8 @@ pub(super) struct ChatRoute {
     choosing: bool,
     choice: Option<(OperatorChatLaunchSelection, String)>,
     /// The profile that is being made, and then the one to choose when the models are read again.
-    making: Option<(EngineProfileSnapshotV1, MadeProfileCell)>,
-    choose: Option<EngineProfileSnapshotV1>,
+    making: Option<(ProfileSnapshot, MadeProfileCell)>,
+    choose: Option<ProfileSnapshot>,
     folder: String,
     folder_offer: FolderOffer,
     folder_check: FolderCheck,

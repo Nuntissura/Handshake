@@ -1,0 +1,12 @@
+[package]
+name = "handshake_backend_drawer_counts"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The calls for the numbers on the cards of the bottom drawer."
+
+[dependencies]
+handshake_app_state_drawer_counts = { path = "../../handshake_app_state/drawer_counts" }
+handshake_backend_loom = { path = "../loom" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"

@@ -3,13 +3,12 @@
 use std::sync::mpsc;
 use std::time::Instant;
 
-use handshake_app_state_settings::model::SettingsViewMode;
 use handshake_app_state_settings::preferences::{PreferenceWriteKind, PREF_EDITOR_KEYBINDING_OVERRIDES};
 use handshake_app_state_settings::{preferences::keybinding_overrides_value, Answer, NotStored, Notice, Settings};
 use handshake_backend_settings::SettingsBackend;
 use tokio::task::JoinHandle;
 
-use super::{wait_for_all, HandshakeApp, PaneType, ViewMode};
+use super::{wait_for_all, HandshakeApp, PaneType};
 
 enum Delivery {
     Answer(Answer),
@@ -75,10 +74,6 @@ impl HandshakeApp {
             }
             Notice::Loaded => {
                 let settings = &self.settings.state.current;
-                self.view_mode = match settings.view_mode {
-                    SettingsViewMode::Nsfw => ViewMode::Nsfw,
-                    SettingsViewMode::Sfw => ViewMode::Sfw,
-                };
                 if self.launch_pages.is_none() {
                     let pages = [
                         (settings.swarm_board_default_open, PaneType::Swarm),

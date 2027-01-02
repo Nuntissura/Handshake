@@ -296,7 +296,7 @@ impl WireHost for EguiHost {
     }
 
     fn forget_window(window: &RegisteredWindow<Self>, _: &EguiWindowState) {
-        super::screenshot::clear_registered_window_handle(window);
+        super::screenshot::forget_window(window);
     }
 
     fn install_output_plugin(registry: &WindowSnapshotRegistry<Self>, ctx: &egui::Context) {

@@ -40,13 +40,13 @@ use serde_json::{json, Value as JsonValue};
 
 /// The closed schema version every native editor event carries (the MT contract's exact string). It
 /// namespaces the native-editor payload so a consumer can distinguish it from other ledger producers.
-pub const NATIVE_EDITOR_SCHEMA_VERSION: &str = "hsk.native_editor@0.1";
+pub const NATIVE_EDITOR_SCHEMA_VERSION: &str = handshake_app_state_flight_recorder::events::EDITOR_SCHEMA;
 
 /// Work packet attribution included on every EventLedger mirror receipt.
 pub const NATIVE_EDITOR_WORK_PACKET_ID: &str = "WP-KERNEL-012";
 
 /// The cap on the in-memory error ring (RISK-2 / MC-2): a bounded buffer of the most recent emit
-/// failures, surfaced by the [`crate::flight_recorder_pane::FlightRecorderPane`] so a no-context model
+/// failures, surfaced by the [`crate::flight_recorder_pane::FlightRecorderView`] so a no-context model
 /// sees WHY the ledger looks empty rather than silent loss.
 pub const ERROR_RING_CAP: usize = 20;
 
@@ -619,7 +619,7 @@ impl std::fmt::Display for EmitError {
     }
 }
 
-/// One recorded entry in the bounded error ring (the FlightRecorderPane surfaces these).
+/// One recorded entry in the bounded error ring (the flight recorder page surfaces these).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmitErrorEntry {
     /// The action that failed to emit.
@@ -635,7 +635,7 @@ pub struct EmitErrorEntry {
 pub const MT036_NATIVE_EMIT_FAILURE_DIAG_COUNTER: u64 = 36_002;
 
 /// A bounded, thread-safe ring of the most recent emit failures (cap [`ERROR_RING_CAP`]). Shared between
-/// the emitter (which writes from off-frame tasks + the frame thread) and the FlightRecorderPane (which
+/// the emitter (which writes from off-frame tasks + the frame thread) and the flight recorder page (which
 /// reads on the frame thread).
 #[derive(Debug, Default, Clone)]
 pub struct ErrorRing {
@@ -1072,7 +1072,7 @@ pub struct NativeEditorEventEmitter {
     transport: Arc<dyn EventLedgerTransport>,
     /// Sender for the single ordered off-frame worker. `None` headless.
     sender: Option<tokio::sync::mpsc::Sender<QueuedNativeEditorEvent>>,
-    /// The bounded failures ring the FlightRecorderPane surfaces.
+    /// The bounded failures ring the flight recorder page surfaces.
     error_ring: ErrorRing,
 }
 
@@ -1239,7 +1239,7 @@ impl NativeEditorEventEmitter {
         &self.actor_id
     }
 
-    /// The shared error ring (the FlightRecorderPane reads this).
+    /// The shared error ring (the flight recorder page reads this).
     pub fn error_ring(&self) -> &ErrorRing {
         &self.error_ring
     }

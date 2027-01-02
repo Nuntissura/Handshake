@@ -1538,6 +1538,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c942e64b20ecd39933d5ff938ca4fdb6ef0d298cc3855b231179a5ef0b24948d"
 
 [[package]]
+name = "fancy-regex"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1996b6de38a7c9efb92dddfc0f5da1a909aa1bee8a91641da1372caa861157b7"
+dependencies = [
+ "bit-set",
+ "regex-automata",
+ "regex-syntax 0.8.12",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1985,11 +1996,16 @@ dependencies = [
  "handshake_app_state_cloud_access",
  "handshake_app_state_collections",
  "handshake_app_state_document_lifecycle",
+ "handshake_app_state_drawer_counts",
+ "handshake_app_state_engine_profiles",
+ "handshake_app_state_flight_recorder",
  "handshake_app_state_folders",
  "handshake_app_state_graph",
  "handshake_app_state_layout",
  "handshake_app_state_memory_proposals",
  "handshake_app_state_model_launch",
+ "handshake_app_state_motion",
+ "handshake_app_state_navigation",
  "handshake_app_state_operations",
  "handshake_app_state_quick_switcher",
  "handshake_app_state_rename",
@@ -2008,6 +2024,9 @@ dependencies = [
  "handshake_backend_cloud_access",
  "handshake_backend_collections",
  "handshake_backend_connection",
+ "handshake_backend_drawer_counts",
+ "handshake_backend_engine_profiles",
+ "handshake_backend_flight_recorder",
  "handshake_backend_folders",
  "handshake_backend_graph",
  "handshake_backend_health",
@@ -2164,6 +2183,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_drawer_counts"
+version = "0.1.0"
+
+[[package]]
+name = "handshake_app_state_engine_profiles"
+version = "0.1.0"
+dependencies = [
+ "handshake_dexterity",
+ "serde",
+ "uuid",
+]
+
+[[package]]
+name = "handshake_app_state_flight_recorder"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_operations",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_app_state_folders"
 version = "0.1.0"
 dependencies = [
@@ -2196,6 +2236,14 @@ dependencies = [
 
 [[package]]
 name = "handshake_app_state_model_launch"
+version = "0.1.0"
+
+[[package]]
+name = "handshake_app_state_motion"
+version = "0.1.0"
+
+[[package]]
+name = "handshake_app_state_navigation"
 version = "0.1.0"
 
 [[package]]
@@ -2367,6 +2415,37 @@ name = "handshake_backend_connection"
 version = "0.1.0"
 dependencies = [
  "handshake_app_state_session",
+ "reqwest",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_drawer_counts"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_drawer_counts",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_engine_profiles"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_engine_profiles",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_flight_recorder"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_flight_recorder",
+ "handshake_backend_loom",
  "reqwest",
  "serde_json",
 ]
@@ -2670,6 +2749,7 @@ dependencies = [
  "handshake_code_editor_helper_process",
  "handshake_code_editor_intelligence",
  "handshake_code_editor_panels_model",
+ "handshake_code_editor_snippets",
  "handshake_dependencies",
  "handshake_lsp_wire",
  "lsp-types",
@@ -2696,6 +2776,17 @@ version = "0.1.0"
 dependencies = [
  "handshake_text_mechanics",
  "tree-sitter",
+]
+
+[[package]]
+name = "handshake_code_editor_snippets"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "fancy-regex",
+ "jsonc-parser",
+ "serde",
+ "uuid",
 ]
 
 [[package]]
@@ -3612,6 +3703,7 @@ version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6acd8814253b75f9e4bf41ce7d0900a1c44fd34407fe13db33949cfb8366480"
 dependencies = [
+ "serde",
  "unicode-width",
 ]
 
@@ -3981,6 +4073,7 @@ name = "motion_preference"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "handshake_app_state_motion",
 ]
 
 [[package]]

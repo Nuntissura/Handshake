@@ -76,7 +76,7 @@ impl HandshakeApp {
     }
 
     /// The page that was open last, or else the quick switcher to choose one.
-    pub(super) fn open_last_wiki_page(&mut self, ctx: &egui::Context) -> bool {
+    pub(super) fn open_last_wiki_page(&mut self) -> bool {
         let host = &self.editor_mounts.secondary.wiki;
         let is_current = {
             let pages = host.pages.lock().unwrap_or_else(|error| error.into_inner());
