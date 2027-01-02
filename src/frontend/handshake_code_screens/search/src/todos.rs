@@ -18,6 +18,7 @@ use crate::common::Rules;
 
 pub const PART: &str = "todos";
 const FILTER: &str = "todos.filter";
+/// Before the place of a tag in the chosen tags: the tag itself may have capitals and signs, which an id cannot have.
 const TAG: &str = "todos.tag.";
 const AGAIN: &str = "todos.again";
 const STATUS: &str = "todos.status";
@@ -142,10 +143,11 @@ impl Page for TodoList {
         let mut count = BTreeMap::<&str, usize>::new();
         self.todos.iter().for_each(|todo| *count.entry(&todo.tag).or_default() += 1);
         let tag = |(tag, count): (&str, usize)| {
+            let at = self.tags.all().iter().position(|own| own == tag)?;
             let name = format!("Only {tag}");
-            toggle(&format!("{TAG}{tag}"), &format!("{tag} {count}"), &name, self.tag.as_deref() == Some(tag))
+            Some(toggle(&format!("{TAG}{at}"), &format!("{tag} {count}"), &name, self.tag.as_deref() == Some(tag)))
         };
-        let mut buttons: Vec<_> = count.into_iter().map(tag).collect();
+        let mut buttons: Vec<_> = count.into_iter().filter_map(tag).collect();
         buttons.push(button(AGAIN, "Search again", None));
         let mut blocks = vec![
             field(FILTER, "Only comments with", &self.filter, "Words, a name or a file"),
@@ -166,8 +168,9 @@ impl Page for TodoList {
             }
             Act::Press(id) if id == AGAIN => self.search(),
             Act::Press(id) => {
-                if let Some(tag) = id.strip_prefix(TAG) {
-                    self.tag = (self.tag.as_deref() != Some(tag)).then(|| tag.to_owned());
+                let at = id.strip_prefix(TAG).and_then(|at| at.parse::<usize>().ok());
+                if let Some(tag) = at.and_then(|at| self.tags.all().get(at)) {
+                    self.tag = (self.tag.as_ref() != Some(tag)).then(|| tag.clone());
                     self.list();
                 }
             }

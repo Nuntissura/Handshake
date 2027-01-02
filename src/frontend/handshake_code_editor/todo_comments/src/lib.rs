@@ -46,6 +46,11 @@ impl Tags {
         Self(tags)
     }
 
+    /// The tags, the longest first.
+    pub fn all(&self) -> &[String] {
+        &self.0
+    }
+
     /// What to search for; `None` without a tag.
     pub fn query(&self) -> Option<Query> {
         if self.0.is_empty() {
