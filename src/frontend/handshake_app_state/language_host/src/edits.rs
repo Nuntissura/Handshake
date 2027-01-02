@@ -14,10 +14,44 @@ use crate::{By, TrustedFolders};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
     pub label: String,
-    /// What would happen, one sentence for each step.
-    pub sentences: Vec<String>,
-    /// The same with the text before and after.
-    pub steps: Vec<Step>,
+    pub steps: Vec<ShownStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownStep {
+    /// What would happen.
+    pub sentence: String,
+    /// Where it changes text.
+    pub places: Vec<Place>,
+}
+
+/// Lines that change, from `line` on, which counts from 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub line: usize,
+    pub before: Vec<String>,
+    pub after: Vec<String>,
+}
+
+/// One by one when there stay as many lines, as with a rename. Otherwise all between the first and the last change.
+fn places(step: &Step) -> Vec<Place> {
+    let Step::Text { before, after, .. } = step else { return Vec::new() };
+    let (before, after): (Vec<&str>, Vec<&str>) = (before.lines().collect(), after.lines().collect());
+    let owned = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect();
+    if before.len() == after.len() {
+        let differ = before.iter().zip(&after).enumerate().filter(|(_, (before, after))| before != after);
+        let place = |(at, (before, after)): (usize, (&&str, &&str))| Place {
+            line: at + 1,
+            before: owned(&[before]),
+            after: owned(&[after]),
+        };
+        return differ.map(place).collect();
+    }
+    let start = before.iter().zip(&after).take_while(|(before, after)| before == after).count();
+    let (before, after) = (&before[start..], &after[start..]);
+    let end = before.iter().rev().zip(after.iter().rev()).take_while(|(before, after)| before == after).count();
+    let (before, after) = (&before[..before.len() - end], &after[..after.len() - end]);
+    vec![Place { line: start + 1, before: owned(before), after: owned(after) }]
 }
 
 pub(crate) struct Wanted {
@@ -143,8 +177,9 @@ impl Edits {
                 Some(told)
             }
             Ok(plan) => {
-                let (sentences, steps) = (plan.sentences(), plan.steps().to_vec());
-                let shown = Shown { label: wanted.label.clone(), sentences, steps };
+                let steps = plan.sentences().into_iter().zip(plan.steps());
+                let steps = steps.map(|(sentence, step)| ShownStep { sentence, places: places(step) }).collect();
+                let shown = Shown { label: wanted.label.clone(), steps };
                 self.phase = Phase::Asking(wanted, plan, shown);
                 None
             }

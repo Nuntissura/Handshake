@@ -17,7 +17,7 @@ mod servers;
 mod trust;
 
 pub use dependencies::{Change, Dependencies, Row, Work};
-pub use edits::Shown;
+pub use edits::{Place, Shown, ShownStep};
 pub use health::Health;
 pub use host::{Editor, LanguageHost};
 pub use servers::Document;
