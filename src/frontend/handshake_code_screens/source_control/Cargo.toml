@@ -1,0 +1,11 @@
+# WP-KERNEL-012 MT-296: source control in the product window.
+#
+# screen says what stands on the pages and passes on what a person does; handshake_source_control decides and
+# handshake_page_view draws. host talks to the backend.
+[workspace]
+resolver = "2"
+members = ["screen", "host"]
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

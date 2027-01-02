@@ -1,0 +1,17 @@
+[package]
+name = "handshake_source_control_host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What the source control screen asks of the backend, for the account that is signed in."
+
+[dependencies]
+handshake_backend_loom = { path = "../../../handshake_backend/loom" }
+handshake_git = { path = "../../../../backend/handshake_git", default-features = false }
+handshake_shell_part = { path = "../../../handshake_shell/part" }
+handshake_source_control = { path = "../../../handshake_source_control" }
+handshake_source_control_screen = { path = "../screen" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
