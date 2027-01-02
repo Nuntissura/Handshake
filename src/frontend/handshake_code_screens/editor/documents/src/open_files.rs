@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-use document_state::file_meta::IndentKind;
 use document_state::Actor;
 use handshake_code_editor_editor_config::Settings as OnSave;
 use handshake_code_editor_files::{disk_hash, Decision};
+use handshake_code_editor_highlight::Language;
 use handshake_code_editor_text_encoding::Encoding;
+use handshake_code_editor_typing::TypingSettings;
 use handshake_text_view_session::{Indent, TextDocument};
 
 use crate::file::{file_name, read_file, stamp, File, FileId, FileInfo, Found, Outside, Stamp, State};
@@ -43,14 +44,18 @@ pub struct Options {
     pub other: Encoding,
     /// The indent of this file, what a save changes in it, and the form of a new one. Called away from the window's thread.
     pub on_save: Arc<dyn Fn(&Path) -> Result<OnSave, String> + Send + Sync>,
+    /// The indent where neither an .editorconfig nor the text says it, and the language of files by their name.
+    pub typing: Arc<TypingSettings>,
 }
 
-/// Who wants to know when a text is written, such as the history of files. Called on the thread that writes.
+/// Who wants to know when a text is written, such as the history of files. A save is told on the thread that writes.
 pub trait SaveWatch: Send + Sync {
     /// The file still has its old content.
     fn before_save(&self, path: &Path);
     /// The file has these bytes now.
     fn saved(&self, path: &Path, bytes: &[u8]);
+    /// Handshake moved or deleted these files and folders. Called on the thread of who did it.
+    fn moved(&self, moved: &[(PathBuf, Option<PathBuf>)]);
 }
 
 /// Show this file, at a line and column counted from 1.
@@ -106,14 +111,17 @@ impl Shared {
     }
 }
 
-/// What an .editorconfig says about indenting counts over what the text looks like.
-fn set_indent(text: &TextDocument, own: &OnSave) {
-    let now = text.indent();
-    let indent = match own.indent {
-        Some(style) => Indent { width: style.size, spaces: style.kind == IndentKind::Spaces },
-        None => Indent { width: own.tab_width.unwrap_or(now.width), ..now },
-    };
-    text.set_indent(indent);
+fn associated(typing: &TypingSettings, path: &Path) -> Option<&'static Language> {
+    typing.language_for(&path.to_string_lossy())
+}
+
+/// What an .editorconfig says about indenting counts over what the text looks like, and that over the settings.
+fn set_indent(text: &TextDocument, path: Option<&Path>, own: &OnSave, typing: &TypingSettings) {
+    let path = path.map(Path::to_string_lossy);
+    let chosen = typing.chosen(text.language(), path.as_deref());
+    let indent = chosen.indent_for(own.indent, &text.text().0.to_string());
+    let width = own.tab_width.filter(|_| own.indent.is_none()).unwrap_or(indent.width);
+    text.set_indent(Indent { width, spaces: indent.spaces });
 }
 
 /// The opened folders and the open files of the window. A clone is the same one; every part of the window has one.
@@ -197,7 +205,31 @@ impl OpenFiles {
     }
 
     pub fn set_options(&self, options: Options) {
-        self.inner().options = options;
+        let (before, open) = {
+            let mut inner = self.inner();
+            let before = std::mem::replace(&mut inner.options, options.clone());
+            let open = inner.files.iter().filter_map(|file| Some((file.id, file.path.clone()?, file.text.clone()?)));
+            (before, open.collect::<Vec<_>>())
+        };
+        if before.typing == options.typing {
+            return;
+        }
+        for (id, path, text) in open {
+            let language = associated(&options.typing, &path);
+            // What the person chose for this one file stays, unless the rule for its name is another one now.
+            if language.map(|language| language.id) != associated(&before.typing, &path).map(|language| language.id) {
+                match language {
+                    Some(language) => text.set_language(language),
+                    None => text.set_path(&path),
+                }
+            }
+            let options = options.clone();
+            self.run("code-file-indent", id, move || {
+                if let Ok(own) = (options.on_save)(&path) {
+                    set_indent(&text, Some(&path), &own, &options.typing);
+                }
+            });
+        }
     }
 
     /// What could not be read or kept for the next start, once.
@@ -335,6 +367,10 @@ impl OpenFiles {
             inner.files.retain(|file| !file.path.as_deref().is_some_and(is_deleted) || file.is_unsaved());
             inner.folders.retain(|folder| !is_deleted(folder));
             inner.folders_changed();
+        }
+        let watch = self.inner().watch.clone();
+        if let Some(watch) = watch {
+            watch.moved(moved);
         }
         self.0.changed();
     }
@@ -502,13 +538,14 @@ impl OpenFiles {
 
     /// New text without a file.
     pub fn new_file(&self) -> FileId {
-        let (id, name, folder, on_save) = {
+        let (id, name, folder, on_save, typing) = {
             let mut inner = self.inner();
             let is_free = |name: &String| inner.files.iter().all(|file| file.path.is_some() || file.name != *name);
             let name = (1..).map(|number| format!("Untitled-{number}")).find(is_free).unwrap_or_default();
             let id = inner.add(None, name.clone());
             inner.asked.push(Asked { id, line: None, column: None });
-            (id, name, inner.folders.first().cloned().unwrap_or_default(), Arc::clone(&inner.options.on_save))
+            let (on_save, typing) = (Arc::clone(&inner.options.on_save), Arc::clone(&inner.options.typing));
+            (id, name, inner.folders.first().cloned().unwrap_or_default(), on_save, typing)
         };
         let this = self.clone();
         // Its form can come from an .editorconfig, which is read from disk.
@@ -520,7 +557,7 @@ impl OpenFiles {
             let form = FileForm::of_new_file(own.charset.as_deref(), own.eol.unwrap_or(crate::NEW_EOL));
             let text = TextDocument::new("", None);
             text.set_eol(form.eol);
-            set_indent(&text, &own);
+            set_indent(&text, None, &own, &typing);
             this.with(id, |file| {
                 (file.saved, file.form, file.saved_form) = (Some(text.version()), Some(form), Some(form));
                 (file.text, file.state, file.problem) = (Some(text), State::Ready(Viewer::Text), problem);
@@ -582,12 +619,13 @@ impl OpenFiles {
 
     /// Takes the content of the file into the tab, unless the text changes meanwhile.
     fn read_now(&self, id: FileId, chosen: Option<Encoding>, by: Actor) {
-        let (path, other, on_save, text) = {
+        let (path, other, on_save, typing, text) = {
             let mut inner = self.inner();
             let (other, on_save) = (inner.options.other, Arc::clone(&inner.options.on_save));
+            let typing = Arc::clone(&inner.options.typing);
             let Some(file) = inner.find(id) else { return };
             let Some(path) = file.path.clone() else { return };
-            (path, other, on_save, file.text.clone().map(|text| (text.revision(), text)))
+            (path, other, on_save, typing, file.text.clone().map(|text| (text.revision(), text)))
         };
         let stamp = stamp(&path).unwrap_or_default();
         // The text is made here and not under the lock, because a large one takes a while.
@@ -598,8 +636,11 @@ impl OpenFiles {
                     Some((revision, text)) => text.reload(by, revision, &new.text).ok().map(|_| text),
                     None => {
                         let text = TextDocument::new(&new.text, Some(&path));
+                        if let Some(language) = associated(&typing, &path) {
+                            text.set_language(language);
+                        }
                         match on_save(&path) {
-                            Ok(own) => set_indent(&text, &own),
+                            Ok(own) => set_indent(&text, Some(&path), &own, &typing),
                             Err(why) => problem = Some(why),
                         }
                         Some(text)
@@ -677,7 +718,7 @@ impl OpenFiles {
                 inner.files.retain(|file| file.id != other);
             }
         }
-        let this = self.clone();
+        let (this, typing) = (self.clone(), Arc::clone(&self.inner().options.typing));
         self.run("code-file-save", id, move || match disk_hash(&path) {
             Ok(there) => {
                 let is_free = this.with(id, |file| {
@@ -687,6 +728,9 @@ impl OpenFiles {
                     (file.name, file.path) = (file_name(&path), Some(path.clone()));
                     if let Some(text) = &file.text {
                         text.set_path(&path);
+                        if let Some(language) = associated(&typing, &path) {
+                            text.set_language(language);
+                        }
                     }
                     // Until it is written, the new file does not have this text.
                     (file.saved, file.hash, file.stamp, file.outside) = (None, there, None, None);

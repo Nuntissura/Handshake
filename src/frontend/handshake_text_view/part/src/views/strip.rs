@@ -32,7 +32,6 @@ pub(super) enum Did {
 pub(super) struct Strip {
     items: Vec<Item>,
     revision: u64,
-    area: Rect,
     panel: Panel,
     interaction: Interaction,
     /// The slider that the pointer holds.
@@ -48,7 +47,6 @@ impl Strip {
     }
 
     pub fn draw(&mut self, area: Rect, frame: &mut PartFrame<'_>) {
-        self.area = area;
         let inputs = PanelInputs {
             state_rev: self.revision,
             ui: &self.interaction,
@@ -103,10 +101,6 @@ impl Strip {
         });
         debug_assert!(built.is_ok(), "{built:?}");
         frame.list.items.extend_from_slice(&self.panel.display_list().items);
-    }
-
-    pub fn contains(&self, at: Point) -> bool {
-        self.area.contains(at)
     }
 
     fn bounds(&self, id: &str) -> Option<Rect> {

@@ -6,7 +6,9 @@
 
 mod bar;
 mod choose;
+mod format;
 mod part;
+mod path_line;
 mod picker;
 mod status;
 mod tabs;
@@ -20,8 +22,9 @@ use handshake_code_editor_editor_config::settings_for;
 use handshake_code_editor_text_encoding::Encoding;
 use handshake_shell_part::Part;
 
+pub use format::{Choices, Format, FormatChoice};
 pub use handshake_code_documents::OpenFiles;
-pub use handshake_text_view_session::Assist;
+pub use handshake_text_view_session::{Assist, PathAbove, TextDocument};
 
 /// The open files of a window, with what the settings start with: saving by hand, and the rules of `.editorconfig`.
 ///
@@ -29,7 +32,7 @@ pub use handshake_text_view_session::Assist;
 ///
 /// Windows gives no thread.
 pub fn open_files() -> std::io::Result<OpenFiles> {
-    OpenFiles::new(Options { auto_save: AutoSave::Off, other: Encoding::default(), on_save: Arc::new(settings_for) })
+    OpenFiles::new(Options { auto_save: AutoSave::Off, other: Encoding::default(), on_save: Arc::new(settings_for), typing: Arc::default() })
 }
 
 /// Gives each view of a file what helps with typing in it.
@@ -43,12 +46,27 @@ pub struct Terminal {
     pub run_file: Box<dyn Fn(PathBuf)>,
 }
 
-/// The part with the id `text`.
-pub fn part(files: OpenFiles, assist: MakeAssist) -> Box<dyn Part> {
-    Box::new(part::TextPart::new(files, assist, None))
+/// Gives the part that stands between two lines of a text, under the line from 0. It is asked before every drawing, with a
+/// number of its own for each text, 0 at first. The outer `None`: nothing changed since that number.
+pub type MakeInset = Box<dyn FnMut(&Arc<TextDocument>, &mut u64) -> Option<Option<(usize, Box<dyn Part>)>>>;
+
+/// What of the window it works with. Without one, its commands do nothing.
+#[derive(Default)]
+pub struct Given {
+    pub terminal: Option<Terminal>,
+    pub inset: Option<MakeInset>,
+    pub path_above: Option<Box<dyn PathAbove>>,
+    pub choices: Option<Box<dyn Choices>>,
+    /// It formats only what the choices say.
+    pub format: Option<Box<dyn Format>>,
 }
 
-/// The same with the commands that run something in the terminal.
-pub fn part_with_terminal(files: OpenFiles, assist: MakeAssist, terminal: Terminal) -> Box<dyn Part> {
-    Box::new(part::TextPart::new(files, assist, Some(terminal)))
+/// The part with the id `text`.
+pub fn part(files: OpenFiles, assist: MakeAssist) -> Box<dyn Part> {
+    part_with(files, assist, Given::default())
+}
+
+/// The same with the other things of the window.
+pub fn part_with(files: OpenFiles, assist: MakeAssist, given: Given) -> Box<dyn Part> {
+    Box::new(part::TextPart::new(files, assist, given))
 }

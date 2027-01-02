@@ -9,7 +9,9 @@ description = "The files that are open in the code editor, without a screen: wit
 document_state = { path = "../../../handshake_code_editor/document_state" }
 handshake_code_editor_editor_config = { path = "../../../handshake_code_editor/editor_config" }
 handshake_code_editor_files = { path = "../../../handshake_code_editor/files" }
+handshake_code_editor_highlight = { path = "../../../handshake_code_editor/highlight" }
 handshake_code_editor_text_encoding = { path = "../../../handshake_code_editor/text_encoding" }
+handshake_code_editor_typing = { path = "../../../handshake_code_editor/typing" }
 handshake_source_control = { path = "../../../handshake_source_control" }
 handshake_text_view_session = { path = "../../../handshake_text_view/session" }
 serde = { version = "1", features = ["derive"] }

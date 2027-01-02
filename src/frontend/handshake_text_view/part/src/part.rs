@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -6,15 +6,15 @@ use std::sync::Arc;
 
 use handshake_code_documents::form::FileForm;
 use handshake_code_documents::viewer::Viewer;
-use handshake_code_documents::{Actor, Asked, FileId, FileInfo, OpenFiles, Outside, State};
+use handshake_code_documents::{Actor, Asked, FileId, FileInfo, OpenFiles, State};
 use handshake_code_editor_text_encoding::{Encoding, Form};
 use handshake_page_view::PageView;
 use handshake_shell_part::shortcuts::{Command, Context};
 use handshake_shell_part::{
     Closing, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
 };
-use handshake_text_pane::{actor, TextPane};
-use handshake_text_view_session::{Eol, Indent, Language, TextView};
+use handshake_text_pane::{actor, Inset, TextPane};
+use handshake_text_view_session::{Eol, Indent, Language, PathAbove, Step, Steps, TextView};
 use kumihimo_ui::design::MetricToken;
 use kumihimo_ui::display::{ImageId, Prim};
 use kumihimo_ui::geom::Rect;
@@ -24,15 +24,21 @@ use serde_json::Value;
 
 use crate::bar::{Bar, Choice, Shown};
 use crate::choose::{Chooser, Purpose};
+use crate::format::{Choices, Format};
+use crate::path_line::PathLine;
 use crate::picker::Picker;
 use crate::status::{About, Status};
 use crate::tabs::{TabAct, Tabs};
 use crate::views::FileView;
-use crate::{MakeAssist, Terminal};
+use crate::{Given, MakeAssist, MakeInset, Terminal};
+
+mod saving;
 
 /// Commands beside those of the text.
-const OWN: [&str; 29] = [
+const OWN: [&str; 31] = [
     "save",
+    "save_without_formatting",
+    "go_to_line",
     "save_all",
     "save_as",
     "new_file",
@@ -63,7 +69,12 @@ const OWN: [&str; 29] = [
     "copy_path",
 ];
 /// Commands of the text that a pane carries out with the clipboard, or that belong to what helps with typing.
-const OF_PANE: [&str; 11] = [
+const OF_PANE: [&str; 16] = [
+    "add_remark",
+    "next_remark",
+    "previous_remark",
+    "toggle_remarks",
+    "hide_remark",
     "copy",
     "paste",
     "trigger_completion",
@@ -84,6 +95,7 @@ enum Focus {
     Text,
     Bar,
     Tabs,
+    Path,
     Status,
     Picker,
 }
@@ -100,6 +112,9 @@ enum Closes {
 enum Picks {
     Indent,
     Language,
+    Line,
+    /// A step beside one of the path above the text.
+    Step,
     Eol,
     /// Whether the encoding is for reading again or for saving.
     EncodingFor,
@@ -120,6 +135,10 @@ pub(crate) struct TextPart {
     /// Where to go in files that are still being read.
     wanted: Vec<Asked>,
     tabs: Tabs,
+    path_above: Option<Box<dyn PathAbove>>,
+    path: PathLine,
+    /// What the list offers instead of a step of the path.
+    beside: Vec<Step>,
     status: Status,
     picker: Option<(Picks, Picker)>,
     chooser: Chooser,
@@ -139,10 +158,21 @@ pub(crate) struct TextPart {
     walked: Option<FileId>,
     closed: Vec<(PathBuf, u32, u32)>,
     terminal: Option<Terminal>,
+    inset: Option<MakeInset>,
+    /// What each text showed between its lines last.
+    inset_seen: HashMap<FileId, u64>,
+    /// The text with an inset that did not start yet.
+    new_inset: Option<FileId>,
+    choices: Option<Box<dyn Choices>>,
+    /// For which choices and which language each text was dressed.
+    dressed: HashMap<FileId, (u64, &'static str)>,
+    format: Option<Box<dyn Format>>,
+    /// How many saves wait for their formatting.
+    formatting: Rc<Cell<usize>>,
 }
 
 impl TextPart {
-    pub fn new(files: OpenFiles, assist: MakeAssist, terminal: Option<Terminal>) -> Self {
+    pub fn new(files: OpenFiles, assist: MakeAssist, given: Given) -> Self {
         let shown = Rc::new(RefCell::new(Shown::default()));
         let mut runs: Vec<_> = OWN.into_iter().chain(OF_PANE).chain(TextView::commands()).collect();
         runs.sort_unstable();
@@ -157,6 +187,9 @@ impl TextPart {
             waker: None,
             wanted: Vec::new(),
             tabs: Tabs::default(),
+            path_above: given.path_above,
+            path: PathLine::default(),
+            beside: Vec::new(),
             status: Status::default(),
             picker: None,
             chooser: Chooser::default(),
@@ -170,7 +203,14 @@ impl TextPart {
             gives_up: false,
             walked: None,
             closed: Vec::new(),
-            terminal,
+            terminal: given.terminal,
+            inset: given.inset,
+            inset_seen: HashMap::new(),
+            new_inset: None,
+            choices: given.choices,
+            dressed: HashMap::new(),
+            format: given.format,
+            formatting: Rc::default(),
         }
     }
 
@@ -184,6 +224,8 @@ impl TextPart {
         let files = self.files.files();
         self.panes.retain(|id, _| files.iter().any(|file| file.id == *id));
         self.views.retain(|id, _| files.iter().any(|file| file.id == *id));
+        self.inset_seen.retain(|id, _| self.panes.contains_key(id));
+        self.dressed.retain(|id, _| self.panes.contains_key(id));
         self.as_text.retain(|id| files.iter().any(|file| file.id == *id));
         self.wanted.retain(|wanted| files.iter().any(|file| file.id == wanted.id));
         if self.files.front().is_none() {
@@ -201,6 +243,8 @@ impl TextPart {
                 }
             }
         }
+        self.dress(front);
+        self.take_inset(front);
         self.take_view(front.and_then(|id| files.iter().find(|file| file.id == id)));
         self.tabs.take(&files, front);
         let panes = &mut self.panes;
@@ -212,6 +256,8 @@ impl TextPart {
             }
             false
         });
+        // Also after it went to a place that another part asked for.
+        self.tell_cursors();
         let mut shown = self.shown.borrow_mut();
         let file = front.and_then(|id| files.iter().find(|file| file.id == id).cloned());
         if shown.file.as_ref().map(|file| file.id) != front {
@@ -230,6 +276,41 @@ impl TextPart {
             self.closing = None;
         }
         self.tell_status();
+        let steps = match (&self.path_above, front.and_then(|id| self.panes.get_mut(&id))) {
+            (Some(above), Some(pane)) => above.steps(&Arc::clone(pane.view().document()), pane.view().caret()),
+            _ => Vec::new(),
+        };
+        self.path.take(steps);
+    }
+
+    /// Puts what belongs between the lines of the text in front there.
+    fn take_inset(&mut self, front: Option<FileId>) {
+        let (Some(make), Some(id), Some(waker)) = (&mut self.inset, front, &self.waker) else { return };
+        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let document = Arc::clone(pane.view().document());
+        match make(&document, self.inset_seen.entry(id).or_default()) {
+            Some(Some((line, mut part))) => {
+                part.started(waker.clone());
+                pane.set_inset(Some(Inset { line, part }));
+                // The rest of its start needs the window.
+                self.new_inset = Some(id);
+                waker.wake();
+            }
+            Some(None) => pane.set_inset(None),
+            None => {}
+        }
+    }
+
+    /// The text in front follows the settings.
+    fn dress(&mut self, front: Option<FileId>) {
+        let Some((choices, id)) = self.choices.as_ref().zip(front) else { return };
+        let Some(pane) = self.panes.get_mut(&id) else { return };
+        let now = (choices.revision(), pane.view().document().language().id);
+        if self.dressed.insert(id, now) != Some(now) {
+            if let Err(why) = choices.dress(pane) {
+                self.shown.borrow_mut().refused = Some(why);
+            }
+        }
     }
 
     /// What the line under the text says.
@@ -304,30 +385,6 @@ impl TextPart {
             return None;
         }
         self.panes.get(&self.files.front()?)
-    }
-
-    fn save(&mut self, by: Actor) {
-        let Some(id) = self.files.front() else { return };
-        if self.files.file(id).is_some_and(|file| file.path.is_none()) {
-            return self.save_as(id, by);
-        }
-        let refused = self.files.save(id, by).err();
-        let asks = self.files.file(id).is_some_and(|file| file.outside == Some(Outside::Changed));
-        self.shown.borrow_mut().refused = refused;
-        if asks {
-            self.ask();
-        }
-    }
-
-    /// Asks the person where it is saved.
-    fn save_as(&mut self, id: FileId, by: Actor) {
-        let asked = if by == Actor::Model {
-            Err("Only the person at this computer chooses where a file is saved.".to_owned())
-        } else {
-            let name = self.files.file(id).map_or_else(String::new, |file| file.name);
-            self.chooser.ask(Purpose::Save(id, by), &name)
-        };
-        self.shown.borrow_mut().refused = asked.err();
     }
 
     /// Takes the answer of a dialog.
@@ -429,7 +486,7 @@ impl TextPart {
     }
 
     /// Opens the list for what was pressed in the line under the text.
-    fn change(&mut self, about: About, context: &mut PartContext<'_>) {
+    fn change(&mut self, about: About) {
         let front = self.files.front();
         if let (About::View, Some(id)) = (about, front) {
             if !self.as_text.remove(&id) {
@@ -445,7 +502,7 @@ impl TextPart {
         };
         let (picks, title, options, now) = match about {
             About::View => return,
-            About::Place => return context.run("go_to_line"),
+            About::Place => return self.ask_line(),
             About::Indent => {
                 let now = text.indent();
                 let now = INDENTS.iter().position(|(width, spaces)| (*width, *spaces) == (now.width, now.spaces));
@@ -478,6 +535,7 @@ impl TextPart {
     fn picked(&mut self) {
         let Some((picks, picker)) = &self.picker else { return };
         let Some((option, by)) = picker.take() else { return };
+        let place = place_of(&picker.typed());
         let picks = *picks;
         self.leave_picker();
         let Some(id) = self.files.front() else { return };
@@ -508,8 +566,22 @@ impl TextPart {
             Picks::SaveAs => {
                 if let Some(chosen) = forms().nth(option) {
                     self.files.set_form(id, FileForm { text: chosen, ..form });
-                    self.save(by);
+                    self.save(true, by);
                 }
+                return;
+            }
+            Picks::Step => {
+                let next = self.path_above.as_ref().zip(self.beside.get(option)).and_then(|(above, step)| above.pick(&text, step));
+                if let Some(steps) = next {
+                    self.offer(steps);
+                }
+                return;
+            }
+            Picks::Line => {
+                if let (Some((line, column)), Some(pane)) = (place, self.pane()) {
+                    pane.view().go_to(line - 1, column - 1);
+                }
+                self.tell_cursors();
                 return;
             }
             Picks::Language => {
@@ -520,6 +592,32 @@ impl TextPart {
             }
         };
         self.shown.borrow_mut().refused = done.err();
+    }
+
+    /// Shows what stands beside a step of the path.
+    fn open_step(&mut self, at: usize) {
+        let Some(document) = self.files.front().and_then(|id| self.files.text(id)) else { return };
+        if let Some((above, step)) = self.path_above.as_ref().zip(self.path.step(at)) {
+            let steps = above.beside(&document, step);
+            self.offer(steps);
+        }
+    }
+
+    fn offer(&mut self, steps: Steps) {
+        let words = |step: &Step| format!("{}{}", "    ".repeat(step.level.into()), step.text);
+        let options = steps.all.iter().map(words).collect();
+        self.beside = steps.all;
+        self.pick(Picks::Step, "Go to", options, Some(steps.chosen));
+    }
+
+    /// Asks for the line to go to.
+    fn ask_line(&mut self) {
+        let Some(pane) = self.pane() else { return };
+        let lines = pane.view().document().text().0.len_lines();
+        let title = format!("Line from 1 to {lines}, or line:column");
+        let words = |typed: &str| place_of(typed).map(|(line, column)| format!("Go to line {line}, column {column}"));
+        self.picker = Some((Picks::Line, Picker::reading(&title, Box::new(words))));
+        self.focus = Focus::Picker;
     }
 
     fn leave_picker(&mut self) {
@@ -545,10 +643,10 @@ impl TextPart {
                 Ok(())
             }
             (Choice::SaveAndClose, _) => {
-                for file in self.closing.iter().flat_map(|closing| unsaved(&self.files.files(), closing)) {
+                let left = self.closing.iter().flat_map(|closing| unsaved(&self.files.files(), closing));
+                for file in left.collect::<Vec<_>>() {
                     if file.path.is_some() {
-                        // What goes wrong is told beside the file.
-                        let _ = self.files.save(file.id, by);
+                        self.store(file.id, true, by);
                     }
                 }
                 self.closes = Some(by);
@@ -587,7 +685,7 @@ impl TextPart {
         let (Some(by), Some(closing)) = (self.closes, self.closing.clone()) else { return };
         let files = self.files.files();
         let left = unsaved(&files, &closing);
-        if self.chooser.is_open() || left.iter().any(|file| file.saving) {
+        if self.chooser.is_open() || self.formatting.get() > 0 || left.iter().any(|file| file.saving) {
             return;
         }
         if left.is_empty() {
@@ -646,6 +744,14 @@ impl TextPart {
     }
 }
 
+/// `12`, `12:5` or `12,5`, counted from 1.
+fn place_of(typed: &str) -> Option<(usize, usize)> {
+    let typed = typed.trim().trim_start_matches(':');
+    let (line, column) = typed.split_once([':', ',']).unwrap_or((typed, "1"));
+    let number = |text: &str| text.trim().parse::<usize>().ok().map(|number| number.max(1));
+    Some((number(line)?, number(column).unwrap_or(1)))
+}
+
 /// The widths of an indent that are offered, and whether it is made of spaces.
 const INDENTS: [(usize, bool); 8] =
     [(2, true), (3, true), (4, true), (6, true), (8, true), (2, false), (4, false), (8, false)];
@@ -700,7 +806,23 @@ impl Part for TextPart {
         self.files.on_change(move || waker.wake());
     }
 
+    fn backend_changed(&mut self, context: &mut PartContext<'_>) {
+        for inset in self.panes.values_mut().filter_map(TextPane::inset) {
+            inset.part.backend_changed(context);
+        }
+    }
+
     fn woken(&mut self, context: &mut PartContext<'_>) {
+        if let Some(pane) = self.new_inset.take().and_then(|id| self.panes.get_mut(&id)) {
+            if let Some(inset) = pane.inset() {
+                inset.part.backend_changed(context);
+            }
+            pane.focus_inset(true, context);
+            self.focus = Focus::Text;
+        }
+        for inset in self.panes.values_mut().filter_map(TextPane::inset) {
+            inset.part.woken(context);
+        }
         self.chosen();
         self.close_when_saved(context);
     }
@@ -715,6 +837,9 @@ impl Part for TextPart {
         let has_file = self.files.front().is_some();
         let top = if has_file { tabs.min(area.h()) } else { 0.0 };
         self.tabs.draw(Rect::new(0.0, 0.0, area.x1, top), frame);
+        let line = if self.path.is_empty() { 0.0 } else { status.min(area.h() - top) };
+        self.path.draw(Rect::new(0.0, top, area.x1, top + line), frame);
+        let top = top + line;
         let foot = if has_file { (area.y1 - status).max(top) } else { area.y1 };
         let focused = frame.focused;
         // Its height is known after it was drawn once.
@@ -749,6 +874,7 @@ impl Part for TextPart {
         let under = |at| match &self.picker {
             Some((_, picker)) if picker.contains(at) => Focus::Picker,
             _ if self.tabs.contains(at) => Focus::Tabs,
+            _ if self.path.contains(at) => Focus::Path,
             _ if self.status.contains(at) => Focus::Status,
             _ if self.bar_area.contains(at) => Focus::Bar,
             _ => Focus::Text,
@@ -761,8 +887,8 @@ impl Part for TextPart {
                 }
                 // The tabs and the line under the text leave the keyboard where it is.
                 match to {
-                    Focus::Tabs | Focus::Status if self.focus != Focus::Picker => {}
-                    Focus::Tabs | Focus::Status => self.focus = Focus::Text,
+                    Focus::Tabs | Focus::Path | Focus::Status if self.focus != Focus::Picker => {}
+                    Focus::Tabs | Focus::Path | Focus::Status => self.focus = Focus::Text,
                     to => self.focus = to,
                 }
                 self.held = Some(to);
@@ -782,6 +908,7 @@ impl Part for TextPart {
                     self.held = None;
                 }
                 self.tabs.leave();
+                self.path.leave();
                 self.status.leave();
                 self.bar.input(input, context);
                 Focus::Text
@@ -796,6 +923,9 @@ impl Part for TextPart {
             if to != Focus::Tabs {
                 self.tabs.leave();
             }
+            if to != Focus::Path {
+                self.path.leave();
+            }
             if to != Focus::Status {
                 self.status.leave();
             }
@@ -804,9 +934,13 @@ impl Part for TextPart {
         if to == Focus::Tabs {
             let act = self.tabs.input(input);
             self.take_tab(act);
+        } else if to == Focus::Path {
+            if let Some(step) = self.path.input(input) {
+                self.open_step(step);
+            }
         } else if to == Focus::Status {
             if let Some(about) = self.status.input(input) {
-                self.change(about, context);
+                self.change(about);
             }
         } else if let (Focus::Picker, Some((_, picker))) = (to, &mut self.picker) {
             let used = picker.view.input(input, context);
@@ -823,9 +957,8 @@ impl Part for TextPart {
             self.decide(context);
         } else if let Some(view) = self.view_mut() {
             view.input(input, context);
-        } else if let Some(pane) = self.pane() {
-            pane.input(input, context);
-            self.tell_cursors();
+        } else {
+            self.edit(context, |pane, context| pane.input(input, context));
         }
     }
 
@@ -833,7 +966,7 @@ impl Part for TextPart {
         match self.focus {
             Focus::Bar => self.bar.text_focus(),
             Focus::Picker => self.picker.as_ref()?.1.view.text_focus(),
-            Focus::Text | Focus::Tabs | Focus::Status => match self.view() {
+            Focus::Text | Focus::Tabs | Focus::Path | Focus::Status => match self.view() {
                 Some(view) => view.text_focus(),
                 None => self.front()?.text_focus(),
             },
@@ -842,6 +975,9 @@ impl Part for TextPart {
 
     fn accessibility(&self, tree: &mut PartTree) {
         self.tabs.accessibility(tree);
+        if !self.path.is_empty() {
+            self.path.accessibility(tree);
+        }
         if self.bar_area.h() > 0.0 {
             self.bar.accessibility(tree);
         }
@@ -861,8 +997,10 @@ impl Part for TextPart {
     fn action(&mut self, action: &PartAction<'_>, context: &mut PartContext<'_>) {
         if let Some(act) = self.tabs.action(action) {
             self.take_tab(act);
+        } else if let Some(step) = self.path.action(action) {
+            self.open_step(step);
         } else if let Some(about) = self.status.action(action) {
-            self.change(about, context);
+            self.change(about);
         } else if self.picker.as_mut().is_some_and(|(_, picker)| picker.view.action(action, context)) {
             self.picked();
         } else if self.bar.action(action, context) {
@@ -901,8 +1039,15 @@ impl Part for TextPart {
         }
         let (files, front) = (self.files.files(), self.files.front());
         match command.name {
-            "save" => self.save(by),
-            "save_all" => self.files.save_all(by),
+            "save" => self.save(true, by),
+            "save_without_formatting" => self.save(false, by),
+            "save_all" => {
+                for file in files.iter().filter(|file| file.unsaved && file.path.is_some()) {
+                    self.store(file.id, true, by);
+                }
+            }
+            "go_to_line" if self.front().is_some() => self.ask_line(),
+            "go_to_line" => return false,
             "save_as" => match front {
                 Some(id) => self.save_as(id, by),
                 None => return false,
@@ -939,7 +1084,7 @@ impl Part for TextPart {
                 Some(id) => self.files.move_tab(id, command.name == "move_tab_right"),
                 None => return false,
             },
-            "change_language" => self.change(About::Language, context),
+            "change_language" => self.change(About::Language),
             "copy_path" => {
                 let Some(path) = front.and_then(|id| self.files.file(id)?.path) else { return false };
                 let copied = context.copy(&path.display().to_string());
@@ -957,10 +1102,7 @@ impl Part for TextPart {
                     (Focus::Picker, Some((_, picker))) => return picker.view.run(command, args, context),
                     _ => {}
                 }
-                let Some(pane) = self.pane() else { return false };
-                let did = pane.run(name, context).is_some();
-                self.tell_cursors();
-                return did;
+                return self.edit(context, |pane, context| pane.run(name, context).is_some()) == Some(true);
             }
         }
         true
@@ -975,7 +1117,8 @@ impl Part for TextPart {
 
     fn image(&self, image: ImageId) -> Option<ImageRef<'_>> {
         // Also a view that is not in front: its last drawing may still be on the way.
-        self.views.values().find_map(|view| view.image(image))
+        let of_views = self.views.values().find_map(|view| view.image(image));
+        of_views.or_else(|| self.panes.values().find_map(|pane| pane.image(image)))
     }
 
     fn closing(&mut self) -> Closing {

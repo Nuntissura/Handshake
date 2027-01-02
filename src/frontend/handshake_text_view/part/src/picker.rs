@@ -14,10 +14,15 @@ const ROWS: &str = "text.pick.rows";
 const SHOWN: usize = 14;
 const WIDTH: f32 = 480.0;
 
+/// What is offered for what was typed, if that means something.
+type Read = Box<dyn Fn(&str) -> Option<String>>;
+
 struct Choices {
     title: String,
+    /// Without it, typing makes the list shorter.
+    read: Option<Read>,
     options: Rc<Vec<String>>,
-    search: String,
+    search: Rc<RefCell<String>>,
     /// The numbers of the options that fit what was typed.
     fitting: Rc<Vec<usize>>,
     at: usize,
@@ -48,7 +53,7 @@ impl Page for Choices {
         let field = Field {
             id: FIELD.to_owned(),
             name: self.title.clone(),
-            value: self.search.clone(),
+            value: self.search.borrow().clone(),
             hint: self.title.clone(),
             error: None,
         };
@@ -68,9 +73,14 @@ impl Page for Choices {
     fn act(&mut self, act: Act, by: Actor) -> Result<(), String> {
         match act {
             Act::Type(_, search) => {
+                if let Some(read) = &self.read {
+                    self.options = Rc::new(read(&search).into_iter().collect());
+                }
                 let options = self.options.iter().enumerate();
-                self.fitting = Rc::new(options.filter(|(_, option)| fits(option, &search)).map(|(at, _)| at).collect());
-                (self.search, self.at) = (search, 0);
+                let fitting = options.filter(|(_, option)| self.read.is_some() || fits(option, &search));
+                self.fitting = Rc::new(fitting.map(|(at, _)| at).collect());
+                self.at = 0;
+                *self.search.borrow_mut() = search;
             }
             Act::Enter(_) => self.pick(self.at, by),
             Act::Pick(_, row) => self.pick(row, by),
@@ -86,21 +96,32 @@ pub(crate) struct Picker {
     /// The keyboard is in its field. That is drawn first.
     is_entered: bool,
     area: Rect,
+    typed: Rc<RefCell<String>>,
     picked: Rc<RefCell<Option<(usize, Actor)>>>,
 }
 
 impl Picker {
     pub fn new(title: &str, options: Vec<String>, now: Option<usize>) -> Self {
-        let picked = Rc::default();
+        Self::with(title, options, now, None)
+    }
+
+    /// Offers what `read` makes of the typed text.
+    pub fn reading(title: &str, read: Read) -> Self {
+        Self::with(title, Vec::new(), None, Some(read))
+    }
+
+    fn with(title: &str, options: Vec<String>, now: Option<usize>, read: Option<Read>) -> Self {
+        let (picked, typed) = (Rc::default(), Rc::default());
         let choices = Choices {
             title: title.to_owned(),
             fitting: Rc::new((0..options.len()).collect()),
             options: Rc::new(options),
-            search: String::new(),
+            search: Rc::clone(&typed),
+            read,
             at: now.unwrap_or(0),
             picked: Rc::clone(&picked),
         };
-        Self { view: PageView::new("text.pick", title, Box::new(choices)), is_entered: false, area: Rect::default(), picked }
+        Self { view: PageView::new("text.pick", title, Box::new(choices)), is_entered: false, area: Rect::default(), typed, picked }
     }
 
     /// Above the text, in the middle of `area`.
@@ -121,6 +142,10 @@ impl Picker {
 
     pub fn contains(&self, at: Point) -> bool {
         self.area.contains(at)
+    }
+
+    pub fn typed(&self) -> String {
+        self.typed.borrow().clone()
     }
 
     /// The number of the option that was taken.
