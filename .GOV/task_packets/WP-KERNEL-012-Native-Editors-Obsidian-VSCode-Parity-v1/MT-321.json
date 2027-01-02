@@ -1,0 +1,216 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-321",
+  "created_at_utc": "2027-01-02T05:43:42Z",
+  "updated_at_utc": "2027-01-02T05:43:42Z",
+  "identity": {
+    "mt_id": "MT-321",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Handpick: one search bar with quick notes",
+    "group": "Core feature",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Operator, 2 January 2027",
+    "decision_ref": "MT-321.json#/operator_direction_20270102"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "MT-321.json#/operator_direction_20270102",
+      "Handshake_Artifacts/WP-KERNEL-012/handover/MT-321.md (inspection of the Portal and of the asset)",
+      "Handshake_Artifacts/WP-KERNEL-012/handover/MT-290.md (the bar in the new window, product commit 8e544d93b, and the gaps of Handpick)",
+      "MT-213.json (how an asset change is made, reviewed and published)"
+    ],
+    "module_maintenance_refs": [
+      "MT-321.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Handpick is the one search bar of Handshake and all its modules, and becomes a quick note when nothing is found.",
+    "acceptance_refs": [
+      "AC321-1",
+      "AC321-2",
+      "AC321-3",
+      "AC321-4",
+      "AC321-5",
+      "AC321-6",
+      "AC321-7",
+      "AC321-8"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC321-1",
+        "text": "The search bar finds windows, files, notes, commands, settings, plug-ins and the parts of every mounted module, as in VS Code; one bar for the whole of Handshake."
+      },
+      {
+        "id": "AC321-2",
+        "text": "Search goes first. When nothing is found and the text gets longer, the card turns into the quick note; the typed text is the start of the note and nothing typed is lost."
+      },
+      {
+        "id": "AC321-3",
+        "text": "One card opens from the bar in one smooth motion and shows either the results or the note with its tools at the top, under the bar. It follows the setting for less motion."
+      },
+      {
+        "id": "AC321-4",
+        "text": "Quick notes can be pinned. An indicator above the bar shows the pinned ones; a press opens one and a press closes it again."
+      },
+      {
+        "id": "AC321-5",
+        "text": "The quick note is the editor of Notes itself (MT-286), with links and with tags that Loom knows; a quick note is an ordinary note in the database, with who made it, and can be opened in full."
+      },
+      {
+        "id": "AC321-6",
+        "text": "Files and folders can be added to a quick note, by dragging and by choosing."
+      },
+      {
+        "id": "AC321-7",
+        "text": "Logic and screen code of Handpick live in separate crates; the logic needs no window. A module of Handshake adds its own sources and actions through one small interface."
+      },
+      {
+        "id": "AC321-8",
+        "text": "Behaviour matches the version in Handshake Portal, except where the Operator said otherwise; each difference is written down."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "asset_then_host_adaptation",
+    "depends_on": [
+      "MT-284",
+      "MT-286",
+      "MT-290"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "8e544d93b",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "the Handpick asset",
+      "src/frontend/handshake_code_screens",
+      "src/frontend/handshake_note_editor"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "large",
+    "can_run_beside": []
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT321-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC321-1",
+          "AC321-2",
+          "AC321-3",
+          "AC321-4",
+          "AC321-5",
+          "AC321-6",
+          "AC321-7",
+          "AC321-8"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-321.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-284",
+      "MT-286",
+      "MT-290"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "Handpick is the one search bar of Handshake and all its modules, and becomes a quick note when nothing is found.",
+    "allowed_paths": [
+      "the Handpick asset through the Library workflow",
+      "src/frontend/handshake_code_screens",
+      "src/frontend/handshake_note_editor"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC321-1: The search bar finds windows, files, notes, commands, settings, plug-ins and the parts of every mounted module, as in VS Code; one bar for the whole of Handshake.",
+      "AC321-2: Search goes first. When nothing is found and the text gets longer, the card turns into the quick note; the typed text is the start of the note and nothing typed is lost.",
+      "AC321-3: One card opens from the bar in one smooth motion and shows either the results or the note with its tools at the top, under the bar. It follows the setting for less motion.",
+      "AC321-4: Quick notes can be pinned. An indicator above the bar shows the pinned ones; a press opens one and a press closes it again.",
+      "AC321-5: The quick note is the editor of Notes itself (MT-286), with links and with tags that Loom knows; a quick note is an ordinary note in the database, with who made it, and can be opened in full.",
+      "AC321-6: Files and folders can be added to a quick note, by dragging and by choosing.",
+      "AC321-7: Logic and screen code of Handpick live in separate crates; the logic needs no window. A module of Handshake adds its own sources and actions through one small interface.",
+      "AC321-8: Behaviour matches the version in Handshake Portal, except where the Operator said otherwise; each difference is written down."
+    ],
+    "non_goals": [
+      "Payment or a link with Handshake Portal.",
+      "A second editor for quick notes.",
+      "Loss of anything the search bar of the old or the new window can do today."
+    ]
+  },
+  "operator_direction_20270102": {
+    "recorded_at_utc": "2027-01-02T05:43:42Z",
+    "words": [
+      "these are assets, use just like kumihimo.",
+      "if you dont know how i want the searchbar handpciker to behave, think of it as in vscode, it searches windows, settings, plug ins etc.",
+      "i have created this for handshake portal. handpicker does not only searches and shows results, it is also a quicknote system where i can pin notes (indicator above the searchbar shows the pined quicknotes, press opens and closes them. writing longer text shows no results but switches over to note writing.)",
+      "perhaps send out and agent to inspec handshake portal code and the handpick asset and how it behaves and works and where it needs extending in logic to fit handshake. make sure if the gui logic is separate because i think thoses assets were created before i introduced that general rule for all projects.",
+      "you can if you want create a new mt inside wp kernel 012 for this handpick update/refactor. and make sure to also hand it over to gpt codex. this is a core feature i want to persist in handshake and all its modules in the future and i really want it usable in wp kernel 012.",
+      "the version on handshake portal work pretty much how i want it to behave. search first, notes if no search result is found. this expands in a beautuful motion a card that or shows the search results or the note editor with editor tools at the top (under the searchbar, typing inside the searchbar when the quicknote is showing, make it possible to add files and folders to a note).",
+      "the quicknote editor is just the notes editor (more specifically, like obsidian, so linking, tags for loom can be added)"
+    ],
+    "earlier": [
+      "packet.json#/operator_vulkan_gui_refactor_20261125 Q7",
+      "MT-290.json#/operator_direction_cabinet_handpick_20270102"
+    ]
+  },
+  "open_points": [
+    "Temporary branches for a change of the Handpick asset (as with Kumihimo, MT-213): not yet named and approved by the Operator."
+  ]
+}
