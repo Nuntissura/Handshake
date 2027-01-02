@@ -174,6 +174,7 @@ pub(crate) fn parts(
             hidden: options.hidden_from_search.clone(),
             other_encoding: options.other_encoding,
             tags: options.todo.clone(),
+            choices: options.search.clone(),
         }
     });
     let wake = waker.wake();
