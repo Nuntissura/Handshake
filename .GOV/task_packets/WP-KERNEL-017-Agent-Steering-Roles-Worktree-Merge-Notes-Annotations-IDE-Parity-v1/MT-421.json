@@ -1,0 +1,128 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "storage_authority": "SURREALDB_SOLE_MAIN_AUTHORITY",
+  "artifact_policy": {
+    "authority_surface": "MACHINE_CONTRACT",
+    "legacy_markdown_policy": "SAFETY_NET_ONLY_DO_NOT_COPY_FORWARD",
+    "projection_creation": "ON_OPERATOR_REQUEST_ONLY",
+    "operator_facing_authority": false,
+    "model_created_markdown_authority_allowed": false
+  },
+  "wp_id": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+  "mt_id": "MT-421",
+  "title": "AC-MT421-ProfilesInsideAnAccount",
+  "group": "Accounts and profiles",
+  "clause": "One account can hold up to two profiles, such as Private and Work, and a person switches between them.",
+  "created_at_utc": "2027-01-02T05:01:40Z",
+  "updated_at_utc": "2027-01-02T05:01:40Z",
+  "operator_request": {
+    "date": "2027-01-02",
+    "words": "make a new mt for wp kernel 017 for profiles inside accounts. so that work, private or other reason can be created. so a single account can create multiple profiles (lets limit it to two (because handshake portal has only two for now, and i am thinking to put more behind a paywall. i want handshake desktop to mirror this [...]) [...] monitization or linking with handshake portal is not on the board for the near future",
+    "reason": "Work, private or another reason to keep things apart. Handshake Portal has two profiles for now; Handshake desktop mirrors that. More than two may become a paid extra later."
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-421.json",
+    "packet_stub": ".GOV/task_packets/stubs/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1.contract.json",
+    "spec_current": ".GOV/spec/SPEC_CURRENT.md"
+  },
+  "markdown_projection": {
+    "path": "NOT_GENERATED_BY_DEFAULT",
+    "status": "NOT_GENERATED_BY_DEFAULT",
+    "generator": "NONE_JSON_AUTHORITY_ONLY"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING"
+  },
+  "current_state": {
+    "checked_at_utc": "2027-01-02T05:01:40Z",
+    "found": [
+      "Handshake has accounts with a password and the roles Owner, Admin and Member (table local_accounts).",
+      "An account can own AccessSpaces: a named work context that filters what is shown. First setup links one AccessSpace to the account, and each login session is bound to one (tables access_spaces, local_account_setup, authenticated_sessions).",
+      "Spec 2.3.13.12: an AccessSpace filters what a person may already see and never gives rights by itself.",
+      "The searches of the Master Spec v02.235 and of the microtasks of WP-KERNEL-012 and WP-KERNEL-017 found no text on profiles inside an account.",
+      "The Portal account in use has two profiles, named Private and Work."
+    ],
+    "not_checked": [
+      "Whether a person can make or choose a second AccessSpace on any screen today."
+    ]
+  },
+  "scope": {
+    "summary": "Let a person make, name, choose and remove profiles inside one account, at most two. Each profile keeps its own work apart.",
+    "in_scope": [
+      "First setup makes one profile; the person can add a second with a name of their own, such as Private or Work.",
+      "Choosing a profile at sign in and switching without a new account.",
+      "Notes, folders, projects, search, links, tags, counts, recent items and settings stay within the chosen profile, unless the person shares an item between both.",
+      "The limit of two is one value in one place, checked by the backend and not only by the screen."
+    ],
+    "out_of_scope": [
+      "Payment, licences or any paywall.",
+      "Linking or syncing with Handshake Portal.",
+      "More than two profiles."
+    ],
+    "build_on": [
+      "Build on AccessSpace, the separation that exists; no second system of rights beside it.",
+      "Use the names of the Portal profiles as the example only; nothing is read from the Portal."
+    ],
+    "allowed_paths": [
+      "src/backend/handshake_core/src/storage/surreal/**",
+      "src/backend/handshake_core/src/api/**",
+      "src/frontend/**"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product worktree"
+    ],
+    "acceptance_criteria": [
+      "AC421-1 A person makes a second profile with a name of their own, renames it, and chooses it at sign in and while working.",
+      "AC421-2 A third profile is refused by the backend, also when a program asks directly, with a clear message.",
+      "AC421-3 What belongs to one profile does not show in the other: not in lists, search, links, tags, counts, recent items or notices.",
+      "AC421-4 The window always shows which profile is open. Switching asks about unsaved work and loses nothing.",
+      "AC421-5 A model or other program works only in the profile it was given and cannot switch by itself.",
+      "AC421-6 Removing a profile asks first, names what it holds, and never removes the last one.",
+      "AC421-7 An existing account keeps working: what it has now is in its first profile."
+    ]
+  },
+  "open_decisions": [
+    {
+      "id": "OD421-1",
+      "question": "Is a profile an AccessSpace with a clearer name, or a level above it that holds several?",
+      "advice": "A level above it, if the Operator also wants Spaces inside Work or Private, such as one per client; otherwise the same thing with one name.",
+      "decided_by": "Operator, when this microtask starts"
+    },
+    {
+      "id": "OD421-2",
+      "question": "The Master Spec has no text on profiles; its glossary in 2.3.13.12 needs one.",
+      "decided_by": "Operator approves the spec text before building"
+    }
+  ],
+  "risks": [
+    {
+      "risk": "An item of one profile shows in the other through search, counts or a cache.",
+      "control": "AC421-3; the backend filters, not the screen."
+    },
+    {
+      "risk": "The limit of two is written in many places and is hard to change later.",
+      "control": "One value in one place."
+    }
+  ],
+  "gui_obligation": {
+    "operator_surface_required": "YES",
+    "gui_creation_required": "YES",
+    "argus_required": "YES",
+    "surfaces": [
+      "Sign in",
+      "Account page",
+      "Foot of the window"
+    ]
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": "YES"
+  }
+}

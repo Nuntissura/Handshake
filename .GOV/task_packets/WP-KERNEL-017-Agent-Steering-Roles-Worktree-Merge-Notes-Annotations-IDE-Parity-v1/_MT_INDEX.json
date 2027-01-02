@@ -39,7 +39,8 @@
       "MT-304",
       "MT-306",
       "MT-307",
-      "MT-308"
+      "MT-308",
+      "MT-421"
     ],
     "cut": [
       "MT-010",
@@ -431,14 +432,14 @@
   "schema_id": "hsk.microtask_index@1",
   "wp_id": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
   "generated_at_utc": "2026-08-27T00:00:00Z",
-  "mt_count": 179,
-  "id_range": "MT-001..MT-410 across declared domain ranges; gaps are reserved family headroom",
-  "gui_mt_count": 55,
-  "argus_mt_count": 55,
+  "mt_count": 180,
+  "id_range": "MT-001..MT-421 across declared domain ranges; gaps are reserved family headroom",
+  "gui_mt_count": 56,
+  "argus_mt_count": 56,
   "conditional_gui_mt_count": 2,
   "conditional_argus_mt_count": 2,
-  "potential_gui_mt_count": 57,
-  "potential_argus_mt_count": 57,
+  "potential_gui_mt_count": 58,
+  "potential_argus_mt_count": 58,
   "domains": {
     "session_runtime_core": "MT-001..014 (14)",
     "claude_stream_json_transport": "MT-021..029 (9)",
@@ -460,7 +461,8 @@
     "locus_surrealdb_semantic_recovery": "MT-361..372 (12)",
     "loom_surrealdb_semantic_recovery": "MT-381..392 (12)",
     "notes_loom_castkit_connectivity": "MT-393..398 (6)",
-    "conditional_wp_local_working_store_evaluation": "MT-401..410 (10)"
+    "conditional_wp_local_working_store_evaluation": "MT-401..410 (10)",
+    "accounts_and_profiles": "MT-421 (1)"
   },
   "external_dependencies_note": "Current CLI/app-server/ACP/library contracts, Locus/Loom/Notes/CKC source truth and SurrealDB/Turso capabilities must be refreshed against pinned post-merge stable main before activation; no remembered or July-era grounding is activation proof.",
   "microtasks": [
@@ -4810,6 +4812,18 @@
       ],
       "status": "PENDING",
       "storage_authority": "CONDITIONAL_NON_AUTHORITY_ONLY"
+    },
+    {
+      "mt_id": "MT-421",
+      "title": "AC-MT421-ProfilesInsideAnAccount",
+      "group": "Accounts and profiles",
+      "clause": "One account can hold up to two profiles, such as Private and Work, and a person switches between them.",
+      "depends_on": [],
+      "gui": true,
+      "argus": true,
+      "user_manual_update": true,
+      "status": "PENDING",
+      "storage_authority": "SURREALDB_V02_205_BINDING"
     }
   ],
   "naming_note": "Dexterity is the operator-facing name of the model-lane kernel Pillar A extends (model_lane.rs:1-5; DexterityNoOsLaunchCaller/DexterityNormalizedLaunch/dexterity_launch). Operator 2026-07-22: Dexterity is the ACP replacer. Pillar-A operator-facing surfaces use the Dexterity name; stable wire/schema ids keep their own names.",

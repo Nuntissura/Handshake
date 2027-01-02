@@ -44,7 +44,9 @@
     "tech_blocker": "YES",
     "value_tier": "HIGH",
     "risk_tier": "HIGH",
-    "depends_on": ["WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1 (must pass; it now contains WP-1, the CastKit packet and 108 microtasks of this packet, see _MT_INDEX.json#/rewrite_20270101)"],
+    "depends_on": [
+      "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1 (must pass; it now contains WP-1, the CastKit packet and 108 microtasks of this packet, see _MT_INDEX.json#/rewrite_20270101)"
+    ],
     "blocks": [
       "Future Studio annotation rollout (annotation core seam ships here)",
       "Future Stage annotation rollout (annotation core seam ships here)",
@@ -161,19 +163,29 @@
       "event_ledger": "semantic authority preserved on SurrealDB persistence",
       "privacy": "authenticated record-user table/field permissions intersected with ResourceBroker; administrative credentials are invalid privacy proof",
       "migration": "Fresh empty SurrealDB initialization plus SurrealKit rollouts; no PostgreSQL read/import/reconciliation/connectivity; EventLedger genesis is created directly in SurrealDB",
-      "prohibitions": ["PostgreSQL fallback", "PostgreSQL dual authority", "PostgreSQL runtime proof", "PgPool/sqlx-postgres escape from typed store", "SQLite authority/fallback/proof"]
+      "prohibitions": [
+        "PostgreSQL fallback",
+        "PostgreSQL dual authority",
+        "PostgreSQL runtime proof",
+        "PgPool/sqlx-postgres escape from typed store",
+        "SQLite authority/fallback/proof"
+      ]
     },
     "new_mt_families": [
-      {"family": "SD SurrealDB authority migration", "mt_range": "MT-331..MT-346", "closure_mt": "MT-346"}
+      {
+        "family": "SD SurrealDB authority migration",
+        "mt_range": "MT-331..MT-346",
+        "closure_mt": "MT-346"
+      }
     ],
     "audit_coverage": {
-    "boundary": "Every completed, validated, implemented and in-flight database-touched WP/MT plus every current product/config/test/fixture/launcher/installer match at the pinned product commit; historical artifacts are audit-only and are not rewritten.",
-    "pinned_product_commit": "6519f4e2827840642a6c0401ac31055469f09d3b",
-    "non_storage_postgres_or_sqlx_source_files_snapshot": 96,
-    "postgres_wired_backend_rust_test_files_snapshot": 204,
-    "sql_migrations": 298,
-    "trigger_or_plpgsql_migrations": 23,
-    "count_rule": "Snapshot counts are not acceptance boundaries. At pinned commit 6519f4e2827840642a6c0401ac31055469f09d3b, the reproducible non-storage source scan uses DATABASE_URL|PgPool|PgConnection|sqlx and the trigger scan uses CREATE TRIGGER|LANGUAGE plpgsql. MT-344 and MT-346 must classify all current matches at execution time; earlier 118/75/137 counts are stale and non-reproducible.",
+      "boundary": "Every completed, validated, implemented and in-flight database-touched WP/MT plus every current product/config/test/fixture/launcher/installer match at the pinned product commit; historical artifacts are audit-only and are not rewritten.",
+      "pinned_product_commit": "6519f4e2827840642a6c0401ac31055469f09d3b",
+      "non_storage_postgres_or_sqlx_source_files_snapshot": 96,
+      "postgres_wired_backend_rust_test_files_snapshot": 204,
+      "sql_migrations": 298,
+      "trigger_or_plpgsql_migrations": 23,
+      "count_rule": "Snapshot counts are not acceptance boundaries. At pinned commit 6519f4e2827840642a6c0401ac31055469f09d3b, the reproducible non-storage source scan uses DATABASE_URL|PgPool|PgConnection|sqlx and the trigger scan uses CREATE TRIGGER|LANGUAGE plpgsql. MT-344 and MT-346 must classify all current matches at execution time; earlier 118/75/137 counts are stale and non-reproducible.",
       "details": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/refinement.json#surrealdb_pivot_2026_08_15"
     },
     "packet_wide_supersession": "Only database-affected WP017 MTs embed a binding SurrealDB translation contract; database-neutral MTs are preserved unchanged. Pre-pivot PostgreSQL snippets in affected MTs are non-executable semantic inventories and cannot authorize implementation or proof. MT-331..334 are hard predecessors for every storage-writing MT; activation must materialize the dependency edges before coder launch.",
@@ -197,14 +209,41 @@
       "module_hierarchy": "CKC is the product-navigation parent of future Tailor. Tailor retains its own domain and solver authority. Studio remains its currently specified peer/top-level module unless separately changed. Managed-project and product-module hierarchies are distinct."
     },
     "new_mt_families": [
-      {"family": "LR Locus Surreal recovery and managed-project graph", "mt_range": "MT-361..MT-372", "closure_mt": "MT-372"},
-      {"family": "LM Loom Surreal semantic recovery", "mt_range": "MT-381..MT-392", "closure_mt": "MT-392"},
-      {"family": "LI Notes-Loom-Castkit integration", "mt_range": "MT-393..MT-398", "closure_mt": "MT-398"},
-      {"family": "TW Turso WP-local-store evaluation", "mt_range": "MT-401..MT-410", "closure_mt": "MT-410"}
+      {
+        "family": "LR Locus Surreal recovery and managed-project graph",
+        "mt_range": "MT-361..MT-372",
+        "closure_mt": "MT-372"
+      },
+      {
+        "family": "LM Loom Surreal semantic recovery",
+        "mt_range": "MT-381..MT-392",
+        "closure_mt": "MT-392"
+      },
+      {
+        "family": "LI Notes-Loom-Castkit integration",
+        "mt_range": "MT-393..MT-398",
+        "closure_mt": "MT-398"
+      },
+      {
+        "family": "TW Turso WP-local-store evaluation",
+        "mt_range": "MT-401..MT-410",
+        "closure_mt": "MT-410"
+      }
     ],
     "turso_boundary": "Turso is evaluated behind provider-neutral WpLocalStore, exactly one optional store per project_id plus wp_id, shared across sessions and microtasks and owned by one Handshake broker. It is non-authoritative and forbidden for Locus canonical state, EventLedger, Notes, Loom, CKC, Tailor, Studio, canonical artifacts or verdicts. MT-401 rejection short-circuits MT-402..408 to validator-checked NOT_APPLICABLE, routes through MT-409's no-code rejection projection and makes MT-410 close with REJECT from no-change proof. Approved evaluation requires MT-402..409 and MT-410 comparative evidence; even ADOPT requires separate rollout approval.",
     "old_stub_rule": "Preserve historical Locus, Loom, media, downloader, ASR, transcript, poster-frame, Tailor and Studio intent as traced requirement inputs. Fold still-required behavior into MT-361..398 without rewriting or deleting historical artifacts and without copying obsolete SQLite/PostgreSQL implementation assumptions.",
     "hard_predecessor": "No product implementation or final path/schema grounding may begin until WP-KERNEL-012, WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 and WP-CKC-posekit-overhaul are validated and merged into a new stable main. That merged commit is the only product-code source of truth for final refinement.",
     "activation_note": "The stub remains non-executable. Post-merge audit, current research, next Master Spec enrichment, HBR refresh, fresh signature, official packet promotion, taskboard/build-order/traceability synchronization and worktree creation remain mandatory."
+  },
+  "scope_additions_2027_01_02": {
+    "recorded_by": "WP-KERNEL-012 development lead",
+    "recorded_at_utc": "2027-01-02T05:01:40Z",
+    "operator_directives": [
+      "make a new mt for wp kernel 017 for profiles inside accounts. so that work, private or other reason can be created. so a single account can create multiple profiles (lets limit it to two (because handshake portal has only two for now, and i am thinking to put more behind a paywall. i want handshake desktop to mirror this [...]) [...] monitization or linking with handshake portal is not on the board for the near future"
+    ],
+    "added": [
+      "MT-421 Profiles inside an account, at most two"
+    ],
+    "execution_authority": "NONE; the packet stays a stub"
   }
 }
