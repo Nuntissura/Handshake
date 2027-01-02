@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use handshake_note_pane::{NotePane, View};
-use handshake_note_part::{Keeping, QuickNotes, FOLDER};
+use handshake_note_part::{Choices, Keeping, QuickNotes, FOLDER};
 use handshake_note_tools::{FileChoice, Tools, Wish};
 use handshake_page_view::PageView;
 use handshake_search_bar::{Note, SearchBar, BESIDE};
@@ -29,8 +29,9 @@ use kumihimo_ui::tokens::{ColorToken, TextToken};
 use serde_json::Value;
 
 use crate::around::{Around, Foot, Pin, Press, Shown, FOOT, PINS};
-use crate::copy::FileCopy;
+use crate::dialog::{copy_to_file, folder, Dialog};
 use crate::face::{Answer, Face, Saving, Shared, SAVE_NAME, TYPED};
+use crate::pins::Pins;
 use crate::reveal::Reveal;
 use crate::{Given, SEARCH};
 
@@ -77,10 +78,16 @@ pub(crate) struct SearchCard {
     shared: Rc<RefCell<Shared>>,
     /// Keeps the quick notes in the database.
     quick: QuickNotes,
-    copy: FileCopy,
+    pins: Pins,
+    copy: Dialog,
+    /// The folder that the person chooses, for this note, and who asked for it.
+    folder: Dialog,
+    folder_for: Option<(Note, Actor)>,
     /// The file that the person chooses, for this note, and who asked for it.
     file: FileChoice,
     file_for: Option<(Note, Actor)>,
+    /// The settings that the view of this note has.
+    chosen: Option<(Note, Choices)>,
     /// What was done last with a note, for the line under it.
     done: Option<(Note, String)>,
     runs: Vec<&'static str>,
@@ -123,7 +130,11 @@ impl SearchCard {
         Self {
             given,
             quick: QuickNotes::default(),
-            copy: FileCopy::default(),
+            pins: Pins::default(),
+            copy: Dialog::default(),
+            folder: Dialog::default(),
+            folder_for: None,
+            chosen: None,
             file: FileChoice::default(),
             file_for: None,
             done: None,
@@ -179,9 +190,6 @@ impl SearchCard {
         let by = self.shared.borrow().typed_by;
         let document = self.quick.begin(note.number(), &text, by);
         let mut pane = NotePane::new("search-bar.note", "Quick note", document, View::Layout, waker);
-        let choices = (self.given.choices)();
-        pane.set_callout_types(&choices.callouts);
-        pane.set_options(choices.options);
         pane.go_to(text.len());
         self.notes.insert(note, pane);
         self.shared.borrow_mut().problem = None;
@@ -190,7 +198,9 @@ impl SearchCard {
 
     /// Goes on with keeping the notes, and takes in what the backend and the dialog answered.
     fn follow(&mut self) {
-        self.quick.follow(&self.given.backend, (self.given.workspace)());
+        let workspace = (self.given.workspace)();
+        self.quick.follow(&self.given.backend, workspace.clone());
+        self.follow_pins(workspace);
         for (note, pane) in &mut self.notes {
             if let Some(embeds) = self.quick.take_embeds(note.number()) {
                 pane.set_embeds(embeds);
@@ -239,10 +249,56 @@ impl SearchCard {
         }
     }
 
-    /// Writes a link to the file that was chosen, at the cursor of the note it was asked for.
+    /// Brings the pins of this workspace back, and keeps which ones there are for the next time.
+    fn follow_pins(&mut self, workspace: Option<String>) {
+        let account = self.given.backend.account().filter(|account| account.is_active());
+        let now = account.zip(workspace).map(|(account, workspace)| (account.account_id.clone(), workspace));
+        if let Some(mut earlier) = self.pins.follow(now) {
+            let here: Vec<_> = self.notes.keys().filter_map(|note| self.quick.id(note.number())).collect();
+            earlier.retain(|one| !here.contains(&&one.id));
+            self.quick.bring_back(earlier);
+        }
+        let Some(waker) = self.waker.clone() else { return };
+        let mut shared = self.shared.borrow_mut();
+        // A note that is made now would take the place of what is being typed.
+        while !self.composes && shared.turned.is_none() && shared.bar.note().is_none() && shared.bar.typed().is_empty() {
+            let Some(back) = self.quick.take_back() else { break };
+            match shared.bar.bring_back() {
+                Ok(Some(note)) => {
+                    if let Some(document) = self.quick.adopt(note.number(), back) {
+                        let pane = NotePane::new("search-bar.note", "Quick note", document, View::Layout, waker.clone());
+                        self.notes.insert(note, pane);
+                    }
+                }
+                Ok(None) => break,
+                Err(why) => shared.problem = Some(why),
+            }
+        }
+        let Some(workspace) = self.pins.workspace() else { return };
+        let open = shared.bar.note().filter(|note| !shared.bar.pins().contains(note));
+        let pins = shared.bar.pins().iter().copied().chain(open);
+        let pins = pins.filter_map(|note| self.quick.earlier(note.number(), workspace));
+        let pins = pins.chain(self.quick.coming_back().cloned()).collect();
+        if let Err(why) = self.pins.keep(pins) {
+            shared.problem = Some(why);
+        }
+    }
+
+    /// Writes a link to the file or folder that was chosen, at the cursor of the note it was asked for.
     fn add_chosen(&mut self) {
-        let Some(chosen) = self.file.take() else { return };
-        let Some((note, by)) = self.file_for.take() else { return };
+        let (file, folder) = (self.file.take(), self.folder.take());
+        if let Some(chosen) = file {
+            let asked = self.file_for.take();
+            self.add_path(chosen, asked);
+        }
+        if let Some(chosen) = folder {
+            let asked = self.folder_for.take();
+            self.add_path(chosen, asked);
+        }
+    }
+
+    fn add_path(&mut self, chosen: Result<PathBuf, String>, asked: Option<(Note, Actor)>) {
+        let Some((note, by)) = asked else { return };
         let (Some(pane), Some(links)) = (self.notes.get_mut(&note), &mut self.given.links) else { return };
         let id = self.quick.id(note.number()).ok_or_else(|| "the note is not kept yet".to_owned());
         let text = chosen.and_then(|path| links.to_file(id?, &path).ok_or_else(|| format!("no link to {} could be made", path.display())));
@@ -251,7 +307,7 @@ impl SearchCard {
                 let at = pane.caret();
                 pane.replace(at..at, "", &text, by);
             }
-            Err(why) => self.shared.borrow_mut().problem = Some(format!("The file was not added: {why}.")),
+            Err(why) => self.shared.borrow_mut().problem = Some(format!("It was not added: {why}.")),
         }
     }
 
@@ -345,10 +401,15 @@ impl SearchCard {
 
     /// Closes the card. A note with text is pinned, an empty one goes. False: it has to stay, and the person is told why.
     fn close(&mut self) -> bool {
+        self.close_as(true)
+    }
+
+    /// `pins`: a note with text becomes a pin. Without, it is only in Notes from now on.
+    fn close_as(&mut self, pins: bool) -> bool {
         let mut shared = self.shared.borrow_mut();
         let note = shared.bar.note();
         let text = note.and_then(|note| self.notes.get_mut(&note)).map(|pane| pane.text().to_owned()).unwrap_or_default();
-        let keeps = !text.trim().is_empty();
+        let keeps = pins && !text.trim().is_empty();
         if let Err(why) = shared.bar.close(keeps) {
             shared.problem = Some(why);
             return false;
@@ -426,7 +487,21 @@ impl SearchCard {
                 let Some(pane) = open.and_then(|note| self.notes.get_mut(&note)) else { return };
                 let text = pane.text().to_owned();
                 if let Some(waker) = self.waker.clone() {
-                    self.copy.ask(handshake_note_part::name_of(&text), text, waker);
+                    self.copy.ask(waker, move || copy_to_file(&handshake_note_part::name_of(&text), &text));
+                }
+            }
+            Press::AddFolder => {
+                if let (Some(note), Some(waker)) = (open, self.waker.clone()) {
+                    self.folder_for = Some((note, actor(context.origin)));
+                    self.folder.ask(waker, folder);
+                }
+            }
+            Press::Unpin => {
+                let Some(note) = open else { return };
+                if self.quick.keeping(note.number()) != Keeping::Yes {
+                    self.shared.borrow_mut().problem = Some("It can go without a pin once it is kept.".to_owned());
+                } else if self.close_as(false) {
+                    context.hide();
                 }
             }
             Press::Pin(note) if open == Some(note) => {
@@ -468,6 +543,8 @@ impl SearchCard {
                     Goal::Record { kind, id } => context.open(OpenTarget::Record { kind, id }),
                     Goal::Part(part) => context.show(part),
                     Goal::Command(command) => context.run(command),
+                    // The bar did this itself.
+                    Goal::Type(_) => {}
                 }
             }
         }
@@ -644,7 +721,8 @@ impl Part for SearchCard {
         drop(shared);
         self.page.person_left();
         self.quick.person_left();
-        (self.done, self.file_for) = (None, None);
+        (self.done, self.file_for, self.folder_for, self.chosen) = (None, None, None, None);
+        self.pins = Pins::default();
         self.notes.clear();
         self.last.clear();
         self.tools.hide();
@@ -701,7 +779,13 @@ impl Part for SearchCard {
         if let Showing::Note(note) = showing {
             let tools = Rect::new(0.0, self.strip, wide, self.strip + handshake_note_tools::HEIGHT);
             let line = Rect::new(pad, (end - FOOT).max(tools.y1), wide - pad, end.max(tools.y1));
+            let choices = (self.given.choices)();
             if let Some(pane) = self.notes.get_mut(&note) {
+                if self.chosen.as_ref().is_none_or(|(of, chosen)| (*of, chosen) != (note, &choices)) {
+                    pane.set_callout_types(&choices.callouts);
+                    pane.set_options(choices.options);
+                    self.chosen = Some((note, choices));
+                }
                 self.tools.draw(tools, pane.tools_on(), in_tools, frame);
                 frame.focused = in_text;
                 pane.draw(Rect::new(0.0, tools.y1, wide, line.y0), frame);

@@ -74,6 +74,8 @@ pub enum Goal {
     Part(&'static str),
     /// A command of the list of shortcuts, where the person worked before.
     Command(&'static str),
+    /// The bar stays open and goes on with this text.
+    Type(String),
 }
 
 /// What to look for.

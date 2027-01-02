@@ -10,8 +10,11 @@ description = "Finds the notes of the open workspace by their titles, other name
 
 [dependencies]
 handshake_note_link_finding = { path = "../link_finding" }
+handshake_loom_search_query = { path = "../../../backend/handshake_loom_search/query" }
 handshake_note_links = { path = "../../../backend/handshake_note/links" }
+handshake_note_search = { path = "../search" }
 handshake_search_source = { path = "../../handshake_workbench/search_source" }
+handshake_shell_backend = { path = "../../handshake_shell/backend" }
 
 [profile.dev]
 debug = "line-tables-only"

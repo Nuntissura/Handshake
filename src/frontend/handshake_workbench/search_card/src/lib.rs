@@ -6,8 +6,9 @@
 
 mod around;
 mod card;
-mod copy;
+mod dialog;
 mod face;
+mod pins;
 mod reveal;
 
 use std::cell::RefCell;

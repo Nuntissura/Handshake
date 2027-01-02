@@ -15,6 +15,7 @@ const FILES: &str = "files";
 const COMMANDS: &str = "commands";
 const SETTINGS: &str = "settings";
 const NOTES: &str = "notes";
+const TAGGED: &str = "tagged";
 /// The command that opens the chosen result to the side.
 pub const BESIDE: &str = "explorer_open_to_side";
 /// So long nobody types before nothing found becomes a note.
@@ -95,7 +96,11 @@ fn read(typed: &str) -> Result<Wanted, String> {
         (_, Some("note")) => NOTES,
         (_, Some(kind)) => return Err(format!("The search bar does not find anything of the type {kind} yet.")),
     };
-    let filter = [("tag", &parsed.tag), ("in", &parsed.area), ("is", &parsed.task)].into_iter().find(|(_, value)| value.is_some());
+    if let Some(tag) = &parsed.tag {
+        let text = [std::slice::from_ref(tag), &parsed.words].concat().join(" ");
+        return Ok(Wanted { list: TAGGED.to_owned(), text, is_plain: false });
+    }
+    let filter = [("in", &parsed.area), ("is", &parsed.task)].into_iter().find(|(_, value)| value.is_some());
     if let Some((name, _)) = filter {
         return Err(format!("The search bar cannot filter with {name}: yet."));
     }
@@ -438,6 +443,11 @@ impl SearchBar {
             false => source.pick(&key, wanted.query(&list), by, &mut goals),
         });
         self.wanted = wanted;
+        if let Some(at) = goals.iter().position(|goal| matches!(goal, Goal::Type(_))) {
+            let Goal::Type(text) = goals.remove(at) else { return (Done::default(), Ok(())) };
+            let goes_on = self.clear().and_then(|()| self.results.set_typed(text)).and_then(|()| self.find(false));
+            return (Done { closes: false, goals }, done.and(goes_on));
+        }
         let done = done.and(self.clear());
         (Done { closes: true, goals }, done)
     }
@@ -473,6 +483,19 @@ impl SearchBar {
     pub fn open_pin(&mut self, note: Note) -> Result<(), String> {
         self.clear()?;
         self.writing.open_pin(note)
+    }
+
+    /// A quick note from before a restart is a pin again. `None`: the person is typing or has a note open, so later.
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn bring_back(&mut self) -> Result<Option<Note>, String> {
+        if self.note().is_some() || !self.results.typed().is_empty() {
+            return Ok(None);
+        }
+        self.clear()?;
+        self.writing.bring_back().map(Some)
     }
 
     /// Nothing of the person who left may stay. The texts of the notes go with whoever shows them.

@@ -11,6 +11,7 @@ mod window;
 
 use handshake_shell_part::Part;
 
+pub use ask::{ask, Asked};
 pub use window::ID;
 
 /// What the search asks of the rest of the window.

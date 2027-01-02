@@ -1,4 +1,6 @@
-//! The notes of the open workspace in the search bar, found by title, other name and folder.
+//! The notes of the open workspace in the search bar: by title, other name and folder, and by their tags.
+
+mod tags;
 
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -11,6 +13,8 @@ use handshake_search_source::{Actor, DeliveryStatus, Found, Goal, Item, Look, Qu
 const NOTES: &str = "notes";
 /// More than a person looks at.
 const MOST: usize = 200;
+
+pub use tags::Tags;
 
 /// For the open workspace. None: nobody is signed in, or no workspace is open.
 pub type Opened = Rc<dyn Fn() -> Option<Arc<Finder>>>;

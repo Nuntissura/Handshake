@@ -14,15 +14,19 @@ use kumihimo_ui::widgets::{button, ghost_icon_button};
 
 /// The height of the row of pins.
 pub(crate) const PINS: f32 = 28.0;
-/// The height of the line under a note.
-pub(crate) const FOOT: f32 = 34.0;
+/// The height of the line and the buttons under a note.
+pub(crate) const FOOT: f32 = 54.0;
+/// The line alone.
+const LINE: f32 = 22.0;
 const PIN: f32 = 24.0;
 const CLOSE: &str = "search-bar.close";
-/// The buttons under a note. The first two are for a note that the backend has.
-const BUTTONS: [(&str, &str, Press); 3] = [
+/// The buttons under a note. All but the one for a file are for a note that the backend has.
+const BUTTONS: [(&str, &str, Press); 5] = [
     ("search-bar.save", "Save", Press::Save),
     ("search-bar.open-in-full", "Open in full", Press::OpenInFull),
     ("search-bar.copy-file", "Copy to a file", Press::CopyToFile),
+    ("search-bar.add-folder", "Add a folder", Press::AddFolder),
+    ("search-bar.unpin", "Close without a pin", Press::Unpin),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +37,9 @@ pub(crate) enum Press {
     Save,
     OpenInFull,
     CopyToFile,
+    AddFolder,
+    /// Closes the note without a pin. It stays in Notes.
+    Unpin,
 }
 
 /// One pinned note.
@@ -142,9 +149,12 @@ impl Around {
             }
             if let Some(Foot { rect, says, is_bad, is_there }) = foot {
                 let color = if *is_bad { ColorToken::StatusError } else { ColorToken::TextTertiary };
-                let line = Node::new("search-bar.kept", Role::Status).label(cut(says)).layout(row).at(*rect);
+                let line = Node::new("search-bar.kept", Role::Status).label(cut(says)).layout(row).at(Rect::xywh(rect.x0, rect.y0, rect.w(), LINE));
                 b.begin(line);
                 b.leaf(text(says.clone(), color));
+                b.end();
+                let buttons = Node::deco().layout(LayoutSpec { gap: pad, ..row });
+                b.begin(buttons.at(Rect::new(rect.x0, rect.y0 + LINE, rect.x1, rect.y1)));
                 for (id, label, press) in BUTTONS {
                     button(b, id, label, *is_there || press == Press::CopyToFile);
                 }

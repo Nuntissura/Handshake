@@ -1,6 +1,7 @@
 //! Notes that begin in the window, such as a quick note: they can be typed in at once, and become ordinary notes of the
 //! workspace as soon as the backend has made them. Until then the text and its undo steps are here.
 
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -43,7 +44,7 @@ struct Step {
 }
 
 /// What one undo takes back: the replacements that bring back the text before, in order.
-struct Back {
+struct TakeBack {
     actor: Actor,
     replacements: Vec<Replacement>,
 }
@@ -53,8 +54,8 @@ struct Inner {
     /// The text while the note is not there.
     text: String,
     steps: Vec<Step>,
-    undo: Vec<Back>,
-    redo: Vec<Back>,
+    undo: Vec<TakeBack>,
+    redo: Vec<TakeBack>,
     incoming: Vec<(Actor, Vec<Replacement>)>,
     kept: Option<(Kept, Telling)>,
 }
@@ -77,7 +78,7 @@ impl Inner {
         let from = if redo { &mut self.redo } else { &mut self.undo };
         // What another one wrote after it stays as it is.
         let Some(back) = from.pop_if(|last| last.actor == actor) else { return };
-        let again = Back { actor, replacements: replace(&mut self.text, &back.replacements) };
+        let again = TakeBack { actor, replacements: replace(&mut self.text, &back.replacements) };
         if redo { self.undo.push(again) } else { self.redo.push(again) }
         let what = if redo { "Redo" } else { "Undo" }.to_owned();
         self.steps.push(Step { actor, what, replacements: back.replacements.clone(), joins: false });
@@ -90,7 +91,12 @@ impl Inner {
             kept.changed(step.actor, &step.what, step.replacements, step.joins);
         }
         (self.undo, self.redo) = (Vec::new(), Vec::new());
-        self.kept = Some((kept, telling));
+        self.keep_of((kept, telling));
+    }
+
+    /// The note is there with the text of the document.
+    fn keep_of(&mut self, kept: (Kept, Telling)) {
+        self.kept = Some(kept);
     }
 }
 
@@ -121,7 +127,7 @@ impl Source for Begun {
                 back.append(&mut last.replacements);
                 last.replacements = back;
             }
-            None => inner.undo.push(Back { actor, replacements: back }),
+            None => inner.undo.push(TakeBack { actor, replacements: back }),
         }
         inner.redo.clear();
         inner.steps.push(Step { actor, what: what.to_owned(), replacements, joins });
@@ -166,8 +172,32 @@ enum Stage {
 struct There {
     id: NoteId,
     client: NoteClient,
+    workspace: String,
     /// For its view, once.
     embeds: Option<NoteEmbeds>,
+}
+
+/// A quick note that is opened again after a restart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Earlier {
+    pub id: NoteId,
+    /// As [`QuickNotes::name`] gave it.
+    pub title: String,
+    /// The person gave it a name and a place.
+    pub is_saved: bool,
+}
+
+enum Opening {
+    Waits(Instant),
+    Comes(Running<Result<Box<dyn NoteText>, NoteError>>, NoteClient, String),
+    There(Box<dyn NoteText>, NoteClient, String),
+}
+
+/// An [`Earlier`] note with its text, for [`QuickNotes::adopt`].
+pub struct Back {
+    earlier: Earlier,
+    opening: Opening,
+    wait: Duration,
 }
 
 struct One {
@@ -197,6 +227,8 @@ pub struct QuickNotes {
     /// Somebody is signed in, and a workspace is open.
     can_make: bool,
     notes: Vec<One>,
+    /// On their way, in the order in which they were pinned.
+    earlier: VecDeque<Back>,
     acts: Vec<Running<Result<(), String>>>,
     problems: Vec<String>,
     folders: Option<Running<Result<Vec<String>, String>>>,
@@ -291,6 +323,59 @@ impl QuickNotes {
             waker.wake();
         }
         TextDocument::kept_by(Box::new(begun), text, markdown())
+    }
+
+    /// Opens these notes of the open workspace again. They come with [`QuickNotes::take_back`]; one that is not there any
+    /// more does not.
+    pub fn bring_back(&mut self, notes: Vec<Earlier>) {
+        let now = Instant::now();
+        self.earlier = notes.into_iter().map(|earlier| Back { earlier, opening: Opening::Waits(now), wait: FIRST_WAIT }).collect();
+    }
+
+    /// Those that did not come yet.
+    pub fn coming_back(&self) -> impl Iterator<Item = &Earlier> {
+        self.earlier.iter().map(|back| &back.earlier)
+    }
+
+    /// The next one, when it is there.
+    pub fn take_back(&mut self) -> Option<Back> {
+        self.earlier.pop_front_if(|back| matches!(back.opening, Opening::There(..)))
+    }
+
+    /// Gives it the number under which the holder knows it.
+    pub fn adopt(&mut self, number: u64, back: Back) -> Option<Arc<TextDocument>> {
+        let Opening::There(mut note, client, workspace) = back.opening else { return None };
+        let (backend, (owner, _)) = (self.backend.as_ref()?, self.client.as_ref()?);
+        let mut embeds = None;
+        if let Some(waker) = self.waker.clone() {
+            embeds = Some(Embedded::new(&workspace, &client, backend).of(&back.earlier.id, &waker));
+            note.on_news(Box::new(move || waker.wake()));
+        }
+        let text = note.text().to_owned();
+        let begun = Begun::default();
+        begun.lock().keep_of(Kept::new(note, Who::Person(owner.account.clone())));
+        let Earlier { id, title, is_saved } = back.earlier;
+        self.notes.push(One {
+            number,
+            begun: begun.clone(),
+            title,
+            name: None,
+            is_saved,
+            since: 0,
+            stage: Stage::There(There { id, client, workspace, embeds }),
+            wait: FIRST_WAIT,
+            problem: None,
+            goes: false,
+        });
+        Some(TextDocument::kept_by(Box::new(begun), &text, markdown()))
+    }
+
+    /// What [`QuickNotes::bring_back`] needs of it after a restart, when it is a note of this workspace.
+    pub fn earlier(&self, number: u64, workspace: &str) -> Option<Earlier> {
+        let one = self.one(number)?;
+        let Stage::There(there) = &one.stage else { return None };
+        let earlier = Earlier { id: there.id.clone(), title: one.title.clone(), is_saved: one.is_saved };
+        (there.workspace == workspace).then_some(earlier)
     }
 
     fn one(&self, number: u64) -> Option<&One> {
@@ -509,7 +594,7 @@ impl QuickNotes {
                         let (kept, telling) = Kept::new(note, me.clone());
                         one.begun.lock().keep(kept, telling);
                         one.problem = None;
-                        one.stage = Stage::There(There { id, client: client.clone(), embeds });
+                        one.stage = Stage::There(There { id, client: client.clone(), workspace: workspace.clone(), embeds });
                     }
                     Some(Err(why)) => {
                         one.problem = Some(why);
@@ -529,6 +614,33 @@ impl QuickNotes {
             }
         }
         self.settle();
+        self.open_earlier(backend);
+    }
+
+    fn open_earlier(&mut self, backend: &Backend) {
+        let Some((owner, client)) = &self.client else { return };
+        self.earlier.retain_mut(|back| {
+            if let Opening::Comes(coming, client, workspace) = &mut back.opening {
+                match coming.take() {
+                    None => {}
+                    Some(Ok(note)) => back.opening = Opening::There(note, client.clone(), workspace.clone()),
+                    Some(Err(NoteError::NotFound)) => return false,
+                    Some(Err(_)) => {
+                        back.opening = Opening::Waits(Instant::now() + back.wait);
+                        back.wait = (back.wait * 2).min(LONGEST_WAIT);
+                    }
+                }
+            }
+            if matches!(back.opening, Opening::Waits(at) if at <= Instant::now()) {
+                let (asks, who, id) = (client.clone(), Who::Person(owner.account.clone()), back.earlier.id.clone());
+                let opened = backend.run(async move {
+                    let opened = tokio::task::spawn_blocking(move || asks.open(&id, &who)).await;
+                    opened.unwrap_or_else(|_| Err(NoteError::Unavailable("Opening the note failed.".to_owned())))
+                });
+                back.opening = Opening::Comes(opened, client.clone(), owner.workspace.clone());
+            }
+            true
+        });
     }
 
     /// When [`QuickNotes::follow`] has to be called although nothing happens.
@@ -540,6 +652,10 @@ impl QuickNotes {
             Stage::Waits(at) => Some(at.saturating_duration_since(Instant::now())),
             Stage::Comes(..) | Stage::There(_) => None,
         });
-        waits.min()
+        let opens = self.earlier.iter().filter_map(|back| match back.opening {
+            Opening::Waits(at) => Some(at.saturating_duration_since(Instant::now())),
+            Opening::Comes(..) | Opening::There(..) => None,
+        });
+        waits.chain(opens).min()
     }
 }

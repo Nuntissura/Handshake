@@ -133,6 +133,14 @@ impl Writing {
         Ok(())
     }
 
+    /// A note from before a restart, which is a pin at once. Nothing else may be open.
+    pub fn bring_back(&mut self) -> Result<Note, String> {
+        let note = Note(self.last + 1);
+        self.session.bind(note.editor()?, self.revision).map_err(told)?;
+        (self.now, self.last) = (Some(note), note.0);
+        self.close(true).map(|()| note)
+    }
+
     /// Opens a pinned one. Nothing else may be open.
     pub fn open_pin(&mut self, note: Note) -> Result<(), String> {
         self.session.open_bookmark(&note.pin()?).map_err(told)?;

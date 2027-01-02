@@ -54,6 +54,11 @@ pub fn settings(given: &Workbench) -> Box<dyn Source> {
     Box::new(found_settings::SettingSource(given.settings.clone()))
 }
 
+/// The plug-ins, which are the helper programs on the page Dependencies, for the search bar.
+pub fn plug_ins(given: &Workbench) -> Box<dyn Source> {
+    Box::new(found_settings::PlugInSource(given.settings.clone()))
+}
+
 pub fn parts(given: &Workbench) -> Vec<Box<dyn Part>> {
     let Workbench { settings, messages, output, .. } = given.clone();
     let all = MessagesPage::new(messages.clone(), settings.clone());
