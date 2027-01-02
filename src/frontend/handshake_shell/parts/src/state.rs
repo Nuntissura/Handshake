@@ -8,7 +8,7 @@ use std::time::Duration;
 use handshake_shell_accessibility::NodeKey;
 use handshake_shell_backend::Backend;
 use handshake_shell_input::{CaretPlace, LogicalRect, TextFocus, TextTarget};
-use handshake_shell_part::{Closing, CursorShape, Layout, OpenTarget, Part, PartContext, PartInput, Place, WindowClipboard, WindowKeeper, Wishes};
+use handshake_shell_part::{ClipboardFiles, Closing, CursorShape, Layout, OpenTarget, Part, PartContext, PartInput, Place, WindowClipboard, WindowKeeper, Wishes};
 use handshake_shell_window::{CommandSource, Control, EventTime, InputStamp, Origin};
 use handshake_shortcuts::{Shortcuts, COMMANDS};
 use kumihimo_ui::design::Design;
@@ -431,17 +431,30 @@ struct Clipboard<'a> {
     id: u64,
 }
 
+impl Clipboard<'_> {
+    fn source(&self) -> CommandSource {
+        match (self.by.stamp, self.by.origin) {
+            (Some(stamp), _) => CommandSource::from_input(stamp, self.id),
+            (None, Origin::ModelAction(attribution)) => CommandSource::model(attribution, self.id),
+            (None, _) => CommandSource::host(self.id),
+        }
+    }
+}
+
 impl WindowClipboard for Clipboard<'_> {
     fn read(&self) -> Result<Option<String>, &'static str> {
         self.control.read_clipboard().map_err(|error| error.code())
     }
 
     fn write(&self, text: &str) -> Result<(), &'static str> {
-        let source = match (self.by.stamp, self.by.origin) {
-            (Some(stamp), _) => CommandSource::from_input(stamp, self.id),
-            (None, Origin::ModelAction(attribution)) => CommandSource::model(attribution, self.id),
-            (None, _) => CommandSource::host(self.id),
-        };
-        self.control.write_clipboard(&source, text).map_err(|error| error.code())
+        self.control.write_clipboard(&self.source(), text).map_err(|error| error.code())
+    }
+
+    fn read_files(&self) -> Result<Option<ClipboardFiles>, &'static str> {
+        self.control.read_clipboard_files().map_err(|error| error.code())
+    }
+
+    fn write_files(&self, files: &ClipboardFiles) -> Result<(), &'static str> {
+        self.control.write_clipboard_files(&self.source(), files).map_err(|error| error.code())
     }
 }

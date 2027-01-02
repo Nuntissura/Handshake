@@ -39,7 +39,7 @@ pub use handshake_menus::Spot;
 pub use handshake_shell_backend as backend;
 pub use handshake_shell_accessibility as accessibility;
 pub use handshake_shell_input::{CaretPlace, LogicalRect};
-pub use handshake_shell_window::CursorShape;
+pub use handshake_shell_window::{ClipboardFiles, CursorShape};
 pub use input::{key_of, PartInput, WHEEL_LINE};
 pub use kumihimo_ui as kumihimo;
 pub use tree::{node_key, PartAction, PartTree};

@@ -439,7 +439,8 @@ impl ExplorerPart {
         let mut without = without.to_vec();
         if self.explorer.focus().is_some_and(|path| self.explorer.is_in_place(path)) {
             // These are about files on the disk.
-            without.extend(["explorer_reveal", "explorer_copy_path", "explorer_copy_relative_path", "explorer_terminal", "remove_folder"]);
+            without.extend(["explorer_reveal", "explorer_copy_path", "explorer_copy_relative_path"]);
+            without.extend(["explorer_terminal", "explorer_find_in_folder", "remove_folder"]);
         }
         context.menu(Spot::FileTree, at, &without);
     }

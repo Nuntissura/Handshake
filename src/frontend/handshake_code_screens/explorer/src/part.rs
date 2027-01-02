@@ -9,7 +9,9 @@ use handshake_code_editor_explorer::{Edit, Explorer, Keys, Kind, Marks, Place, R
 use handshake_shell_part::accessibility::accesskit::Action;
 use handshake_shell_part::accessibility::RequestData;
 use handshake_shell_part::shortcuts::{Command, Context};
-use handshake_shell_part::{node_key, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker};
+use handshake_shell_part::{
+    node_key, ClipboardFiles, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
+};
 use handshake_shell_window::{Origin, PointerButton};
 use kumihimo_ui::controls::scroll::{scroll_bar, Scroll, ScrollDrag};
 use kumihimo_ui::controls::Key;
@@ -60,6 +62,7 @@ pub fn part(files: OpenFiles, signs: Signs) -> Box<dyn Part> {
         waker,
         explorer: Explorer::new(wake, View::default()),
         places: Vec::new(),
+        held: None,
         around: Around::default(),
         marks: Marks::default(),
         lines: Vec::new(),
@@ -99,6 +102,8 @@ pub(crate) struct ExplorerPart {
     pub waker: Arc<OnceLock<PartWaker>>,
     pub explorer: Explorer,
     places: Places,
+    /// What was copied or cut in a place. Its files are not on the disk, so they cannot go to the clipboard of Windows.
+    pub held: Option<ClipboardFiles>,
     pub around: Around,
     marks: Marks,
     pub lines: Vec<Line>,

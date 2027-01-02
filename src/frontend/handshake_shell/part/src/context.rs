@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use handshake_menus::Spot;
 use handshake_shell_backend::Backend;
-use handshake_shell_window::{CursorShape, EventTime, Origin};
+use handshake_shell_window::{ClipboardFiles, CursorShape, EventTime, Origin};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::geom::Point;
 use kumihimo_ui::text::Text;
@@ -21,6 +21,12 @@ pub enum OpenTarget {
     File { path: PathBuf, line: Option<u32>, column: Option<u32> },
     /// Anything else, by the id that the backend gives it.
     Record { kind: String, id: String },
+    /// A terminal that starts in this folder.
+    Terminal { folder: PathBuf },
+    /// A search in the files of this folder.
+    Search { folder: PathBuf },
+    /// What changed from one file to the other.
+    Compare { old: PathBuf, new: PathBuf },
 }
 
 /// Asks for a frame of the window, from any thread. Many asks before a frame become one.
@@ -42,6 +48,9 @@ pub trait WindowClipboard {
     fn read(&self) -> Result<Option<String>, &'static str>;
     /// Only for input of the person; a model's is refused.
     fn write(&self, text: &str) -> Result<(), &'static str>;
+    fn read_files(&self) -> Result<Option<ClipboardFiles>, &'static str>;
+    /// Only for input of the person; a model's is refused.
+    fn write_files(&self, files: &ClipboardFiles) -> Result<(), &'static str>;
 }
 
 /// What a part asked for during one call. The window carries it out after it.
@@ -144,6 +153,24 @@ impl<'a> PartContext<'a> {
     /// A code, for example for a model's input.
     pub fn copy(&self, text: &str) -> Result<(), &'static str> {
         self.clipboard.write(text)
+    }
+
+    /// The files on the clipboard of Windows, from this program or another one.
+    ///
+    /// # Errors
+    ///
+    /// As [`paste`](Self::paste).
+    pub fn paste_files(&self) -> Result<Option<ClipboardFiles>, &'static str> {
+        self.clipboard.read_files()
+    }
+
+    /// Put files on the clipboard of Windows, for this program and others. Works as [`copy`](Self::copy) does.
+    ///
+    /// # Errors
+    ///
+    /// As [`copy`](Self::copy).
+    pub fn copy_files(&self, files: &ClipboardFiles) -> Result<(), &'static str> {
+        self.clipboard.write_files(files)
     }
 
     /// For the window: what was asked.

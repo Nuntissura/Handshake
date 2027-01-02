@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use handshake_code_documents::Actor;
 use handshake_code_editor_explorer::{Edit, Kind, OpenFile, Work};
 use handshake_shell_part::shortcuts::Command;
-use handshake_shell_part::PartContext;
+use handshake_shell_part::{ClipboardFiles, OpenTarget, PartContext};
 use handshake_shell_window::Origin;
 
 use crate::field::Field;
@@ -21,16 +21,23 @@ pub(crate) const RUNS: &[&str] = &[
     "remove_folder",
     "explorer_new_file",
     "explorer_new_folder",
+    "explorer_cut",
+    "explorer_copy",
+    "explorer_paste",
+    "explorer_cancel_cut",
     "explorer_rename",
     "explorer_delete",
     "explorer_copy_path",
     "explorer_copy_relative_path",
     "explorer_reveal",
+    "explorer_terminal",
+    "explorer_find_in_folder",
     "explorer_collapse_all",
     "explorer_refresh",
     "explorer_select_all",
 ];
 
+const CLIPBOARD_BUSY: &str = "The clipboard cannot be used now. Another program may be using it.";
 const PERSON_ONLY: &str = "Only a person can change files here.";
 
 impl ExplorerPart {
@@ -63,7 +70,7 @@ impl ExplorerPart {
                     return false;
                 }
                 if context.copy(&text).is_err() {
-                    self.error = Some("This could not be copied. Another program may be using the clipboard.".to_owned());
+                    self.error = Some(CLIPBOARD_BUSY.to_owned());
                 }
             }
             "explorer_reveal" => match focus.filter(|path| !self.explorer.is_in_place(path)) {
@@ -71,10 +78,88 @@ impl ExplorerPart {
                 Some(_) => self.error = Some("Only a person can open another program.".to_owned()),
                 None => return false,
             },
+            "explorer_cut" | "explorer_copy" => return self.copy_files(command.name == "explorer_cut", context),
+            "explorer_paste" => return self.paste_files(context),
+            "explorer_cancel_cut" => return self.cancel_cut(context),
+            "explorer_terminal" | "explorer_find_in_folder" => match self.explorer.target(None) {
+                Some(folder) if !self.explorer.is_in_place(&folder) => context.open(if command.name == "explorer_terminal" {
+                    OpenTarget::Terminal { folder }
+                } else {
+                    OpenTarget::Search { folder }
+                }),
+                _ => return false,
+            },
             "explorer_collapse_all" => self.explorer.close_all(),
             "explorer_refresh" => self.explorer.refresh(),
             "explorer_select_all" => self.explorer.pick_all(),
             _ => return false,
+        }
+        true
+    }
+
+    fn copy_files(&mut self, cut: bool, context: &mut PartContext<'_>) -> bool {
+        if actor(context.origin) != Actor::Person {
+            self.error = Some(PERSON_ONLY.to_owned());
+            return true;
+        }
+        if cut && self.explorer.meant(None).iter().any(|path| self.explorer.roots().any(|root| root == path)) {
+            self.error = Some("An opened folder stays where it is while it is open here.".to_owned());
+            return true;
+        }
+        let paths = self.explorer.take_for_clipboard(None, cut);
+        let Some(first) = paths.first() else { return false };
+        let in_place = self.explorer.is_in_place(first);
+        let files = ClipboardFiles { paths, cut };
+        if in_place {
+            self.held = Some(files);
+        } else if context.copy_files(&files).is_ok() {
+            self.held = None;
+        } else {
+            self.explorer.cancel_cut();
+            self.error = Some(CLIPBOARD_BUSY.to_owned());
+        }
+        true
+    }
+
+    fn paste_files(&mut self, context: &mut PartContext<'_>) -> bool {
+        let Some(into) = self.explorer.target(None) else { return false };
+        let files = if self.explorer.is_in_place(&into) {
+            self.held.clone()
+        } else {
+            match context.paste_files() {
+                Ok(files) => files,
+                Err(_) => {
+                    self.error = Some(CLIPBOARD_BUSY.to_owned());
+                    return true;
+                }
+            }
+        };
+        let Some(ClipboardFiles { paths, cut }) = files else {
+            self.error = Some("There are no files on the clipboard.".to_owned());
+            return true;
+        };
+        if actor(context.origin) != Actor::Person {
+            self.error = Some(PERSON_ONLY.to_owned());
+        } else if let Some(work) = self.explorer.paste(paths, cut, None) {
+            if cut {
+                self.held = None;
+            }
+            self.start(work, context.origin);
+        }
+        true
+    }
+
+    /// The files stay on the clipboard, but are copied from there.
+    fn cancel_cut(&mut self, context: &mut PartContext<'_>) -> bool {
+        if !self.explorer.cancel_cut() {
+            return false;
+        }
+        if let Some(held) = &mut self.held {
+            held.cut = false;
+        } else if let Ok(Some(files)) = context.paste_files() {
+            if files.cut && context.copy_files(&ClipboardFiles { cut: false, ..files }).is_err() {
+                self.error = Some(CLIPBOARD_BUSY.to_owned());
+            }
         }
         true
     }

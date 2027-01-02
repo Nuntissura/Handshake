@@ -533,6 +533,12 @@ impl Explorer {
         paths
     }
 
+    /// Nothing is going to move any more. False: nothing was.
+    pub fn cancel_cut(&mut self) -> bool {
+        let cut = std::mem::take(&mut self.cut);
+        !cut.is_empty()
+    }
+
     /// Files from the clipboard. `cut` is what the clipboard says.
     pub fn paste(&mut self, from: Vec<PathBuf>, cut: bool, at: Option<&Path>) -> Option<Work> {
         let into = self.target(at)?;
