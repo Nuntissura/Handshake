@@ -634,12 +634,6 @@ impl LoomGraphView {
         self.last_canvas_rect
     }
 
-    /// MT-060: the visibility overlay value the painter will use for `block_id` (test/host visibility into
-    /// the same map the painter reads). `None` => the node is fully visible (not in the overlay).
-    pub fn node_visibility(&self, block_id: &str) -> Option<NodeVisibility> {
-        self.visibility.get(block_id).copied()
-    }
-
     /// MT-060: is this node hidden by the current visibility overlay (the orphan filter)? A hidden node is
     /// not drawn and is NOT selectable (RISK-6 / MC-6 — click detection skips it).
     fn is_hidden(&self, block_id: &str) -> bool {

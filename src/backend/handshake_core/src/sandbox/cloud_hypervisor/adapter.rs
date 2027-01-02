@@ -698,9 +698,7 @@ struct PersistentVm {
     /// persistent initramfs uses `/dev/ttyS0` as a command-agent channel.
     agent_socket: String,
     /// Absolute WSL path of the current handle's optional console observation
-    /// log. The field name is kept for compatibility with `read_handle_serial`,
-    /// but persistent state proofs use the guest RAM tick read through the serial
-    /// command agent. Restored handles get their own restore-owned log when
+    /// log. Restored handles get their own restore-owned log when
     /// `restore()` rewrites the copied CH snapshot config.
     serial_log: String,
     /// Per-VM scratch root inside WSL holding the idle initramfs build tree +
@@ -1146,26 +1144,6 @@ impl CloudHypervisorAdapter {
 
     pub fn config(&self) -> &CloudHypervisorConfig {
         &self.config
-    }
-
-    /// Read the current persistent-handle optional console observation log. The
-    /// method name is retained from the file-backed serial era; persistent VMs
-    /// now use serial as the command channel, and state-preservation tests read
-    /// `/tmp/hsk-tick` through that channel. Returns `None` for an ephemeral
-    /// handle, a stale handle, or when the log cannot be read.
-    pub async fn read_handle_serial(&self, handle: &ProcessHandle) -> Option<String> {
-        let serial_log = self
-            .handles
-            .lock()
-            .ok()
-            .and_then(|map| {
-                map.get(&handle.id)
-                    .and_then(|state| state.persistent.as_ref().map(|vm| vm.serial_log.clone()))
-            })
-            .filter(|path| !path.is_empty())?;
-        read_serial_log(&self.config, &serial_log)
-            .await
-            .map(|bytes| String::from_utf8_lossy(&bytes).to_string())
     }
 
     /// WSL-side observation-log path for this persistent handle's current VM.

@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -255,12 +255,6 @@ impl Drop for ClaimOfThisStart {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum InMemoryClaimState {
-    Pending,
-    Applied,
-}
-
 fn ledger_record_id(session_id: Uuid, event_seq: i64, side_effect_storage_key: &str) -> String {
     format!("{session_id}:{event_seq}:{side_effect_storage_key}")
 }
@@ -276,24 +270,12 @@ fn pending_storage_kind(applied_kind: &str, claim_token: Uuid) -> String {
 /// store. The `kernel_idempotency_ledger` record id enforces
 /// single-application at the database level.
 pub struct IdempotencyLedger {
-    storage: Option<SurrealStorage>,
-    // In-process fallback for tests that don't open an embedded store.
-    in_memory: Mutex<HashMap<(Uuid, i64, String), InMemoryClaimState>>,
+    storage: SurrealStorage,
 }
 
 impl IdempotencyLedger {
     pub fn new(storage: SurrealStorage) -> Self {
-        Self {
-            storage: Some(storage),
-            in_memory: Mutex::new(HashMap::new()),
-        }
-    }
-
-    pub fn in_memory() -> Self {
-        Self {
-            storage: None,
-            in_memory: Mutex::new(HashMap::new()),
-        }
+        Self { storage }
     }
 
     /// Try to apply a side effect. The closure runs only if the key has not
@@ -308,10 +290,7 @@ impl IdempotencyLedger {
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Result<(), String>>,
     {
-        match &self.storage {
-            Some(storage) => self.try_apply_surreal(storage, key, op).await,
-            None => self.try_apply_in_memory(key, op).await,
-        }
+        self.try_apply_surreal(&self.storage, key, op).await
     }
 
     /// The previous PostgreSQL form held the ledger INSERT open in a
@@ -490,57 +469,6 @@ impl IdempotencyLedger {
                         error: format!("{e}; pending claim release failed: {release_error}"),
                     });
                 }
-                Ok(ApplyOutcome::Failed { error: e })
-            }
-        }
-    }
-
-    async fn try_apply_in_memory<F, Fut>(
-        &self,
-        key: IdempotencyKey,
-        op: F,
-    ) -> Result<ApplyOutcome, IdempotencyLedgerError>
-    where
-        F: FnOnce() -> Fut,
-        Fut: std::future::Future<Output = Result<(), String>>,
-    {
-        let side_effect_storage_key = key.side_effect_storage_key();
-        let map_key = (
-            key.session_id,
-            key.event_seq,
-            side_effect_storage_key.clone(),
-        );
-        let existing = {
-            let mut buf = self.in_memory.lock().unwrap();
-            match buf.entry(map_key.clone()) {
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(InMemoryClaimState::Pending);
-                    None
-                }
-                std::collections::hash_map::Entry::Occupied(entry) => Some(*entry.get()),
-            }
-        };
-        match existing {
-            Some(InMemoryClaimState::Applied) => return Ok(ApplyOutcome::AlreadyApplied),
-            Some(InMemoryClaimState::Pending) => {
-                return Err(IdempotencyLedgerError::Pending {
-                    record_id: key.ledger_record_id(),
-                });
-            }
-            None => {}
-        }
-        match op().await {
-            Ok(()) => {
-                self.in_memory
-                    .lock()
-                    .unwrap()
-                    .insert(map_key, InMemoryClaimState::Applied);
-                Ok(ApplyOutcome::Applied)
-            }
-            Err(e) => {
-                // Rollback the in-memory insert so retry can succeed.
-                let mut buf = self.in_memory.lock().unwrap();
-                buf.remove(&map_key);
                 Ok(ApplyOutcome::Failed { error: e })
             }
         }

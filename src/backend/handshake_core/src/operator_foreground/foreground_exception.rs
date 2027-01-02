@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc,
     },
     time::Duration,
 };
@@ -57,33 +57,6 @@ pub trait ForegroundWarningSink {
         &self,
         request: ForegroundWarningRequest,
     ) -> Result<(), ForegroundExceptionError>;
-}
-
-#[derive(Debug, Default)]
-pub struct RecordingForegroundWarningSink {
-    requests: Mutex<Vec<ForegroundWarningRequest>>,
-}
-
-impl RecordingForegroundWarningSink {
-    pub fn requests(&self) -> Vec<ForegroundWarningRequest> {
-        self.requests
-            .lock()
-            .expect("foreground warning requests lock")
-            .clone()
-    }
-}
-
-impl ForegroundWarningSink for RecordingForegroundWarningSink {
-    fn emit_warning(
-        &self,
-        request: ForegroundWarningRequest,
-    ) -> Result<(), ForegroundExceptionError> {
-        self.requests
-            .lock()
-            .map_err(|_| ForegroundExceptionError::PoisonedState)?
-            .push(request);
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -176,22 +149,6 @@ impl ForegroundExceptionHandle {
 
     pub fn log_path(&self) -> &Path {
         &self.log_path
-    }
-
-    /// Build a bounded controlled window backed by an in-process recording
-    /// surface (no real display). Use this on headless / seam-level paths and in
-    /// tests; the app layer uses [`Self::bounded_window_with_surface`] to attach
-    /// a real Tauri-backed window.
-    pub fn bounded_window(
-        &self,
-        label: impl Into<String>,
-        url: impl Into<String>,
-    ) -> Result<ControlledWindow, ForegroundExceptionError> {
-        self.bounded_window_with_surface(
-            label,
-            url,
-            Arc::new(RecordingControlledWindowSurface::shown_and_focused()),
-        )
     }
 
     /// Build a bounded controlled window over a caller-supplied real-window
@@ -307,58 +264,6 @@ pub trait ControlledWindowSurface: Send + Sync {
 impl fmt::Debug for dyn ControlledWindowSurface {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ControlledWindowSurface")
-    }
-}
-
-/// Test/headless surface that records lifecycle transitions without a real
-/// display. Used by seam-level tests and by `bounded_window` callers that have
-/// no Tauri runtime (the real window is wired at the app layer via
-/// [`ForegroundExceptionHandle::bounded_window_with_surface`]).
-#[derive(Debug, Default)]
-pub struct RecordingControlledWindowSurface {
-    shown: AtomicBool,
-    focused: AtomicBool,
-    closed: AtomicBool,
-    close_calls: std::sync::atomic::AtomicU32,
-}
-
-impl RecordingControlledWindowSurface {
-    /// Build a surface that is already shown + focused, modelling a window the
-    /// app layer created and brought to the foreground before handing control
-    /// back to the bounded-window state machine.
-    pub fn shown_and_focused() -> Self {
-        Self {
-            shown: AtomicBool::new(true),
-            focused: AtomicBool::new(true),
-            closed: AtomicBool::new(false),
-            close_calls: std::sync::atomic::AtomicU32::new(0),
-        }
-    }
-
-    pub fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::SeqCst)
-    }
-
-    pub fn close_calls(&self) -> u32 {
-        self.close_calls.load(Ordering::SeqCst)
-    }
-}
-
-impl ControlledWindowSurface for RecordingControlledWindowSurface {
-    fn is_visible(&self) -> Result<bool, ForegroundExceptionError> {
-        // A closed window is no longer visible.
-        Ok(self.shown.load(Ordering::SeqCst) && !self.closed.load(Ordering::SeqCst))
-    }
-
-    fn is_focused(&self) -> Result<bool, ForegroundExceptionError> {
-        Ok(self.focused.load(Ordering::SeqCst) && !self.closed.load(Ordering::SeqCst))
-    }
-
-    fn close(&self) -> Result<(), ForegroundExceptionError> {
-        self.close_calls.fetch_add(1, Ordering::SeqCst);
-        self.closed.store(true, Ordering::SeqCst);
-        self.focused.store(false, Ordering::SeqCst);
-        Ok(())
     }
 }
 

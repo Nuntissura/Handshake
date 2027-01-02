@@ -1554,13 +1554,8 @@ pub enum LlmError {
 
 /// A Flight Recorder sink that discards events.
 ///
-/// Used ONLY as the default sink for [`DisabledLlmClient::new`] so
-/// non-default-boot callers (bin fixtures, embedding-only tests) that construct
-/// a disabled client without a recorder still compile. The DEFAULT boot path
-/// (`llm::boot`) always constructs the disabled client via
-/// [`DisabledLlmClient::new_recorded`] with the REAL Flight Recorder, so the
-/// spec Â§4.2.3.2(3) "every call emits a Flight Recorder event" obligation holds
-/// on the default LLM path.
+/// Used only by the constructor without a recorder of the client that the
+/// coordinator delegates to.
 #[derive(Debug, Default)]
 struct NoopFlightRecorder;
 
@@ -1646,16 +1641,6 @@ pub struct DisabledLlmClient {
 }
 
 impl DisabledLlmClient {
-    /// Backward-compatible constructor with a no-op Flight Recorder sink.
-    ///
-    /// Use [`Self::new_recorded`] on the default boot path so the fail-closed
-    /// `completion` emits a Flight Recorder event (spec Â§4.2.3.2(3)). This
-    /// no-op-sink form exists only for non-default callers (bin fixtures,
-    /// embedding-only tests) that are not "the default LLM path".
-    pub fn new(model_id: String, reason: String) -> Self {
-        Self::new_recorded(model_id, reason, Arc::new(NoopFlightRecorder))
-    }
-
     /// WP-1 MT-013: construct a disabled client whose fail-closed `completion`
     /// emits a Flight Recorder event through `flight_recorder` at CALL TIME.
     pub fn new_recorded(

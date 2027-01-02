@@ -596,12 +596,6 @@ impl SurrealFrRecorder {
         }
     }
 
-    /// Number of envelopes currently buffered (approximation; for
-    /// diagnostic + test introspection only).
-    pub fn buffer_capacity(&self) -> usize {
-        self.tx.capacity()
-    }
-
     /// Cooperative shutdown: signal flusher, then join. Idempotent.
     pub async fn shutdown(&mut self) -> Result<(), FrRecorderError> {
         if let Some(s) = self.shutdown_tx.take() {

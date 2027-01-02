@@ -3433,23 +3433,6 @@ impl SwarmCoordinator {
             .collect()
     }
 
-    /// Number of breaker signatures currently tracked (observability + the
-    /// unbounded-growth guard test, C5).
-    pub fn breaker_signature_count(&self) -> usize {
-        self.inner
-            .breaker
-            .lock()
-            .expect("breaker poisoned")
-            .tracked_signatures()
-    }
-
-    /// Sizes of the per-instance accounting maps `(respawns, signatures)`
-    /// (observability + the unbounded-growth guard test, C5).
-    pub fn accounting_map_sizes(&self) -> (usize, usize) {
-        let acc = self.inner.accounting.lock().expect("accounting poisoned");
-        (acc.respawns.len(), acc.last_failure_signature.len())
-    }
-
     /// Number of live (non-terminal) sessions currently in the registry.
     pub fn live_session_count(&self) -> usize {
         self.inner

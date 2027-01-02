@@ -293,12 +293,6 @@ impl PaneRegistry {
         self.records.keys().cloned().collect()
     }
 
-    /// Override the AccessKit node id for a pane. Normally `insert` assigns ids automatically; this
-    /// exists for callers (and tests) that need to pin a specific node id.
-    pub fn assign_accesskit_id(&mut self, pane_id: &PaneId, node_id: accesskit::NodeId) {
-        self.accesskit_ids.insert(pane_id.clone(), node_id);
-    }
-
     pub fn accesskit_id(&self, pane_id: &PaneId) -> Option<accesskit::NodeId> {
         self.accesskit_ids.get(pane_id).copied()
     }

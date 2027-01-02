@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use thiserror::Error;
 use uuid::Uuid;
 
-use super::bitemporal::{AsOfQuery, BitemporalIndex, SurrealBitemporalMemoryIndex};
+use super::bitemporal::{AsOfQuery, SurrealBitemporalMemoryIndex};
 use super::persistence::{
     KernelActionSubmission, RecordReceipt, WriteBoxV1Envelope, KERNEL_ACTION_REQUEST_SCHEMA_ID,
     MEMORY_WRITE_BOX_SCHEMA_ID, WRITE_BOX_V1_ENVELOPE_SCHEMA_ID,
@@ -115,8 +115,7 @@ pub struct ProceduralPromotion {
     pub candidate_at_utc: DateTime<Utc>,
 }
 
-/// FemsAccessor trait - production wires to the embedded SurrealDB FEMS surface;
-/// tests use an in-memory BitemporalIndex + per-item stats.
+/// FemsAccessor trait - production wires to the embedded SurrealDB FEMS surface.
 pub trait FemsAccessor: Send + Sync {
     fn list_items(&self) -> Result<Vec<HygieneItemView>, HygieneError>;
     fn invalidate(&self, memory_id: Uuid, at: DateTime<Utc>) -> Result<(), HygieneError>;
@@ -688,24 +687,6 @@ pub enum HygieneError {
         field: &'static str,
         message: String,
     },
-}
-
-/// Adapter from BitemporalIndex to FemsAccessor — used in unit tests.
-pub struct InMemoryFemsAccessor<'a> {
-    pub index: &'a std::sync::Mutex<BitemporalIndex>,
-    pub stats: Vec<HygieneItemView>,
-}
-
-impl<'a> FemsAccessor for InMemoryFemsAccessor<'a> {
-    fn list_items(&self) -> Result<Vec<HygieneItemView>, HygieneError> {
-        Ok(self.stats.clone())
-    }
-
-    fn invalidate(&self, memory_id: Uuid, at: DateTime<Utc>) -> Result<(), HygieneError> {
-        let mut idx = self.index.lock().unwrap();
-        idx.invalidate(memory_id, at);
-        Ok(())
-    }
 }
 
 impl FemsAccessor for SurrealBitemporalMemoryIndex {

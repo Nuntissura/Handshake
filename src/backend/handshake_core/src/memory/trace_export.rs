@@ -203,15 +203,6 @@ pub trait TraceSource {
     }
 }
 
-/// Round-trip a bundle from bytes back into a `TraceBundle`. The
-/// adversarial "corrupt-bundle deserialization rejected typed" test
-/// hits this entry point.
-pub fn deserialize_bundle(bytes: &[u8]) -> Result<TraceBundle, ExportError> {
-    serde_json::from_slice(bytes).map_err(|e| ExportError::Deserialization {
-        message: e.to_string(),
-    })
-}
-
 pub struct RetrievalTraceExporter<'a> {
     pub source: &'a dyn TraceSource,
     pub max_bytes: usize,

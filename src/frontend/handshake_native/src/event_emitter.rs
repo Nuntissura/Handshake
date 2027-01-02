@@ -897,17 +897,6 @@ impl RuntimeChatLedgerTransport {
         }
     }
 
-    /// Build a transport with an explicit `session_id` (tests / a shared trace id).
-    pub fn with_session_id(base_url: impl Into<String>, session_id: impl Into<String>) -> Self {
-        Self {
-            authenticated_context: None,
-            client: handshake_backend_connection::shared_client(),
-            base_url: base_url.into(),
-            session_id: session_id.into(),
-            actor_kind: "human".to_owned(),
-        }
-    }
-
     /// Build a transport with the exact current app/model session identity.
     pub fn with_identity(
         base_url: impl Into<String>,
@@ -1219,20 +1208,6 @@ impl NativeEditorEventEmitter {
     /// The shared error ring (the flight recorder page reads this).
     pub fn error_ring(&self) -> &ErrorRing {
         &self.error_ring
-    }
-
-    /// The number of currently-available emit permits (tests / diagnostics).
-    pub fn available_permits(&self) -> usize {
-        self.sender
-            .as_ref()
-            .map(tokio::sync::mpsc::Sender::capacity)
-            .unwrap_or(EMIT_PERMITS)
-    }
-
-    /// Build the wire body for `event` via the transport (delegates to
-    /// [`EventLedgerTransport::build_post_body`]). Exposed so a unit test asserts the shape without IO.
-    pub fn build_post_body(&self, event: &NativeEditorEvent) -> JsonValue {
-        self.transport.build_post_body(event)
     }
 
     /// Emit `event`: NON-BLOCKING from the egui frame thread (RISK-2 / MC-2). Tries to acquire a permit;

@@ -248,20 +248,7 @@ pub fn decode_events_excluding_formatting_with_keymap(
 /// `caret_in_list` lets the caller suppress the list-conditional Tab/Shift+Tab chords
 /// when the caret is NOT in a list (so Tab keeps its focus-traversal behavior outside a
 /// list — RISK-4 / MC-004); the widget passes the live list-context flag.
-pub fn decode_formatting_commands(
-    events: &[egui::Event],
-    caret_in_list: bool,
-) -> Vec<FormattingCommand> {
-    decode_formatting_commands_with_keymap(
-        events,
-        caret_in_list,
-        false,
-        &keymap::RichKeymap::default(),
-    )
-}
-
-/// Override-aware form of [`decode_formatting_commands`] used by the mounted rich editor. Defaults
-/// remain available through the wrapper above for standalone formatting tests.
+/// The chords come from `rich_keymap`, so the user's overrides apply.
 pub fn decode_formatting_commands_with_keymap(
     events: &[egui::Event],
     caret_in_list: bool,

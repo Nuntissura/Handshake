@@ -176,17 +176,6 @@ pub fn handle_message(msg: &ControlMessage) -> (ControlReply, ControlOutcome) {
     }
 }
 
-/// Serialize a [`ControlMessage`] to a single newline-terminated JSON line (the wire frame). The
-/// symmetric counterpart of [`decode_message`]; the watcher binary only RECEIVES control messages (it
-/// never sends them), so this helper is exercised by the protocol round-trip tests + by Handshake-side
-/// senders (MT-094) rather than the watcher binary itself.
-#[allow(dead_code)]
-pub fn encode_message(msg: &ControlMessage) -> io::Result<String> {
-    let mut line = serde_json::to_string(msg).map_err(io::Error::other)?;
-    line.push('\n');
-    Ok(line)
-}
-
 /// Parse one newline-stripped JSON line into a [`ControlMessage`].
 pub fn decode_message(line: &str) -> io::Result<ControlMessage> {
     serde_json::from_str(line).map_err(io::Error::other)

@@ -38,7 +38,7 @@ use super::agent_lease::{
 };
 use super::state_vector::{KnowledgeStateVectorOrdering, KnowledgeStateVectorV1};
 use super::yjs_bridge::{
-    push_yjs_update, read_draft_head, KnowledgeCrdtFlowError, YjsPushDenialReasonV1,
+    push_yjs_update, KnowledgeCrdtFlowError, YjsPushDenialReasonV1,
     YjsPushOutcomeV1, YjsUpdateEnvelopeV1,
 };
 
@@ -328,17 +328,4 @@ async fn record_conflict_receipt(
     .map_err(|error| KnowledgeCrdtFlowError::Storage(error.to_string()))?;
 
     Ok((receipt, stored_event.event_id))
-}
-
-/// Convenience for tests and the API: current head as typed vector.
-pub async fn read_head_vector(
-    db: &(dyn Database + '_),
-    workspace_id: &str,
-    document_id: &str,
-    crdt_document_id: &str,
-) -> Result<(u64, KnowledgeStateVectorV1), KnowledgeCrdtFlowError> {
-    let head = read_draft_head(db, workspace_id, document_id, crdt_document_id).await?;
-    let vector = KnowledgeStateVectorV1::parse(&head.head_state_vector)
-        .map_err(|error| KnowledgeCrdtFlowError::Storage(error.to_string()))?;
-    Ok((head.head_update_seq, vector))
 }

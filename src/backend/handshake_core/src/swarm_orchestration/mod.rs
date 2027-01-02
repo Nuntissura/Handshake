@@ -71,7 +71,7 @@ pub use coordinator::{
 pub use error::{SwarmError, SwarmErrorClass, SwarmResult};
 pub use events::{
     BroadcastSwarmSink, DurableSwarmFrBridge, FanoutSwarmSink, FlightRecorderSwarmSink,
-    RecordingSwarmSink, SwarmEvent, SwarmEventSink, SwarmFrEventId,
+    SwarmEvent, SwarmEventSink, SwarmFrEventId,
 };
 pub use factory::{LiveSession, ModelSessionFactory, SessionReadyHook, SessionTeardown};
 pub use ids::{

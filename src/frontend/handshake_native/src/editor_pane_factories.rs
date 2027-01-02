@@ -1727,11 +1727,6 @@ impl CodeEditorPaneMount {
         Arc::clone(&self.documents)
     }
 
-    /// Whether the panel has been threaded with a bound session context (tests / PT-079-B).
-    pub fn is_wired(&self) -> bool {
-        self.wired.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
     /// Thread the session context + command sender into the panel if not already done. Called at the top
     /// of `render` (and directly by tests). The command sender is installed unconditionally on the first
     /// render (it works even without a runtime — it is a plain channel); the runtime/workspace threading
@@ -1856,11 +1851,6 @@ impl RichEditorPaneMount {
     /// The shared outbound event queue (the shell holds a clone to drain + route).
     pub fn events(&self) -> RichPaneEvents {
         self.events.clone()
-    }
-
-    /// Whether the editor state has been threaded with a bound session context (tests / PT-079-B).
-    pub fn is_wired(&self) -> bool {
-        self.wired.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Thread the session context into the editor state if not already done. Called at the top of

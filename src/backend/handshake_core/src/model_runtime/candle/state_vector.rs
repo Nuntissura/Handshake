@@ -350,25 +350,10 @@ impl StateVectorHandle {
         }
     }
 
-    pub fn new_in_memory(
-        value: impl Into<String>,
-        model_id: ModelId,
-        artifact_sha256: impl Into<String>,
-        snapshot: SSMStateSnapshot,
-    ) -> Result<Self, ModelRuntimeError> {
-        let value = value.into();
-        let ops = InMemoryStateVectorOps::new(model_id, artifact_sha256, snapshot)?;
-        Ok(Self {
-            id: value,
-            ops: Arc::new(ops),
-        })
-    }
-
     /// CRIT-1 / MT-088 — build a handle backed by a live SSM model so
     /// `prefix_commit` pulls from `state_source.extract()` and
     /// `prefix_restore` writes back via `state_source.restore()`. Use
-    /// this from adapter construction sites; tests stay on
-    /// [`StateVectorHandle::new_in_memory`].
+    /// this from adapter construction sites.
     #[cfg(feature = "candle-runtime-engine")]
     pub fn new_in_memory_with_source(
         value: impl Into<String>,
@@ -481,9 +466,7 @@ impl KvCacheOps for StateVectorHandle {
 struct InMemoryStateVectorOps {
     model_id: ModelId,
     artifact_sha256: String,
-    // Pre-CRIT-1 placeholder; still the canonical store when no live model
-    // is attached (tests, persistence-only flows). When `state_source` is
-    // populated this is updated as a cache after every commit/restore so
+    // Updated as a cache after every commit/restore so
     // variant() / occupancy() / cached-read paths keep working without
     // re-locking the model.
     current_snapshot: Mutex<SSMStateSnapshot>,
@@ -499,23 +482,6 @@ struct InMemoryStateVectorOps {
 }
 
 impl InMemoryStateVectorOps {
-    fn new(
-        model_id: ModelId,
-        artifact_sha256: impl Into<String>,
-        snapshot: SSMStateSnapshot,
-    ) -> Result<Self, ModelRuntimeError> {
-        Ok(Self {
-            model_id,
-            artifact_sha256: normalize_artifact_sha256(artifact_sha256)?,
-            current_snapshot: Mutex::new(snapshot),
-            entries: Mutex::new(HashMap::new()),
-            hits: Mutex::new(0),
-            misses: Mutex::new(0),
-            #[cfg(feature = "candle-runtime-engine")]
-            state_source: None,
-        })
-    }
-
     /// Build with a live SSM state source (adapter path). The initial
     /// snapshot is pulled from the source so `variant()` answers correctly
     /// before any prefix_commit. Returns an error if the declared variant

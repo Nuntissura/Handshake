@@ -1056,8 +1056,7 @@ pub enum AccessConfigError {
 /// between the operator config surface and the OS-keychain vault.
 ///
 /// It holds `Arc<dyn SecretsVault>` (no key material) plus a stable
-/// `vault_kind` label so a leak test can assert the wired vault is the OS
-/// keychain and not the in-memory impl. Its `Debug` never renders a key
+/// `vault_kind` label that `Debug` prints to name the wired vault. Its `Debug` never renders a key
 /// because it never holds one.
 pub struct CloudModelAccess {
     vault: Arc<dyn SecretsVault>,
@@ -1075,9 +1074,7 @@ impl std::fmt::Debug for CloudModelAccess {
 
 impl CloudModelAccess {
     /// Wire the service to an explicit vault. `vault_kind` is a stable label
-    /// (e.g. `"OsKeychainSecretsVault"`) used by the leak test to prove the
-    /// production wiring is the OS keychain. Prefer [`Self::production`] in
-    /// app code.
+    /// (e.g. `"OsKeychainSecretsVault"`) that names the vault in `Debug`.
     pub fn with_vault(vault: Arc<dyn SecretsVault>, vault_kind: &'static str) -> Self {
         Self { vault, vault_kind }
     }
@@ -1100,11 +1097,6 @@ impl CloudModelAccess {
         {
             Err(AccessConfigError::KeychainUnavailable)
         }
-    }
-
-    /// Stable label of the wired vault impl (for leak-test assertions).
-    pub fn vault_kind(&self) -> &'static str {
-        self.vault_kind
     }
 
     /// A non-secret registry view over this service's vault, for enumeration.
@@ -1147,18 +1139,6 @@ impl CloudModelAccess {
     pub fn remove_byok_key(&self, provider: ByokProvider) -> Result<(), AccessConfigError> {
         self.vault.delete(provider.vault_lane())?;
         Ok(())
-    }
-
-    /// Fetch a stored BYOK key back out of the vault for USE by the cloud
-    /// backend (round-trip). Returns the key on success or a vault error. This
-    /// is the ONLY method that returns key material and exists so the MT-006
-    /// CloudLane/BYOK backend (via `VaultApiKeyProvider`) — and the leak test —
-    /// can prove the key still round-trips. Callers MUST NOT log the result.
-    pub fn fetch_byok_key(&self, provider: ByokProvider) -> Result<String, AccessConfigError> {
-        // The vault read is `Zeroizing`; the owned `String` returned here is the
-        // deliberate transient copy the caller (the BYOK backend / the leak
-        // test) uses, and the `Zeroizing` original is wiped as it drops.
-        Ok(self.vault.get(provider.vault_lane())?.to_string())
     }
 
     /// Non-secret status for one BYOK provider (ProviderNotConfigured ->

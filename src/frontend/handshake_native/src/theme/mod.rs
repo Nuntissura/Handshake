@@ -6,9 +6,8 @@
 //! whole app can switch dark/light at runtime and accept per-workspace token overrides
 //! without touching widget code (CONTROL-4).
 //!
-//! Token values are ported verbatim from the legacy React app's CSS custom properties
-//! (`app/src/App.css` `:root` for light, `[data-theme='dark']` for dark) so the native
-//! shell is visually consistent with the web app it replaces.
+//! The light values are ported from the CSS custom properties of the former web app. The dark
+//! values are the accepted dark palette of commit f909c2cb1; `palette.rs` names both origins.
 
 pub mod egui_apply;
 pub mod palette;

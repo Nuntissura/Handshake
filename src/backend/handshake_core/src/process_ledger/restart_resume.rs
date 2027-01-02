@@ -1748,9 +1748,7 @@ impl SurrealRestartResumeRunner {
         Ok(outcome)
     }
 
-    /// Writes the bounded abort path's incomplete report. The test-only abort-report
-    /// fault is consumed here and nowhere else, so a main pass that reaches its own
-    /// report write before the bound elapses cannot use it up.
+    /// Writes the bounded abort path's incomplete report.
     async fn persist_abort_report(
         &self,
         report: &ResumeReport,
@@ -1758,8 +1756,7 @@ impl SurrealRestartResumeRunner {
         self.persist_report(report).await
     }
 
-    /// Writes the bounded pass's COMPLETED report. The test-only COMPLETED-report
-    /// fault is consumed here and nowhere else.
+    /// Writes the bounded pass's COMPLETED report.
     async fn persist_completed_report(
         &self,
         report: &ResumeReport,

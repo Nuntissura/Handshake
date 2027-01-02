@@ -3,8 +3,8 @@
 //! Per AC-DISTILL-OPT-IN + operator decision Q-DISTILL-CORPUS:
 //! `governed_sessions.distill_corpus` is a per-session BOOLEAN that the
 //! operator sets at session close. Default is `false`. The
-//! [`SessionFlagStore`] trait abstracts the embedded-store implementation;
-//! the in-memory implementation in this module backs the unit tests.
+//! [`SessionFlagStore`] trait is the seam for the embedded store. No
+//! implementation of it exists in the product yet.
 //!
 //! Operator-signature is required (HBR-INT-006: governance obligation
 //! on session metadata writes). The signature is opaque to this
@@ -15,9 +15,6 @@
 //! session-close UI surface (rendered by cluster-X follow-on) shows
 //! the technical statement of consent only — "Include this session in
 //! distillation corpus" — and never moralises, censors, or rewords.
-
-use std::collections::HashMap;
-use std::sync::RwLock;
 
 use thiserror::Error;
 
@@ -50,65 +47,15 @@ pub enum SessionFlagError {
     Storage(String),
 }
 
-/// Storage abstraction. Concrete impls:
-/// - [`InMemorySessionFlagStore`] (in-module, used by unit tests).
-/// - The embedded-store adapter reads/writes
-///   `governed_sessions.distill_corpus`.
+/// Storage abstraction. The embedded-store adapter that reads/writes
+/// `governed_sessions.distill_corpus` does not exist yet.
 ///
 /// `list_opted_in` returns every session row where `distill_corpus = true`,
-/// in insertion-order-stable form (the in-memory impl sorts by
-/// `session_id` so the order is deterministic for UI consumers; the durable
-/// adapter sorts by `updated_at_utc DESC` per AC-DISTILL-OPT-IN queue ordering).
+/// sorted by `updated_at_utc DESC` per AC-DISTILL-OPT-IN queue ordering.
 pub trait SessionFlagStore {
     fn read(&self, session_id: &str) -> Result<Option<DistillSessionFlag>, SessionFlagError>;
     fn write(&self, flag: DistillSessionFlag) -> Result<(), SessionFlagError>;
     fn list_opted_in(&self) -> Result<Vec<DistillSessionFlag>, SessionFlagError>;
-}
-
-/// In-memory impl backing unit tests + early integration.
-pub struct InMemorySessionFlagStore {
-    state: RwLock<HashMap<String, DistillSessionFlag>>,
-}
-
-impl Default for InMemorySessionFlagStore {
-    fn default() -> Self {
-        Self {
-            state: RwLock::new(HashMap::new()),
-        }
-    }
-}
-
-impl SessionFlagStore for InMemorySessionFlagStore {
-    fn read(&self, session_id: &str) -> Result<Option<DistillSessionFlag>, SessionFlagError> {
-        let guard = self
-            .state
-            .read()
-            .map_err(|err| SessionFlagError::Storage(format!("read lock poisoned: {err}")))?;
-        Ok(guard.get(session_id).cloned())
-    }
-
-    fn write(&self, flag: DistillSessionFlag) -> Result<(), SessionFlagError> {
-        let mut guard = self
-            .state
-            .write()
-            .map_err(|err| SessionFlagError::Storage(format!("write lock poisoned: {err}")))?;
-        guard.insert(flag.session_id.clone(), flag);
-        Ok(())
-    }
-
-    fn list_opted_in(&self) -> Result<Vec<DistillSessionFlag>, SessionFlagError> {
-        let guard = self
-            .state
-            .read()
-            .map_err(|err| SessionFlagError::Storage(format!("read lock poisoned: {err}")))?;
-        let mut rows: Vec<DistillSessionFlag> = guard
-            .values()
-            .filter(|flag| flag.distill_corpus)
-            .cloned()
-            .collect();
-        rows.sort_by(|a, b| a.session_id.cmp(&b.session_id));
-        Ok(rows)
-    }
 }
 
 /// Default-deny: if the session has no row, the flag is `false`.

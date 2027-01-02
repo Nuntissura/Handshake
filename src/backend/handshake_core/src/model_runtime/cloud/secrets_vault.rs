@@ -2,20 +2,17 @@
 //!
 //! Per HBR-INT-005 lane normalisation: cloud API keys MUST be
 //! retrievable per-call from a vault, never logged, and the vault
-//! itself is operator-managed. The production impl
+//! itself is operator-managed. The impl
 //! ([`OsKeychainSecretsVault`]) wraps the OS keychain via the
 //! `keyring` crate (Windows Credential Manager, macOS Keychain,
-//! Linux Secret Service + keyutils). The in-memory impl
-//! ([`InMemorySecretsVault`]) backs early integration and tests
-//! where touching the real OS keychain is not desired.
+//! Linux Secret Service + keyutils).
 //!
-//! Both impls satisfy the [`SecretsVault`] trait; either can be
+//! It satisfies the [`SecretsVault`] trait and can be
 //! wrapped by a [`VaultApiKeyProvider`] adapter to feed the
 //! per-runtime `Arc<dyn ApiKeyProvider>` constructor argument of
 //! the BYOK runtimes (MT-125 / MT-126).
 
-use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use thiserror::Error;
 use zeroize::Zeroizing;
@@ -36,10 +33,8 @@ pub enum SecretsVaultError {
     KeychainBackend(String),
 }
 
-/// Vault storage abstraction. Concrete impls:
-/// - [`InMemorySecretsVault`] (this module; tests + early integration).
-/// - [`OsKeychainSecretsVault`] (this module; production, wraps the
-///   `keyring` crate against the host OS credential store).
+/// Vault storage abstraction, implemented by [`OsKeychainSecretsVault`]
+/// (wraps the `keyring` crate against the host OS credential store).
 pub trait SecretsVault: Send + Sync {
     /// Store `secret` under `lane`. Takes `&str` (not an owned `String`) so a
     /// caller holding the key in a `secrecy::SecretString` can hand it straight
@@ -53,73 +48,6 @@ pub trait SecretsVault: Send + Sync {
     fn get(&self, lane: &str) -> Result<Zeroizing<String>, SecretsVaultError>;
     fn delete(&self, lane: &str) -> Result<(), SecretsVaultError>;
     fn list_lanes(&self) -> Result<Vec<String>, SecretsVaultError>;
-}
-
-/// In-memory impl. NOT for production: secrets live in process
-/// memory only. The OS-keychain impl is the production target.
-pub struct InMemorySecretsVault {
-    state: RwLock<HashMap<String, String>>,
-}
-
-impl Default for InMemorySecretsVault {
-    fn default() -> Self {
-        Self {
-            state: RwLock::new(HashMap::new()),
-        }
-    }
-}
-
-impl SecretsVault for InMemorySecretsVault {
-    fn put(&self, lane: &str, secret: &str) -> Result<(), SecretsVaultError> {
-        if lane.trim().is_empty() {
-            return Err(SecretsVaultError::EmptyLaneId);
-        }
-        if secret.is_empty() {
-            return Err(SecretsVaultError::EmptySecretValue);
-        }
-        let mut guard = self
-            .state
-            .write()
-            .map_err(|err| SecretsVaultError::LockPoisoned(err.to_string()))?;
-        guard.insert(lane.to_string(), secret.to_string());
-        Ok(())
-    }
-
-    fn get(&self, lane: &str) -> Result<Zeroizing<String>, SecretsVaultError> {
-        if lane.trim().is_empty() {
-            return Err(SecretsVaultError::EmptyLaneId);
-        }
-        let guard = self
-            .state
-            .read()
-            .map_err(|err| SecretsVaultError::LockPoisoned(err.to_string()))?;
-        guard
-            .get(lane)
-            .map(|value| Zeroizing::new(value.clone()))
-            .ok_or_else(|| SecretsVaultError::NoSecretForLane(lane.to_string()))
-    }
-
-    fn delete(&self, lane: &str) -> Result<(), SecretsVaultError> {
-        if lane.trim().is_empty() {
-            return Err(SecretsVaultError::EmptyLaneId);
-        }
-        let mut guard = self
-            .state
-            .write()
-            .map_err(|err| SecretsVaultError::LockPoisoned(err.to_string()))?;
-        guard.remove(lane);
-        Ok(())
-    }
-
-    fn list_lanes(&self) -> Result<Vec<String>, SecretsVaultError> {
-        let guard = self
-            .state
-            .read()
-            .map_err(|err| SecretsVaultError::LockPoisoned(err.to_string()))?;
-        let mut lanes: Vec<String> = guard.keys().cloned().collect();
-        lanes.sort();
-        Ok(lanes)
-    }
 }
 
 /// Adapter that exposes a [`SecretsVault`] lane as an

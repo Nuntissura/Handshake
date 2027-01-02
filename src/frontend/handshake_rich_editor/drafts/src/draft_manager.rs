@@ -187,16 +187,6 @@ pub enum DraftState {
     Discarded,
 }
 
-/// The recorded draft-upsert request (for the test seam + debounce assertion): the exact
-/// `{ base_doc_version, base_content_sha256, content_json }` that was/would be sent. The
-/// `base_content_sha256` is the canonical hash of the BASE (server) content the draft forked from.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DraftUpsertRequest {
-    pub base_doc_version: u64,
-    pub base_content_sha256: String,
-    pub content_json: JsonValue,
-}
-
 /// The persistent draft coordinator owned by the editor.
 pub struct DraftManager {
     progress: DraftProgress,
@@ -217,9 +207,6 @@ pub struct DraftManager {
     pending_load: Option<DraftLoadAdmission>,
     queued_reopen: Option<(EditorSaveContext, u64)>,
     owner_binding: Option<(DocumentIdentity, EditorSaveContext)>,
-    /// TEST SEAM: the last upsert the manager dispatched (so a headless test asserts the exact
-    /// `base_content_sha256` matches the canonical hash without a live backend).
-    pub last_upsert: Option<DraftUpsertRequest>,
 }
 
 impl DraftManager {
@@ -245,7 +232,6 @@ impl DraftManager {
             pending_load: None,
             queued_reopen: None,
             owner_binding: None,
-            last_upsert: None,
         }
     }
 
@@ -427,7 +413,7 @@ impl DraftManager {
     /// Fire the debounced draft upsert for `content_json` IF due AND no canonical save is in flight
     /// (`save_in_flight` — MC-002 / RISK-2: a stale-base draft must never race a save). Computes
     /// `base_content_sha256` as the canonical hash of the BASE server content (set on load),
-    /// records the request (test seam), spawns the PUT, and resets the debounce window. Returns
+    /// spawns the PUT, and resets the debounce window. Returns
     /// `true` when an upsert was dispatched.
     pub fn maybe_upsert(
         &mut self,
@@ -452,25 +438,16 @@ impl DraftManager {
     /// a draft that came before it, and one that comes after it is stored but, with its old base version,
     /// not offered again.
     pub fn send_upsert(&mut self, content_json: JsonValue) -> Option<tokio::task::JoinHandle<()>> {
-        let request = DraftUpsertRequest {
-            base_doc_version: self.base_doc_version,
-            base_content_sha256: self.base_content_sha256.clone(),
-            content_json: content_json.clone(),
-        };
-        self.last_upsert = Some(request.clone());
         let write = DraftWrite::admit(&self.writes, false);
         self.progress.reset_debounce();
         self.runtime.as_ref().map(|rt| {
             let backend = Arc::clone(&self.backend);
             let document_id = self.document_id.clone();
+            let base_doc_version = self.base_doc_version;
+            let base_content_sha256 = self.base_content_sha256.clone();
             rt.spawn(async move {
                 let result = backend
-                    .upsert_draft(
-                        &document_id,
-                        request.base_doc_version,
-                        request.base_content_sha256,
-                        request.content_json,
-                    )
+                    .upsert_draft(&document_id, base_doc_version, base_content_sha256, content_json)
                     .await;
                 write.complete(result);
             })

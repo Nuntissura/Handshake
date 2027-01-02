@@ -317,11 +317,6 @@ impl WikilinkRuntime {
         }
     }
 
-    /// A headless runtime (no tokio handle) over `backend` — the test/seed constructor.
-    pub fn headless(backend: Arc<dyn WikilinkBackend>) -> Self {
-        Self::new("ws", backend, None)
-    }
-
     /// Set the active document id. When it CHANGES, bump the backlinks generation (so a stale
     /// in-flight response is dropped — MC-004), reset the backlinks state to `Idle`, and clear the
     /// transclusion cache (a different document has different transcluded sources). A no-op when the
@@ -883,7 +878,4 @@ impl WikilinkRuntime {
             }
         }
     }
-
-    // ── Test seams (headless: stage a delivery without a tokio runtime) ──────────────────────────
-
 }

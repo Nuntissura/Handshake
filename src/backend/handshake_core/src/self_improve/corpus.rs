@@ -196,8 +196,7 @@ impl EncryptedHoldout {
     }
 }
 
-/// Source of AEAD keys. Production wires to the OS keychain; tests inject
-/// a static key.
+/// Source of AEAD keys, meant for the OS keychain. No implementation exists yet.
 pub trait KeyProvider {
     fn fetch_key(&self, key_id: &str) -> Result<Vec<u8>, KeyError>;
 }
@@ -209,50 +208,6 @@ pub enum KeyError {
     UnknownKey { key_id: String },
     #[error("keychain unavailable: {message}")]
     Unavailable { message: String },
-}
-
-/// Test KeyProvider that returns a fixed 32-byte key for the given key id.
-/// Production code must NOT use this in production paths.
-pub struct StaticKeyProvider {
-    key_id: String,
-    key: Vec<u8>,
-}
-
-impl StaticKeyProvider {
-    /// Construct from a 32-byte key. Returns Err for shorter keys.
-    pub fn with_key(key_id: impl Into<String>, key: Vec<u8>) -> Result<Self, KeyError> {
-        if key.len() != 32 {
-            return Err(KeyError::Unavailable {
-                message: "test key must be exactly 32 bytes".to_string(),
-            });
-        }
-        Ok(Self {
-            key_id: key_id.into(),
-            key,
-        })
-    }
-
-    /// Convenience constructor for deterministic tests.
-    pub fn deterministic(key_id: impl Into<String>) -> Self {
-        let mut hasher = Sha256::new();
-        hasher.update(b"handshake.self_improve.test_key.v1");
-        let key = hasher.finalize().to_vec();
-        Self {
-            key_id: key_id.into(),
-            key,
-        }
-    }
-}
-
-impl KeyProvider for StaticKeyProvider {
-    fn fetch_key(&self, key_id: &str) -> Result<Vec<u8>, KeyError> {
-        if key_id != self.key_id {
-            return Err(KeyError::UnknownKey {
-                key_id: key_id.to_string(),
-            });
-        }
-        Ok(self.key.clone())
-    }
 }
 
 fn content_hash_of(items: &[CorpusItem]) -> Result<String, CorpusError> {

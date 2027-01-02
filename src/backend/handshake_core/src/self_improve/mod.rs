@@ -30,7 +30,7 @@ pub mod scheduler;
 
 pub use corpus::{
     CorpusError, CorpusItem, CorpusSplit, EncryptedHoldout, HbrTestPacketCorpus, KeyError,
-    KeyProvider, StaticKeyProvider, ValidatorVerdict,
+    KeyProvider, ValidatorVerdict,
 };
 pub use editable_surface::{
     EditableSurfaceError, EditableSurfaceProvider, EditableSurfaceSnapshot, ForbidReason,

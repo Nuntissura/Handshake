@@ -191,32 +191,6 @@ pub fn orthogonalise_weight_in_place(
     Ok(())
 }
 
-/// Verifies that every dimension of every row of `weight` has zero
-/// projection onto `direction` (within tolerance). Used by tests to
-/// confirm orthogonalisation actually happened.
-pub fn weight_is_orthogonal_to(
-    weight: &[f32],
-    rows: usize,
-    cols: usize,
-    direction: &[f32],
-    tolerance: f32,
-) -> bool {
-    if direction.len() != cols {
-        return false;
-    }
-    if weight.len() != rows * cols {
-        return false;
-    }
-    for r in 0..rows {
-        let row = &weight[r * cols..(r + 1) * cols];
-        let projection: f32 = row.iter().zip(direction).map(|(a, b)| a * b).sum();
-        if projection.abs() > tolerance {
-            return false;
-        }
-    }
-    true
-}
-
 /// Returns `true` when a safetensors tensor key names an attention
 /// output projection (`o_proj`) or MLP down projection (`down_proj`)
 /// Linear weight. These are the target modules per the kabachuha

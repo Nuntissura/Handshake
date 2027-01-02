@@ -202,11 +202,6 @@ impl PropertiesRuntime {
         }
     }
 
-    /// A headless runtime (no tokio handle) over `backend` — the test/seed constructor.
-    pub fn headless(backend: Arc<dyn KnowledgeMetadataBackend>) -> Self {
-        Self::new(backend, None)
-    }
-
     /// Set the active document id. When it CHANGES, bump the count generation (MC-004), reset the
     /// backlinks-count to `Idle`, and reset the save state. A no-op when unchanged.
     pub fn set_document(&mut self, document_id: impl Into<String>) {
@@ -384,9 +379,6 @@ impl PropertiesRuntime {
         }
         (fresh_metadata, applied)
     }
-
-    // ── Test seams (headless: stage a delivery without a tokio runtime) ──────────────────────────
-
 }
 
 /// A mockable clipboard sink so the document-id click-to-copy (AC-6) is unit-testable WITHOUT touching

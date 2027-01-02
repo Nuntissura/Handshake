@@ -125,67 +125,6 @@ pub trait ModelAdapter: Send + Sync {
 }
 
 #[derive(Clone, Debug)]
-pub struct DummyEchoModelAdapter {
-    adapter_id: String,
-}
-
-impl DummyEchoModelAdapter {
-    pub fn new(adapter_id: impl Into<String>) -> Self {
-        Self {
-            adapter_id: adapter_id.into(),
-        }
-    }
-}
-
-#[async_trait]
-impl ModelAdapter for DummyEchoModelAdapter {
-    fn adapter_id(&self) -> &str {
-        &self.adapter_id
-    }
-
-    async fn invoke(&self, request: ModelAdapterRequest) -> KernelResult<ModelAdapterOutput> {
-        if self.adapter_id.trim().is_empty() {
-            return Err(KernelError::InvalidEvent("adapter_id is required"));
-        }
-        let context_bundle = request.context_bundle;
-        let response_text = format!(
-            "dummy-echo:{}:{}",
-            self.adapter_id, context_bundle.context_hash
-        );
-        let artifact_payload = json!({
-            "adapter_id": self.adapter_id,
-            "context_bundle_id": context_bundle.context_bundle_id,
-            "context_hash": context_bundle.context_hash,
-            "response_text": response_text,
-        });
-        let output_hash = sha256_hex(&canonical_json_bytes(&artifact_payload));
-        let tool_request = KernelToolRequest {
-            tool_request_id: format!("TOOLREQ-{}", &output_hash[..16]),
-            event_type: KernelEventType::ToolRequestRecorded,
-            tool_id: "read_trace".to_string(),
-            reason: "deterministic dummy proof request".to_string(),
-        };
-        let artifact_proposal = ArtifactProposalDraft {
-            artifact_proposal_id: format!("AP-{}", &output_hash[16..32]),
-            event_type: KernelEventType::ArtifactProposed,
-            artifact_kind: "dummy_adapter_output".to_string(),
-            content_hash: output_hash.clone(),
-        };
-
-        Ok(ModelAdapterOutput {
-            adapter_id: self.adapter_id.clone(),
-            context_bundle_id: context_bundle.context_bundle_id,
-            response_text,
-            response_event_type: KernelEventType::ModelResponseRecorded,
-            tool_request,
-            artifact_proposal,
-            artifact_payload,
-            output_hash,
-        })
-    }
-}
-
-#[derive(Clone, Debug)]
 pub struct StructuredSummaryModelAdapter {
     adapter_id: String,
 }

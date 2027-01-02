@@ -1128,13 +1128,6 @@ impl InteractionBus {
         true
     }
 
-    /// The content staged for a Route-to-Stage open, WITHOUT consuming it (tests / peek).
-    pub fn pending_stage_content(&self) -> Option<&crate::stage_pane::StageContent> {
-        self.pending_stage_route
-            .as_ref()
-            .map(|route| &route.content)
-    }
-
     /// Peek the complete pending route without consuming it. The shell must release the bus lock before
     /// acquiring the Stage lock, apply the route, and only then call [`Self::ack_pending_stage_route`].
     pub fn pending_stage_route(&self) -> Option<&PendingStageRoute> {
@@ -1283,11 +1276,6 @@ impl InteractionBus {
         self.pending_code_symbol = Some(symbol_entity_id.into());
     }
 
-    /// The symbol entity id staged for a cross-pane code-symbol open, WITHOUT consuming it (tests / peek).
-    pub fn pending_code_symbol(&self) -> Option<&str> {
-        self.pending_code_symbol.as_deref()
-    }
-
     /// Take (and clear) the staged symbol entity id. The shell calls this each frame; `Some(id)` means
     /// route an open-code-symbol to that symbol, `None` means nothing pending.
     pub fn take_pending_code_symbol(&mut self) -> Option<String> {
@@ -1335,11 +1323,6 @@ impl InteractionBus {
     /// case-significant navigation identity.
     pub fn request_open_locus_ref(&mut self, locus_ref: impl Into<String>) {
         self.pending_locus_ref = Some(locus_ref.into());
-    }
-
-    /// The `locus://` ref staged for a cross-pane Locus open, WITHOUT consuming it (tests / peek).
-    pub fn pending_locus_ref(&self) -> Option<&str> {
-        self.pending_locus_ref.as_deref()
     }
 
     /// Take (and clear) the staged `locus://` ref. The shell calls this each frame; `Some(ref)` means route

@@ -220,21 +220,6 @@ impl Default for EngineOriginValidator {
 }
 
 impl EngineOriginValidator {
-    pub fn with_now(now: DateTime<Utc>) -> Self {
-        Self {
-            now,
-            ..Self::default()
-        }
-    }
-
-    pub fn with_deny_patterns(mut self, deny_patterns: Vec<String>) -> Self {
-        self.deny_patterns = deny_patterns
-            .into_iter()
-            .map(|pattern| pattern.to_ascii_lowercase())
-            .collect();
-        self
-    }
-
     pub fn validate_load_spec(
         &self,
         spec: &LoadSpec,

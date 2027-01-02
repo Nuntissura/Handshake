@@ -1,8 +1,9 @@
 //! Theme enum, palette struct, and the dark/light constructors.
 //!
-//! Token values are ported verbatim from the legacy React app's CSS custom properties:
-//!   - light: `app/src/App.css` `:root` block
-//!   - dark:  `app/src/App.css` `[data-theme='dark']` block
+//! Origin of the token values:
+//!   - light: ported from the CSS custom properties (`:root`) of the former web app.
+//!   - dark:  the accepted dark palette, introduced by commit f909c2cb1 (October 2026). It replaced the
+//!     ported dark values.
 //!
 //! CSS `rgba(r,g,b,a)` values are stored as egui PREMULTIPLIED-alpha `Color32`. We delegate
 //! the premultiplication to egui's own `Color32::from_rgba_unmultiplied`, which is the exact
@@ -198,7 +199,7 @@ impl HsPalette {
         }
     }
 
-    /// Dark palette — ported from `App.css` `[data-theme='dark']`.
+    /// Dark palette: the accepted values of commit f909c2cb1.
     /// `accent_soft`, `success_bg`, `error_bg` are CSS `rgba(...)` -> premultiplied Color32.
     pub fn dark() -> Self {
         let bg = Color32::from_rgb(0x16, 0x21, 0x27);

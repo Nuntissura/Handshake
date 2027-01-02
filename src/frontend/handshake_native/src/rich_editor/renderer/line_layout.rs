@@ -498,31 +498,6 @@ pub fn is_hangul_break_supplement_needed(text: &str) -> bool {
     })
 }
 
-/// Lay out a single CJK/Latin paragraph string into a [`epaint::Galley`] at `wrap_width`, returning the
-/// galley so a caller (a test or a renderer) can inspect its `.rows`. This is the headless AC1 proof
-/// surface: it drives egui's REAL Galley wrapping (the same path the renderer uses) so a test can assert
-/// a spaceless CJK run wider than `wrap_width` produces more than one visual row. Uses the proportional
-/// family (which the MT-075 fallback chain backs with NotoSansSC) at [`BASE_FONT_SIZE`].
-pub fn layout_paragraph_galley(
-    ctx: &egui::Context,
-    text: &str,
-    wrap_width: f32,
-    palette: &HsPalette,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = LayoutJob::default();
-    job.wrap.max_width = wrap_width;
-    job.append(
-        text,
-        0.0,
-        TextFormat {
-            font_id: FontId::new(BASE_FONT_SIZE, FontFamily::Proportional),
-            color: palette.text,
-            ..Default::default()
-        },
-    );
-    ctx.fonts_mut(|f| f.layout_job(job))
-}
-
 // ── WP-KERNEL-012 MT-078 (E13): RTL + bidi-aware paragraph layout ─────────────────────────────────────
 //
 // egui's `LayoutJob` lays text out LTR and does NOT perform the Unicode Bidirectional Algorithm. The

@@ -1,9 +1,6 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
-use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::storage::StorageError;
@@ -96,44 +93,4 @@ pub trait GovernanceArtifactRegistryStore: Send + Sync {
 
     async fn list_manifests(&self)
         -> Result<Vec<GovernanceArtifactRegistryManifest>, StorageError>;
-}
-
-#[derive(Default)]
-struct InMemoryGovernanceArtifactRegistryStore {
-    manifests: Arc<Mutex<HashMap<Uuid, GovernanceArtifactRegistryManifest>>>,
-}
-
-#[async_trait]
-impl GovernanceArtifactRegistryStore for InMemoryGovernanceArtifactRegistryStore {
-    async fn load_manifest(
-        &self,
-        registry_id: &Uuid,
-    ) -> Result<Option<GovernanceArtifactRegistryManifest>, StorageError> {
-        let manifests = self.manifests.lock().await;
-        Ok(manifests.get(registry_id).cloned())
-    }
-
-    async fn save_manifest(
-        &self,
-        manifest: GovernanceArtifactRegistryManifest,
-    ) -> Result<(), StorageError> {
-        if manifest.entries.is_empty() {
-            return Err(StorageError::Validation(
-                "governance artifact registry manifest cannot be empty",
-            ));
-        }
-
-        let mut manifests = self.manifests.lock().await;
-        manifests.insert(manifest.registry_id, manifest);
-        Ok(())
-    }
-
-    async fn list_manifests(
-        &self,
-    ) -> Result<Vec<GovernanceArtifactRegistryManifest>, StorageError> {
-        let manifests = self.manifests.lock().await;
-        let mut values = manifests.values().cloned().collect::<Vec<_>>();
-        values.sort_by_key(|manifest| manifest.registry_id);
-        Ok(values)
-    }
 }

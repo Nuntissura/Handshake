@@ -17,7 +17,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::policy::{CapabilityDecision, SandboxPolicyV1};
+use super::policy::SandboxPolicyV1;
 
 /// Sub-policy collection extending `SandboxPolicyV1` with the new surfaces this
 /// batch needs. All fields are deny-by-default: empty allow-lists, no
@@ -124,68 +124,4 @@ impl SandboxPolicyBundleV1 {
             extensions,
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DefaultDenyAudit {
-    Ok,
-    Violation { field: &'static str, detail: String },
-}
-
-/// Walk a bundle and verify every surface is in its deny-by-default state.
-/// Returns the first violation found. Used by tests and by the policy ingest
-/// path to catch callers that forget to set a deny default.
-pub fn audit_default_deny(b: &SandboxPolicyBundleV1) -> DefaultDenyAudit {
-    if b.core.default_decision != CapabilityDecision::Deny {
-        return DefaultDenyAudit::Violation {
-            field: "core.default_decision",
-            detail: format!("{:?}", b.core.default_decision),
-        };
-    }
-    if !b.core.overrides.is_empty() {
-        return DefaultDenyAudit::Violation {
-            field: "core.overrides",
-            detail: format!(
-                "default-deny bundle must not pre-grant any capability; got {} override(s)",
-                b.core.overrides.len()
-            ),
-        };
-    }
-    if !b.extensions.filesystem.read_roots.is_empty() {
-        return DefaultDenyAudit::Violation {
-            field: "extensions.filesystem.read_roots",
-            detail: format!(
-                "default-deny bundle must list zero FS read roots; got {}",
-                b.extensions.filesystem.read_roots.len()
-            ),
-        };
-    }
-    if !b.extensions.filesystem.write_roots.is_empty() {
-        return DefaultDenyAudit::Violation {
-            field: "extensions.filesystem.write_roots",
-            detail: format!(
-                "default-deny bundle must list zero FS write roots; got {}",
-                b.extensions.filesystem.write_roots.len()
-            ),
-        };
-    }
-    if !b.extensions.network.grants.is_empty() {
-        return DefaultDenyAudit::Violation {
-            field: "extensions.network.grants",
-            detail: "default-deny bundle must carry zero network grants".to_string(),
-        };
-    }
-    if !b.extensions.process_exec.commands.is_empty() {
-        return DefaultDenyAudit::Violation {
-            field: "extensions.process_exec.commands",
-            detail: "default-deny bundle must carry zero exec descriptors".to_string(),
-        };
-    }
-    if !b.extensions.redaction.enabled {
-        return DefaultDenyAudit::Violation {
-            field: "extensions.redaction.enabled",
-            detail: "redaction must be ON in default-deny bundle".to_string(),
-        };
-    }
-    DefaultDenyAudit::Ok
 }

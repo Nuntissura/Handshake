@@ -29,13 +29,13 @@ use uuid::Uuid;
 
 use crate::api::account_scope::RequestAccountScope;
 use crate::api::own_chat_session::{is_chat_session_id, may_name_session, own_chat_session_id};
-use crate::flight_recorder::{EventFilter, FlightRecorder, FlightRecorderEvent, RecorderError};
+use crate::flight_recorder::FlightRecorder;
 use crate::model_runtime::built_in_profile::{catalog_binding, standard_profile, CONTEXT_LENGTH_UNKNOWN, HAS_ENGINE_PROFILE};
 use crate::model_runtime::catalog::ModelCatalog;
 use crate::model_runtime::model_folder;
 use crate::model_runtime::cloud::{
     enumerate_cli_bridge_with_probe, enumerate_cloud_access, CliBridgeAuthStatus,
-    CliBridgeAuthStatusProbe, CliBridgeProvider, InMemoryAccessRegistry, ProviderAccessRegistry,
+    CliBridgeAuthStatusProbe, CliBridgeProvider, ProviderAccessRegistry,
     ProviderAccessStatus,
 };
 use crate::storage::ModelSessionState;
@@ -53,7 +53,7 @@ use crate::swarm_orchestration::operator_chat::{
 #[cfg(feature = "runtime-full")]
 use crate::swarm_orchestration::operator_chat::OperatorRoutingAnswer;
 use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
-use crate::workflows::{SessionRegistry, SessionSchedulerConfig};
+use crate::workflows::SessionRegistry;
 
 type ApiError = (StatusCode, Json<Value>);
 #[derive(Deserialize)]
@@ -137,15 +137,6 @@ pub struct OperatorChatState {
     session_registry: Arc<SessionRegistry>,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-struct UnavailableOperatorChatCliAuthProbe;
-
-impl CliBridgeAuthStatusProbe for UnavailableOperatorChatCliAuthProbe {
-    fn auth_status(&self, _provider: CliBridgeProvider) -> CliBridgeAuthStatus {
-        CliBridgeAuthStatus::Unavailable
-    }
-}
-
 impl OperatorChatState {
     /// Construct the production router from its shared, scope-bound dependencies.
     pub fn with_production_dependencies(
@@ -167,24 +158,6 @@ impl OperatorChatState {
             cli_bridge_launchable_providers: cli_bridge_launchable_providers.into_iter().collect(),
             recorder,
             session_registry,
-        }
-    }
-
-    /// Production default: enumeration/selection serve without a local catalog and
-    /// an in-memory (all-unavailable) cloud registry until the app wires the live
-    /// model registry, cloud vault, and coordinator singleton. Launch is not wired
-    /// here (`503 launch_not_wired`) because it needs the live `SwarmCoordinator`.
-    pub fn production() -> Self {
-        Self {
-            launch_service: None,
-            #[cfg(feature = "runtime-full")]
-            account_bootstrap: None,
-            catalog: None,
-            cloud_registry: Arc::new(InMemoryAccessRegistry::new()),
-            cli_auth_probe: Arc::new(UnavailableOperatorChatCliAuthProbe),
-            cli_bridge_launchable_providers: BTreeSet::new(),
-            recorder: Arc::new(NoopOperatorChatRecorder),
-            session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
         }
     }
 
@@ -2568,30 +2541,6 @@ fn launch_api_error(err: OperatorChatError) -> ApiError {
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error": "recorder_error"})),
         ),
-    }
-}
-
-/// Minimal no-op recorder for the `production()` default so enumeration/selection
-/// routes compile without the app's real Flight Recorder wired. Tests inject a
-/// capturing recorder to PROVE the selection-decision event.
-#[derive(Debug, Default)]
-struct NoopOperatorChatRecorder;
-
-#[async_trait::async_trait]
-impl FlightRecorder for NoopOperatorChatRecorder {
-    async fn record_event(&self, _event: FlightRecorderEvent) -> Result<(), RecorderError> {
-        Ok(())
-    }
-
-    async fn enforce_retention(&self) -> Result<u64, RecorderError> {
-        Ok(0)
-    }
-
-    async fn list_events(
-        &self,
-        _filter: EventFilter,
-    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
-        Ok(Vec::new())
     }
 }
 

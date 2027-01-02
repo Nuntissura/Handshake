@@ -144,10 +144,6 @@ pub fn all_toolbar_commands() -> Vec<FormattingCommand> {
 pub struct EditorToolbar<'a> {
     ctx: CommandContext<'a>,
     command_sink: Option<&'a mut Vec<FormattingCommand>>,
-    /// Optional forced max width for the row (kittest narrow-window simulation). When
-    /// `Some`, the toolbar uses this instead of `ui.available_width()` to decide overflow
-    /// (so the overflow button appears deterministically in the test).
-    forced_max_width: Option<f32>,
 }
 
 impl<'a> EditorToolbar<'a> {
@@ -156,7 +152,6 @@ impl<'a> EditorToolbar<'a> {
         Self {
             ctx,
             command_sink: None,
-            forced_max_width: None,
         }
     }
 
@@ -166,21 +161,12 @@ impl<'a> EditorToolbar<'a> {
         self
     }
 
-    /// Force the row's max width (kittest narrow-window simulation). Below the full
-    /// button-row width this forces the overflow `…` button to appear (AC-11).
-    pub fn with_forced_max_width(mut self, width: f32) -> Self {
-        self.forced_max_width = Some(width);
-        self
-    }
-
     /// Render the toolbar row into `ui`. Returns `true` when a command was dispatched or captured
     /// this frame (so the caller can request a repaint / mark the doc dirty).
     pub fn show(mut self, ui: &mut egui::Ui) -> bool {
         let mut dispatched = false;
         let groups = toolbar_groups();
-        let max_width = self
-            .forced_max_width
-            .unwrap_or_else(|| ui.available_width());
+        let max_width = ui.available_width();
 
         // Estimate the row width: a rough per-button width budget. egui sizes buttons by
         // their galley; we use a conservative fixed estimate so the overflow decision is

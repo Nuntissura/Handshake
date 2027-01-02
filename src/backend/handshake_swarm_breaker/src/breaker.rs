@@ -167,12 +167,6 @@ impl FailureFingerprintBreaker {
             .unwrap_or(0)
     }
 
-    /// Number of signatures currently tracked. Used by the coordinator's
-    /// unbounded-growth guard / tests.
-    pub fn tracked_signatures(&self) -> usize {
-        self.signatures.len()
-    }
-
     /// Drop signature entries that are fully healed (Closed, no recorded
     /// failures) OR Open-but-cooled-down past `cooldown`. A healed/closed entry
     /// carries no state worth retaining — it is indistinguishable from the

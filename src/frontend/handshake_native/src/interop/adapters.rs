@@ -19,13 +19,11 @@
 
 use std::sync::Arc;
 
-use egui::accesskit;
-
 use crate::accessibility::emit_interactive_node;
 
 use super::interaction_bus::{
-    command_list_item_author_id, default_keybind_for, ClipboardCommand, ClipboardPayload,
-    CommandDescriptor, EditorSurfaceKind, InteractionBus, SharedSelection, CMD_COMMAND_PALETTE,
+    default_keybind_for, ClipboardCommand, ClipboardPayload, CommandDescriptor,
+    EditorSurfaceKind, InteractionBus, SharedSelection, CMD_COMMAND_PALETTE,
     CMD_COPY, CMD_CUT, CMD_FIND, CMD_PASTE, CMD_SELECT_ALL, COMMAND_PALETTE_SEARCH_AUTHOR_ID,
     COMMAND_PALETTE_TRIGGER_AUTHOR_ID,
 };
@@ -266,30 +264,6 @@ impl CommandPaletteSurface {
         } else {
             false
         }
-    }
-
-    /// Emit the per-command `cmd-{id}` AccessKit ListItem nodes for every registered command, parented
-    /// under the current ui scope, so a swarm agent can read the full cross-pane command surface by
-    /// stable id even when the modal is closed. Returns the emitted author_ids (for tests). The nodes
-    /// are zero-area AccessKit-only nodes (invisible to the operator), the same hidden-command-node
-    /// pattern `code_editor/panel.rs` uses.
-    pub fn emit_command_item_nodes(ui: &egui::Ui, bus: &InteractionBus) -> Vec<String> {
-        let mut emitted = Vec::new();
-        for (i, desc) in bus.commands().all().iter().enumerate() {
-            let author_id = command_list_item_author_id(desc.name);
-            // A stable hashed id from the author_id string (the dynamic-row pattern the palette rows +
-            // canvas placements use), so the node has a deterministic, collision-safe id.
-            let node_id = egui::Id::new(("interop.cmd-item", &author_id, i));
-            let label = desc.label.clone();
-            let author_for_node = author_id.clone();
-            ui.ctx().accesskit_node_builder(node_id, move |node| {
-                node.set_role(accesskit::Role::ListItem);
-                node.set_author_id(author_for_node.clone());
-                node.set_label(label.clone());
-            });
-            emitted.push(author_id);
-        }
-        emitted
     }
 
     /// Emit the `command-palette-search` address onto an already-built TextEdit node (the search field).

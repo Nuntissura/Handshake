@@ -83,27 +83,6 @@ impl PerRunSecret {
         Self { bytes }
     }
 
-    /// Construct from raw bytes — used for tests that need determinism
-    /// and for the inspector launch path that reads an operator-supplied
-    /// secret. Production callers should prefer [`PerRunSecret::generate`].
-    /// Accepts any byte length so 16-byte legacy fixtures and 32-byte
-    /// CSPRNG secrets both round-trip.
-    pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Self {
-        Self {
-            bytes: bytes.into(),
-        }
-    }
-
-    /// Construct from a hex string (even number of hex chars). Returns
-    /// `None` on odd length, empty input, or non-hex input.
-    pub fn from_hex(hex_str: &str) -> Option<Self> {
-        let bytes = hex::decode(hex_str).ok()?;
-        if bytes.is_empty() {
-            return None;
-        }
-        Some(Self { bytes })
-    }
-
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }

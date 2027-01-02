@@ -1024,8 +1024,7 @@ impl RoleMailboxRepository {
     }
 
     /// MT-180: Release a lease. Idempotent — releasing an already-released
-    /// lease is a no-op that returns `Ok(())` (mirrors the in-process
-    /// LeaseManager's contract and the spec's "release() ... is a no-op if
+    /// lease is a no-op that returns `Ok(())` (the spec's "release() ... is a no-op if
     /// already released").
     pub async fn release_lease(&self, lease_id: Uuid) -> Result<(), LeaseError> {
         let affected = self

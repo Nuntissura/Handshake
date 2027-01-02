@@ -3,8 +3,7 @@
 //! The coordinator never reaches into the flight recorder directly; it emits
 //! typed [`SwarmEvent`]s through a [`SwarmEventSink`]. Production wires a
 //! [`FlightRecorderSwarmSink`] that maps each event to a
-//! [`crate::flight_recorder::FlightRecorderEvent`]; tests wire a
-//! [`RecordingSwarmSink`] that captures events for assertions.
+//! [`crate::flight_recorder::FlightRecorderEvent`].
 //!
 //! ## FR-EVT-SWARM-* registry note
 //!
@@ -22,7 +21,7 @@ use std::{
     collections::HashSet,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc,
     },
     time::Duration,
 };
@@ -170,43 +169,6 @@ impl SwarmEvent {
 /// though the terminal record were accepted.
 pub trait SwarmEventSink: Send + Sync + 'static {
     fn emit(&self, event: SwarmEvent) -> Result<(), String>;
-}
-
-/// Test/diagnostic sink that records every event in order for assertions.
-#[derive(Default)]
-pub struct RecordingSwarmSink {
-    events: Mutex<Vec<SwarmEvent>>,
-}
-
-impl RecordingSwarmSink {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn events(&self) -> Vec<SwarmEvent> {
-        self.events.lock().expect("recording sink poisoned").clone()
-    }
-
-    pub fn count_of(&self, id: SwarmFrEventId) -> usize {
-        self.events()
-            .iter()
-            .filter(|e| e.fr_event_id() == id)
-            .count()
-    }
-
-    pub fn contains(&self, id: SwarmFrEventId) -> bool {
-        self.count_of(id) > 0
-    }
-}
-
-impl SwarmEventSink for RecordingSwarmSink {
-    fn emit(&self, event: SwarmEvent) -> Result<(), String> {
-        self.events
-            .lock()
-            .expect("recording sink poisoned")
-            .push(event);
-        Ok(())
-    }
 }
 
 /// The time that a stable event id carries. A repeat of the event must be identical, or the outbox
@@ -539,7 +501,7 @@ impl DurableSwarmFrBridge {
         outbox: SurrealSwarmOutboxStore,
         capacity: usize,
     ) -> (Self, DurableSwarmFrDrain) {
-        let (bridge, task, drain_failed) = Self::spawn_inner(recorder, Some(outbox), capacity);
+        let (bridge, task, drain_failed) = Self::spawn_inner(recorder, outbox, capacity);
         let drain = DurableSwarmFrDrain {
             bridge: bridge.clone(),
             task: Arc::new(tokio::sync::Mutex::new(Some(task))),
@@ -557,7 +519,7 @@ impl DurableSwarmFrBridge {
         capacity: usize,
     ) -> (Self, DurableSwarmFrDrain) {
         let (bridge, task, drain_failed) =
-            Self::spawn_inner(Arc::new(UnavailableFlightRecorder), Some(outbox), capacity);
+            Self::spawn_inner(Arc::new(UnavailableFlightRecorder), outbox, capacity);
         let drain = DurableSwarmFrDrain {
             bridge: bridge.clone(),
             task: Arc::new(tokio::sync::Mutex::new(Some(task))),
@@ -568,7 +530,7 @@ impl DurableSwarmFrBridge {
 
     fn spawn_inner(
         recorder: std::sync::Arc<dyn crate::flight_recorder::FlightRecorder>,
-        outbox: Option<SurrealSwarmOutboxStore>,
+        outbox: SurrealSwarmOutboxStore,
         capacity: usize,
     ) -> (
         Self,
@@ -607,7 +569,7 @@ impl DurableSwarmFrBridge {
                             while let Some(command) = terminal_rx.recv().await {
                                 persist_and_attempt_terminal(
                                     &recorder,
-                                    outbox.as_ref(),
+                                    &outbox,
                                     capacity,
                                     command,
                                     &task_retry_count,
@@ -630,54 +592,52 @@ impl DurableSwarmFrBridge {
                                     );
                                 }
                             }
-                            if let Some(outbox) = outbox.as_ref() {
-                                loop {
-                                    match retry_one_terminal_outbox(
-                                        outbox, &recorder, &task_retry_count, &mut set_aside,
-                                    ).await {
-                                        Ok(Some(_)) => {
-                                            task_terminal_fenced.store(false, Ordering::Release);
-                                        }
-                                        Ok(None) => break,
-                                        Err(error) => {
-                                            task_drain_failed.store(true, Ordering::Release);
-                                            tracing::warn!(
-                                                target: "handshake_core::swarm_orchestration",
-                                                %error,
-                                                "terminal swarm outbox remains pending after shutdown drain"
-                                            );
-                                            break;
-                                        }
+                            loop {
+                                match retry_one_terminal_outbox(
+                                    &outbox, &recorder, &task_retry_count, &mut set_aside,
+                                ).await {
+                                    Ok(Some(_)) => {
+                                        task_terminal_fenced.store(false, Ordering::Release);
                                     }
-                                }
-                                // A row that can never be delivered is reported with its reason. It does not
-                                // fail the shutdown: nothing removes it, so every later one would fail too.
-                                match undelivered_terminal_events(outbox).await {
-                                    Ok(rows) => for row in rows {
-                                        if let Some(reason) = row.undeliverable_reason(&set_aside) {
-                                            tracing::error!(
-                                                target: "handshake_core::swarm_orchestration",
-                                                event_id = %row.event_id,
-                                                reason,
-                                                "terminal swarm event can never be delivered; it stays in the outbox"
-                                            );
-                                        } else {
-                                            task_drain_failed.store(true, Ordering::Release);
-                                            tracing::error!(
-                                                target: "handshake_core::swarm_orchestration",
-                                                event_id = %row.event_id,
-                                                "terminal swarm event is not delivered at shutdown"
-                                            );
-                                        }
-                                    },
+                                    Ok(None) => break,
                                     Err(error) => {
                                         task_drain_failed.store(true, Ordering::Release);
                                         tracing::warn!(
                                             target: "handshake_core::swarm_orchestration",
                                             %error,
-                                            "the terminal swarm outbox was not readable at shutdown"
+                                            "terminal swarm outbox remains pending after shutdown drain"
+                                        );
+                                        break;
+                                    }
+                                }
+                            }
+                            // A row that can never be delivered is reported with its reason. It does not
+                            // fail the shutdown: nothing removes it, so every later one would fail too.
+                            match undelivered_terminal_events(&outbox).await {
+                                Ok(rows) => for row in rows {
+                                    if let Some(reason) = row.undeliverable_reason(&set_aside) {
+                                        tracing::error!(
+                                            target: "handshake_core::swarm_orchestration",
+                                            event_id = %row.event_id,
+                                            reason,
+                                            "terminal swarm event can never be delivered; it stays in the outbox"
+                                        );
+                                    } else {
+                                        task_drain_failed.store(true, Ordering::Release);
+                                        tracing::error!(
+                                            target: "handshake_core::swarm_orchestration",
+                                            event_id = %row.event_id,
+                                            "terminal swarm event is not delivered at shutdown"
                                         );
                                     }
+                                },
+                                Err(error) => {
+                                    task_drain_failed.store(true, Ordering::Release);
+                                    tracing::warn!(
+                                        target: "handshake_core::swarm_orchestration",
+                                        %error,
+                                        "the terminal swarm outbox was not readable at shutdown"
+                                    );
                                 }
                             }
                             break;
@@ -686,7 +646,7 @@ impl DurableSwarmFrBridge {
                     command = terminal_rx.recv() => if let Some(command) = command {
                         persist_and_attempt_terminal(
                             &recorder,
-                            outbox.as_ref(),
+                            &outbox,
                             capacity,
                             command,
                             &task_retry_count,
@@ -714,12 +674,9 @@ impl DurableSwarmFrBridge {
                     // Only while no event waits, so a new one is served before the next row of the outbox.
                     _ = std::future::ready(()),
                         if flush.is_some() && terminal_rx.is_empty() && rx.is_empty() => {
-                        let delivered = match outbox.as_ref() {
-                            Some(outbox) => retry_one_terminal_outbox(
-                                outbox, &recorder, &task_retry_count, &mut set_aside,
-                            ).await,
-                            None => Ok(None),
-                        };
+                        let delivered = retry_one_terminal_outbox(
+                            &outbox, &recorder, &task_retry_count, &mut set_aside,
+                        ).await;
                         if delivered.is_ok() {
                             task_terminal_fenced.store(false, Ordering::Release);
                         }
@@ -729,15 +686,13 @@ impl DurableSwarmFrBridge {
                             }
                         }
                     }
-                    _ = retry_tick.tick(), if outbox.is_some() => {
-                        if let Some(outbox) = outbox.as_ref() {
-                            // The fence holds no event: a refused producer has its error and may repeat.
-                            // A readable outbox is enough to lift it, also when no row waits.
-                            if retry_one_terminal_outbox(
-                                outbox, &recorder, &task_retry_count, &mut set_aside,
-                            ).await.is_ok() {
-                                task_terminal_fenced.store(false, Ordering::Release);
-                            }
+                    _ = retry_tick.tick() => {
+                        // The fence holds no event: a refused producer has its error and may repeat.
+                        // A readable outbox is enough to lift it, also when no row waits.
+                        if retry_one_terminal_outbox(
+                            &outbox, &recorder, &task_retry_count, &mut set_aside,
+                        ).await.is_ok() {
+                            task_terminal_fenced.store(false, Ordering::Release);
                         }
                     },
                 }
@@ -860,7 +815,7 @@ impl crate::flight_recorder::FlightRecorder for UnavailableFlightRecorder {
 /// event is out, a delivery fails, or `others_wait` says that the worker has other work.
 async fn persist_and_attempt_terminal(
     recorder: &Arc<dyn crate::flight_recorder::FlightRecorder>,
-    outbox: Option<&SurrealSwarmOutboxStore>,
+    outbox: &SurrealSwarmOutboxStore,
     capacity: usize,
     command: DurableTerminalCommand,
     retry_count: &AtomicU64,
@@ -869,48 +824,33 @@ async fn persist_and_attempt_terminal(
     others_wait: &(dyn Fn() -> bool + Sync),
 ) {
     let DurableTerminalCommand { event, ack } = command;
-    if let Some(outbox) = outbox {
-        match persist_terminal_outbox(outbox, &event, capacity).await {
-            Ok(outcome) => {
-                refused.remove(&event.event_id);
-                let _ = ack.send(Ok(()));
-                if outcome == SurrealSwarmOutboxPersistOutcome::AlreadyCommitted {
-                    return;
-                }
-                let event_id = event.event_id.to_string();
-                loop {
-                    match retry_one_terminal_outbox(outbox, recorder, retry_count, set_aside).await {
-                        Ok(Some(settled)) if settled != event_id && !others_wait() => {}
-                        Ok(_) => break,
-                        Err(error) => {
-                            tracing::warn!(
-                                target: "handshake_core::swarm_orchestration",
-                                %error,
-                                %event_id,
-                                "terminal swarm event remains in durable embedded outbox"
-                            );
-                            break;
-                        }
+    match persist_terminal_outbox(outbox, &event, capacity).await {
+        Ok(outcome) => {
+            refused.remove(&event.event_id);
+            let _ = ack.send(Ok(()));
+            if outcome == SurrealSwarmOutboxPersistOutcome::AlreadyCommitted {
+                return;
+            }
+            let event_id = event.event_id.to_string();
+            loop {
+                match retry_one_terminal_outbox(outbox, recorder, retry_count, set_aside).await {
+                    Ok(Some(settled)) if settled != event_id && !others_wait() => {}
+                    Ok(_) => break,
+                    Err(error) => {
+                        tracing::warn!(
+                            target: "handshake_core::swarm_orchestration",
+                            %error,
+                            %event_id,
+                            "terminal swarm event remains in durable embedded outbox"
+                        );
+                        break;
                     }
                 }
             }
-            Err(error) => {
-                refused.insert(event.event_id);
-                let _ = ack.send(Err(error));
-            }
         }
-    } else {
-        // Focused test seam: the recorder itself is the durable acknowledgement.
-        match recorder.record_event(event).await {
-            Ok(()) => {
-                let _ = ack.send(Ok(()));
-            }
-            Err(error) => {
-                retry_count.fetch_add(1, Ordering::Relaxed);
-                let _ = ack.send(Err(format!(
-                    "terminal Flight Recorder persistence failed: {error}"
-                )));
-            }
+        Err(error) => {
+            refused.insert(event.event_id);
+            let _ = ack.send(Err(error));
         }
     }
 }

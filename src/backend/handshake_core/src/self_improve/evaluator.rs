@@ -166,17 +166,6 @@ pub struct SplitMetrics {
 }
 
 impl SplitMetrics {
-    /// Zero-pass-rate baseline metric for tests / fixtures.
-    pub fn empty() -> Self {
-        Self {
-            pass_rate: 0.0,
-            pass_count: 0,
-            total_count: 0,
-            latency_p95_ms: 0,
-            capsule_bytes_p95: 0,
-            per_item_results: Vec::new(),
-        }
-    }
 }
 
 /// Eval result returned by [`ValidatorFirstPassEvaluator::evaluate`].

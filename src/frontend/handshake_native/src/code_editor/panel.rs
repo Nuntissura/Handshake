@@ -746,8 +746,8 @@ pub struct CodeEditorPanel {
     /// The LIVE render/input loop reads it to drive the off-thread completion/hover triggers from
     /// `show()`/`process_cursor_input` (HBR-QUIET — the egui thread never blocks; the triggers `spawn`
     /// onto this handle). `None` until the host injects one; while `None` the live code-intelligence
-    /// loop is a graceful no-op (the synthetic `open_completion`/`open_hover` test paths still work), so
-    /// a runtime-less unit/kittest harness renders without spawning backend tasks.
+    /// loop is a graceful no-op and the
+    /// editor renders without spawning backend tasks.
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     completion_trigger: Mutex<CompletionTrigger>,
 
@@ -1077,10 +1077,7 @@ pub struct CodeEditorPanel {
     /// mock under the `Sync` panel.
     find_notes_backend: Mutex<Arc<dyn FindNotesSearch>>,
     /// MT-034 the cursor-dwell threshold the live `pump_note_refs` uses (default
-    /// [`crate::interop::NOTE_REFS_DWELL_MS`]ms). A kittest sets it to ZERO via
-    /// [`set_note_refs_dwell_threshold`](Self::set_note_refs_dwell_threshold) so the dwell crossing fires
-    /// on the first settled frame, driving the REAL dwell->search->panel pipeline deterministically
-    /// WITHOUT an 800ms wall-clock wait. Behind a `Mutex` for the `Sync` panel.
+    /// [`crate::interop::NOTE_REFS_DWELL_MS`]ms). Behind a `Mutex` for the `Sync` panel.
     note_refs_dwell_threshold: Mutex<std::time::Duration>,
     /// A clicked NoteRefs document retained until it is successfully staged on the shared bus.
     pending_note_ref_open: Mutex<Option<String>>,
@@ -2513,15 +2510,6 @@ impl CodeEditorPanel {
             .set_query(query);
     }
 
-    /// The current filtered + ranked symbol-palette rows (read-only snapshot for the renderer / tests).
-    pub fn symbol_palette_results(&self) -> Vec<super::symbol_palette::FileSymbol> {
-        self.symbol_palette
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .results()
-            .to_vec()
-    }
-
     /// The selected row index in the symbol-palette results.
     pub fn symbol_palette_selected(&self) -> usize {
         self.symbol_palette
@@ -2789,15 +2777,6 @@ impl CodeEditorPanel {
 
     pub fn host_incarnation(&self) -> u64 {
         self.host_incarnation
-    }
-
-    /// Test/diagnostic hook: a snapshot clone of the jump-history stack (for the jump_history proof to
-    /// observe the live panel-side wiring, not just the pure-module unit tests).
-    pub fn jump_history_snapshot(&self) -> JumpHistory {
-        self.jump_history
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
     }
 
     // ── MT-007 gutter / diagnostics / breakpoints API ─────────────────────────────────────────────
@@ -3503,15 +3482,6 @@ impl CodeEditorPanel {
             .is_some()
     }
 
-    /// Open the hover tooltip with `state` (the deterministic path the dwell trigger + tests use).
-    pub fn open_hover(&self, state: HoverState) {
-        *self.hover_state.lock().unwrap_or_else(|e| e.into_inner()) = Some(state);
-        self.hover_requests.show(self.request_identity(
-            self.hover_requests.generation(),
-            String::new(),
-        ));
-    }
-
     /// Close the hover tooltip (cursor moved / Escape / after go-to-def).
     pub fn close_hover(&self) {
         self.hover_requests.close();
@@ -3978,15 +3948,6 @@ impl CodeEditorPanel {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();
-    }
-
-    /// Set the quick-fix cursor-rest debounce threshold (a kittest sets it to ZERO so the rest crossing
-    /// fires on the first settled frame — the same deterministic-dwell hook the MT-034 note-refs path uses).
-    pub fn set_quickfix_rest_threshold(&self, threshold: std::time::Duration) {
-        *self
-            .code_action_rest_threshold
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = threshold;
     }
 
     /// Whether `line` carries at least one diagnostic in the MT-007 gutter diagnostic store (the gate for
@@ -4869,14 +4830,6 @@ impl CodeEditorPanel {
         Ok(())
     }
 
-    /// MT-071: TEST/host seam — set the active encoding WITHOUT a disk reload (records the encoding the
-    /// document was loaded under, e.g. by the MT-010 load path that already decoded the bytes). The
-    /// status-bar segment reads it. Distinct from [`reopen_with_encoding`](Self::reopen_with_encoding),
-    /// which re-reads + re-decodes the file.
-    pub fn set_encoding(&self, encoding: file_meta::Encoding) {
-        *self.encoding.lock().unwrap_or_else(|e| e.into_inner()) = encoding;
-    }
-
     /// MT-071: the per-document user language override, or `None` while auto-detecting.
     pub fn language_override(&self) -> Option<language_mode::LanguageId> {
         self.language_override
@@ -5299,17 +5252,6 @@ impl CodeEditorPanel {
             unsafe { egui::Id::from_high_entropy_bits(EDITOR_WRAP_TOGGLE_NODE_ID) }
         } else {
             egui::Id::new(self.wrap_toggle_author_id())
-        }
-    }
-
-    /// MT-054: dispatch the `editor-wrap-toggle` AccessKit action by author_id (the swarm-agent path).
-    /// Returns the NEW enabled state when the id matched this panel's toggle (so a test/agent can read
-    /// the result), or `None` for an unmatched id (a benign no-op, never a panic — RISK guard).
-    pub fn toggle_wrap_by_author_id(&self, author_id: &str) -> Option<bool> {
-        if author_id == self.wrap_toggle_author_id() {
-            Some(self.toggle_wrap())
-        } else {
-            None
         }
     }
 
@@ -10492,15 +10434,6 @@ impl CodeEditorPanel {
         Some(path)
     }
 
-    /// True while a two-chord prefix (e.g. Ctrl+K) is pending its second chord (RISK-001 surface for a
-    /// test / a status hint).
-    pub fn is_chord_pending(&self) -> bool {
-        self.pending_chord
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_some()
-    }
-
     /// The stable AccessKit author_id for the command node of `action`: `code_editor_cmd_{name}` with
     /// the instance suffix (RISK-004). This is what a swarm agent / MCP tool addresses to dispatch the
     /// command without simulating a keystroke (AC-005 / HBR-SWARM).
@@ -11815,17 +11748,6 @@ impl CodeEditorPanel {
         // Replacement changes request ownership even when workspace/caret are unchanged. Clear the
         // active stamp and advance its generation before an old backend can publish late results.
         self.reset_note_refs_context();
-    }
-
-    /// Set the cursor-dwell threshold the live `pump_note_refs` uses (default
-    /// [`crate::interop::NOTE_REFS_DWELL_MS`]ms). A kittest sets it to ZERO so the dwell->search->panel
-    /// pipeline fires on the first settled frame — driving the REAL wired path deterministically without
-    /// an 800ms wall-clock wait. Production never calls this (the 800ms default stands).
-    pub fn set_note_refs_dwell_threshold(&self, threshold: std::time::Duration) {
-        *self
-            .note_refs_dwell_threshold
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = threshold;
     }
 
     /// Another caret place, text, file or workspace: nothing found before belongs to it.

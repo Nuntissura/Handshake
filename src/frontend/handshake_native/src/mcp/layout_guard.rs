@@ -81,11 +81,6 @@ impl LayoutGuard {
             .take()
             .expect("checkpoint is present until commit/into_rollback consumes it exactly once")
     }
-
-    /// Read-only peek at the checkpoint (tests / diagnostics). `None` only after commit/into_rollback.
-    pub fn checkpoint_ref(&self) -> Option<&LayoutSnapshot> {
-        self.checkpoint.as_ref()
-    }
 }
 
 impl Drop for LayoutGuard {

@@ -66,29 +66,6 @@ pub trait ConsentProvider: Send + Sync {
     ) -> ConsentDecision;
 }
 
-pub struct StaticConsentProvider {
-    decision: ConsentDecision,
-}
-
-impl StaticConsentProvider {
-    pub fn new(decision: ConsentDecision) -> Self {
-        Self { decision }
-    }
-}
-
-#[async_trait]
-impl ConsentProvider for StaticConsentProvider {
-    async fn request_consent(
-        &self,
-        _ctx: &McpContext,
-        _server_id: &str,
-        _tool_name: &str,
-        _capability_id: Option<&str>,
-    ) -> ConsentDecision {
-        self.decision
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct ToolPolicy {
     pub required_capability: Option<String>,

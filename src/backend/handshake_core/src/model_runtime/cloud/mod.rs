@@ -77,8 +77,6 @@ pub use openai_byok::{
     TransientApiKey, TransportErrorCode, DEFAULT_OPENAI_MODEL_ALLOWLIST, OPENAI_CHAT_COMPLETIONS_PATH,
     OPENAI_EMBEDDINGS_PATH,
 };
-pub use secrets_vault::{
-    InMemorySecretsVault, SecretsVault, SecretsVaultError, VaultApiKeyProvider,
-};
+pub use secrets_vault::{SecretsVault, SecretsVaultError, VaultApiKeyProvider};
 #[cfg(feature = "os-keychain")]
 pub use secrets_vault::{OsKeychainSecretsVault, HANDSHAKE_KEYCHAIN_SERVICE};

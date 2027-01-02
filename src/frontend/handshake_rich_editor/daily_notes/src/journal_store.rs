@@ -452,11 +452,6 @@ impl JournalStore {
         }
     }
 
-    /// A headless store (no tokio handle) over a backend + save seam — the test/seed constructor.
-    pub fn headless(backend: Arc<dyn JournalBackend>, save_seam: Arc<dyn JournalSaveSeam>) -> Self {
-        Self::new(backend, save_seam, None)
-    }
-
     /// A store that reads and writes one workspace through the host's connection.
     pub fn connected(
         workspace_id: impl Into<String>,
@@ -869,7 +864,4 @@ impl JournalStore {
             JournalState::Error { date, .. } => Some(date.clone()),
         }
     }
-
-    // ── Test seams (headless: stage a delivery without a tokio runtime) ──────────────────────────
-
 }

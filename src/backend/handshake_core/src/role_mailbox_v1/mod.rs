@@ -12,7 +12,7 @@
 //!  - MT-177: `repo` (embedded-SurrealDB transactional CRUD)
 //!  - MT-178: `exporter` (deterministic repo export)
 //!  - MT-179: `families` (10 Phase-1 message family payloads)
-//!  - MT-180: `lease` (RoleMailboxClaimLeaseV1 + LeaseManager)
+//!  - MT-180: `lease` (RoleMailboxClaimLeaseV1, request and errors)
 //!  - MT-181: `router` (executor routing decision surface)
 //!  - MT-182: `backpressure` (per-role inbox cap + rate-limit)
 //!  - MT-183: `handoff` (handoff bundle + announce-back provenance)
@@ -49,7 +49,7 @@ pub use handoff::{
     AnnounceBackComposer, ChainError, HandoffBundleBuilder, MailboxHandoffBundleV1, ProvenanceLink,
     TranscriptPointer, MAX_PROVENANCE_CHAIN_DEPTH,
 };
-pub use lease::{LeaseError, LeaseManager, LeaseRequest, RoleMailboxClaimLeaseV1, TakeoverPolicy};
+pub use lease::{LeaseError, LeaseRequest, RoleMailboxClaimLeaseV1, TakeoverPolicy};
 pub use lifecycle::{
     transition_message_state, transition_thread_state, InvalidTransition, MessageDeliveryState,
     ThreadLifecycleState,

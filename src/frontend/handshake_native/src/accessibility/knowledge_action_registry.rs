@@ -491,17 +491,6 @@ impl KnowledgeActionRegistry {
         self.nodes.is_empty()
     }
 
-    /// All present per-identity author_ids for a surface that match the given prefix (e.g. every live
-    /// `graph.node.` id), so the host / a test can enumerate the current identity set. Excludes absent
-    /// nodes (deletion-by-absence, IN-042-10).
-    pub fn present_ids_with_prefix(&self, prefix: &str) -> Vec<&str> {
-        self.nodes
-            .values()
-            .filter(|n| n.state.present && n.author_id.starts_with(prefix))
-            .map(|n| n.author_id.as_str())
-            .collect()
-    }
-
     /// Clear all registered nodes. Called by a host that fully re-derives the node set each frame, so an
     /// identity whose backing item disappeared is DROPPED from the tree rather than going stale
     /// (deletion-by-absence, IN-042-10). The per-node-hash map is cleared in lock-step.

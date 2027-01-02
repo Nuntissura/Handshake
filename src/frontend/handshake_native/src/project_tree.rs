@@ -393,34 +393,6 @@ impl ProjectTree {
         self.loading = false;
     }
 
-    /// Directly seed the document list (tests / a non-HTTP caller). Clears the loading /
-    /// error state and refreshes the width cache so the tree renders immediately with no backend.
-    /// Leaves the bookmark list unchanged (use [`set_content_with_bookmarks`](Self::set_content_with_bookmarks)
-    /// to seed bookmarks too).
-    pub fn set_content(&mut self, documents: Vec<DocumentSummary>) {
-        self.cabinet_source_revision = self.cabinet_source_revision.wrapping_add(1);
-        self.documents = documents;
-        self.loading = false;
-        self.error = None;
-        self.width_cache.clear();
-    }
-
-    /// Directly seed documents + bookmarks (tests / a non-HTTP caller). The full-content
-    /// twin of [`set_content`](Self::set_content) used when a caller has both lists (the same
-    /// shape the async load delivers).
-    pub fn set_content_with_bookmarks(
-        &mut self,
-        documents: Vec<DocumentSummary>,
-        bookmarks: Vec<BookmarkSummary>,
-    ) {
-        self.cabinet_source_revision = self.cabinet_source_revision.wrapping_add(1);
-        self.documents = documents;
-        self.bookmarks = bookmarks;
-        self.loading = false;
-        self.error = None;
-        self.width_cache.clear();
-    }
-
     /// Point the tree at `workspace_id`: if it differs from the current one, clear the old content and
     /// start an async load via `runtime`. A re-set to the SAME workspace is a no-op (no reload storm).
     /// Bumping `load_id` here is what makes any in-flight prior load's result stale.

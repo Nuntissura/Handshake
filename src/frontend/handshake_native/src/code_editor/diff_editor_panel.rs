@@ -479,18 +479,6 @@ impl DiffEditorPanel {
         }
     }
 
-    /// The LEFT pane's most-recent painted line range (for tests / agents — AC-007 reads this to
-    /// confirm the pane scrolled).
-    pub fn left_visible_range(&self) -> std::ops::Range<usize> {
-        self.left_panel.last_visible_range()
-    }
-
-    /// The RIGHT pane's most-recent painted line range (for tests / agents — AC-007 confirms the
-    /// right pane followed the left).
-    pub fn right_visible_range(&self) -> std::ops::Range<usize> {
-        self.right_panel.last_visible_range()
-    }
-
     /// Diff-block background color for a status (MT step 3). Translucent RGBA via
     /// `from_rgba_unmultiplied` — the CONTROL-4-sanctioned form (NOT `from_rgb(`). The contract names
     /// these exact values.

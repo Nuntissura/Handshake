@@ -881,7 +881,7 @@ pub fn status_bar_action_for_id(
 //     `editor_body_context_items(...)` (the MT-070 5-entry list — Rename Symbol / Quick Fix / Format
 //     Selection / Peek Definition / Create note from link) extended with the MT-046 "Copy as note
 //     reference" entry, and maps a confirmed id back through `editor_body_action_for_id`. It calls the
-//     lower-level builder directly (NOT `show_editor_body_menu` — see that helper's note).
+//     lower-level builder directly.
 //   - CANVAS NODE: `graph/canvas_board.rs` (its `show`) calls `show_node_menu(...)` on a right-clicked
 //     placement and emits `CanvasEvent::NodeMenu`.
 //   - GRAPH NODE: `graph/graph_view.rs` (its `show`) calls `show_node_menu(...)` on a right-clicked node
@@ -1305,33 +1305,9 @@ pub fn node_navigation_target(
     }
 }
 
-/// Open the code-editor-body context menu on `response` (secondary-click) and return the REAL editor
-/// action a confirmed enabled entry maps to, or `None` (no confirmation this frame, or a disabled entry).
-/// This is the ONE call a code-editor body wires to its right-click: it builds the typed item list for
-/// the live `availability`, renders it through the MT-019 [`ContextMenu::show_on`] primitive (which emits
-/// the Role::Menu container + Role::MenuItem nodes carrying the stable `ctx-menu.{id}` author_ids —
-/// AC-070-9), and maps the confirmed id back to its real action through [`editor_body_action_for_id`]
-/// (so a disabled/dead entry can never fire — AC-070-5). Reuses the WP-011 primitive verbatim — NO new
-/// menu-rendering infrastructure (AC-070-7 / RISK-070-4).
-///
-/// UNUSED CONVENIENCE WRAPPER: the product does not use it, and no test does either:
-/// the LIVE code-editor body (`code_editor/panel.rs::render_editor_context_menu`) does NOT call this
-/// wrapper. It builds the menu from the lower-level `editor_body_context_items(...)` directly so it can
-/// append the MT-046 "Copy as note reference" entry after the MT-070 list, then maps confirmed ids with
-/// `editor_body_action_for_id`. This wrapper packages the same build+show+map for a caller that wants the
-/// bare MT-070 list without the extra entry.
-pub fn show_editor_body_menu(
-    response: &egui::Response,
-    availability: EditorBodyAvailability,
-) -> Option<EditorBodyMenuAction> {
-    let menu = ContextMenu::new("editor-body").items(editor_body_context_items(availability));
-    let confirmed = menu.show_on(response)?;
-    editor_body_action_for_id(confirmed, availability)
-}
-
 /// Open the canvas/loom-NODE editor context menu on `response` (secondary-click) and return the REAL node
-/// action a confirmed enabled entry maps to, or `None`. The node-surface twin of
-/// [`show_editor_body_menu`]: same WP-011 primitive, same no-dead-handler mapping (AC-070-4), same
+/// action a confirmed enabled entry maps to, or `None`. Same WP-011 primitive, same
+/// no-dead-handler mapping (AC-070-4), same
 /// Role::Menu / Role::MenuItem AccessKit emission (AC-070-9).
 ///
 /// LIVE CALLERS: `graph/canvas_board.rs` (its `show`, on a right-clicked placement) and

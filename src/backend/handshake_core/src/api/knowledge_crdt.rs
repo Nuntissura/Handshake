@@ -26,8 +26,6 @@
 //! account's record user with EventLedger receipts attributed to the session principal. Every
 //! failure, including a write SurrealDB silently drops, is the constant denial.
 
-use std::sync::Arc;
-
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
@@ -48,20 +46,7 @@ use crate::kernel::crdt::yjs_bridge::{
 };
 use crate::storage::knowledge_crdt::list_denial_receipts_for_document;
 use crate::storage::surreal::resource_authority::{ResourceAction, ResourceKind};
-use crate::storage::surreal::SurrealStorage;
-use crate::storage::Database;
 use crate::AppState;
-
-/// Narrow state for the knowledge CRDT routes: the Database trait object for
-/// EventLedger + kernel CRDT stores, plus the shared embedded store for the
-/// WP-009 `knowledge_crdt_*` tables. Kept for callers that build the router
-/// from storage handles only; [`router_with_state`] wraps it in an [`AppState`]
-/// so the same ResourceBroker authorization applies.
-#[derive(Clone)]
-pub struct KnowledgeCrdtApiState {
-    pub db: Arc<dyn Database>,
-    pub pool: SurrealStorage,
-}
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
@@ -69,85 +54,6 @@ pub fn routes(state: AppState) -> Router {
         .route("/knowledge/crdt/updates/pull", get(pull_updates))
         .route("/knowledge/crdt/conflict_state", get(conflict_state))
         .with_state(state)
-}
-
-/// Router over the narrow state. The storage handles are wrapped in an [`AppState`] with a quiet
-/// recorder, a disabled LLM client and the default capability registry; authorization is
-/// identical to [`routes`].
-pub fn router_with_state(state: KnowledgeCrdtApiState) -> Router {
-    let recorder = Arc::new(QuietRecorder);
-    routes(AppState {
-        storage: state.db,
-        surreal: state.pool,
-        flight_recorder: recorder.clone(),
-        diagnostics: recorder,
-        llm_client: Arc::new(crate::llm::DisabledLlmClient::new(
-            "knowledge-crdt".to_owned(),
-            "the knowledge CRDT router does not use a model".to_owned(),
-        )),
-        capability_registry: Arc::new(crate::capabilities::CapabilityRegistry::new()),
-        session_registry: Arc::new(crate::workflows::SessionRegistry::new(
-            crate::workflows::SessionSchedulerConfig::default(),
-        )),
-    })
-}
-
-/// No-op recorder for [`router_with_state`]; the CRDT routes record through the EventLedger.
-struct QuietRecorder;
-
-#[async_trait::async_trait]
-impl crate::flight_recorder::FlightRecorder for QuietRecorder {
-    async fn record_event(
-        &self,
-        _event: crate::flight_recorder::FlightRecorderEvent,
-    ) -> Result<(), crate::flight_recorder::RecorderError> {
-        Ok(())
-    }
-
-    async fn enforce_retention(&self) -> Result<u64, crate::flight_recorder::RecorderError> {
-        Ok(0)
-    }
-
-    async fn list_events(
-        &self,
-        _filter: crate::flight_recorder::EventFilter,
-    ) -> Result<
-        Vec<crate::flight_recorder::FlightRecorderEvent>,
-        crate::flight_recorder::RecorderError,
-    > {
-        Ok(Vec::new())
-    }
-}
-
-#[async_trait::async_trait]
-impl crate::diagnostics::DiagnosticsStore for QuietRecorder {
-    async fn record_diagnostic(
-        &self,
-        _diag: crate::diagnostics::Diagnostic,
-    ) -> Result<(), crate::storage::StorageError> {
-        Ok(())
-    }
-
-    async fn list_problems(
-        &self,
-        _filter: crate::diagnostics::DiagFilter,
-    ) -> Result<Vec<crate::diagnostics::ProblemGroup>, crate::storage::StorageError> {
-        Ok(Vec::new())
-    }
-
-    async fn get_diagnostic(
-        &self,
-        _id: uuid::Uuid,
-    ) -> Result<crate::diagnostics::Diagnostic, crate::storage::StorageError> {
-        Err(crate::storage::StorageError::NotFound("diagnostic"))
-    }
-
-    async fn list_diagnostics(
-        &self,
-        _filter: crate::diagnostics::DiagFilter,
-    ) -> Result<Vec<crate::diagnostics::Diagnostic>, crate::storage::StorageError> {
-        Ok(Vec::new())
-    }
 }
 
 // ---------------------------------------------------------------------------

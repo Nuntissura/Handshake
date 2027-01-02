@@ -658,13 +658,6 @@ impl SystemScopeAuthority {
         }
     }
 
-    /// An in-process subsystem that operates on behalf of the whole node rather
-    /// than on behalf of one account (schema proofs, harness fixtures, internal
-    /// reconcilers). `reason` MUST be a stable literal, not a formatted string.
-    pub const fn internal_subsystem(reason: &'static str) -> Self {
-        Self { reason }
-    }
-
     /// The residual pre-WP-KERNEL-006 bypass: a call site that predates account
     /// identity and has no authenticated context to derive a scope from.
     ///

@@ -43,11 +43,11 @@
 //! carry stable codes, never the key. There is no `GET .../key` route — a
 //! stored key can be used (by the backend) but never read back over HTTP.
 //!
-//! ## Testability seam (MT-015 F-i)
+//! ## Access provider (MT-015 F-i)
 //!
 //! The service is resolved through a [`CloudAccessProvider`] held on
 //! [`ModelAccessState`], NOT hardcoded to [`CloudModelAccess::production`]. The
-//! real server wires [`ModelAccessState::production_with_cli_runtime`] after
+//! real server wires [`ModelAccessState::production_for_owner`] after
 //! the canonical launch graph is pinned (plus the OS keychain).
 
 use std::sync::Arc;
@@ -68,7 +68,7 @@ use crate::model_runtime::cloud::access_config::{
     CliBridgeProvider, CliLoginSessionError, CloudAccessEnumeration, CloudModelAccess,
     InMemoryAccessRegistry, ProviderAccessRegistry, ProviderAccessStatus,
 };
-use crate::model_runtime::cloud::{InteractiveLoginTransport, SecretsVaultError};
+use crate::model_runtime::cloud::SecretsVaultError;
 
 type ApiError = (StatusCode, Json<Value>);
 
@@ -240,10 +240,8 @@ struct StoreKeyBody {
     api_key: SecretString,
 }
 
-/// Seam that yields the [`CloudModelAccess`] service the handlers use. Production
-/// wires [`CloudModelAccess::production`] (the OS keychain); a test injects an
-/// in-memory-vault-backed service so the operator-facing BYOK route is
-/// structurally testable without touching the host keychain (MT-015 F-i).
+/// Seam that yields the [`CloudModelAccess`] service the handlers use. The product
+/// wires the OS keychain of the signed-in account (MT-015 F-i).
 pub trait CloudAccessProvider: Send + Sync {
     fn access(&self) -> Result<CloudModelAccess, AccessConfigError>;
 }
@@ -258,20 +256,6 @@ impl ProviderAccessRegistry for ProviderBackedAccessRegistry {
             Ok(access) => access.registry().byok_status(provider),
             Err(_) => ProviderAccessStatus::Unavailable,
         }
-    }
-}
-
-/// Default provider: builds the production OS-keychain-backed service per call.
-/// Under `--no-default-features` (no `os-keychain`) `production()` returns
-/// [`AccessConfigError::KeychainUnavailable`], which the handlers map to a typed
-/// 503 — the same fail-closed refusal to persist a key outside the keychain,
-/// now reachable through the seam.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ProductionCloudAccessProvider;
-
-impl CloudAccessProvider for ProductionCloudAccessProvider {
-    fn access(&self) -> Result<CloudModelAccess, AccessConfigError> {
-        CloudModelAccess::production()
     }
 }
 
@@ -306,20 +290,10 @@ impl CliBridgeAuthStatusProbe for UnavailableCliAuthProbe {
     }
 }
 
-impl CliBridgeLoginLauncher for UnavailableCliAuthProbe {
-    fn launch_login(
-        &self,
-        _provider: CliBridgeProvider,
-    ) -> Result<Arc<dyn InteractiveLoginTransport>, CliBridgeLoginLaunchError> {
-        Err(CliBridgeLoginLaunchError::Unavailable)
-    }
-}
-
 /// Axum state for the model-access router. Holds the
 /// [`CloudAccessProvider`], typed [`CliBridgeAuthStatusProbe`], and backend-owned
-/// [`CliBridgeLoginLauncher`] seams—no key material, no [`crate::AppState`]—so a
-/// route test can mount [`routes`] with injected providers and never build a
-/// full `AppState`, touch the host keychain, or invoke installed CLIs.
+/// [`CliBridgeLoginLauncher`] seams—no key material. Without an owner and an
+/// authority every route is denied.
 #[derive(Clone)]
 pub struct ModelAccessState {
     provider: Arc<dyn CloudAccessProvider>,
@@ -329,15 +303,12 @@ pub struct ModelAccessState {
     cli_login_sessions: Arc<CliBridgeLoginSessionRegistry>,
     owner: Option<crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution>,
     authority: Option<crate::AppState>,
-    component_only: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum ModelAccessProductionError {
     #[error("production model access requires an exact owner")]
     UnboundOwner,
-    #[error("component-only model access cannot supply production dependencies")]
-    ComponentOnly,
     #[error(transparent)]
     CloudAccess(#[from] AccessConfigError),
 }
@@ -354,7 +325,7 @@ impl ModelAccessState {
             }),
             cli_auth_probe,
             cli_login_sessions: Arc::new(CliBridgeLoginSessionRegistry::new(cli_login_launcher)),
-            owner: Some(owner), authority: None, component_only: false,
+            owner: Some(owner), authority: None,
         }
     }
 
@@ -367,9 +338,6 @@ impl ModelAccessState {
         ),
         ModelAccessProductionError,
     > {
-        if self.component_only {
-            return Err(ModelAccessProductionError::ComponentOnly);
-        }
         if self.owner.is_none() {
             return Err(ModelAccessProductionError::UnboundOwner);
         }
@@ -386,9 +354,6 @@ impl ModelAccessState {
     pub fn production_provider_registry(
         &self,
     ) -> Result<Arc<dyn ProviderAccessRegistry>, ModelAccessProductionError> {
-        if self.component_only {
-            return Err(ModelAccessProductionError::ComponentOnly);
-        }
         if self.owner.is_none() {
             return Err(ModelAccessProductionError::UnboundOwner);
         }
@@ -407,9 +372,6 @@ impl ModelAccessState {
         capability_id: &'static str,
         action: crate::storage::surreal::resource_authority::ResourceAction,
     ) -> Result<(), ApiError> {
-        if self.component_only && self.authority.is_none() {
-            return Ok(());
-        }
         let authority = self.authority.as_ref().ok_or_else(crate::api::authority::constant_denial)?;
         let owner = self.owner.as_ref().ok_or_else(crate::api::authority::constant_denial)?;
         let session = crate::api::authority::authenticated_session_credentials(authority, headers).await?;
@@ -448,69 +410,6 @@ impl ModelAccessState {
         ).await?;
         Ok(())
     }
-    /// Legacy unbound state retained for source compatibility. Production HTTP
-    /// access requires [`Self::production_for_owner`] and [`authenticated_routes`].
-    pub fn production() -> Self {
-        Self {
-            owner: None, authority: None, component_only: false,
-            provider: Arc::new(ProductionCloudAccessProvider),
-            cli_auth_probe: Arc::new(UnavailableCliAuthProbe),
-            cli_login_sessions: unavailable_login_sessions(),
-        }
-    }
-
-    pub fn production_with_cli_auth_probe(
-        cli_auth_probe: Arc<dyn CliBridgeAuthStatusProbe>,
-    ) -> Self {
-        Self {
-            owner: None, authority: None, component_only: false,
-            provider: Arc::new(ProductionCloudAccessProvider),
-            cli_auth_probe,
-            cli_login_sessions: unavailable_login_sessions(),
-        }
-    }
-
-    pub fn production_with_cli_runtime(
-        cli_auth_probe: Arc<dyn CliBridgeAuthStatusProbe>,
-        cli_login_launcher: Arc<dyn CliBridgeLoginLauncher>,
-    ) -> Self {
-        Self {
-            owner: None, authority: None, component_only: false,
-            provider: Arc::new(ProductionCloudAccessProvider),
-            cli_auth_probe,
-            cli_login_sessions: Arc::new(CliBridgeLoginSessionRegistry::new(cli_login_launcher)),
-        }
-    }
-
-    /// Wire an explicit provider. Tests inject an in-memory-vault-backed provider
-    /// (200/400/404 paths) or a keychain-unavailable provider (503 path).
-    pub fn with_provider(provider: Arc<dyn CloudAccessProvider>) -> Self {
-        Self {
-            owner: None, authority: None, component_only: true,
-            provider,
-            cli_auth_probe: Arc::new(UnavailableCliAuthProbe),
-            cli_login_sessions: unavailable_login_sessions(),
-        }
-    }
-
-    pub fn with_provider_cli_runtime(
-        provider: Arc<dyn CloudAccessProvider>,
-        cli_auth_probe: Arc<dyn CliBridgeAuthStatusProbe>,
-        cli_login_launcher: Arc<dyn CliBridgeLoginLauncher>,
-    ) -> Self {
-        Self {
-            owner: None, authority: None, component_only: true,
-            provider,
-            cli_auth_probe,
-            cli_login_sessions: Arc::new(CliBridgeLoginSessionRegistry::new(cli_login_launcher)),
-        }
-    }
-}
-
-fn unavailable_login_sessions() -> Arc<CliBridgeLoginSessionRegistry> {
-    Arc::new(CliBridgeLoginSessionRegistry::new(Arc::new(
-        UnavailableCliAuthProbe,
-    )))
 }
 
 fn access_config_api_error(err: AccessConfigError) -> ApiError {
@@ -797,7 +696,6 @@ async fn cancel_cli_login_session(
 /// Bind production routes to the retained backend authority. Unbound states deny access.
 pub fn authenticated_routes(mut state: ModelAccessState, authority: crate::AppState) -> Router {
     state.authority = Some(authority);
-    state.component_only = false;
     routes(state)
 }
 

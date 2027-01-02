@@ -6,8 +6,7 @@
 //! Two cooperative primitives:
 //!   * `CancellationToken` — thread-safe boolean flag a watcher can flip to
 //!     request cancellation.
-//!   * `TimeoutClock` — deterministic, injectable wall-time source (so tests
-//!     can advance time without sleeping).
+//!   * `TimeoutClock` — injectable wall-time source.
 //!
 //! `terminate_run` folds both into a single decision that drops the run into
 //! the `Rejected` terminal state with a typed cause (`CancelledByOperator`,
@@ -43,35 +42,9 @@ impl CancellationToken {
     }
 }
 
-/// Injectable monotonic clock. Production uses `Instant::now()`-backed
-/// implementations; tests use `ManualClock` so deadlines fire deterministically.
+/// Injectable monotonic clock, implemented by [`RealtimeClock`].
 pub trait TimeoutClock: Send + Sync {
     fn elapsed_since_start(&self) -> Duration;
-}
-
-pub struct ManualClock {
-    elapsed: std::sync::Mutex<Duration>,
-}
-
-impl ManualClock {
-    pub fn new(initial: Duration) -> Self {
-        Self {
-            elapsed: std::sync::Mutex::new(initial),
-        }
-    }
-    pub fn advance(&self, delta: Duration) {
-        let mut e = self.elapsed.lock().unwrap();
-        *e += delta;
-    }
-    pub fn set(&self, value: Duration) {
-        *self.elapsed.lock().unwrap() = value;
-    }
-}
-
-impl TimeoutClock for ManualClock {
-    fn elapsed_since_start(&self) -> Duration {
-        *self.elapsed.lock().unwrap()
-    }
 }
 
 /// Production wall-clock implementation of `TimeoutClock`. Anchors at the
