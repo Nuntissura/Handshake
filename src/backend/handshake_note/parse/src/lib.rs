@@ -2,7 +2,7 @@
 //! Everything here is computed from the exact text and can be thrown away and rebuilt.
 //! Each top-level block is a `Seg` whose offsets are relative to its own start, so an edit
 //! elsewhere never touches it. `Derived::edit` reparses only the changed window.
-use pulldown_cmark::{BrokenLink, CowStr, Event, LinkType, Options, Parser, Tag};
+use pulldown_cmark::{BrokenLink, CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -15,7 +15,13 @@ pub enum K { Front, Para, Heading(u8), Quote, Callout, Code, Html, List(bool), I
 pub struct Node { pub k: K, pub depth: u8, pub start: u32, pub end: u32 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum I { Wiki, Embed, MdLink, MdImage, Url, Tag, BlockId, FootRef, FootDef, InlineFoot, Task, Callout, Prop, BadProps, Comment, Highlight, Math }
+pub enum I { Wiki, Embed, MdLink, MdImage, Url, Tag, BlockId, FootRef, FootDef, InlineFoot, Task, Callout, Prop, BadProps, Comment, Highlight, Math,
+    /// Marks in the text, each with its signs; they may lie inside each other.
+    Strong, Emphasis, Strike, Code, InlineHtml,
+    /// The backslash before an escaped character.
+    Escape,
+    /// The language after the fence of a code block; `a` is the language.
+    CodeInfo }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Item { pub k: I, pub start: u32, pub end: u32, pub a: String, pub b: String }
@@ -99,7 +105,20 @@ fn parse_window(text: &str, w: Range<usize>, global: &HashMap<String, String>, m
                             None => Some(K::Quote),
                         }
                     }
-                    Tag::CodeBlock(_) => { opaque.push(r.clone()); Some(K::Code) }
+                    Tag::CodeBlock(kind) => {
+                        if let CodeBlockKind::Fenced(_) = kind {
+                            let line = src[r.start..r.end].lines().next().unwrap_or("");
+                            let info = line.trim_start_matches(['`', '~']).trim_start_matches([' ', '\t']);
+                            let word = info.split([' ', '\t']).next().unwrap_or("");
+                            if !word.is_empty() { let at = (r.start + line.len() - info.len()) as u32; items.push(Item { k: I::CodeInfo, start: at, end: at + word.len() as u32, a: word.into(), b: String::new() }); }
+                        }
+                        opaque.push(r.clone()); Some(K::Code)
+                    }
+                    Tag::Strong | Tag::Emphasis | Tag::Strikethrough => {
+                        let k = match tag { Tag::Strong => I::Strong, Tag::Emphasis => I::Emphasis, _ => I::Strike };
+                        items.push(Item { k, start: r.start as u32, end: r.end as u32, a: String::new(), b: String::new() });
+                        None
+                    }
                     Tag::HtmlBlock => { opaque.push(r.clone()); Some(K::Html) }
                     Tag::List(n) => Some(K::List(n.is_some())),
                     Tag::Item => {
@@ -126,7 +145,10 @@ fn parse_window(text: &str, w: Range<usize>, global: &HashMap<String, String>, m
                 if !matches!(t, T::Emphasis | T::Strong | T::Strikethrough | T::Link | T::Image | T::Superscript | T::Subscript) { bdepth = bdepth.saturating_sub(1); }
             }
             Event::Rule => node(K::Rule, bdepth, &r),
-            Event::Code(_) | Event::InlineHtml(_) => opaque.push(r),
+            Event::Code(_) | Event::InlineHtml(_) => {
+                let k = if matches!(ev, Event::Code(_)) { I::Code } else { I::InlineHtml };
+                items.push(Item { k, start: r.start as u32, end: r.end as u32, a: String::new(), b: String::new() }); opaque.push(r)
+            }
             Event::InlineMath(_) | Event::DisplayMath(_) => { items.push(Item { k: I::Math, start: r.start as u32, end: r.end as u32, a: String::new(), b: String::new() }); opaque.push(r) }
             _ => {}
         }
@@ -223,7 +245,10 @@ fn scan(s: &str, opaque: &[Range<usize>], mut comment: bool) -> (Vec<Item>, Vec<
         while o < opaque.len() && opaque[o].end <= i { o += 1; }
         if o < opaque.len() && opaque[o].start <= i { i = opaque[o].end; continue; }
         match b[i] {
-            b'\\' => { i += 2; continue; }
+            b'\\' => {
+                if !comment && b.get(i + 1).is_some_and(u8::is_ascii_punctuation) { items.push(it(I::Escape, i, i + 1, "", "")); }
+                i += 2; continue;
+            }
             b'\n' => { if b.get(i + 1).map_or(true, |c| *c == b'\n' || *c == b'\r') { hl = None; } }
             b'%' if b.get(i + 1) == Some(&b'%') => {
                 if comment { hidden.push(c0..i + 2); items.push(it(I::Comment, c0, i + 2, "", "")); } else { c0 = i; }
