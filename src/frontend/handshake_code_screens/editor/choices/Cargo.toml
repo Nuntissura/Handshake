@@ -1,0 +1,23 @@
+# WP-KERNEL-012 MT-290: apart from the other crates, because of the yanked version of serde that the language servers need.
+[workspace]
+
+[package]
+name = "handshake_code_choices"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What the person chose in the settings, for the open files and the text in the product window."
+
+[dependencies]
+handshake_app_state_settings_host = { path = "../../../handshake_app_state/settings_host" }
+handshake_code_documents = { path = "../documents" }
+handshake_code_editor_editor_config = { path = "../../../handshake_code_editor/editor_config" }
+handshake_code_editor_highlight = { path = "../../../handshake_code_editor/highlight" }
+handshake_code_language = { path = "../../language/host" }
+handshake_settings_catalogue = { path = "../../../handshake_settings/catalogue" }
+handshake_text_pane = { path = "../../../handshake_text_view/pane" }
+handshake_text_part = { path = "../../../handshake_text_view/part" }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

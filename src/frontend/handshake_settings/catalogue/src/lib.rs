@@ -14,6 +14,7 @@ pub mod git;
 pub mod history;
 pub mod notes;
 pub mod remarks;
+pub mod saving;
 pub mod snippets;
 pub mod spelling;
 pub mod tasks;
@@ -44,6 +45,7 @@ pub fn registry() -> Result<Registry, String> {
         git::settings(),
         notes::settings(),
         remarks::settings(),
+        saving::settings(),
         workbench::settings(),
     ] {
         registry.add(settings)?;

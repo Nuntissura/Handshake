@@ -15,6 +15,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::languages::{Home, Problem, Served};
 use crate::places::{before, position, range};
+use crate::saving::Background;
 use crate::tabs::{Tab, Tabs};
 
 const KINDS: [MarkKind; 4] = [MarkKind::Error, MarkKind::Warning, MarkKind::Information, MarkKind::Hint];
@@ -51,6 +52,8 @@ pub(crate) struct News {
     pub question: Option<PathBuf>,
     /// The name of an edit that waits for a yes. Given once.
     pub offer: Option<String>,
+    /// Saves that go on, once the state is no longer held.
+    pub saves: Vec<Box<dyn FnOnce()>>,
 }
 
 pub(crate) struct State {
@@ -65,6 +68,7 @@ pub(crate) struct State {
     /// These wait for their server.
     pub formatting: Vec<Formatting>,
     pub format_selection: Option<Actor>,
+    pub background: Background,
     pub renaming: Option<Renaming>,
     /// The files that were being saved.
     saving: BTreeSet<String>,
@@ -133,6 +137,7 @@ impl State {
             arrived,
             formatting: Vec::new(),
             format_selection: None,
+            background: Background::default(),
             renaming: None,
             saving: BTreeSet::new(),
             asked: None,
@@ -162,6 +167,7 @@ impl State {
         let mut tabs = Tabs::of(&home.files, self.by);
         self.follow_account(home, &tabs);
         let Some(host) = self.host_mut() else {
+            news.saves = self.background.give_up();
             if !std::mem::take(&mut self.formatting).is_empty() {
                 let why = "Sign in to format texts: which folders are trusted belongs to your account.";
                 news.told.push(why.to_owned());
@@ -176,6 +182,9 @@ impl State {
         self.take_reports(&tabs);
         self.take_arrived(&tabs, &mut news.told);
         self.start_formatting(home, &tabs, &mut news.told);
+        let mut background = std::mem::take(&mut self.background);
+        news.saves = background.update(home, &tabs, self);
+        self.background = background;
         let Some(host) = self.host() else { return news };
         let (question, shown) = (host.question().map(Path::to_owned), host.shown().map(|shown| shown.label.clone()));
         if self.asked != question {
@@ -297,7 +306,7 @@ impl State {
                 Arrived::Formatted { job, text, revision, edits } => {
                     let name = tabs.of_document(&job.document).map_or("The text", |tab| tab.info.name.as_str());
                     match edits {
-                        Ok(edits) => if !put_format(&job, &text, revision, edits) {
+                        Ok(edits) => if !put_edits(&job.document, job.by, "Format", &text, revision, edits) {
                             told.push(format!("{name} was not formatted, because its text changed meanwhile."));
                         }
                         Err(error) => told.push(format!("{name} was not formatted: {error}")),
@@ -363,9 +372,16 @@ fn show_marks(document: &TextDocument, version: Option<i64>, problems: &[Diagnos
     }
 }
 
-/// False when the text is no longer the one that was formatted.
-fn put_format(job: &Formatting, text: &TextBuffer, revision: u64, edits: Vec<LspTextEdit>) -> bool {
+/// False when the text is no longer the one that the edits are for.
+pub(crate) fn put_edits(
+    document: &TextDocument,
+    by: Actor,
+    label: &'static str,
+    text: &TextBuffer,
+    revision: u64,
+    edits: Vec<LspTextEdit>,
+) -> bool {
     let mut edits: Vec<_> = edits.into_iter().map(|edit| (range(text, edit.range.to_lsp()), edit.new_text)).collect();
     edits.sort_by_key(|(range, _)| (range.start, range.end));
-    edits.is_empty() || job.document.change(job.by, "Format", revision, &edits).is_ok()
+    edits.is_empty() || document.change(by, label, revision, &edits).is_ok()
 }

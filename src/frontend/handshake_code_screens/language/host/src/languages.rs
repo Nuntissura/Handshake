@@ -19,6 +19,7 @@ use lsp_types::WorkspaceEdit;
 use tokio::runtime::Handle;
 
 use crate::places::{before, position};
+use crate::saving::Background;
 use crate::state::{Arrived, Formatting, Renaming, State};
 use crate::tabs::{Tab, Tabs};
 
@@ -178,6 +179,7 @@ impl Languages {
             self.files().moved(&news.moved);
         }
         news.told.into_iter().for_each(|told| self.tell(told));
+        news.saves.into_iter().for_each(|save| save());
         if let Some(folder) = news.question {
             let folder = folder.display();
             self.ask(format!("Do you trust the files in {folder}? Until you answer, no program starts for them."), "Answer");
@@ -288,6 +290,12 @@ impl Languages {
     /// Formats the whole text, or `range`, as soon as its server is there.
     pub fn format(&self, document: &Arc<TextDocument>, range: Option<Range<usize>>, by: Actor) {
         self.0.state.borrow_mut().formatting.push(Formatting { document: Arc::clone(document), range, by });
+        (self.0.home.wake)();
+    }
+
+    /// Something for the next update.
+    pub(crate) fn in_background(&self, put: impl FnOnce(&mut Background)) {
+        put(&mut self.0.state.borrow_mut().background);
         (self.0.home.wake)();
     }
 
