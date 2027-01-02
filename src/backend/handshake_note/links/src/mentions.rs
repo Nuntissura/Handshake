@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ops::Range;
 
 use handshake_note_parse::{Derived, I, K};
@@ -5,13 +6,18 @@ use handshake_note_parse::{Derived, I, K};
 use crate::link::{write, Style};
 use crate::names::Names;
 
-/// Where the text has one of these names without a link, in order. Capitals do not count, and only whole words do. Not in
-/// code, formulas, comments, properties, tags and addresses.
-pub fn mentions(text: &str, derived: &Derived, names: &[String]) -> Vec<Range<usize>> {
-    let small = |name: &String| name.trim().chars().flat_map(char::to_lowercase).collect::<Vec<char>>();
-    let mut wanted: Vec<Vec<char>> = names.iter().map(small).filter(|name| !name.is_empty()).collect();
+/// Where the text has one of these names without a link, in order, and which of them it is. Capitals do not count, and
+/// only whole words do. Not in code, formulas, comments, properties, tags and addresses.
+pub fn mentions<'a>(text: &str, derived: &Derived, names: impl IntoIterator<Item = &'a str>) -> Vec<(Range<usize>, usize)> {
+    let mut wanted: HashMap<char, Vec<(Vec<char>, usize)>> = HashMap::new();
+    for (index, name) in names.into_iter().enumerate() {
+        let small: Vec<char> = name.trim().chars().flat_map(char::to_lowercase).collect();
+        if let Some(first) = small.first() {
+            wanted.entry(*first).or_default().push((small, index));
+        }
+    }
     // The longest first, so that a name inside another one is not taken for it.
-    wanted.sort_by_key(|name| std::cmp::Reverse(name.len()));
+    wanted.values_mut().for_each(|names| names.sort_by_key(|name| std::cmp::Reverse(name.0.len())));
     let closed = closed(derived);
     let (mut found, mut from, mut next) = (Vec::new(), 0, 0);
     let mut before: Option<char> = None;
@@ -20,20 +26,19 @@ pub fn mentions(text: &str, derived: &Derived, names: &[String]) -> Vec<Range<us
         while closed.get(next).is_some_and(|range| range.end <= at) {
             next += 1;
         }
-        if at < from || closed.get(next).is_some_and(|range| range.start <= at) {
+        let is_inside = is_word(character) && previous.is_some_and(is_word);
+        if at < from || is_inside || closed.get(next).is_some_and(|range| range.start <= at) {
             continue;
         }
-        let first = character.to_lowercase().next();
-        let fits = wanted.iter().filter(|name| name.first().copied() == first).find_map(|name| {
+        let names = character.to_lowercase().next().and_then(|first| wanted.get(&first));
+        let fits = names.into_iter().flatten().find_map(|(name, index)| {
             let end = at + length(&text[at..], name)?;
-            let joined = |beside: Option<char>, edge: Option<char>| beside.is_some_and(is_word) && edge.is_some_and(is_word);
-            let last = text[at..end].chars().next_back();
-            let is_part = joined(previous, Some(character)) || joined(text[end..].chars().next(), last);
-            (!is_part).then_some(end)
+            let goes_on = text[end..].chars().next().is_some_and(is_word);
+            (!(goes_on && text[at..end].ends_with(is_word))).then_some((end, *index))
         });
-        let Some(end) = fits else { continue };
+        let Some((end, index)) = fits else { continue };
         if closed.get(next).is_none_or(|range| range.start >= end) && !in_address(text, at, end) {
-            found.push(at..end);
+            found.push((at..end, index));
             from = end;
         }
     }

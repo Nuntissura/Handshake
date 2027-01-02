@@ -18,6 +18,8 @@ pub enum SpotMove {
     Block { note: String, from: String, to: String },
     /// A stretch goes to another note. `names` are the names of the blocks of the note, with their places.
     Part { note: String, headings: Vec<Heading>, names: Vec<(String, Range<usize>)>, range: Range<usize>, to: String },
+    /// The whole text of these notes goes into another one. They are not in the names after the change.
+    Merged { notes: Vec<String>, into: String },
 }
 
 /// The names of the notes before and after the change; the same when no note gets another one.
@@ -57,6 +59,7 @@ impl Move {
         // Where the link itself is after the change, and what it means then.
         let home = match &self.spot {
             Some(SpotMove::Part { note, range, to, .. }) if note == id && range.contains(&link.range.start) => to,
+            Some(SpotMove::Merged { notes, into }) if notes.iter().any(|note| note == id) => into,
             _ => id,
         };
         let (meant, spot) = self.spot_after(&target.id, link.spot.as_ref());
@@ -71,8 +74,9 @@ impl Move {
         let (before, after) = (self.before.get(target)?, self.after.get(meant)?);
         // Also when only the capitals of the title are others.
         let retitled = target == meant && found == Found::ByTitle && before.title != after.title;
-        let (now, now_by) = self.after.find(&link.path, home)?;
-        if !link.path.is_empty() && !retitled && now.id == meant && now_by != Found::ByFormerName {
+        let still = self.after.find(&link.path, home);
+        let still = still.is_some_and(|(note, found)| note.id == meant && found != Found::ByFormerName);
+        if !link.path.is_empty() && !retitled && still {
             return Some(link.path.clone());
         }
         if link.path.starts_with("./") || link.path.starts_with("../") {
@@ -91,6 +95,7 @@ impl Move {
     fn spot_after<'a>(&'a self, target: &'a str, spot: Option<&Spot>) -> (&'a str, Option<Spot>) {
         let same = (target, spot.cloned());
         match (&self.spot, spot) {
+            (Some(SpotMove::Merged { notes, into }), _) if notes.iter().any(|note| note == target) => (into, same.1),
             (Some(SpotMove::Heading { note, headings, index, text }), Some(Spot::Heading(parts))) if note == target => {
                 let Some(found) = find_heading(headings, parts) else { return same };
                 let new = |(part, at): (&String, usize)| if at == *index { text.clone() } else { part.clone() };

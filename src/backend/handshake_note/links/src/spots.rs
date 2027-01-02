@@ -136,3 +136,19 @@ pub fn blocks(text: &str, derived: &Derived) -> Vec<Block> {
     }
     found
 }
+
+/// The passage around a place, to show it in a list, and where the place is in it: its block when that is not too long.
+pub fn around(text: &str, blocks: &[Block], place: &Range<usize>) -> (String, Range<usize>) {
+    /// Bytes on each side.
+    const MOST: usize = 400;
+    let holds = |block: &&Block| block.range.start <= place.start && place.end <= block.range.end;
+    let block = blocks.iter().rev().find(holds).map(|block| block.range.clone()).unwrap_or_else(|| {
+        let start = text[..place.start].rfind('\n').map_or(0, |at| at + 1);
+        start..text[place.end..].find('\n').map_or(text.len(), |at| place.end + at)
+    });
+    let start = (block.start.max(place.start.saturating_sub(MOST))..=place.start).find(|at| text.is_char_boundary(*at));
+    let start = start.unwrap_or(place.start);
+    let end = (place.end..=block.end.min(place.end + MOST)).rev().find(|at| text.is_char_boundary(*at));
+    let end = end.unwrap_or(place.end);
+    (text[start..end].to_owned(), place.start - start..place.end - start)
+}
