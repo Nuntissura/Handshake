@@ -1,0 +1,23 @@
+# WP-KERNEL-012 MT-299: pages of the settings as plain data: the profiles, and what models propose. The list of the
+# settings itself is handshake_settings_view.
+[workspace]
+
+[package]
+name = "handshake_settings_pages"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Pages of the settings as plain data: profiles that a person makes, changes and passes on, and the proposals of models."
+
+[dependencies]
+handshake_app_state_settings_host = { path = "../handshake_app_state/settings_host" }
+handshake_code_editor_files = { path = "../handshake_code_editor/files" }
+handshake_file_dialog = { path = "../handshake_file_dialog" }
+handshake_page_view = { path = "../handshake_page_view" }
+handshake_settings_registry = { path = "../handshake_settings/registry" }
+handshake_settings_values = { path = "../handshake_settings/values" }
+serde_json = "1"
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
