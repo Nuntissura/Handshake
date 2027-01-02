@@ -7,6 +7,7 @@ description = "The settings of a workspace and the editor preferences: what they
 
 [dependencies]
 chrono-tz = "0.10"
+handshake_shortcuts = { path = "../../handshake_shortcuts" }
 action_port = { path = "../../handshake_host_ports/action_port" }
 iana-time-zone = "0.1"
 serde = { version = "1", features = ["derive"] }

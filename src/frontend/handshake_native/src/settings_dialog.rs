@@ -865,26 +865,7 @@ impl DialogState {
                 }
             })
             .collect();
-        WorkspaceSettingsState {
-            theme: live.theme,
-            reduce_motion: live.reduce_motion,
-            keybindings,
-            view_mode: live.view_mode,
-            swarm_board_default_open: live.swarm_board_default_open,
-            swarm_lane_diagnostics_default_open: live.swarm_lane_diagnostics_default_open,
-            operator_chat_default_open: live.operator_chat_default_open,
-            resource_sampling_enabled: live.resource_sampling_enabled,
-            swarm_model_sessions_max_concurrent: live.swarm_model_sessions_max_concurrent,
-            swarm_max_actions_per_frame: live.swarm_max_actions_per_frame,
-            calendar_view_tzid: live.calendar_view_tzid.clone(),
-            // MT-072: this snapshot is used ONLY for APP-level keybinding conflict detection; the
-            // editor settings ride along unchanged from the live state so the snapshot stays a faithful
-            // copy of everything the conflict check does not touch.
-            editor_prefs: live.editor_prefs,
-            syntax_palette: live.syntax_palette.clone(),
-            editor_keybindings: live.editor_keybindings.clone(),
-            loaded: live.loaded.clone(),
-        }
+        WorkspaceSettingsState { keybindings, ..live.clone() }
     }
 }
 

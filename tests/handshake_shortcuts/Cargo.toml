@@ -1,0 +1,11 @@
+# Checks of handshake_shortcuts (MT-280). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_shortcuts_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+handshake_shortcuts = { path = "../../src/frontend/handshake_shortcuts" }

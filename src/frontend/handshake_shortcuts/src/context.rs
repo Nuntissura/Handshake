@@ -1,0 +1,68 @@
+use std::collections::HashMap;
+
+/// What a name of a condition stands for at the moment.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Yes,
+    Text(String),
+    Number(f64),
+    List(Vec<String>),
+}
+
+/// Where the person works, as the conditions of shortcuts ask for it. A name that is not set does not hold.
+#[derive(Clone, Debug, Default)]
+pub struct Context(HashMap<&'static str, Value>);
+
+impl Context {
+    /// The names that hold, out of [`NAMES`].
+    pub fn of(names: &[&'static str]) -> Self {
+        Self(names.iter().map(|name| (*name, Value::Yes)).collect())
+    }
+
+    pub fn set(&mut self, name: &'static str, value: Value) {
+        self.0.insert(name, value);
+    }
+
+    pub(crate) fn get(&self, name: &str) -> Option<&Value> {
+        self.0.get(name)
+    }
+}
+
+/// Of these places the person is in one at a time at most.
+pub(crate) const PLACES: &[&str] =
+    &["editorTextFocus", "noteFocus", "terminalFocus", "listFocus", "canvasFocus", "graphFocus", "findInputFocussed"];
+
+/// The names a host sets and a condition may use, with what they mean. Those of VS Code have its name.
+pub const NAMES: &[(&str, &str)] = &[
+    ("editorTextFocus", "the cursor is in code"),
+    ("noteFocus", "the cursor is in the text of a note"),
+    ("noteReading", "a note is open in reading view"),
+    ("terminalFocus", "the keyboard is in a terminal"),
+    ("listFocus", "the keyboard is in a list or tree"),
+    ("canvasFocus", "the keyboard is on a canvas"),
+    ("graphFocus", "the keyboard is on a graph"),
+    ("findInputFocussed", "the cursor is in the find or replace field"),
+    ("searchInputBoxFocus", "the cursor is in the field for searching the folder"),
+    ("textInputFocus", "the cursor is in a text"),
+    ("inputFocus", "the cursor is in a text or a field"),
+    ("editorReadonly", "the code cannot be changed here"),
+    ("editorHasSelection", "code is selected"),
+    ("editorHasMultipleSelections", "there are several cursors"),
+    ("editorLangId", "the language of the code"),
+    ("findWidgetVisible", "the find bar is open"),
+    ("suggestWidgetVisible", "suggestions are shown"),
+    ("parameterHintsVisible", "the parameters of a call are shown"),
+    ("renameInputVisible", "the field for a new name is open"),
+    ("inSnippetMode", "a snippet is being filled in"),
+    ("inlineSuggestionVisible", "a suggested text is shown in the line"),
+    ("noteInList", "the cursor is in a list of a note"),
+    ("taskTerminalActive", "the terminal shows the output of a task"),
+    ("terminalTextSelected", "text in the terminal is selected"),
+    ("hasSearchResult", "there are search results"),
+    ("inDebugMode", "a program is being debugged"),
+    ("debugState", "what the debugged program does: inactive, running or stopped"),
+    ("inQuickOpen", "a list to choose from is open"),
+    ("inZenMode", "only the text is shown"),
+    ("resourceExtname", "the extension of the open file, with its dot"),
+    ("resourceFilename", "the name of the open file"),
+];

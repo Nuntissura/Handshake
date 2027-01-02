@@ -1,0 +1,11 @@
+[package]
+name = "handshake_app_state_debug_export"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The debug file a person hands over: what is in it, what was left out, and writing it."
+
+[dependencies]
+handshake_app_state_health = { path = "../health" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

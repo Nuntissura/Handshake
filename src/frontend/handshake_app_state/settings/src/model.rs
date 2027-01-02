@@ -572,6 +572,11 @@ pub struct WorkspaceSettingsState {
     /// MT-072 editor keybinding OVERRIDES (kept SEPARATE from the WP-011 `keybindings` map — the
     /// backend deny-unknown-validates that map's keys, so editor bindings live here; RISK-001).
     pub editor_keybindings: Vec<EditorKeybinding>,
+    /// The person's own shortcuts as the text of `keybindings.json`. Empty until the first change in the list of
+    /// shortcuts; until then `keybindings` and `editor_keybindings` count.
+    pub shortcuts: String,
+    /// The id of the page that opens at the start. Empty until it is chosen; until then the three switches count.
+    pub start_page: String,
     /// The `settings_state` as it was loaded, `null` when nothing was. A save replaces the stored object, so
     /// [`Self::to_settings_state`] writes this document with only the changed values laid over it. That keeps
     /// what this build does not edit, such as custom theme tokens and the run limits under `settings`.
@@ -858,12 +863,14 @@ impl WorkspaceSettingsState {
                 "swarm_model_sessions_max_concurrent": self.swarm_model_sessions_max_concurrent,
                 "swarm_max_actions_per_frame": self.swarm_max_actions_per_frame,
                 "calendar_view_tzid": self.calendar_view_tzid,
+                "start_page": self.start_page,
             },
             // MT-072 NEW top-level keys (the backend stores settings_state as an opaque JSON object and
             // does NOT reject unknown top-level keys — verified read-only against the backend validator).
             "editor_prefs": self.editor_prefs.to_json(),
             "syntax_palette": self.syntax_palette.to_json(),
             "editor_keybindings": Value::Array(editor_keybindings),
+            "shortcuts": self.shortcuts,
         })
     }
 }
@@ -896,6 +903,8 @@ pub fn default_workspace_settings_state() -> WorkspaceSettingsState {
         editor_prefs: EditorPrefs::default(),
         syntax_palette: SyntaxPalette::default(),
         editor_keybindings: Vec::new(),
+        shortcuts: String::new(),
+        start_page: String::new(),
         loaded: Value::Null,
     }
 }
@@ -926,6 +935,10 @@ pub fn merge_loaded_settings_preserving_local_changes(
         }
     }
     merged
+}
+
+fn text_or(value: Option<&Value>, fallback: &str) -> String {
+    value.and_then(Value::as_str).unwrap_or(fallback).to_owned()
 }
 
 /// Normalize a keybinding chord to canonical form. Verbatim port of the React `normalizeChordInput`:
@@ -1180,6 +1193,8 @@ fn parse_settings_state(
         editor_prefs,
         syntax_palette,
         editor_keybindings,
+        shortcuts: text_or(obj.get("shortcuts"), &fallback.shortcuts),
+        start_page: text_or(raw_settings.and_then(|m| m.get("start_page")), &fallback.start_page),
         loaded: Value::Null,
     })
 }

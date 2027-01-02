@@ -1,0 +1,17 @@
+# Checks of settings, start page, health and debug export in handshake_app_state (MT-280). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_app_state_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+handshake_app_state_background = { path = "../../src/frontend/handshake_app_state/background" }
+handshake_app_state_debug_export = { path = "../../src/frontend/handshake_app_state/debug_export" }
+handshake_app_state_health = { path = "../../src/frontend/handshake_app_state/health" }
+handshake_app_state_settings = { path = "../../src/frontend/handshake_app_state/settings" }
+handshake_app_state_start_page = { path = "../../src/frontend/handshake_app_state/start_page" }
+handshake_shortcuts = { path = "../../src/frontend/handshake_shortcuts" }
+serde_json = "1"

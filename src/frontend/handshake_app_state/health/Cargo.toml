@@ -1,0 +1,11 @@
+[package]
+name = "handshake_app_state_health"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What the health page shows: backend, database, programs, recent events and the last lines of the log."
+
+[dependencies]
+handshake_app_state_background = { path = "../background" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
