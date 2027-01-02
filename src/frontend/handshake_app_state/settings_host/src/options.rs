@@ -14,7 +14,7 @@ use handshake_git::PullHow;
 use handshake_menus::Bar;
 use handshake_messages::Quiet;
 use handshake_note_links::Style;
-use handshake_note_presentation::{CalloutType, View};
+use handshake_note_presentation::{CalloutType, NoteOptions, View};
 use handshake_settings_catalogue::{app, emmet, files, git, history, media, notes, remarks, search, spelling, tasks, todo, tree, typing, workbench};
 use handshake_settings_values::Settings;
 
@@ -52,6 +52,7 @@ pub struct Options {
     /// How a newly opened note is shown.
     pub note_view: View,
     pub callout_types: Vec<CalloutType>,
+    pub note_options: NoteOptions,
     /// What search, graph and suggestions leave out, for `Excluded::read`.
     pub excluded_notes: Vec<String>,
     /// How new links in notes are written.
@@ -95,6 +96,7 @@ impl Options {
             emmet: emmet::emmet(settings)?,
             note_view,
             callout_types,
+            note_options: notes::options(settings)?,
             excluded_notes: notes::excluded(settings)?,
             note_links: notes::links(settings)?,
             media_folder: media::folder(settings)?,

@@ -137,8 +137,10 @@ impl NotesPart {
         let shows_footnotes = self.shows_footnotes;
         let Some(note) = self.book.front_mut() else { return };
         note.pane.set_callout_types(&choices.callouts);
+        note.pane.set_options(choices.options);
         if let Some(beside) = &mut note.beside {
             beside.set_callout_types(&choices.callouts);
+            beside.set_options(choices.options);
         }
         if shows_footnotes {
             let footnotes = note.pane.footnotes().to_vec();

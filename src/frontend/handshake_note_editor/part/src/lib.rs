@@ -23,7 +23,7 @@ use handshake_shell_part::{OpenTarget, Part};
 use handshake_text_view_session::{Assist, TextDocument};
 
 pub use handshake_note_interface::NoteId;
-pub use handshake_note_pane::{CalloutType, Followed, LinkKind, View};
+pub use handshake_note_pane::{CalloutType, Followed, LinkKind, NoteOptions, View};
 pub use quick::{name_of, Keeping, QuickNotes, FOLDER};
 
 /// What the person chose in the settings.
@@ -32,6 +32,7 @@ pub struct Choices {
     /// The view of a note that is opened.
     pub view: View,
     pub callouts: Vec<CalloutType>,
+    pub options: NoteOptions,
 }
 
 /// The note in front.

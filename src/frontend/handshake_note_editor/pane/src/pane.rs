@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use handshake_note_editing::{self as editing, Change, Selection};
-use handshake_note_presentation::{CalloutType, CalloutTypes, CodeColours, Folds, View};
+use handshake_note_presentation::{CalloutType, CalloutTypes, CodeColours, Folds, NoteOptions, View};
 use handshake_note_structure::{Callout, Colour, Footnote, Replaced, Signs, Structure, What};
 use handshake_rich_editor_embed_loading::{EmbedSource, EmbedWish, NoteEmbeds};
 use handshake_shell_part::shortcuts::Context;
@@ -73,6 +73,7 @@ pub struct NotePane {
     pub(crate) followed: Option<Followed>,
     /// Where something that is dragged over the text would land.
     pub(crate) landing: Option<usize>,
+    options: NoteOptions,
 }
 
 /// Something in a line that a press does more with than place the cursor.
@@ -122,6 +123,7 @@ impl NotePane {
             list: Popup::default(),
             followed: None,
             landing: None,
+            options: NoteOptions::default(),
         }
     }
 
@@ -265,6 +267,10 @@ impl NotePane {
         self.stale = true;
     }
 
+    pub fn set_options(&mut self, options: NoteOptions) {
+        self.options = options;
+    }
+
     /// The person's own types of callouts.
     pub fn set_callout_types(&mut self, own: &[CalloutType]) {
         if self.shown.types.own() != own {
@@ -378,7 +384,8 @@ impl NotePane {
     pub fn draw(&mut self, area: Rect, frame: &mut PartFrame<'_>) {
         self.area = area;
         self.focused = frame.focused;
-        let width = (area.w() - LANE - 2.0 * SIDE).clamp(80.0, WIDEST);
+        let widest = if self.options.readable_lines { WIDEST } else { f32::INFINITY };
+        let width = (area.w() - LANE - 2.0 * SIDE).clamp(80.0, widest);
         let left = area.x0 + ((area.w() - LANE - width) / 2.0).max(SIDE);
         self.column = Rect::new(left, area.y0 + TOP, left + width, area.y1.max(area.y0 + TOP + LINE));
         if self.select_beside() {
@@ -626,6 +633,7 @@ impl NotePane {
                 return text.is_some_and(|text| self.view.paste(&text, by));
             }
             "change_callout_type" => return self.choose_type(self.view.caret()),
+            "insert_paragraph_break" if !self.options.smart_lists => return self.view.insert("\n", by),
             _ => {
                 return match commands::change(command, &self.shown.note, &self.selections()) {
                     Some(Some(change)) => self.apply(change, by),

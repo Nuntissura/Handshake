@@ -5,6 +5,7 @@ mod callouts;
 mod code;
 mod folds;
 mod look;
+mod options;
 mod page;
 mod row;
 
@@ -12,6 +13,7 @@ pub use callouts::{CalloutType, CalloutTypes, Rgb};
 pub use code::CodeColours;
 pub use folds::Folds;
 pub use handshake_code_editor_highlight::HighlightScope;
+pub use options::NoteOptions;
 pub use look::{Ground, Look, Tone};
 pub use page::{Page, Place};
 pub use row::{Check, CodeRow, Embed, FrameLook, Instead, Row, Swatch};

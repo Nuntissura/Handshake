@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use handshake_loom_search_query::Excluded;
 use handshake_note_links::{Form, Paths, Style};
-use handshake_note_presentation::{CalloutType, Rgb, View};
+use handshake_note_presentation::{CalloutType, NoteOptions, Rgb, View};
 use handshake_settings_registry::{Field, Kind, Level, Place, Setting};
 use handshake_settings_values::Settings;
 use serde::Deserialize;
@@ -41,6 +41,27 @@ pub fn settings() -> Vec<Setting> {
             "handshake_note_pane: NotePane::set_view",
         )
         .other_words("default view for new tabs live preview editing mode"),
+        Setting::new(
+            "handshake.notes.readableLines",
+            Place::NoteFeatures,
+            Kind::OnOff,
+            json!(true),
+            "Short lines that read well",
+            "The text of a note stays in a column in the middle, also in a wide window. Without this it takes all the width.",
+            "handshake_note_pane: NotePane::set_options",
+        )
+        .other_words("readable line length width"),
+        Setting::new(
+            "handshake.notes.smartLists",
+            Place::NoteFeatures,
+            Kind::OnOff,
+            json!(true),
+            "Enter goes on with a list",
+            "Also with a quote or a callout, and numbers count on. In an empty item Enter ends the list. Without this Enter only \
+             makes a new line.",
+            "handshake_note_pane: NotePane::set_options",
+        )
+        .other_words("smart lists"),
         Setting::new(
             "handshake.notes.callouts",
             Place::NoteFeatures,
@@ -116,6 +137,13 @@ pub fn links(settings: &Settings) -> Result<Style, String> {
         _ => Paths::Shortest,
     };
     Ok(Style { form, paths })
+}
+
+pub fn options(settings: &Settings) -> Result<NoteOptions, String> {
+    Ok(NoteOptions {
+        readable_lines: settings.get("handshake.notes.readableLines", None)?,
+        smart_lists: settings.get("handshake.notes.smartLists", None)?,
+    })
 }
 
 /// The list for `Excluded::read`.

@@ -174,7 +174,9 @@ impl SearchCard {
         let by = self.shared.borrow().typed_by;
         let document = self.quick.begin(note.number(), &text, by);
         let mut pane = NotePane::new("search-bar.note", "Quick note", document, View::Layout, waker);
-        pane.set_callout_types(&(self.given.choices)().callouts);
+        let choices = (self.given.choices)();
+        pane.set_callout_types(&choices.callouts);
+        pane.set_options(choices.options);
         pane.go_to(text.len());
         self.notes.insert(note, pane);
         self.shared.borrow_mut().problem = None;
