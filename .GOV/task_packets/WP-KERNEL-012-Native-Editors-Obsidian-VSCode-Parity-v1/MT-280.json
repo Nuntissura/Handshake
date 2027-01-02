@@ -5,7 +5,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-280",
   "created_at_utc": "2027-01-01T21:20:21Z",
-  "updated_at_utc": "2027-01-01T22:14:02Z",
+  "updated_at_utc": "2027-01-02T06:52:41Z",
   "identity": {
     "mt_id": "MT-280",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -43,7 +43,9 @@
       "AC280-5",
       "AC280-6",
       "AC280-7",
-      "AC280-8"
+      "AC280-8",
+      "AC280-9",
+      "AC280-10"
     ],
     "materialized_acceptance": [
       {
@@ -77,6 +79,14 @@
       {
         "id": "AC280-8",
         "text": "The Windows shortcuts of VS Code are the start, Obsidian shortcuts work in notes, and every shortcut that a menu shows works."
+      },
+      {
+        "id": "AC280-9",
+        "text": "A person makes and chooses a work profile in the settings; after that the crash watcher is accepted by the backend."
+      },
+      {
+        "id": "AC280-10",
+        "text": "In the new window Palmistry records a crash or a freeze, and after the next sign-in the person sees what happened in the earlier run. The app says \"off\" only when nothing is recorded."
       }
     ]
   },
@@ -136,7 +146,9 @@
           "AC280-5",
           "AC280-6",
           "AC280-7",
-          "AC280-8"
+          "AC280-8",
+          "AC280-9",
+          "AC280-10"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -188,7 +200,9 @@
       "AC280-5: A person exports a debug file to a chosen place; it holds no passwords, keys or content, and says what was left out.",
       "AC280-6: The logic is in small crates without drawing code.",
       "AC280-7: Shortcuts can be searched and recorded by pressing them; a double use is shown; a shortcut can depend on where the person works.",
-      "AC280-8: The Windows shortcuts of VS Code are the start, Obsidian shortcuts work in notes, and every shortcut that a menu shows works."
+      "AC280-8: The Windows shortcuts of VS Code are the start, Obsidian shortcuts work in notes, and every shortcut that a menu shows works.",
+      "AC280-9: A person makes and chooses a work profile in the settings; after that the crash watcher is accepted by the backend.",
+      "AC280-10: In the new window Palmistry records a crash or a freeze, and after the next sign-in the person sees what happened in the earlier run. The app says \"off\" only when nothing is recorded."
     ],
     "non_goals": [
       "Measuring memory of other programs",
@@ -219,5 +233,11 @@
     ],
     "done": "Logic done.",
     "open": "Use in the new window; independent check."
+  },
+  "lead_decision_crash_watcher_20270102": {
+    "recorded_at_utc": "2027-01-02T06:52:41Z",
+    "decision": "The screen for work profiles and the connection of the new window with Palmistry belong to MT-280.",
+    "reason": "Live run of 2 January: the backend refuses the watcher with 409 HSK-409-WATCHER-WORK-PROFILE-NONE at every start, because no screen can choose a work profile. Two freeze reports stayed unsent. MT-172 named the gap and pointed to MT-212, which has no such item.",
+    "kept": "The rule that a person chose the profile stays; no profile is filled in by the program."
   }
 }
