@@ -9,9 +9,13 @@ publish = false
 description = "The settings in the product window: the places at the left, the page of the chosen place beside it, and the page with the programs of Handshake."
 
 [dependencies]
+handshake_app_state_settings_host = { path = "../handshake_app_state/settings_host" }
+handshake_code_editor_highlight = { path = "../handshake_code_editor/highlight" }
 handshake_page_view = { path = "../handshake_page_view" }
+handshake_settings_catalogue = { path = "../handshake_settings/catalogue" }
 handshake_settings_dependencies_page = { path = "../handshake_settings/dependencies_page" }
 handshake_settings_registry = { path = "../handshake_settings/registry" }
+handshake_settings_values = { path = "../handshake_settings/values" }
 handshake_shell_part = { path = "../handshake_shell/part" }
 serde_json = "1"
 tokio = { version = "1", features = ["rt"] }
