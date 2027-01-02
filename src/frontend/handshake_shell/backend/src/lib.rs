@@ -84,6 +84,8 @@ struct Inner {
     reach: BackendReach,
     /// Since when it does not answer.
     silent_since: Option<Instant>,
+    /// It answered once since the window opened.
+    has_answered: bool,
     sender: mpsc::Sender<Result<HealthInfo, String>>,
     answers: mpsc::Receiver<Result<HealthInfo, String>>,
     timer: Option<JoinHandle<()>>,
@@ -143,6 +145,7 @@ impl Backend {
                 refused: None,
                 reach: BackendReach::default(),
                 silent_since: Some(Instant::now()),
+                has_answered: false,
                 sender,
                 answers,
                 timer: None,
@@ -279,18 +282,21 @@ impl Backend {
         }
         match &self.not_started {
             Some(why) if !inner.reach.answers() => (why.clone(), false),
+            _ if !inner.has_answered => ("The backend is starting.".to_owned(), false),
             _ if down => ("The backend does not answer. Handshake keeps asking.".to_owned(), false),
-            _ if !inner.reach.answers() => ("Waiting for the first answer of the backend.".to_owned(), false),
             _ => (inner.reach.line(), false),
         }
     }
 
     /// One line for the foot of the window: who is signed in, and what works without the backend.
     pub fn foot(&self) -> String {
-        let (answers, signed_in) = {
+        let (answers, signed_in, starts) = {
             let inner = self.inner.borrow();
-            (inner.reach.answers(), inner.account.is_some())
+            (inner.reach.answers(), inner.account.is_some(), !inner.has_answered && self.not_started.is_none())
         };
+        if starts && !self.line().1 {
+            return "The backend is starting.".to_owned();
+        }
         match (answers, signed_in) {
             (true, true) => "Signed in. Click here for the account and the workspaces.".to_owned(),
             (true, false) => "Nobody is signed in.".to_owned(),
@@ -322,6 +328,7 @@ impl Backend {
         let inner = &mut *inner;
         let answer = inner.answers.try_iter().last();
         let reach = inner.reach.update(Instant::now(), true, answer);
+        inner.has_answered |= inner.reach.answers();
         inner.silent_since = if inner.reach.answers() { None } else { inner.silent_since.or_else(|| Some(Instant::now())) };
         if self.own.as_ref().is_some_and(OwnBackend::take_restarted) && reach.edge != Some(Edge::Back) {
             events.push(Event::Reach { down: true });
@@ -358,6 +365,10 @@ impl Backend {
                 (inner.refused, inner.logged_out) = (None, false);
             }
             inner.account = now.cloned();
+            if inner.account.is_none() && inner.logged_out {
+                inner.sign_in.account_name.clear();
+                inner.sign_in.workspace_name.clear();
+            }
             events.push(Event::Account(inner.account.clone()));
         }
         // A log out that failed: the session still holds.

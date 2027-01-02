@@ -27,6 +27,8 @@ const READ_WORKSPACES: &str = "account.read-workspaces";
 const WORKSPACE_NAME: &str = "account.workspace-name";
 const CREATE_WORKSPACE: &str = "account.create-workspace";
 const START_BACKEND: &str = "account.start-backend";
+/// What the client says when the backend refuses a name with its password.
+const DENIED: &str = "Account authentication denied";
 const TRY_AGAIN: &str = "account.try-again";
 const CLOSE: &str = "account.close";
 
@@ -258,6 +260,7 @@ impl Page for AccountPage {
                 blocks.push(Block::Buttons(vec![button(CANCEL_WAITING, "Cancel", None)]));
             }
             if let Some(error) = sign_in.error() {
+                let error = if error == DENIED { "The account name or the password is not right." } else { error };
                 blocks.push(message("account.error", error, Look::Bad));
             }
         });
