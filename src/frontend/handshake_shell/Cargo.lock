@@ -1429,6 +1429,7 @@ dependencies = [
  "handshake_shell_part",
  "handshake_shortcuts",
  "handshake_shortcuts_page",
+ "handshake_work_profiles_page",
  "serde_json",
  "tokio",
 ]
@@ -3374,6 +3375,20 @@ dependencies = [
  "handshake-vulkan-renderer",
  "handshake_shell_surface",
  "kumihimo-vulkan",
+]
+
+[[package]]
+name = "handshake_work_profiles_page"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "handshake_backend_loom",
+ "handshake_page_view",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
