@@ -1,0 +1,71 @@
+---
+file_id: WP-KERNEL-012-handover-20270102
+file_kind: handover
+updated_at: 2027-01-02T02:45:00+01:00
+---
+
+<topic id="start-here" status="current" wp="WP-KERNEL-012">
+
+# Handover for the next development lead (any model)
+
+The Operator has no technical knowledge. Talk plain language, conclusion first, product and repo governance apart. They want speed, few checks, little paperwork and something to look at. The MT files and packet.json win over this text. Agents of the old session do not exist for you: their unfinished work is in the worktree and in `Handshake_Artifacts/WP-KERNEL-012/handover/` (one short file per MT).
+
+Places, all under `Handshake Worktrees/`:
+- Kernel (governance): `wt-gov-kernel`, branch `gov_kernel`.
+- Product: `wt-012-modules`, branch `feat/WP-KERNEL-012-modules`, base ead4413ec. `github` is the GitHub remote; `origin` is a local folder. `feat/WP-KERNEL-012` is still at ead4413ec, so it can be fast-forwarded. It is checked out in `app-next-1`, which must not be edited.
+- Artifacts: `Handshake_Artifacts/WP-KERNEL-012`. Build folders: `C:/.temp/WP-KERNEL-012/modules/`.
+- Build: `cargo +1.97.1-x86_64-pc-windows-msvc --locked`, `CARGO_INCREMENTAL=0`. Large builds one per disk through `Handshake_Artifacts/WP-KERNEL-012/teams/slot.sh`.
+
+</topic>
+
+<topic id="order" status="current" wp="WP-KERNEL-012">
+
+# Order of work
+
+1. Now: one build of the current app, tried in the real app. SurrealDB 3.3.5 with schema revision 182, then the joint backend check (MT-279, MT-120).
+2. Independent checks by a model that did not write the work: MT-120, 225, 229, 221, 216, 217, 218, then record them.
+3. MT-231 (after MT-225 and MT-229), MT-232, then connect MT-278; only then does the new window open.
+4. HSKernel MT-233 to 255, MT-256, Loom MT-257 to 265, CastKit MT-266 to 274, last MT-275, 276, 277. Notes MT-281 to 320 as in `WP-KERNEL-012-microtask-rewrite-20270101.json`.
+5. Merge to `feat/WP-KERNEL-012` without force, push, verify, remove the temporary branch and worktree.
+
+</topic>
+
+<topic id="state" status="current" wp="WP-KERNEL-012">
+
+# State on 2 January 2027, 02:45
+
+- Passed: MT-185, 219, 222, 230. MT-214 passed with AC214-9 open again (repair d78e595f4 and 1e1a6243c, not proven).
+- Built, not seen in the running app: MT-216, 217, 218 (partly), 279, 280, 281, 282, 283, 299 (partly), 319.
+- MT-225: b1725d4bd, proof with 50,000 events running in `MT-225/modules/live-2`.
+- MT-120: cause of the 403 found (`FOR $x IN (SELECT ...)` with exactly one row hands over a bare row); repair is part of revision 182.
+- MT-229, 221: last stand-ins and a wrong comment being removed, then a recheck.
+- MT-213 and 297: in the reusable component Kumihimo, built, not released in the Portal Asset Library. Branches `codex/asset-1c692375fdd14c4bae66437320d88d0b` (effa8a85) and `codex/asset-9e665607e80f47708d0585b2c2f845c9`; remove them only after the code is merged here AND the release is read back from the Library.
+- Notes: form decided, Yrs, MT-284.json `lead_decision_note_form_20270102`; four measurements must be repeated on 3.3.5 before the approved spec text is applied.
+- The product opens no new window until MT-278 is connected.
+
+</topic>
+
+<topic id="operator-rules" status="current" wp="WP-KERNEL-012">
+
+# What the Operator decided
+
+- Only SurrealDB. Test code and SQL in the product may go; every other whole file needs their yes on the exact list first.
+- Studio is paused: its worktrees, branches and cargo folders are not touched.
+- Never commit: `hsk-studio-gui-gesture-gate-1.json`, `tools/lead/__pycache__/`, `refund-claim-20261021.md`.
+- No new branches, stashes, force pushes or changes to main. Downloads, deletions, money, clear changes in daily use and the Master Spec need their yes.
+- Windows open only on the hidden desktop and never take the focus. Do not reduce the flight recorder.
+- Notes is stock Obsidian and stock VS Code in one, looks like VS Code, nested windows that later show other modules. Notes live in the database, export on demand; project paperwork is managed by Handshake. Everything in WP-KERNEL-012, no technical debt. No Ghidra clone.
+- All dependencies come with a fresh install; Settings has a sub tab Notes with a sub tab for its dependencies.
+- Approvals with their limits are recorded in packet.json, MT-213, MT-297, MT-218 and MT-319.
+
+</topic>
+
+<topic id="to-ask" status="current" wp="WP-KERNEL-012">
+
+# Still to ask the Operator, not urgent
+
+- Temporary branches for small repairs in handshake_text_mechanics and handshake_diff_merge.
+- Cleanup of test data: `MT-225/probe`, `MT-120/probe`, `note-text-trial/db`, the MT-219 run databases, `C:/.temp/hsk-live1-la`, `C:/.temp/WP-KERNEL-012/git-trial`, `modules/mt216-tree`, `mt216-kt`, `p-keys`, `.codex_tmp_file` in the product root, and four Windows credential entries for member enrollment (aa7782c4, 650cd2b2, 4c3e83f4, 6d1bf18e).
+- A typing test of five minutes in the new window, once it opens.
+
+</topic>
