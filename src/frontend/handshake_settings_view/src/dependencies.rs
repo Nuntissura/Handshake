@@ -10,8 +10,12 @@ use tokio::runtime::Handle;
 
 const DETAILS: &str = ".details";
 
+/// Gives the folders that are open now.
+pub type Opened = Box<dyn Fn() -> Vec<PathBuf>>;
+
 pub struct DependenciesPage {
     dependencies: Dependencies,
+    opened: Opened,
     waker: Arc<OnceLock<PartWaker>>,
     /// The rows that show where the downloads come from.
     open: BTreeSet<String>,
@@ -19,9 +23,9 @@ pub struct DependenciesPage {
 }
 
 impl DependenciesPage {
-    /// `opened`: the folders that are open; a program in one of them is never used. `changed` is called when programs
+    /// A program in a folder that `opened` gives is never used. `changed` is called when programs
     /// were added or removed: then the language servers have to be looked for again.
-    pub fn new(runtime: Handle, opened: Vec<PathBuf>, changed: Box<dyn FnMut()>) -> Self {
+    pub fn new(runtime: Handle, opened: Opened, changed: Box<dyn FnMut()>) -> Self {
         let waker: Arc<OnceLock<PartWaker>> = Arc::default();
         let wakes = waker.clone();
         // Before the first drawing there is no need to ask for one.
@@ -30,7 +34,8 @@ impl DependenciesPage {
                 waker.wake();
             }
         });
-        Self { dependencies: Dependencies::new(runtime, wake, opened), waker, open: BTreeSet::new(), changed }
+        let dependencies = Dependencies::new(runtime, wake, opened());
+        Self { dependencies, opened, waker, open: BTreeSet::new(), changed }
     }
 
     fn card(&self, row: Row) -> Block {
@@ -152,6 +157,7 @@ impl Page for DependenciesPage {
     }
 
     fn update(&mut self) {
+        self.dependencies.opened((self.opened)());
         if self.dependencies.update() {
             (self.changed)();
         }

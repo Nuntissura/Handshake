@@ -31,6 +31,8 @@ handshake_code_editor_files = { path = "../../handshake_code_editor/files" }
 handshake_code_search = { path = "../../handshake_code_screens/search" }
 handshake_code_tools = { path = "../../handshake_code_screens/tools" }
 handshake_code_choices = { path = "../../handshake_code_screens/editor/choices" }
+handshake_code_places = { path = "../../handshake_code_screens/language/places" }
+handshake_search_bar = { path = "../../handshake_workbench/search_bar" }
 handshake_explorer_screen = { path = "../../handshake_code_screens/explorer" }
 handshake_backend_loom = { path = "../../handshake_backend/loom" }
 handshake_git = { path = "../../../backend/handshake_git", default-features = false }

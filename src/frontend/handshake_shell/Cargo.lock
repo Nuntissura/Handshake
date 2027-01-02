@@ -366,6 +366,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "cabinet"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+dependencies = [
+ "cabinet-peak",
+]
+
+[[package]]
+name = "cabinet-peak"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+
+[[package]]
+name = "cabinet_host"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
+]
+
+[[package]]
 name = "calloop"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1354,6 +1374,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "handpick"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=944a306ff436e1aa53d67ac17f0680c423e7597a#944a306ff436e1aa53d67ac17f0680c423e7597a"
+dependencies = [
+ "serde",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
 name = "handshake-account-activation"
 version = "0.1.0"
 dependencies = [
@@ -1699,6 +1729,7 @@ dependencies = [
  "serde_json",
  "strip-ansi-escapes",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -1776,6 +1807,8 @@ dependencies = [
 name = "handshake_code_editor_explorer"
 version = "0.1.0"
 dependencies = [
+ "cabinet",
+ "cabinet_host",
  "handshake_app_state_code_folder",
  "handshake_app_state_document_lifecycle",
  "handshake_app_state_problems",
@@ -2092,6 +2125,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_places"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_documents",
+ "handshake_code_editor_language_server",
+ "handshake_code_editor_panels_model",
+ "handshake_code_editor_quick_open",
+ "handshake_code_editor_selection",
+ "handshake_code_language",
+ "handshake_page_view",
+ "handshake_search_bar",
+ "handshake_shell_part",
+ "handshake_text_view_session",
+ "lsp-types",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "handshake_code_programs"
 version = "0.1.0"
 dependencies = [
@@ -2103,6 +2155,7 @@ dependencies = [
  "handshake_left_running",
  "serde_json",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -2139,6 +2192,7 @@ dependencies = [
  "handshake_code_editor_quick_open",
  "handshake_code_editor_snippets",
  "handshake_page_view",
+ "handshake_search_bar",
  "handshake_shell_part",
  "serde_json",
 ]
@@ -2576,6 +2630,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_search_bar"
+version = "0.1.0"
+dependencies = [
+ "handpick",
+ "handshake_code_editor_quick_open",
+ "handshake_page_view",
+ "handshake_shell_part",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "handshake_search_rows"
 version = "0.1.0"
 dependencies = [
@@ -2711,6 +2777,7 @@ dependencies = [
  "handshake_code_debug_screen",
  "handshake_code_editor_files",
  "handshake_code_language",
+ "handshake_code_places",
  "handshake_code_search",
  "handshake_code_tools",
  "handshake_explorer_screen",
@@ -2723,6 +2790,7 @@ dependencies = [
  "handshake_note_part",
  "handshake_page_view",
  "handshake_runtime_instance",
+ "handshake_search_bar",
  "handshake_settings_catalogue",
  "handshake_settings_pages",
  "handshake_settings_registry",
@@ -3169,6 +3237,7 @@ dependencies = [
  "handshake_command_list",
  "handshake_messages",
  "handshake_page_view",
+ "handshake_search_bar",
  "handshake_settings_registry",
  "handshake_settings_values",
  "handshake_shell_part",
@@ -6318,6 +6387,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
 
 [[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
 name = "unicode-script"
 version = "0.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6343,9 +6421,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.9"
+version = "2.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
+checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
 dependencies = [
  "form_urlencoded",
  "idna",

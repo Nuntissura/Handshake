@@ -48,6 +48,7 @@ enum Answer {
 pub struct Dependencies {
     runtime: Handle,
     wake: Wake,
+    opened: Vec<PathBuf>,
     places: Places,
     sender: mpsc::Sender<Answer>,
     answers: mpsc::Receiver<Answer>,
@@ -69,7 +70,8 @@ impl Dependencies {
         let dependencies = Self {
             runtime,
             wake,
-            places: Places::of_this_computer(opened),
+            places: Places::of_this_computer(opened.clone()),
+            opened,
             sender,
             answers,
             found: Vec::new(),
@@ -82,6 +84,15 @@ impl Dependencies {
         };
         dependencies.look();
         dependencies
+    }
+
+    /// The folders that are open now. Looks again when they are others than before.
+    pub fn opened(&mut self, folders: Vec<PathBuf>) {
+        if folders != self.opened {
+            self.places = Places::of_this_computer(folders.clone());
+            self.opened = folders;
+            self.look();
+        }
     }
 
     /// Does what a button says. Ask the person first when it has a question. Only a person can change something.

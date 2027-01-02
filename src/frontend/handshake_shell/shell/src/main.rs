@@ -101,6 +101,7 @@ fn run() -> ExitCode {
                     terminals,
                     owner,
                     project: None,
+                    folders: Vec::new(),
                     waker,
                     settings: mounted.pages.settings,
                     revision: None,

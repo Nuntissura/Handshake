@@ -218,7 +218,7 @@ impl Page for AccountPage {
             blocks.push(message("account.refused", why, Look::Bad));
         }
         // Before that there is nothing behind the page.
-        if account && seen.workspace.is_some() && !leaving {
+        if account && (seen.workspace.is_some() || down) && !leaving {
             blocks.push(Block::Buttons(vec![button(CLOSE, "Close", None)]));
         }
         blocks

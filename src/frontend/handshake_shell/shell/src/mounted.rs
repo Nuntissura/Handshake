@@ -100,7 +100,12 @@ pub(crate) fn parts(
         place: Rc::clone(&workbench.place),
     };
     let found_again = languages.clone();
-    let dependencies = DependenciesPage::new(runtime.clone(), Vec::new(), Box::new(move || found_again.look_again()));
+    let inside = files.clone();
+    let dependencies = DependenciesPage::new(
+        runtime.clone(),
+        Box::new(move || inside.folders()),
+        Box::new(move || found_again.look_again()),
+    );
     let own: Vec<(Place, Box<dyn Page>)> = vec![
         (Place::Dependencies, Box::new(dependencies)),
         (Place::Shortcuts, pages.shortcuts()),
@@ -126,7 +131,13 @@ pub(crate) fn parts(
         links: None,
     };
     let chosen = || Box::new(Chosen { settings: Rc::clone(&settings), languages: languages.clone() });
-    let given = handshake_text_part::Given { choices: Some(chosen()), format: Some(chosen()), ..Default::default() };
+    let places = handshake_code_places::Places::new(languages.clone());
+    let given = handshake_text_part::Given {
+        choices: Some(chosen()),
+        format: Some(chosen()),
+        path_above: Some(Box::new(places.clone())),
+        ..Default::default()
+    };
     let rules: Rules = Rc::new(SearchRules::default);
     let mut parts = vec![
         handshake_explorer_screen::part(files.clone(), Signs::default()),
@@ -137,7 +148,11 @@ pub(crate) fn parts(
         handshake_code_search::search_view(files.clone(), Rc::clone(&rules)),
         handshake_code_search::todo_list(files.clone(), Rc::clone(&rules)),
         handshake_code_search::quick_search(files.clone(), rules),
-        handshake_code_tools::open_file(files.clone()),
+        handshake_search_bar::part(vec![
+            Box::new(handshake_code_tools::FindFiles::new(files.clone())),
+            handshake_workbench_pages::commands(&workbench),
+            handshake_code_places::symbols(&places),
+        ])?,
         handshake_code_debug_screen::part(files.clone(), trust, runtime.clone()),
         handshake_shell_account::part(backend, app),
         handshake_settings_view::part(Rc::clone(&settings), own, more, bring),
@@ -145,6 +160,7 @@ pub(crate) fn parts(
         handshake_help_page::help(backend.address(), runtime.clone()),
     ];
     parts.extend(handshake_code_language::parts(&languages));
+    parts.extend(handshake_code_places::parts(&places));
     parts.extend(handshake_workbench_pages::parts(&workbench));
     Ok(Mounted { parts, pages, menus, messages, languages })
 }

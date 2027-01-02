@@ -52,6 +52,8 @@ pub(crate) struct Following {
     pub(crate) owner: SharedOwner,
     /// The workspace and the folder that the terminals were told of.
     pub(crate) project: Option<(String, PathBuf)>,
+    /// The open folders that the terminals were told of.
+    pub(crate) folders: Vec<PathBuf>,
     pub(crate) waker: Waker,
     pub(crate) settings: Shared,
     /// The state of the settings that the terminals were told of.
@@ -64,7 +66,12 @@ impl Following {
     fn follow(&mut self) {
         self.follow_owner();
         let workspace = self.owner.borrow().clone().flatten().map(|(_, workspace)| workspace);
-        let project = workspace.zip(self.files.folders().first().cloned());
+        let folders = self.files.folders();
+        let project = workspace.zip(folders.first().cloned());
+        if folders != self.folders {
+            self.folders.clone_from(&folders);
+            self.terminals.set_open_folders(folders);
+        }
         if project != self.project {
             self.project.clone_from(&project);
             self.terminals.set_project(project);
@@ -148,8 +155,13 @@ impl WindowKeeper for Following {
     }
 
     fn is_open(&self) -> bool {
-        let now = self.now();
-        now.is_some() && !self.backend.is_leaving() && self.owner.borrow().as_ref() == Some(&now)
+        let Some(account) = self.backend.account().filter(|_| !self.backend.is_leaving()) else { return false };
+        let workspace = self.app.seen().workspace.clone();
+        // While the backend is away no workspace counts as open, and the open work stays.
+        let owner = self.owner.borrow();
+        owner.as_ref().and_then(Option::as_ref).is_some_and(|(of, shown)| {
+            *of == account.account_id && workspace.is_none_or(|workspace| workspace == *shown)
+        })
     }
 
     fn changed(&mut self, layout: &Layout) {

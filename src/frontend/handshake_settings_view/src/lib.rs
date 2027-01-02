@@ -13,5 +13,5 @@ mod places;
 mod value;
 mod values;
 
-pub use dependencies::DependenciesPage;
+pub use dependencies::{DependenciesPage, Opened};
 pub use part::{part, Bring, Entry, KIND};
