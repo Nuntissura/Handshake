@@ -207,5 +207,10 @@
     "non_goals": [
       "Extension stores and third-party extensions"
     ]
+  },
+  "lead_decision_loom_reads_note_index_20270102": {
+    "recorded_at_utc": "2027-01-02T04:45:18Z",
+    "decision": "For notes, Loom reads links, tags, names and search from the index of handshake_note and keeps no copy. Loom stays the one owner to the outside; screens ask Loom.",
+    "why": "One source cannot fall behind; a copy can. Replaces the derived copy of the earlier design."
   }
 }
