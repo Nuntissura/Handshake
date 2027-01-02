@@ -1,0 +1,24 @@
+# Checks of handshake_editor_store: its SQL in the real engine, with the rule for the rows of an account as
+# handshake_core has it. See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_editor_store_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dev-dependencies]
+async-trait = "0.1"
+axum = "0.7"
+base64 = "0.22"
+flate2 = "1"
+handshake_editor_store = { path = "../../src/backend/handshake_editor_store" }
+serde_json = "1"
+sha2 = "0.10"
+# As in handshake_core, so that the engine is built once.
+surrealdb = { version = "=3.2.0", default-features = false, features = ["kv-rocksdb"] }
+surrealdb-types = "=3.2.0"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }

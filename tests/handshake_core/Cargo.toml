@@ -1,0 +1,24 @@
+# Checks of who may watch and type in the terminal of a model: handshake_core (MT-279). See tests/README.md.
+# They run the routes, the store, the rights and the Flight Recorder of the backend, and real shells.
+[workspace]
+
+[package]
+name = "handshake_core_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dev-dependencies]
+async-trait = "0.1"
+axum = "0.7"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Without the key store of the system: a check leaves nothing behind in it.
+handshake_core = { path = "../../src/backend/handshake_core", default-features = false, features = ["runtime-full"] }
+hex = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }
+uuid = { version = "1", features = ["v4"] }
