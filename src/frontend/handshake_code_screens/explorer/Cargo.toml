@@ -1,0 +1,26 @@
+# WP-KERNEL-012 MT-291: the file tree on the screen. What the tree does is in ../../handshake_code_editor/explorer.
+[workspace]
+
+[package]
+name = "handshake_explorer_screen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Draws the file tree and the list of open files as a part of the product window."
+
+[dependencies]
+handshake_app_state_problems = { path = "../../handshake_app_state/problems" }
+handshake_code_documents = { path = "../editor/documents" }
+handshake_code_editor_explorer = { path = "../../handshake_code_editor/explorer" }
+handshake_code_editor_explorer_rules = { path = "../../handshake_code_editor/explorer_rules" }
+handshake_code_editor_folder_search = { path = "../../handshake_code_editor/folder_search" }
+handshake_file_dialog = { path = "../../handshake_file_dialog" }
+handshake_shell_part = { path = "../../handshake_shell/part" }
+handshake_shell_window = { path = "../../handshake_shell/window" }
+handshake_source_control = { path = "../../handshake_source_control" }
+kumihimo-ui = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c", version = "=0.3.0", default-features = false }
+serde_json = "1"
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
