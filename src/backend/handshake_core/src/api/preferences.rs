@@ -14,6 +14,7 @@
 //! Update + `fs.write` for writes) and runs as the account record user, so the
 //! `preference_records` / `preference_change_receipts` table permissions are the data boundary. The
 //! `PREFERENCE_RECORD_CHANGED` receipt carries the session principal, never a header actor.
+//! Only the login of a person sets or resets; every login with the read right reads.
 //!
 //! Routes (SET-UI-001/002/003):
 //! * `GET    /workspaces/:workspace_id/preferences`                        redacted projection (SET-PROJ)
@@ -32,6 +33,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::api::authority::{authorize_request, constant_denial, AuthorizedResourceContext};
+use crate::api::opened_folders::person;
 use crate::preferences::{
     editor_preference_registry, lookup_editor_preference, PreferenceScope, PreferenceSource,
 };
@@ -138,7 +140,7 @@ fn require_entry(
 }
 
 fn db_error(err: crate::storage::StorageError) -> ApiError {
-    if err.to_string().contains("HSK-PREFERENCE-REVISION-CONFLICT") {
+    if matches!(&err, crate::storage::StorageError::Conflict(_)) {
         return error(StatusCode::CONFLICT, "preference_revision_conflict", "preference revision changed; reload before writing");
     }
     if matches!(&err, crate::storage::StorageError::Validation(_)) {
@@ -216,6 +218,7 @@ async fn set_preference(
     headers: HeaderMap,
     Json(payload): Json<SetPreferenceRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    person(&state, &headers).await?;
     let authority =
         preference_workspace(&state, &headers, &workspace_id, ResourceAction::Update).await?;
     let entry = require_entry(&preference_id)?;
@@ -258,6 +261,7 @@ async fn reset_preference(
     headers: HeaderMap,
     payload: Option<Json<ResetPreferenceRequest>>,
 ) -> Result<Json<Value>, ApiError> {
+    person(&state, &headers).await?;
     let authority =
         preference_workspace(&state, &headers, &workspace_id, ResourceAction::Update).await?;
     let entry = require_entry(&preference_id)?;

@@ -236,6 +236,8 @@ fn seed_pages() -> Vec<NewUserManualPage> {
         page_legacy_bridge(),
         page_mcp_servers(),
         page_gpu_owner_and_vulkan_shell(),
+        page_editor_preferences(),
+        page_terminals_surface(),
     ];
     pages.extend(quickstart_pages());
     pages
@@ -291,6 +293,8 @@ fn page_manual_toc() -> NewUserManualPage {
         "surreal-swarm-concurrency-and-load",
         "mcp-servers-surface",
         "gpu-owner-and-vulkan-shell",
+        "editor-preferences-surface",
+        "terminals-surface",
     ];
     let mut anchors: Vec<NewManualAnchor> = all_slugs.iter().map(|s| page_link(s)).collect();
     anchors.push(route_anchor("GET", "/usermanual/pages"));
@@ -1182,8 +1186,9 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  `workspace_settings_authority` rows. The signed-in record user reads only rows stamped \
                  with its own account, principal and access space on a workspace it may read \
                  (`fs.read`), and sees the newest one, also from an earlier login. It writes only the \
-                 row of its present session, on a workspace it may update (`fs.write`); the first save \
-                 of a new login continues from the generation it read. The stamped identity and \
+                 row of its present session, on a workspace it may update (`fs.write`). Only the login of \
+                 a person saves; a model gets 403 (Only the person at this computer changes settings). \
+                 The first save of a new login continues from the generation it read. The stamped identity and \
                  workspace fields are READONLY and the record user never deletes a settings row.\n\
                  - The canonical `external_resource_id` of a protected resource is readable only to \
                  the live signed-in caller that holds an active, unexpired, unrevoked `fs.read` grant \
@@ -1591,11 +1596,19 @@ fn page_editor_preferences() -> NewUserManualPage {
                  unset defined preference resolves to its registry default (never null), `revision=0`.\n\
                  - `PUT /workspaces/{workspace_id}/preferences/{preference_id}` body `{\"value\": ...}` — \
                  set a typed value. Out-of-range / wrong-type / unknown-enum values are rejected with a \
-                 structured HTTP 400 (`preference_validation_failed`), never coerced.\n\
+                 structured HTTP 400 (`preference_validation_failed`), never coerced. Only the login of a \
+                 person sets or resets; a model gets the constant 403.\n\
                  - `POST /workspaces/{workspace_id}/preferences/{preference_id}/reset` — reset to the \
                  registry default (a mutation with `source=operator` and its own receipt; NOT a delete).\n\
                  - `GET /workspaces/{workspace_id}/preferences/{preference_id}/history` — the change \
                  receipts, newest first, each pointing at its EventLedger event id.\n\n\
+                 The settings of the whole app belong to the account: `GET` and `PUT /account/settings`, only \
+                 for the login of a person. A model that wants a setting changed sends `POST \
+                 /account/settings/proposals` with body `{\"change\": {\"key\": ..., \"value\": ...}, \
+                 \"reason\": ...}` (`language` is optional; without `value` the setting goes back to its start \
+                 value). That changes nothing until the person accepts it. `GET /account/settings/proposals` \
+                 shows a model its own open proposals; one that is gone was accepted or declined. At most 16 \
+                 stay open for each login (429 `too_many_proposals`).\n\n\
                  Defined editor `preference_id`s (namespace `view-defaults`): `view-defaults.editor.font-size` \
                  (float 6..48, default 13.0), `view-defaults.editor.tab-size` (int 1..16, default 4), \
                  `view-defaults.editor.insert-spaces` (bool, default true), `view-defaults.editor.word-wrap` \
@@ -1669,6 +1682,78 @@ fn page_editor_preferences() -> NewUserManualPage {
             page_link("rich-documents-surface"),
             page_link("failure-modes-and-recovery"),
             spec_anchor("10.17"),
+        ],
+    }
+}
+
+fn page_terminals_surface() -> NewUserManualPage {
+    NewUserManualPage {
+        slug: "terminals-surface".into(),
+        title: "Terminals: of a person, and of a model that a person watches or takes over".into(),
+        page_kind: "surface_guide",
+        audience: "model_and_operator",
+        spec_anchors: vec!["10.1".into()],
+        sections: vec![
+            section(
+                "purpose",
+                "Who may do what",
+                "Only the login of a person uses these routes; a model gets the constant 403. Opening a terminal, and \
+                 taking over the one of a model, needs `fs.write` with Create on the workspace. With `fs.read` a person \
+                 only watches the models of their own account. A terminal that a login may not see answers 404.",
+            ),
+            section(
+                "own-terminal",
+                "A terminal of a person",
+                "- `POST /workspaces/{workspace_id}/terminals` body `{\"cwd\", \"rows\", \"cols\", \"shell\"}`. `cwd` is the \
+                 full name of an existing folder. `shell` is optional: `{\"program\", \"args\", \"env\", \"startup\"}`. \
+                 `program` is the full name of an .exe file, `env` a list of `[name, value]`, and `startup` what PowerShell \
+                 runs before its first prompt. Without `shell` it is PowerShell 7, then Windows PowerShell, then cmd. \
+                 Answers 201 with `terminal_id` and `program`; 400 `start_folder_missing` or `shell_not_allowed`; 409 \
+                 `too_many_terminals` above 16 for each login.\n\
+                 - `GET .../terminals/{terminal_id}/output?since=&wait_ms=`: `data` (base64), `next` (the next `since`), \
+                 `skipped`, `exit_code`, `busy`. `POST .../input` body `{\"text\"}`, `POST .../size` body `{\"rows\", \
+                 \"cols\"}`, `DELETE .../terminals/{terminal_id}`.\n\
+                 - It ends when the login ends, or when nobody has read its output for 60 seconds.",
+            ),
+            section(
+                "model-terminals",
+                "The terminal of a model",
+                "- `GET /workspaces/{workspace_id}/model-terminals`: for each terminal `terminal_id`, `title`, `model`, \
+                 `rows`, `cols`, `rights` (`watch`, `take_over`), `hands` (`holder`, `turn`, `record`), `exit_code`.\n\
+                 - `GET .../model-terminals/{terminal_id}/output?since=&wait_ms=`: as above, with secrets hidden, and with \
+                 `hands` and `rights`. Waits 2 seconds at most.\n\
+                 - `POST .../take-over` body `{\"turn\"}`: the model stops typing and the turn goes up by one. `POST \
+                 .../input` body `{\"turn\", \"text\"}` types in that turn. `POST .../give-back` body `{\"turn\"}` returns it. \
+                 409 `not_your_turn` means that the turn is old: read `hands` and try again.\n\
+                 - The model gets it back by itself when the person signs out, loses the right, or has not read it for 60 \
+                 seconds. Every change is in the Flight Recorder (`FR-EVT-TERMINAL-HANDS`) before it holds.",
+            ),
+            section(
+                "environment-and-records",
+                "Environment and records",
+                "- A shell never gets the environment of the backend. A person's shell gets the variables of Windows and \
+                 of the person's account, plus those of the profile. A model's shell or command gets those of Windows and \
+                 those that only name folders or files on a drive; other variables must be given to it by name. Git, the \
+                 sandboxes and the programs in them follow the same rule.\n\
+                 - The Flight Recorder keeps the command lines that the shell reports (`origin` `reported_by_shell`) and \
+                 what a model types (`ai_interactive_stdin`), with secrets hidden. A reported line tells what the shell \
+                 read, and is no proof of who typed it. cmd reports nothing.\n\
+                 - Hidden as `***REDACTED***` are values after a name like `token` or `password`, after `NAME=`, after \
+                 `Bearer`, and keys with a known form (`sk-`, `ghp_`, a JWT, a private key). When a model types in pieces, \
+                 `<in the next event>` means that the end of a piece may still become a secret and comes later.\n\
+                 - Not everything is recognised. Of a secret in quotes that runs over several lines only the first line is \
+                 hidden, except for a private key, which is hidden whole. A password after `--password` and a space, and \
+                 one after `Basic`, stay readable. So do not type a secret in these forms. After a crash, up to the last \
+                 96 characters that a model typed can be missing from the record.\n\
+                 - A backend that stops in order ends every terminal itself. One of a model without an end, because its \
+                 backend crashed, gets its end at the next start: \
+                 `ended.reason` is `ended_with_its_backend`, and `ended.last_seen` the time of the last event about it.",
+            ),
+        ],
+        anchors: vec![
+            page_link("permissions-and-safety"),
+            page_link("failure-modes-and-recovery"),
+            spec_anchor("10.1"),
         ],
     }
 }

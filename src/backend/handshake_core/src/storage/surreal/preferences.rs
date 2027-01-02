@@ -226,6 +226,7 @@ impl SurrealDataContext<'_> {
         value: Value,
         source: PreferenceSource,
         actor: &str,
+        kernel_actor: KernelActor,
         expected_revision: Option<i64>,
     ) -> Result<(PreferenceRecord, PreferenceChangeReceipt), SurrealStorageError> {
         let preference_key = preference_record_key(scope, entry.preference_id);
@@ -236,11 +237,6 @@ impl SurrealDataContext<'_> {
             entry.preference_id
         );
         let run_id = format!("PREFERENCE-{aggregate_id}");
-        let kernel_actor = if actor.trim().is_empty() {
-            KernelActor::System("preferences".to_owned())
-        } else {
-            KernelActor::Operator(actor.to_owned())
-        };
         let statement = r#"
 BEGIN TRANSACTION;
 LET $before = SELECT * FROM ONLY $preference_record;
@@ -517,7 +513,11 @@ fn preference_write_operation(
                         }
                     }
                 }
-                database.write_preference_record(&scope, &entry, value, source, &actor, expected_revision).await
+                let kernel_actor = match actor.trim() {
+                    "" => KernelActor::System("preferences".to_owned()),
+                    _ => KernelActor::Operator(actor.clone()),
+                };
+                database.write_preference_record(&scope, &entry, value, source, &actor, kernel_actor, expected_revision).await
             })
     }
 }
@@ -558,6 +558,25 @@ impl SurrealStorage {
         source: PreferenceSource, actor: &str,
     ) -> StorageResult<(PreferenceRecord, PreferenceChangeReceipt)> {
         self.preference_set_expected(scope, entry, value, source, actor, None).await
+    }
+
+    /// Keeps what models propose for the settings of an account. The backend writes it itself, with who asked in the
+    /// receipt: under its own login a model cannot write a receipt of an account. Check the login before this.
+    pub(crate) async fn settings_proposals_set(
+        &self, scope: &PreferenceScope, value: Value, asked_by: KernelActor, expected_revision: i64,
+    ) -> StorageResult<()> {
+        let entry = crate::preferences::settings_proposals_entry();
+        entry.validate(&value).map_err(|_| StorageError::Validation("preference value failed registry validation"))?;
+        let scope = scope.clone();
+        self.with_data_operation(move |database| Box::pin(async move {
+            let actor = asked_by.actor_id().to_owned();
+            database
+                .write_preference_record(&scope, &entry, value, PreferenceSource::Operator, &actor, asked_by, Some(expected_revision))
+                .await
+        }))
+        .await
+        .map(drop)
+        .map_err(map_storage_error)
     }
 
     pub async fn preference_set_expected(
@@ -678,6 +697,9 @@ fn map_storage_error(error: SurrealStorageError) -> StorageError {
     // protected-resource code inside the write transaction; surface it as the constant denial.
     if rendered.contains("HSK-403-PROTECTED-RESOURCE") {
         return StorageError::Guard("HSK-403-PROTECTED-RESOURCE");
+    }
+    if rendered.contains(PREFERENCE_REVISION_CONFLICT) {
+        return StorageError::Conflict(PREFERENCE_REVISION_CONFLICT);
     }
     StorageError::Database(rendered)
 }

@@ -871,28 +871,6 @@ fn map_workspace_settings_error(
     }
 }
 
-/// Run limits hold models back: every login reads them, only the person at this computer changes them.
-/// An absent and a `null` key are both "no limit".
-fn changes_run_limits(stored: Option<&Value>, sent: &Value) -> bool {
-    use crate::swarm_orchestration::ids::PersonRunLimits as Limits;
-    fn limit<'a>(state: Option<&'a Value>, key: &str) -> Option<&'a Value> {
-        state?.get("settings")?.get(key).filter(|value| !value.is_null())
-    }
-    [
-        Limits::MAX_CONCURRENT_KEY,
-        Limits::MAX_MEMORY_BYTES_KEY,
-        Limits::MAX_TOKENS_KEY,
-        Limits::MAX_COST_MICROS_KEY,
-        Limits::MAX_LIFETIME_SPAWNS_KEY,
-        Limits::MAX_COLD_STARTS_KEY,
-        Limits::MAX_WORK_UNITS_KEY,
-        // How many actions of models one frame of the app takes; only the app reads it.
-        "swarm_max_actions_per_frame",
-    ]
-    .into_iter()
-    .any(|key| limit(stored, key) != limit(Some(sent), key))
-}
-
 async fn get_workspace_settings(
     State(state): State<AppState>,
     Extension(authority): Extension<crate::api::authority::AuthorizedResourceContext>,
@@ -923,48 +901,32 @@ async fn get_workspace_settings(
     }))
 }
 
+/// Settings start programs, open access and hold models back: every login with the read right reads them, only the
+/// person changes them.
 async fn save_workspace_settings(
     State(state): State<AppState>,
     Extension(authority): Extension<crate::api::authority::AuthorizedResourceContext>,
     Path(workspace_id): Path<String>,
+    headers: HeaderMap,
     Json(payload): Json<SaveWorkspaceSettingsRequest>,
 ) -> Result<Json<WorkspaceSettingsResponse>, (StatusCode, Json<ErrorResponse>)> {
+    crate::api::opened_folders::person(&state, &headers).await.map_err(|(status, _)| {
+        let error = match status {
+            StatusCode::FORBIDDEN => "Only the person at this computer changes settings.",
+            _ => "The login could not be checked.",
+        };
+        (status, Json(ErrorResponse { error }))
+    })?;
     let scope = workspace_settings_scope(&authority, &workspace_id)?;
     ensure_workspace_exists(&state, &workspace_id).await?;
     let store = SurrealWorkspaceSettingsStore::new(state.surreal.clone());
-    let expected_generation = if authority.actor_kind == "operator" {
-        match payload.expected_generation {
-            Some(generation) => generation,
-            None => store
-                .get(&scope, &workspace_id)
-                .await
-                .map_err(map_workspace_settings_error)?
-                .map_or(0, |record| record.generation),
-        }
-    } else {
-        let stored = store
+    let expected_generation = match payload.expected_generation {
+        Some(generation) => generation,
+        None => store
             .get(&scope, &workspace_id)
             .await
-            .map_err(map_workspace_settings_error)?;
-        if changes_run_limits(stored.as_ref().map(|record| &record.settings_state), &payload.settings_state) {
-            return Err((
-                StatusCode::FORBIDDEN,
-                Json(ErrorResponse {
-                    error: "Only the person at this computer changes the run limits.",
-                }),
-            ));
-        }
-        // The write is tied to the settings that were just compared: a change in between is a conflict.
-        let generation = stored.map_or(0, |record| record.generation);
-        if payload.expected_generation.is_some_and(|expected| expected != generation) {
-            return Err((
-                StatusCode::CONFLICT,
-                Json(ErrorResponse {
-                    error: "workspace_settings_stale_generation",
-                }),
-            ));
-        }
-        generation
+            .map_err(map_workspace_settings_error)?
+            .map_or(0, |record| record.generation),
     };
     let record = store
         .save(

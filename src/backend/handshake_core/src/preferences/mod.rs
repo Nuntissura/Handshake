@@ -220,6 +220,8 @@ pub enum PreferenceConstraint {
     NativeWorksurfaceLayout,
     /// Accepts `{"folders": [{"path", "trusted"}]}`.
     OpenedFolders,
+    /// Accepts an object of at most [`SETTINGS_DOCUMENT_MAX`] bytes; its form is that of the app.
+    SettingsDocument,
 }
 
 impl PreferenceConstraint {
@@ -233,7 +235,8 @@ impl PreferenceConstraint {
             PreferenceConstraint::SyntaxColorMap(_) | PreferenceConstraint::ChordMap
             | PreferenceConstraint::AccountSessionDuration
             | PreferenceConstraint::WorkProfileRegistry | PreferenceConstraint::WorkProfileSelection
-            | PreferenceConstraint::NativeWorksurfaceLayout | PreferenceConstraint::OpenedFolders => {
+            | PreferenceConstraint::NativeWorksurfaceLayout | PreferenceConstraint::OpenedFolders
+            | PreferenceConstraint::SettingsDocument => {
                 PreferenceValueType::JsonObject
             }
         }
@@ -305,6 +308,8 @@ impl PreferenceSchemaEntry {
                 .map_err(|message| err("invalid_native_worksurface_layout", message.into()))?,
             PreferenceConstraint::OpenedFolders => validate_opened_folders(value)
                 .map_err(|message| err("invalid_opened_folders", message.into()))?,
+            PreferenceConstraint::SettingsDocument => validate_settings_document(value)
+                .map_err(|message| err("invalid_settings_document", message.into()))?,
             PreferenceConstraint::WorkProfileRegistry => validate_work_profile_registry_value(value)
                 .map_err(|message| err("invalid_work_profile_registry", message))?,
             PreferenceConstraint::WorkProfileSelection => {
@@ -794,7 +799,8 @@ impl PreferenceSchemaEntry {
     pub(crate) fn receipt_value(&self, value: Value) -> Value {
         match self.constraint {
             PreferenceConstraint::AccountSessionDuration
-            | PreferenceConstraint::NativeWorksurfaceLayout => json!({ "value_ref": value_hash_ref(&value) }),
+            | PreferenceConstraint::NativeWorksurfaceLayout
+            | PreferenceConstraint::SettingsDocument => json!({ "value_ref": value_hash_ref(&value) }),
             _ => value,
         }
     }
@@ -881,6 +887,43 @@ fn validate_opened_folders(value: &Value) -> Result<(), &'static str> {
         return Err("there are too many folders, or one has no full path or no answer about trust");
     }
     Ok(())
+}
+
+/// The settings of a person for the whole app, and what models propose to change in them. Of an account. Only
+/// `crate::api::account_settings` uses them.
+pub const PREF_ACCOUNT_SETTINGS: &str = "view-defaults.account.settings";
+pub const PREF_SETTINGS_PROPOSALS: &str = "view-defaults.account.settings-proposals";
+pub const SETTINGS_DOCUMENT_MAX: usize = 1024 * 1024;
+
+pub fn account_settings_entry() -> PreferenceSchemaEntry {
+    PreferenceSchemaEntry {
+        preference_id: PREF_ACCOUNT_SETTINGS,
+        namespace: VIEW_DEFAULTS_NAMESPACE,
+        scope_kind: PreferenceScopeKind::Surface,
+        label: "Settings",
+        constraint: PreferenceConstraint::SettingsDocument,
+        redaction_class: RedactionClass::NonPublic,
+        default_value: json!({}),
+    }
+}
+
+pub fn settings_proposals_entry() -> PreferenceSchemaEntry {
+    PreferenceSchemaEntry {
+        preference_id: PREF_SETTINGS_PROPOSALS,
+        label: "Proposals for settings",
+        ..account_settings_entry()
+    }
+}
+
+pub fn account_settings_scope(account_id: &str) -> PreferenceScope {
+    PreferenceScope { kind: PreferenceScopeKind::Surface, scope_ref: format!("account-settings/{account_id}") }
+}
+
+fn validate_settings_document(value: &Value) -> Result<(), &'static str> {
+    match value.is_object() && value.to_string().len() <= SETTINGS_DOCUMENT_MAX {
+        true => Ok(()),
+        false => Err("the settings are no object, or too large"),
+    }
 }
 
 pub const PREF_WORK_PROFILE_REGISTRY: &str = "work-profiles.registry";

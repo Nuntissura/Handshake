@@ -267,6 +267,7 @@ pub mod memory;
 pub mod model_access;
 pub mod model_lane_navigation;
 pub mod model_runtime_registry;
+pub mod account_settings;
 pub mod opened_folders;
 pub mod operator_chat;
 mod own_chat_session;
@@ -323,6 +324,7 @@ pub fn routes(state: AppState, terminals: terminal::OpenTerminals) -> Router {
         .merge(atelier_ckc_prompt_feedback::routes(state.clone()))
         .merge(atelier_ckc_ops::routes(state.clone()))
         .merge(atelier_ckc_sheets::routes(state.clone()));
+    let account_settings_routes = account_settings::routes(state.clone());
     let editor_store_routes = editor_store::routes(state.clone());
     let opened_folders_routes = opened_folders::routes(state.clone());
     let source_control_routes = source_control::routes(state.clone());
@@ -358,6 +360,7 @@ pub fn routes(state: AppState, terminals: terminal::OpenTerminals) -> Router {
         .merge(memory_routes)
         .merge(user_manual_routes)
         .merge(atelier_routes)
+        .merge(account_settings_routes)
         .merge(editor_store_routes)
         .merge(opened_folders_routes)
         .merge(source_control_routes)
