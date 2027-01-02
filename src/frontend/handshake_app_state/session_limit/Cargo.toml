@@ -1,0 +1,6 @@
+[package]
+name = "handshake_app_state_session_limit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "How many model sessions may run at the same time, as the backend has it."

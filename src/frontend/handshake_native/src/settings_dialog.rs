@@ -59,6 +59,8 @@ use crate::local_account::{SignInLifetime, SignInSettings, SignInStatus, DEFAULT
 use crate::module_switcher::{ModuleId, MODULE_DEFINITIONS, pane_type_tab_id};
 use crate::pane_registry::PaneType;
 
+use handshake_app_state_cloud_access::{CloudAccess, KEY_PROVIDERS};
+use handshake_app_state_session_limit::SessionLimit;
 use handshake_app_state_settings::Operation;
 use handshake_app_state_settings::model::{
     SwarmLimit, SWARM_LIMITS,
@@ -166,17 +168,6 @@ pub fn cloud_byok_key_egui_id(provider: &str) -> egui::Id {
     egui::Id::new(("settings.cloud.byok.key", provider))
 }
 
-/// The static BYOK providers Handshake offers, used to render key-entry rows
-/// even before (or entirely without) a backend enumeration response (MT-015
-/// F10). Mirrors the backend `ByokProvider::OFFERED` ids/labels; Gemini is never
-/// present. When these seed rows are used, `configured` is unknown (the backend
-/// has not answered), so they render as not-configured with a "status unknown"
-/// note — but the key field + Save ALWAYS render so BYOK entry never depends on
-/// the backend being reachable.
-pub const STATIC_BYOK_PROVIDERS: [(&str, &str); 2] = [
-    ("anthropic", "Anthropic (Claude)"),
-    ("openai", "OpenAI (GPT)"),
-];
 /// Author_id for a BYOK provider's Save button: `settings.cloud.byok.{provider}.save`.
 pub fn cloud_byok_save_author_id(provider: &str) -> String {
     format!("settings.cloud.byok.{provider}.save")
@@ -242,75 +233,6 @@ pub fn cloud_cli_login_input_egui_id(provider: &str) -> egui::Id {
     egui::Id::new(("settings.cloud.cli.login.input", provider))
 }
 
-/// Typed state of the in-app official-CLI login session, mirroring the backend
-/// `CliLoginSessionStatus` wire enum. Handshake never guesses a state it cannot prove.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CloudCliLoginState {
-    /// The session was started but the provider has not printed anything yet.
-    Pending,
-    /// The provider has printed output and the login process is still running.
-    AwaitingInput,
-    Succeeded,
-    Failed,
-    /// The bounded login window elapsed and the backend terminated the process.
-    TimedOut,
-    Cancelled,
-}
-
-impl CloudCliLoginState {
-    pub fn from_wire(value: &str) -> Option<Self> {
-        Some(match value {
-            "pending" => Self::Pending,
-            "awaiting_input" => Self::AwaitingInput,
-            "succeeded" => Self::Succeeded,
-            "failed" => Self::Failed,
-            "timed_out" => Self::TimedOut,
-            "cancelled" => Self::Cancelled,
-            _ => return None,
-        })
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Pending => "Starting the provider's login…",
-            Self::AwaitingInput => "Waiting for you — read the prompt below and answer it here.",
-            Self::Succeeded => "Login finished successfully.",
-            Self::Failed => "The provider's login exited with an error.",
-            Self::TimedOut => "Login timed out and was stopped.",
-            Self::Cancelled => "Login stopped.",
-        }
-    }
-
-    pub fn is_terminal(self) -> bool {
-        matches!(
-            self,
-            Self::Succeeded | Self::Failed | Self::TimedOut | Self::Cancelled
-        )
-    }
-}
-
-/// Shell-owned state for ONE live in-app login session (at most one at a time).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CloudCliLoginPanel {
-    pub provider: String,
-    pub label: String,
-    /// Backend-issued session id; empty until the start request answers.
-    pub session_id: String,
-    pub state: CloudCliLoginState,
-    /// The provider's own terminal output (ANSI already stripped by the backend).
-    pub transcript: String,
-    /// The operator's in-progress answer to the provider's prompt.
-    pub input: String,
-    /// Transient transport error, if the last request failed.
-    pub error: Option<String>,
-}
-
-impl Default for CloudCliLoginState {
-    fn default() -> Self {
-        Self::Pending
-    }
-}
-
 // ── Cloud consent / export posture (WP-1 MT-021 AC-2) ──────────────────────────────────────────────
 //
 // The operator needs to see, per configured provider lane, whether cloud escalation is CONSENTED and
@@ -361,289 +283,6 @@ pub fn cloud_consent_posture_line(provider_label: &str) -> String {
     )
 }
 
-/// One non-secret BYOK provider row from the backend enumeration.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CloudByokRow {
-    pub provider: String,
-    pub label: String,
-    pub configured: bool,
-}
-
-/// One non-secret CLI-bridge provider row from the backend enumeration, carrying the provider's OWN
-/// official login command (started operator-initiated in a Handshake-hosted in-app terminal session;
-/// no OS console window and no focus change).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CloudCliAuthStatus {
-    LoggedIn,
-    LoggedOut,
-    Expired,
-    Unavailable,
-}
-
-impl CloudCliAuthStatus {
-    pub fn from_wire(value: &str) -> Self {
-        match value {
-            "logged_in" => Self::LoggedIn,
-            "logged_out" => Self::LoggedOut,
-            "expired" => Self::Expired,
-            _ => Self::Unavailable,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::LoggedIn => "Logged in",
-            Self::LoggedOut => "Logged out",
-            Self::Expired => "Session expired",
-            Self::Unavailable => "Status unavailable",
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CloudCliRow {
-    pub provider: String,
-    pub label: String,
-    pub auth_status: CloudCliAuthStatus,
-    pub login_program: String,
-    pub login_args: Vec<String>,
-    pub hint: String,
-}
-
-/// The non-secret cloud-access enumeration snapshot the dialog renders from. Fetched by the shell from
-/// `GET /model-access/providers`; never contains key material.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CloudAccessSnapshot {
-    pub byok: Vec<CloudByokRow>,
-    pub cli_bridge: Vec<CloudCliRow>,
-}
-
-/// Mutable, shell-owned UI state for the Cloud Models section.
-///
-/// SECURITY (MT-015): the per-provider API-key edit buffer is a
-/// [`zeroize::Zeroizing<String>`] so it is wiped on clear/drop. This state lives in the shell
-/// (`HandshakeApp`), NOT in the dialog's `DialogState` and NOT in the persisted egui snapshot, so a key
-/// never reaches the persisted snapshot or the workspace-settings PUT. The buffer is cleared immediately
-/// after a Save is dispatched AND on every dialog close (Escape / Close button / backdrop) and on
-/// (re-)open; the same close/open paths also reset each key `TextEdit`'s egui state so the widget's undo
-/// history never retains a typed-but-unsaved key across a reopen (F3).
-#[derive(Default)]
-pub struct CloudModelsSettingsState {
-    snapshot: CloudAccessSnapshot,
-    /// Per-provider editable API-key buffer (zeroized on clear/drop).
-    key_drafts: Vec<(String, zeroize::Zeroizing<String>)>,
-    /// Per-provider transient status message (e.g. "Saved", "Removed", an error).
-    messages: Vec<(String, String)>,
-    pending_cli_login_confirmation: Option<String>,
-    /// MT-015 v5: the live in-app official-CLI login session, when one is open.
-    /// At most one at a time, matching the backend's one-session-per-provider rule.
-    login_panel: Option<CloudCliLoginPanel>,
-}
-
-impl CloudModelsSettingsState {
-    /// Replace the non-secret enumeration snapshot (does not touch key buffers).
-    pub fn set_snapshot(&mut self, snapshot: CloudAccessSnapshot) {
-        self.snapshot = snapshot;
-    }
-
-    pub(crate) fn set_unavailable(&mut self) {
-        self.snapshot.byok.clear();
-        for row in &mut self.snapshot.cli_bridge {
-            row.auth_status = CloudCliAuthStatus::Unavailable;
-        }
-    }
-
-    pub(crate) fn snapshot_projection(&self) -> Self {
-        Self {
-            snapshot: self.snapshot.clone(),
-            key_drafts: Vec::new(),
-            messages: self.messages.clone(),
-            pending_cli_login_confirmation: self.pending_cli_login_confirmation.clone(),
-            login_panel: self.login_panel.as_ref().map(|panel| CloudCliLoginPanel {
-                provider: panel.provider.clone(),
-                label: panel.label.clone(),
-                session_id: panel.session_id.clone(),
-                state: panel.state,
-                transcript: panel.transcript.clone(),
-                input: String::new(),
-                error: panel.error.clone(),
-            }),
-        }
-    }
-
-    pub fn snapshot(&self) -> &CloudAccessSnapshot {
-        &self.snapshot
-    }
-
-    /// Mutable handle to a provider's key buffer, created empty on first use.
-    fn key_draft_mut(&mut self, provider: &str) -> &mut zeroize::Zeroizing<String> {
-        if let Some(idx) = self.key_drafts.iter().position(|(p, _)| p == provider) {
-            &mut self.key_drafts[idx].1
-        } else {
-            self.key_drafts
-                .push((provider.to_owned(), zeroize::Zeroizing::new(String::new())));
-            &mut self.key_drafts.last_mut().unwrap().1
-        }
-    }
-
-    /// Whether a provider's key buffer currently holds any non-whitespace text.
-    pub fn key_draft_is_empty(&self, provider: &str) -> bool {
-        self.key_drafts
-            .iter()
-            .find(|(p, _)| p == provider)
-            .map(|(_, b)| b.trim().is_empty())
-            .unwrap_or(true)
-    }
-
-    /// Take the provider's key buffer OUT (moving it to the caller, e.g. an async save task) and leave
-    /// the UI slot empty. The moved buffer zeroizes when the caller drops it; the UI buffer is cleared.
-    pub fn take_key_draft(&mut self, provider: &str) -> zeroize::Zeroizing<String> {
-        if let Some(idx) = self.key_drafts.iter().position(|(p, _)| p == provider) {
-            std::mem::replace(
-                &mut self.key_drafts[idx].1,
-                zeroize::Zeroizing::new(String::new()),
-            )
-        } else {
-            zeroize::Zeroizing::new(String::new())
-        }
-    }
-
-    /// Drop ALL per-provider key buffers. Each buffer is a [`zeroize::Zeroizing<String>`], so clearing
-    /// the vector zeroizes every held key. Called on dialog close and (re-)open so a typed-but-unsaved
-    /// key never lingers in the shell across a reopen (MT-015 F3).
-    pub fn clear_key_drafts(&mut self) {
-        self.key_drafts.clear();
-        self.pending_cli_login_confirmation = None;
-    }
-
-    /// The BYOK rows to render: the backend enumeration snapshot when present, else the static seed rows
-    /// (MT-015 F10) so a key field + Save ALWAYS render even when the backend is unreachable. Only the
-    /// `configured` badge needs the backend; key entry does not.
-    pub fn byok_rows_for_render(&self) -> Vec<CloudByokRow> {
-        if !self.snapshot.byok.is_empty() {
-            self.snapshot.byok.clone()
-        } else {
-            STATIC_BYOK_PROVIDERS
-                .iter()
-                .map(|(id, label)| CloudByokRow {
-                    provider: (*id).to_owned(),
-                    label: (*label).to_owned(),
-                    configured: false,
-                })
-                .collect()
-        }
-    }
-
-    /// True when the rendered BYOK rows are the static seed (no backend enumeration yet), so the section
-    /// can show a "status unknown" note rather than a misleading "not configured".
-    pub fn byok_rows_are_static_seed(&self) -> bool {
-        self.snapshot.byok.is_empty()
-    }
-
-    /// Every BYOK provider id that could currently own a key `TextEdit` — the union of the rendered rows
-    /// (snapshot or static) and any provider that already has a draft buffer. Used to reset each key
-    /// widget's egui state on close/open (MT-015 F3).
-    pub fn byok_provider_ids_for_clear(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self
-            .byok_rows_for_render()
-            .into_iter()
-            .map(|r| r.provider)
-            .collect();
-        for (provider, _) in &self.key_drafts {
-            if !ids.iter().any(|id| id == provider) {
-                ids.push(provider.clone());
-            }
-        }
-        ids
-    }
-
-    /// Set a provider's transient status message.
-    pub fn set_message(&mut self, provider: &str, message: impl Into<String>) {
-        let message = message.into();
-        if let Some(slot) = self.messages.iter_mut().find(|(p, _)| p == provider) {
-            slot.1 = message;
-        } else {
-            self.messages.push((provider.to_owned(), message));
-        }
-    }
-
-    fn message_for(&self, provider: &str) -> Option<&str> {
-        self.messages
-            .iter()
-            .find(|(p, _)| p == provider)
-            .map(|(_, m)| m.as_str())
-    }
-
-    /// The transient status message for a provider, if any (for tests + drivers).
-    pub fn message(&self, provider: &str) -> Option<&str> {
-        self.message_for(provider)
-    }
-
-    /// Open (or replace) the in-app login panel for a provider.
-    pub fn open_login_panel(&mut self, provider: &str, label: &str) {
-        self.login_panel = Some(CloudCliLoginPanel {
-            provider: provider.to_owned(),
-            label: label.to_owned(),
-            ..CloudCliLoginPanel::default()
-        });
-    }
-
-    /// The live in-app login panel, if one is open (for the shell + tests).
-    pub fn login_panel(&self) -> Option<&CloudCliLoginPanel> {
-        self.login_panel.as_ref()
-    }
-
-    /// Mutable access for the shell's async delivery pump.
-    pub fn login_panel_mut(&mut self) -> Option<&mut CloudCliLoginPanel> {
-        self.login_panel.as_mut()
-    }
-
-    /// Close the in-app login panel. The shell separately resets the answer
-    /// field's egui state so no typed answer survives in widget memory.
-    pub fn close_login_panel(&mut self) -> Option<CloudCliLoginPanel> {
-        self.login_panel.take()
-    }
-
-    /// Wipe a half-typed answer without dismissing the panel or disturbing the
-    /// live backend session.
-    pub fn clear_login_input(&mut self) {
-        if let Some(panel) = self.login_panel.as_mut() {
-            zeroize::Zeroize::zeroize(&mut panel.input);
-        }
-    }
-
-    /// Apply one backend login-session snapshot to the open panel.
-    pub fn apply_login_snapshot(
-        &mut self,
-        session_id: &str,
-        state: CloudCliLoginState,
-        transcript: String,
-    ) {
-        if let Some(panel) = self.login_panel.as_mut() {
-            panel.session_id = session_id.to_owned();
-            panel.state = state;
-            panel.transcript = transcript;
-            panel.error = None;
-        }
-    }
-
-    /// Record a transport failure against the open login panel.
-    pub fn set_login_error(&mut self, error: impl Into<String>) {
-        if let Some(panel) = self.login_panel.as_mut() {
-            panel.error = Some(error.into());
-        }
-    }
-
-    /// The CLI-bridge login command for a provider, if present in the snapshot.
-    pub fn cli_login_command(&self, provider: &str) -> Option<(String, Vec<String>)> {
-        self.snapshot
-            .cli_bridge
-            .iter()
-            .find(|r| r.provider == provider)
-            .map(|r| (r.login_program.clone(), r.login_args.clone()))
-    }
-}
-
 /// What the dialog wants the shell to do after a frame.
 ///
 /// Returned by [`show`]. The shell matches on it: a wired change variant updates
@@ -673,9 +312,9 @@ pub enum SettingsOutcome {
     CliBridgeLoginRequested {
         provider: String,
     },
+    /// The answer stays in the login panel, so that it is not in here.
     CliBridgeLoginInputSubmitted {
         provider: String,
-        input: String,
     },
     CliBridgeLoginStopRequested {
         provider: String,
@@ -750,21 +389,14 @@ pub struct SettingsFrame {
     pub query: String,
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct SwarmModelSessionsSettingsState {
-    pub snapshot: Option<crate::backend_client::SwarmConcurrencySnapshot>,
-    pub updating: bool,
-    pub error: Option<String>,
-}
-
 /// Read-only inputs the dialog renders from (the live settings + the open generation). The dialog never
 /// borrows `&mut HandshakeApp`; the shell applies the returned [`SettingsOutcome`].
 pub struct SettingsView<'a> {
     pub engine_profiles: &'a mut EngineProfilesSettingsState,
     pub sign_in: SignInSettings,
     pub registered_features: &'a [PaneType],
-    pub cloud: &'a mut CloudModelsSettingsState,
-    pub swarm_model_sessions: &'a SwarmModelSessionsSettingsState,
+    pub cloud: &'a mut CloudAccess,
+    pub session_limit: &'a SessionLimit,
     /// Monotonic open generation; a new value resets the dialog's transient state.
     pub open_count: u64,
     /// The live workspace settings (theme, keybindings, view mode, swarm board flag, MT-072 editor
@@ -2039,7 +1671,7 @@ fn render_sections(
                     });
                 }
                 ui.horizontal(|ui| {
-                    let swarm = view.swarm_model_sessions;
+                    let limit = view.session_limit;
                     ui.vertical(|ui| {
                         ui.label("Model sessions max concurrent");
                         ui.add(
@@ -2052,21 +1684,21 @@ fn render_sections(
                             )
                             .wrap(),
                         );
-                        let status_text = match (&swarm.snapshot, &swarm.error) {
+                        let status_text = match (limit.limit(), limit.error()) {
                             (Some(snapshot), error) => format!(
                                 "Requested: {} · In force: {} · Fully applied: {} · Live sessions: {}{}{}",
                                 snapshot.requested,
                                 snapshot.max_concurrent,
                                 snapshot.fully_applied,
                                 snapshot.live_sessions,
-                                if swarm.updating { " · Applying…" } else { "" },
+                                if limit.is_waiting() { " · Applying…" } else { "" },
                                 error
                                     .as_ref()
                                     .map(|message| format!(" · Update failed: {message}"))
                                     .unwrap_or_default(),
                             ),
                             (None, Some(error)) => format!("Coordinator status unavailable: {error}"),
-                            (None, None) if swarm.updating => {
+                            (None, None) if limit.is_waiting() => {
                                 "Coordinator status: applying request…".to_owned()
                             }
                             (None, None) => "Coordinator status: loading…".to_owned(),
@@ -2086,7 +1718,7 @@ fn render_sections(
                     });
                     let current = settings
                         .swarm_model_sessions_max_concurrent
-                        .or_else(|| swarm.snapshot.as_ref().map(|snapshot| snapshot.requested))
+                        .or_else(|| limit.limit().map(|limit| limit.requested))
                         .unwrap_or(1)
                         .max(1);
                     let by_model = crate::app::model_is_acting(ui.ctx());
@@ -2094,7 +1726,7 @@ fn render_sections(
                     let mut options = vec![1usize, 2, 4, 8, 16, 32, 64, current];
                     options.sort_unstable();
                     options.dedup();
-                    ui.add_enabled_ui(!swarm.updating, |ui| {
+                    ui.add_enabled_ui(!limit.is_waiting(), |ui| {
                         let combo = egui::ComboBox::from_id_salt(
                             "settings.swarm-model-sessions-max-concurrent.combo",
                         )
@@ -2612,18 +2244,18 @@ pub const SETTINGS_REDOCK_AUTHOR_ID: &str = "settings.redock";
 pub const SETTINGS_POPOUT_KEY: &str = "settings";
 pub const SETTINGS_WINDOW_LABEL: &str = "Settings";
 
-pub(crate) fn clear_cloud_key_state(ctx: &egui::Context, cloud: &mut CloudModelsSettingsState) {
-    for provider in cloud.byok_provider_ids_for_clear() {
+pub(crate) fn clear_cloud_key_state(ctx: &egui::Context, cloud: &mut CloudAccess) {
+    for (provider, _) in KEY_PROVIDERS {
         // Overwrite the widget's persisted egui state with a default (empty cursor + empty undoer) so the
         // undo history no longer holds a plaintext snapshot of the typed key.
         egui::TextEdit::store_state(
             ctx,
-            cloud_byok_key_egui_id(&provider),
+            cloud_byok_key_egui_id(provider),
             egui::text_edit::TextEditState::default(),
         );
-        ctx.accesskit_node_builder(cloud_byok_key_egui_id(&provider), |node| node.clear_value());
+        ctx.accesskit_node_builder(cloud_byok_key_egui_id(provider), |node| node.clear_value());
     }
-    cloud.clear_key_drafts();
+    cloud.clear_typed();
     // MT-015 v5: wipe the login ANSWER field (buffer + egui cursor/undo history) for
     // the same reason the key fields are wiped — a half-typed provider prompt answer
     // should not survive in widget memory across a close/reopen or a window
@@ -2636,8 +2268,7 @@ pub(crate) fn clear_cloud_key_state(ctx: &egui::Context, cloud: &mut CloudModels
     // with no surface left to answer its prompt. The panel is dismissed only by an
     // explicit operator action — `Stop login` (which cancels the session) or
     // `Close` on a finished one.
-    if let Some(provider) = cloud.login_panel().map(|panel| panel.provider.clone()) {
-        cloud.clear_login_input();
+    if let Some(provider) = cloud.login.panel().map(|panel| panel.provider.clone()) {
         egui::TextEdit::store_state(
             ctx,
             cloud_cli_login_input_egui_id(&provider),
@@ -2651,7 +2282,7 @@ pub(crate) fn clear_cloud_key_state(ctx: &egui::Context, cloud: &mut CloudModels
 
 fn render_cloud_models_body(
     ui: &mut egui::Ui,
-    cloud: &mut CloudModelsSettingsState,
+    cloud: &mut CloudAccess,
     mut outcome: SettingsOutcome,
 ) -> SettingsOutcome {
     ui.add(
@@ -2674,8 +2305,8 @@ fn render_cloud_models_body(
     // F10: render the STATIC provider rows client-side when the backend enumeration has not arrived, so
     // the key field + Save ALWAYS render (key entry never depends on the backend being reachable). Only
     // the `configured` badge needs the backend; a seed row shows "status unknown" instead.
-    let byok_rows = cloud.byok_rows_for_render();
-    let byok_static_seed = cloud.byok_rows_are_static_seed();
+    let byok_rows = cloud.providers.key_rows();
+    let byok_static_seed = !cloud.providers.keys_known();
     if byok_static_seed {
         ui.label(
             egui::RichText::new(
@@ -2714,7 +2345,7 @@ fn render_cloud_models_body(
         });
         ui.horizontal(|ui| {
             {
-                let buf = cloud.key_draft_mut(&row.provider);
+                let buf = cloud.providers.key_mut(&row.provider);
                 if let Some(value) = crate::mcp::accesskit_string_set_value(
                     ui,
                     cloud_byok_key_egui_id(&row.provider),
@@ -2757,7 +2388,7 @@ fn render_cloud_models_body(
                 };
             }
         });
-        if let Some(msg) = cloud.message_for(&row.provider) {
+        if let Some(msg) = cloud.providers.note(&row.provider) {
             ui.label(egui::RichText::new(msg).small().weak());
         }
     }
@@ -2769,12 +2400,12 @@ fn render_cloud_models_body(
             .small()
             .strong(),
     );
-    let cli_rows = cloud.snapshot().cli_bridge.clone();
+    let cli_rows = cloud.providers.logins().to_vec();
     for row in &cli_rows {
         ui.vertical(|ui| {
             ui.vertical(|ui| {
                 ui.label(&row.label);
-                let status_label = row.auth_status.label();
+                let status_label = row.status.label();
                 let status = ui.label(egui::RichText::new(status_label).small().strong());
                 // Explicit AccessKit label so the CLI-bridge auth status (logged-in / logged-out /
                 // expired / unavailable) is out-of-process readable in the DETACHED window too (embedded
@@ -2804,10 +2435,10 @@ fn render_cloud_models_body(
             if login.clicked() && outcome == SettingsOutcome::None {
                 // Applied effect: the login-confirmation prompt is armed for this provider.
                 crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &login_author);
-                cloud.pending_cli_login_confirmation = Some(row.provider.clone());
+                cloud.login.confirm(Some(row.provider.clone()));
             }
         });
-        if let Some(msg) = cloud.message_for(&row.provider) {
+        if let Some(msg) = cloud.login.note(&row.provider) {
             ui.label(egui::RichText::new(msg).small().weak());
         }
     }
@@ -2828,7 +2459,7 @@ fn render_cloud_models_body(
     }
     render_cloud_consent_posture(ui, &consent_lanes);
 
-    if let Some(provider) = cloud.pending_cli_login_confirmation.clone() {
+    if let Some(provider) = cloud.login.confirming().map(str::to_owned) {
         let label = cli_rows
             .iter()
             .find(|row| row.provider == provider)
@@ -2848,7 +2479,7 @@ fn render_cloud_models_body(
                 let confirm_author = cloud_cli_login_confirm_author_id(&provider);
                 set_author_id(ui, confirm.id, &confirm_author);
                 if confirm.clicked() && outcome == SettingsOutcome::None {
-                    cloud.pending_cli_login_confirmation = None;
+                    cloud.login.confirm(None);
                     outcome = SettingsOutcome::CliBridgeLoginRequested {
                         provider: provider.clone(),
                     };
@@ -2857,7 +2488,7 @@ fn render_cloud_models_body(
                 let cancel_author = cloud_cli_login_cancel_author_id(&provider);
                 set_author_id(ui, cancel.id, &cancel_author);
                 if cancel.clicked() {
-                    cloud.pending_cli_login_confirmation = None;
+                    cloud.login.confirm(None);
                     crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &cancel_author);
                 }
             });
@@ -2903,9 +2534,9 @@ pub fn cloud_cli_login_confirm_prompt_author_id(provider: &str) -> String {
 /// stable author_id so Argus can read the prompt and type the answer out-of-process.
 fn render_cli_login_panel(
     ui: &mut egui::Ui,
-    cloud: &mut CloudModelsSettingsState,
+    cloud: &mut CloudAccess,
 ) -> Option<SettingsOutcome> {
-    let panel = cloud.login_panel.as_mut()?;
+    let panel = cloud.login.panel_mut()?;
     let provider = panel.provider.clone();
     let mut outcome: Option<SettingsOutcome> = None;
 
@@ -2917,7 +2548,7 @@ fn render_cli_login_panel(
                 .strong(),
         );
 
-        let state_line = panel.state.label();
+        let state_line = panel.stage.label();
         let state_row = ui.label(egui::RichText::new(state_line).small());
         set_author_id_and_label(
             ui,
@@ -2948,21 +2579,20 @@ fn render_cli_login_panel(
                 );
             });
 
-        if !panel.state.is_terminal() && !(panel.session_id.is_empty() && panel.error.is_some()) {
+        if panel.is_live() {
             ui.vertical(|ui| {
                 if let Some(value) = crate::mcp::accesskit_string_set_value(
                     ui,
                     cloud_cli_login_input_egui_id(&provider),
                 ) {
-                    zeroize::Zeroize::zeroize(&mut panel.input);
-                    panel.input = value;
+                    panel.typed = zeroize::Zeroizing::new(value);
                     crate::mcp::argus::acknowledge_action_effect(
                         ui.ctx(),
                         &cloud_cli_login_input_author_id(&provider),
                     );
                 }
                 let field = ui.add(
-                    egui::TextEdit::singleline(&mut panel.input)
+                    egui::TextEdit::singleline(&mut *panel.typed)
                         .id(cloud_cli_login_input_egui_id(&provider))
                         .desired_width(f32::INFINITY)
                         .hint_text("Answer the prompt above"),
@@ -2979,10 +2609,8 @@ fn render_cli_login_panel(
                     let send_author = cloud_cli_login_send_author_id(&provider);
                     set_author_id(ui, send.id, &send_author);
                     if (send.clicked() || submitted_with_enter) && outcome.is_none() {
-                        let input = std::mem::take(&mut panel.input);
                         outcome = Some(SettingsOutcome::CliBridgeLoginInputSubmitted {
                             provider: provider.clone(),
-                            input,
                         });
                     }
 

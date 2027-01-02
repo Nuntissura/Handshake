@@ -71,9 +71,7 @@ impl HandshakeApp {
             Notice::Opened => {
                 let base = self.rich_doc_base_url.clone();
                 self.refresh_mcp_durability_binding(&base);
-                self.swarm_concurrency_epoch = self.swarm_concurrency_epoch.wrapping_add(1);
-                self.swarm_concurrency_pending = None;
-                self.swarm_model_sessions = Default::default();
+                self.session_limit.acts.push(handshake_app_state_session_limit::Act::Forget);
             }
             Notice::Loaded => {
                 let settings = &self.settings.state.current;
@@ -94,7 +92,7 @@ impl HandshakeApp {
             Notice::PreferencesRead => {}
         }
         if notice != Notice::PreferencesRead {
-            self.swarm_concurrency_refresh_pending = true;
+            self.session_limit.acts.push(handshake_app_state_session_limit::Act::Follow);
             self.pending_theme_change = Some(self.settings.state.current.theme.into());
         }
         self.sync_editor_prefs_to_panel();

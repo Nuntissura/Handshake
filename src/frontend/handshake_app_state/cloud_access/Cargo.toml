@@ -1,0 +1,9 @@
+[package]
+name = "handshake_app_state_cloud_access"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The access to cloud models: the API keys, and logging in with the program of the provider."
+
+[dependencies]
+zeroize = "1"

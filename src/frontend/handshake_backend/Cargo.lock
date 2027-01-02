@@ -425,6 +425,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_cloud_access"
+version = "0.1.0"
+dependencies = [
+ "zeroize",
+]
+
+[[package]]
 name = "handshake_app_state_collections"
 version = "0.1.0"
 dependencies = [
@@ -500,6 +507,10 @@ dependencies = [
  "serde_json",
  "zeroize",
 ]
+
+[[package]]
+name = "handshake_app_state_session_limit"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_app_state_settings"
@@ -583,6 +594,18 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "handshake_backend_cloud_access"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_cloud_access",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "zeroize",
 ]
 
 [[package]]
@@ -701,6 +724,16 @@ dependencies = [
  "reqwest",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "handshake_backend_session_limit"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_session_limit",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde_json",
 ]
 
 [[package]]

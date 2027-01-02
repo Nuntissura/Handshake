@@ -1,0 +1,12 @@
+[package]
+name = "handshake_backend_session_limit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The calls for the number of model sessions that may run at the same time."
+
+[dependencies]
+handshake_app_state_session_limit = { path = "../../handshake_app_state/session_limit" }
+handshake_backend_loom = { path = "../loom" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"

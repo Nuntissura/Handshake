@@ -1048,13 +1048,12 @@ author_ids, layout state, or whether the worksurface matches the expected minima
 fn foreground_safe_navigation_body() -> String {
     "Foreground-safe navigation is the MT-103 path for model-driven GUI work without stealing the operator's \
 mouse, keyboard, or foreground window. A model discovers controls with list_widgets, resolves stable \
-author_id targets, then drives each step through NavigationSequence::dispatch_step: open a pane by clicking \
-a known quick-link/menu id, click a widget by author_id, set_value into a text input by author_id, and focus \
-a pane through ActionChannel. The driver composes the real MCP click_widget/set_value path and egui \
-AccessKit/Text events; it never calls SendInput, mouse_event, keybd_event, SetForegroundWindow, or similar \
+author_id targets, then sends one step at a time: argus.click opens a pane through a known quick-link or \
+menu id or presses a widget, and argus.set_value fills a text input, both by author_id. These go through the \
+window's own input path; nothing calls SendInput, mouse_event, keybd_event, SetForegroundWindow, or similar \
 Win32 APIs. Use a fresh snapshot between steps and read back the live tree after each action, especially \
 runtime-chat-input values and focused pane author_ids. Unknown, disabled, unauthorized, and queue-full paths \
-return typed NavigationError values instead of panicking, so a parallel model can recover without guessing.\n\n\
+return an error instead of stopping the app, so a parallel model can recover without guessing.\n\n\
 Use the local MCP binding. Send session_token and agent_label at the top level and keep the token private. \
 Use a distinct client_session_id for each parallel client. Call argus.list_windows and choose a window \
 with closing false. Wait for snapshot_available before targeting it. In params send its window_id, \

@@ -4,6 +4,7 @@
 //! driveable headlessly by egui_kittest.
 
 mod calendar;
+mod cloud_access;
 mod canvas;
 mod code_explorer_view;
 mod code_files;
@@ -15,12 +16,15 @@ mod code_recovery_view;
 mod folders;
 mod graph;
 mod node_menu;
+use handshake_app_state_cloud_access::{login::Act as LoginAct, providers::Act as KeyAct};
+use handshake_app_state_session_limit::Act as SessionLimitAct;
 use handshake_app_state_settings::shortcut;
 use handshake_app_state_rename::{Act, Kind, Target};
 mod journal_editor;
 mod layout_restore;
 mod new_note;
 mod note_reference_navigation;
+mod session_limit;
 mod settings_saving;
 mod backend_watch;
 mod workspaces;
@@ -800,24 +804,8 @@ pub struct HandshakeApp {
     operator_chat_inventory_refresh: Option<crate::operator_chat_pane::EngineProfileInventoryRefresh>,
     /// The line "2 things wait for you" at the top and the tab "Jobs".
     waiting_items: crate::waiting_items::WaitingItems,
-    swarm_model_sessions: crate::settings_dialog::SwarmModelSessionsSettingsState,
-    swarm_concurrency_epoch: u64,
-    swarm_concurrency_pending: Option<(u64, String, Arc<crate::local_account::AuthenticatedContext>, crate::backend_client::SwarmConcurrencyCell)>,
-    swarm_concurrency_refresh_pending: bool,
-    swarm_concurrency_poll_after: Option<std::time::Instant>,
-    cloud_models: crate::settings_dialog::CloudModelsSettingsState,
-    cloud_access_client: Option<crate::backend_client::CloudAccessClient>,
-    cloud_access_cell: crate::backend_client::CloudAccessCell,
-    cloud_access_refresh_pending: bool,
-    cloud_refresh_in_flight: Arc<std::sync::atomic::AtomicBool>,
-    cloud_epoch: u64,
-    cloud_panel_generation: u64,
-    cloud_host_generation: u64,
-    cloud_cli_start_in_flight: bool,
-    cloud_uncertain_login_owners: Vec<(u64, u64, String, Option<String>)>,
-    cloud_login_cancel_pending: Option<(u64, String)>,
-    cloud_revisions: HashMap<String, u64>,
-    cli_login_poll_in_flight: Arc<std::sync::atomic::AtomicBool>,
+    session_limit: session_limit::SessionLimitHost,
+    cloud: cloud_access::CloudAccessHost,
     settings_detached: bool,
     /// Actual detached content context, retained only to clear private widget undo on host exits.
     settings_detached_context: Option<egui::Context>,
@@ -2167,24 +2155,8 @@ impl HandshakeApp {
             engine_profiles_response: None,
             operator_chat_inventory_refresh: None,
             waiting_items: crate::waiting_items::WaitingItems::default(),
-            swarm_model_sessions: crate::settings_dialog::SwarmModelSessionsSettingsState::default(),
-            swarm_concurrency_epoch: 0,
-            swarm_concurrency_pending: None,
-            swarm_concurrency_refresh_pending: false,
-            swarm_concurrency_poll_after: None,
-            cloud_models: crate::settings_dialog::CloudModelsSettingsState::default(),
-            cloud_access_client: Some(crate::backend_client::CloudAccessClient::production()),
-            cloud_access_cell: Arc::new(Mutex::new(Vec::new())),
-            cloud_access_refresh_pending: false,
-            cloud_refresh_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            cloud_epoch: 0,
-            cloud_panel_generation: 0,
-            cloud_host_generation: 0,
-            cloud_cli_start_in_flight: false,
-            cloud_uncertain_login_owners: Vec::new(),
-            cloud_login_cancel_pending: None,
-            cloud_revisions: HashMap::new(),
-            cli_login_poll_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            session_limit: session_limit::SessionLimitHost::default(),
+            cloud: cloud_access::CloudAccessHost::default(),
             settings_detached: false,
             settings_detached_context: None,
             settings_detached_exit_pending: None,
@@ -6740,35 +6712,16 @@ impl HandshakeApp {
         self.factories.insert(PaneType::Jobs, Box::new(self.waiting_items.clone()));
         self.workspaces.opening.close();
         self.refresh_mcp_durability_binding(base_url);
-        self.swarm_concurrency_epoch = self.swarm_concurrency_epoch.wrapping_add(1);
-        self.swarm_concurrency_pending = None;
-        self.swarm_model_sessions = crate::settings_dialog::SwarmModelSessionsSettingsState::default();
-        self.swarm_concurrency_poll_after = None;
-        self.swarm_concurrency_refresh_pending = self.settings_open;
+        self.session_limit.acts.extend([SessionLimitAct::Forget, SessionLimitAct::Follow]);
         self.factories.insert(PaneType::SwarmLaneDiagnostics, Box::new(
             crate::swarm_lane_diagnostics::SwarmLaneDiagnosticsPaneFactory::with_transport(Arc::new(
                 crate::backend_client::SwarmLaneDiagnosticsClient::new(base_url, handle.clone())
                     .with_authenticated_context(self.local_account.context().cloned()),
             )),
         ));
-        self.retain_unconfirmed_cloud_login();
-        self.cloud_cli_start_in_flight = false;
-        self.clear_cloud_edit_state();
+        self.reset_cloud_access();
         self.mcp_windows.lock().unwrap_or_else(|p| p.into_inner()).unregister(
             &crate::popout_window::argus_window_id(crate::settings_dialog::SETTINGS_POPOUT_KEY));
-        self.cloud_epoch = self.cloud_epoch.wrapping_add(1);
-        self.invalidate_cloud_host();
-        self.cloud_panel_generation = self.cloud_panel_generation.wrapping_add(1);
-        self.cloud_login_cancel_pending = None;
-        self.cloud_models = crate::settings_dialog::CloudModelsSettingsState::default();
-        self.cloud_access_cell = Arc::new(Mutex::new(Vec::new()));
-        self.cloud_refresh_in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        self.cli_login_poll_in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        self.cloud_access_client = Some(
-            crate::backend_client::CloudAccessClient::new(base_url)
-                .with_authenticated_context(self.local_account.context().cloned()),
-        );
-        self.cloud_access_refresh_pending = self.settings_open;
         self.quick_switcher.forget();
         // MT-024: the drawer card-action client too, so the confirm-discard -> DELETE wire test (mirroring
         // PROOF-024-2(e)) can drive the REAL dispatch path against a localhost capture server.
@@ -7732,11 +7685,9 @@ impl HandshakeApp {
     /// action, and tests all route through here. Fires the one-shot settings LOAD on open.
     pub fn open_settings(&mut self) {
         if !self.settings_open {
-            self.invalidate_cloud_host();
-            self.clear_cloud_edit_state();
-            self.cloud_access_refresh_pending = true;
+            self.cloud_settings_moved();
             self.settings_open = true;
-            self.swarm_concurrency_refresh_pending = true;
+            self.session_limit.acts.push(SessionLimitAct::Follow);
             self.settings_diagnostics_force_open = self.backend_is_down();
             self.settings_open_count = self.settings_open_count.wrapping_add(1);
             self.settings_snapshot_query.clear();
@@ -7755,58 +7706,17 @@ impl HandshakeApp {
         self.engine_profiles_response=None;
         let _=self.engine_profiles.take_orphaned();
 
-        if self.settings_open { self.invalidate_cloud_host(); }
-        self.clear_cloud_edit_state();
+        if std::mem::take(&mut self.settings_open) {
+            self.cloud_settings_moved();
+        }
         self.settings_detached_context=None;
         self.settings_detached = false;
         self.settings_detached_exit_pending = None;
         self.mcp_windows.lock().unwrap_or_else(|p| p.into_inner()).unregister(
             &crate::popout_window::argus_window_id(crate::settings_dialog::SETTINGS_POPOUT_KEY));
-        self.settings_open = false;
         self.settings_diagnostics_force_open = false;
         self.settings_snapshot_query.clear();
         self.settings.state.save_now(Instant::now());
-    }
-
-    /// The live, persisted workspace settings (MT-018), for tests + the dialog. Backs the in-memory
-    /// theme/view_mode flags where they map.
-    pub fn cloud_models(&self) -> &crate::settings_dialog::CloudModelsSettingsState {
-        &self.cloud_models
-    }
-
-    fn clear_cloud_edit_state(&mut self) {
-        if let Some(ctx) = self
-            .settings_effect_context
-            .as_ref()
-            .or(self.settings_detached_context.as_ref())
-            .or(self.frame_ctx.as_ref())
-        {
-            crate::settings_dialog::clear_cloud_key_state(ctx, &mut self.cloud_models);
-        } else {
-            self.cloud_models.clear_key_drafts();
-            self.cloud_models.clear_login_input();
-        }
-    }
-
-    fn ack_cloud_action(&self, author: &str) {
-        if let Some(ctx) = self
-            .settings_effect_context
-            .as_ref()
-            .or(self.frame_ctx.as_ref())
-        {
-            crate::mcp::argus::acknowledge_action_effect(ctx, author);
-        }
-    }
-
-    /// [`Self::ack_cloud_action`] for a click whose applied effect removes its own control.
-    fn ack_cloud_transition(&self, author: &str) {
-        if let Some(ctx) = self
-            .settings_effect_context
-            .as_ref()
-            .or(self.frame_ctx.as_ref())
-        {
-            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, author);
-        }
     }
 
     pub fn settings_detached(&self) -> bool {
@@ -7817,10 +7727,9 @@ impl HandshakeApp {
         if !self.settings_open || self.settings_detached {
             return false;
         }
-        self.invalidate_cloud_host();
-        self.clear_cloud_edit_state();
+        self.cloud_settings_moved();
         self.settings_detached = true;
-        self.ack_cloud_transition(crate::settings_dialog::SETTINGS_POPOUT_AUTHOR_ID);
+        self.ack_settings_transition(crate::settings_dialog::SETTINGS_POPOUT_AUTHOR_ID);
         true
     }
 
@@ -7829,8 +7738,7 @@ impl HandshakeApp {
             return false;
         }
         if let Some(owner)=&self.kumihimo_host {owner.lock().unwrap_or_else(|error|error.into_inner()).retire_settings();}
-        self.invalidate_cloud_host();
-        self.clear_cloud_edit_state();
+        self.cloud_settings_moved();
         self.settings_detached_context=None;
         self.settings_detached = false;
         self.settings_detached_exit_pending = None;
@@ -7841,529 +7749,6 @@ impl HandshakeApp {
                 crate::settings_dialog::SETTINGS_POPOUT_KEY,
             ));
         true
-    }
-
-    fn remember_uncertain_login_owner(&mut self, epoch: u64, panel: u64, provider: &str, session: Option<&str>) {
-        if let Some(owner) = self.cloud_uncertain_login_owners.iter_mut().find(|owner| owner.0 == epoch && owner.1 == panel && owner.2 == provider) {
-            if let Some(session) = session { owner.3 = Some(session.to_owned()); }
-        } else { self.cloud_uncertain_login_owners.push((epoch, panel, provider.to_owned(), session.map(str::to_owned))); }
-    }
-
-    fn retain_unconfirmed_cloud_login(&mut self) {
-        if let Some((provider, session)) = self.cloud_models.login_panel()
-            .filter(|p| !p.state.is_terminal() && (self.cloud_cli_start_in_flight || !p.session_id.is_empty()))
-            .map(|p| (p.provider.clone(), (!p.session_id.is_empty()).then(|| p.session_id.clone()))) {
-            self.remember_uncertain_login_owner(self.cloud_epoch, self.cloud_panel_generation, &provider, session.as_deref());
-        }
-    }
-
-    fn invalidate_cloud_host(&mut self) {
-        self.cloud_host_generation = self.cloud_host_generation.wrapping_add(1);
-        self.cloud_access_refresh_pending = true;
-    }
-
-    fn cancel_stale_cli_start(&mut self, old: &crate::backend_client::CloudAccessBinding, session: &str) {
-        if old.session.is_empty() && matches!(old.provider.as_str(), "claude_code" | "codex") {
-            self.remember_uncertain_login_owner(old.epoch, old.panel, &old.provider, Some(session));
-        }
-        if old.host == self.cloud_host_generation || !old.session.is_empty()
-            || old.epoch != self.cloud_epoch || old.panel != self.cloud_panel_generation
-            || old.revision != self.cloud_revisions.get(&old.provider).copied().unwrap_or(0)
-            || !self.cloud_models.login_panel().is_some_and(|p| p.provider == old.provider && p.session_id.is_empty()) {
-            return;
-        }
-        let account_matches = match (&old.account, self.local_account.context()) {
-            (Some(old), Some(current)) => Arc::ptr_eq(old, current) && old.is_active(),
-            _ => false,
-        };
-        if !account_matches { return; }
-        let (Some(client), Some(handle)) = (self.cloud_access_client.clone(), self.runtime_handle.clone()) else { return; };
-        let binding = self.cloud_binding(&old.provider);
-        let provider = old.provider.clone();
-        let session = session.to_owned();
-        let cell = self.cloud_access_cell.clone();
-        self.cloud_cli_start_in_flight = false;
-        self.cloud_models.set_login_error("Settings changed; the previous login is being stopped.");
-        handle.spawn(async move {
-            let delivery = match client.cancel_cli_login(&session).await {
-                Ok(snapshot) if snapshot.session_id == session => crate::backend_client::CloudAccessDelivery::LoginSession { provider, snapshot },
-                _ => crate::backend_client::CloudAccessDelivery::LoginError { provider, message: "Could not confirm the previous login stopped.".to_owned() },
-            };
-            if let Ok(mut queue) = cell.lock() { queue.push((binding, delivery)); }
-        });
-    }
-
-    fn cloud_binding(&self, provider: &str) -> crate::backend_client::CloudAccessBinding {
-        crate::backend_client::CloudAccessBinding {
-            account: self.local_account.context().cloned(),
-            epoch: self.cloud_epoch,
-            panel: self.cloud_panel_generation,
-            host: self.cloud_host_generation,
-            provider: provider.to_owned(),
-            revision: self.cloud_revisions.get(provider).copied().unwrap_or(0),
-            session: self
-                .cloud_models
-                .login_panel()
-                .filter(|p| p.provider == provider)
-                .map(|p| p.session_id.clone())
-                .unwrap_or_default(),
-        }
-    }
-
-    fn cloud_binding_is_current(
-        &self,
-        binding: &crate::backend_client::CloudAccessBinding,
-    ) -> bool {
-        let account_matches = match (&binding.account, self.local_account.context()) {
-            (Some(old), Some(current)) => Arc::ptr_eq(old, current) && old.is_active(),
-            _ => false,
-        };
-        account_matches
-            && binding.epoch == self.cloud_epoch
-            && binding.host == self.cloud_host_generation
-            && binding.revision
-                == self
-                    .cloud_revisions
-                    .get(&binding.provider)
-                    .copied()
-                    .unwrap_or(0)
-            && (!matches!(binding.provider.as_str(), "claude_code" | "codex")
-                || (binding.panel == self.cloud_panel_generation
-                    && self.cloud_models.login_panel().is_some_and(|p| {
-                        p.provider == binding.provider && p.session_id == binding.session
-                    })))
-    }
-
-    fn advance_cloud_revision(&mut self, provider: &str) {
-        let revision = self.cloud_revisions.entry(provider.to_owned()).or_default();
-        *revision = revision.wrapping_add(1);
-        // A mutation invalidates an older enumeration of all providers.
-        if !provider.is_empty() {
-            let revision = self.cloud_revisions.entry(String::new()).or_default();
-            *revision = revision.wrapping_add(1);
-        }
-    }
-
-    fn dispatch_cloud_byok(&mut self, provider: &str, save: bool) -> bool {
-        if !matches!(provider, "anthropic" | "openai") {
-            return false;
-        }
-        if save && self.cloud_models.key_draft_is_empty(provider) {
-            self.clear_cloud_edit_state();
-            self.cloud_models
-                .set_message(provider, "Enter an API key first.");
-            return false;
-        }
-        let key = self.cloud_models.take_key_draft(provider);
-        self.clear_cloud_edit_state();
-        let (Some(client), Some(handle)) = (
-            self.cloud_access_client.clone(),
-            self.runtime_handle.clone(),
-        ) else {
-            self.cloud_models
-                .set_message(provider, "Backend not reachable — no key changed.");
-            return false;
-        };
-        if !self
-            .local_account.context()
-            .is_some_and(|a| a.is_active())
-        {
-            self.cloud_models
-                .set_message(provider, "Account login required — no key changed.");
-            return false;
-        }
-        self.advance_cloud_revision(provider);
-        let binding = self.cloud_binding(provider);
-        let provider = provider.to_owned();
-        let cell = self.cloud_access_cell.clone();
-        self.cloud_models
-            .set_message(&provider, if save { "Saving…" } else { "Removing…" });
-        handle.spawn(async move {
-            let result = if save {
-                client.store_key(&provider, key).await
-            } else {
-                drop(key);
-                client.remove_key(&provider).await
-            };
-            let (message, snapshot) = match result {
-                Ok(()) => (
-                    if save {
-                        "Saved — key stored in the OS keychain."
-                    } else {
-                        "Removed."
-                    }
-                    .to_owned(),
-                    client.enumerate().await.ok(),
-                ),
-                Err(_) => (
-                    if save {
-                        "Save failed — backend unavailable or request rejected."
-                    } else {
-                        "Remove failed — backend unavailable or request rejected."
-                    }
-                    .to_owned(),
-                    None,
-                ),
-            };
-            if let Ok(mut queue) = cell.lock() {
-                queue.push((
-                    binding,
-                    crate::backend_client::CloudAccessDelivery::OpResult {
-                        provider,
-                        message,
-                        snapshot,
-                    },
-                ));
-            }
-        });
-        true
-    }
-
-    fn launch_cli_bridge_login(&mut self, provider: &str) -> bool {
-        if !matches!(provider, "claude_code" | "codex") {
-            return false;
-        }
-        // A live login must be stopped or finish before another replaces its owner.
-        if self.cloud_models.login_panel().is_some_and(|p| {
-            !p.state.is_terminal() && !(p.session_id.is_empty() && p.error.is_some())
-        }) {
-            return false;
-        }
-        self.clear_cloud_edit_state();
-        self.cloud_panel_generation = self.cloud_panel_generation.wrapping_add(1);
-        let label = self
-            .cloud_models
-            .snapshot()
-            .cli_bridge
-            .iter()
-            .find(|r| r.provider == provider)
-            .map(|r| r.label.clone())
-            .unwrap_or_else(|| provider.to_owned());
-        self.cloud_login_cancel_pending = None;
-        self.cloud_models.open_login_panel(provider, &label);
-        let (Some(client), Some(handle)) = (
-            self.cloud_access_client.clone(),
-            self.runtime_handle.clone(),
-        ) else {
-            self.cloud_models
-                .set_login_error("Backend not reachable — login not started.");
-            return false;
-        };
-        if !self
-            .local_account.context()
-            .is_some_and(|a| a.is_active())
-        {
-            self.cloud_models
-                .set_login_error("Account login required — login not started.");
-            return false;
-        }
-        self.advance_cloud_revision(provider);
-        let binding = self.cloud_binding(provider);
-        let provider = provider.to_owned();
-        let cell = self.cloud_access_cell.clone();
-        self.cloud_cli_start_in_flight = true;
-        handle.spawn(async move {
-            let delivery = match client.launch_cli_login(&provider).await {
-                Ok(snapshot) => crate::backend_client::CloudAccessDelivery::LoginSession { provider, snapshot },
-                Err(_) => crate::backend_client::CloudAccessDelivery::LoginError { provider, message: "Could not start the official login — backend unavailable or request rejected.".to_owned() },
-            };
-            if let Ok(mut queue) = cell.lock() { queue.push((binding, delivery)); }
-        });
-        true
-    }
-
-    fn dispatch_cli_login(&mut self, provider: &str, input: Option<String>, cancel: bool) -> bool {
-        let input = input.map(zeroize::Zeroizing::new);
-        self.clear_cloud_edit_state();
-        if cancel
-            && self.cloud_models.login_panel().is_some_and(|p| {
-                p.provider == provider
-                    && p.session_id.is_empty()
-                    && !p.state.is_terminal()
-                    && p.error.is_none()
-            })
-        {
-            self.cloud_login_cancel_pending =
-                Some((self.cloud_panel_generation, provider.to_owned()));
-            self.cloud_models.set_message(
-                provider,
-                "Stop requested — waiting for the backend session identifier.",
-            );
-            return true;
-        }
-        let Some(session) = self
-            .cloud_models
-            .login_panel()
-            .filter(|p| {
-                p.provider == provider && !p.session_id.is_empty() && !p.state.is_terminal()
-            })
-            .map(|p| p.session_id.clone())
-        else {
-            self.cloud_models
-                .set_login_error("No live login session to answer or stop.");
-            return false;
-        };
-        let (Some(client), Some(handle)) = (
-            self.cloud_access_client.clone(),
-            self.runtime_handle.clone(),
-        ) else {
-            return false;
-        };
-        if !self
-            .local_account.context()
-            .is_some_and(|a| a.is_active())
-        {
-            return false;
-        }
-        self.advance_cloud_revision(provider);
-        let binding = self.cloud_binding(provider);
-        let provider = provider.to_owned();
-        let cell = self.cloud_access_cell.clone();
-        handle.spawn(async move {
-            let result = if cancel {
-                client.cancel_cli_login(&session).await
-            } else if let Some(input) = input.as_ref() {
-                client.send_cli_login_input(&session, input).await
-            } else {
-                return;
-            };
-            let delivery = match result {
-                Ok(snapshot) => {
-                    crate::backend_client::CloudAccessDelivery::LoginSession { provider, snapshot }
-                }
-                Err(_) => crate::backend_client::CloudAccessDelivery::LoginError {
-                    provider,
-                    message: "Login request failed — backend unavailable or request rejected."
-                        .to_owned(),
-                },
-            };
-            if let Ok(mut queue) = cell.lock() {
-                queue.push((binding, delivery));
-            }
-        });
-        true
-    }
-
-    fn request_swarm_concurrency(&mut self, desired: Option<usize>) {
-        self.swarm_concurrency_poll_after = None;
-        self.swarm_concurrency_refresh_pending = false;
-        self.swarm_concurrency_epoch = self.swarm_concurrency_epoch.wrapping_add(1);
-        self.swarm_concurrency_pending = None;
-        let Some(account) = self.local_account.context().cloned().filter(|account| account.is_active()) else {
-            self.swarm_model_sessions.snapshot = None;
-            self.swarm_model_sessions.updating = false;
-            self.swarm_model_sessions.error = Some("Account login required".to_owned());
-            return;
-        };
-        let Some(handle) = self.runtime_handle.clone() else {
-            self.swarm_model_sessions.updating = false;
-            self.swarm_model_sessions.error = Some("Backend unavailable".to_owned());
-            return;
-        };
-        let cell = Arc::new(Mutex::new(Vec::new()));
-        let client = crate::backend_client::OperatorChatClient::new(&self.rich_doc_base_url, handle)
-            .with_authenticated_context(Some(account.clone()));
-        self.swarm_model_sessions.updating = true;
-        self.swarm_model_sessions.error = None;
-        if let Some(desired) = desired {
-            client.set_swarm_concurrency(desired.max(1), cell.clone());
-        } else {
-            client.fetch_swarm_concurrency(cell.clone());
-        }
-        self.swarm_concurrency_pending = Some((self.swarm_concurrency_epoch, self.active_project_id.clone(), account, cell));
-    }
-
-    fn pump_swarm_concurrency(&mut self, ctx: &egui::Context) {
-        if let Some((epoch, workspace, account, cell)) = self.swarm_concurrency_pending.as_ref() {
-            let current = *epoch == self.swarm_concurrency_epoch
-                && workspace == &self.active_project_id
-                && account.is_active()
-                && self.local_account.context().is_some_and(|current| Arc::ptr_eq(current, account));
-            if !current {
-                self.swarm_concurrency_pending = None;
-                self.swarm_model_sessions = crate::settings_dialog::SwarmModelSessionsSettingsState::default();
-                self.swarm_concurrency_refresh_pending = true;
-            } else {
-                ctx.request_repaint_after(std::time::Duration::from_millis(50));
-                let delivered = cell.try_lock().ok().and_then(|mut queue| queue.pop());
-                if let Some(result) = delivered {
-                    self.swarm_concurrency_pending = None;
-                    self.swarm_model_sessions.updating = false;
-                    match result {
-                        Ok(snapshot) => {
-                            self.swarm_concurrency_poll_after = (!snapshot.fully_applied)
-                                .then(|| std::time::Instant::now() + std::time::Duration::from_millis(500));
-                            self.swarm_model_sessions.snapshot = Some(snapshot);
-                            self.swarm_model_sessions.error = None;
-                        }
-                        Err(error) => self.swarm_model_sessions.error = Some(error),
-                    }
-                    ctx.request_repaint();
-                }
-            }
-        }
-        if self.settings_open && self.swarm_concurrency_refresh_pending
-            && self.swarm_concurrency_pending.is_none()
-            && !self.settings.state.is_document_busy()
-        {
-            self.request_swarm_concurrency(self.settings.state.current.swarm_model_sessions_max_concurrent);
-        } else if self.settings_open && self.swarm_concurrency_pending.is_none() {
-            if let Some(after) = self.swarm_concurrency_poll_after {
-                let now = std::time::Instant::now();
-                if now >= after {
-                    self.request_swarm_concurrency(None);
-                } else {
-                    ctx.request_repaint_after(after - now);
-                }
-            }
-        }
-    }
-
-    fn pump_cloud_access(&mut self, ctx: &egui::Context) {
-        let deliveries = self
-            .cloud_access_cell
-            .try_lock()
-            .ok()
-            .map(|mut q| std::mem::take(&mut *q))
-            .unwrap_or_default();
-        for (binding, delivery) in deliveries {
-            if !self.cloud_binding_is_current(&binding) {
-                if let crate::backend_client::CloudAccessDelivery::LoginSession { snapshot, .. } = delivery {
-                    self.cancel_stale_cli_start(&binding, &snapshot.session_id);
-                }
-                continue;
-            }
-            match delivery {
-                crate::backend_client::CloudAccessDelivery::Snapshot(snapshot) => {
-                    self.cloud_models.set_snapshot(snapshot)
-                }
-                crate::backend_client::CloudAccessDelivery::SnapshotUnavailable => {
-                    self.cloud_models.set_unavailable()
-                }
-                crate::backend_client::CloudAccessDelivery::OpResult {
-                    provider,
-                    message,
-                    snapshot,
-                } => {
-                    self.cloud_models.set_message(&provider, message);
-                    // Re-enumerate instead of applying an operation's stale whole-provider response.
-                    if snapshot.is_some() {
-                        self.cloud_access_refresh_pending = true;
-                    }
-                }
-                crate::backend_client::CloudAccessDelivery::LoginSession { snapshot, .. } => {
-                    if !binding.session.is_empty() && snapshot.session_id != binding.session {
-                        self.cloud_models
-                            .set_login_error("CLI login receipt session mismatch.");
-                        continue;
-                    }
-                    if binding.session.is_empty() { self.cloud_cli_start_in_flight = false; }
-                    if snapshot.state.is_terminal() {
-                        self.cloud_uncertain_login_owners.retain(|owner| !(owner.0 == binding.epoch
-                            && owner.1 == binding.panel && owner.2 == binding.provider
-                            && owner.3.as_deref() == Some(snapshot.session_id.as_str())));
-                    }
-                    self.cloud_models.apply_login_snapshot(
-                        &snapshot.session_id,
-                        snapshot.state,
-                        snapshot.transcript,
-                    );
-                    if self.cloud_login_cancel_pending.as_ref().is_some_and(
-                        |(generation, provider)| {
-                            *generation == binding.panel && provider == &binding.provider
-                        },
-                    ) {
-                        self.cloud_login_cancel_pending = None;
-                        self.dispatch_cli_login(&binding.provider, None, true);
-                    }
-                    if snapshot.state.is_terminal() {
-                        self.cloud_access_refresh_pending = true;
-                    }
-                }
-                crate::backend_client::CloudAccessDelivery::LoginError { message, .. } => {
-                    self.cloud_models.set_login_error(message);
-                    if binding.session.is_empty() {
-                        if self.cloud_cli_start_in_flight {
-                            self.remember_uncertain_login_owner(binding.epoch, binding.panel, &binding.provider, None);
-                        }
-                        self.cloud_cli_start_in_flight = false;
-                        self.cloud_login_cancel_pending = None;
-                    }
-                }
-            }
-            ctx.request_repaint();
-        }
-        let (Some(client), Some(handle)) = (
-            self.cloud_access_client.clone(),
-            self.runtime_handle.clone(),
-        ) else {
-            return;
-        };
-        if !self
-            .local_account.context()
-            .is_some_and(|a| a.is_active())
-        {
-            return;
-        }
-        if self.cloud_access_refresh_pending
-            && !self
-                .cloud_refresh_in_flight
-                .swap(true, std::sync::atomic::Ordering::AcqRel)
-        {
-            self.cloud_access_refresh_pending = false;
-            let binding = self.cloud_binding("");
-            let cell = self.cloud_access_cell.clone();
-            let guard = self.cloud_refresh_in_flight.clone();
-            let client = client.clone();
-            let repaint = ctx.clone();
-            handle.spawn(async move {
-                let delivery = match client.enumerate().await {
-                    Ok(snapshot) => crate::backend_client::CloudAccessDelivery::Snapshot(snapshot),
-                    Err(_) => crate::backend_client::CloudAccessDelivery::SnapshotUnavailable,
-                };
-                if let Ok(mut queue) = cell.lock() {
-                    queue.push((binding, delivery));
-                }
-                guard.store(false, std::sync::atomic::Ordering::Release);
-                repaint.request_repaint();
-            });
-        }
-        if self.settings_open
-            && self
-                .cloud_models
-                .login_panel()
-                .is_some_and(|p| !p.state.is_terminal() && !p.session_id.is_empty())
-        {
-            ctx.request_repaint_after(std::time::Duration::from_millis(500));
-            if !self
-                .cli_login_poll_in_flight
-                .swap(true, std::sync::atomic::Ordering::AcqRel)
-            {
-                let provider = self.cloud_models.login_panel().unwrap().provider.clone();
-                let binding = self.cloud_binding(&provider);
-                let session = binding.session.clone();
-                let cell = self.cloud_access_cell.clone();
-                let guard = self.cli_login_poll_in_flight.clone();
-                let repaint = ctx.clone();
-                handle.spawn(async move {
-                    let delivery = match client.poll_cli_login(&session).await {
-                        Ok(snapshot) => crate::backend_client::CloudAccessDelivery::LoginSession {
-                            provider,
-                            snapshot,
-                        },
-                        Err(_) => crate::backend_client::CloudAccessDelivery::LoginError {
-                            provider,
-                            message: "Login session unavailable.".to_owned(),
-                        },
-                    };
-                    if let Ok(mut queue) = cell.lock() {
-                        queue.push((binding, delivery));
-                    }
-                    guard.store(false, std::sync::atomic::Ordering::Release);
-                    repaint.request_repaint();
-                });
-            }
-        }
     }
 
     pub fn workspace_settings(&self) -> &handshake_app_state_settings::model::WorkspaceSettingsState {
@@ -8591,7 +7976,7 @@ impl HandshakeApp {
                 let desired = value.max(1);
                 self.settings.state.current.swarm_model_sessions_max_concurrent = Some(desired);
                 self.settings.state.changed(Instant::now());
-                self.request_swarm_concurrency(Some(desired));
+                self.session_limit.acts.push(SessionLimitAct::Set(desired));
                 true
             }
             O::OpenModuleFeature(pane_type) => {
@@ -8609,58 +7994,41 @@ impl HandshakeApp {
             O::PopOut => self.detach_settings(),
             O::Redock => self.redock_settings(),
             O::CloudByokKeySaveRequested { provider } => {
-                let accepted = self.dispatch_cloud_byok(&provider, true);
-                if accepted {
-                    self.ack_cloud_action(&crate::settings_dialog::cloud_byok_save_author_id(
-                        &provider,
-                    ));
+                let author = crate::settings_dialog::cloud_byok_save_author_id(&provider);
+                if self.change_cloud_key(KeyAct::Save { provider }) {
+                    self.ack_settings_action(&author);
                 }
                 true
             }
             O::CloudByokKeyRemoveRequested { provider } => {
-                let accepted = self.dispatch_cloud_byok(&provider, false);
-                if accepted {
-                    self.ack_cloud_action(&crate::settings_dialog::cloud_byok_remove_author_id(
-                        &provider,
-                    ));
+                let author = crate::settings_dialog::cloud_byok_remove_author_id(&provider);
+                if self.change_cloud_key(KeyAct::Remove { provider }) {
+                    self.ack_settings_action(&author);
                 }
                 true
             }
             O::CliBridgeLoginRequested { provider } => {
-                if self.launch_cli_bridge_login(&provider) {
-                    self.ack_cloud_transition(
-                        &crate::settings_dialog::cloud_cli_login_confirm_author_id(&provider),
-                    );
+                let author = crate::settings_dialog::cloud_cli_login_confirm_author_id(&provider);
+                if self.act_on_cloud_login(LoginAct::Start { provider }) {
+                    self.ack_settings_transition(&author);
                 }
                 true
             }
-            O::CliBridgeLoginInputSubmitted { provider, input } => {
-                if self.dispatch_cli_login(&provider, Some(input), false) {
-                    self.ack_cloud_action(&crate::settings_dialog::cloud_cli_login_send_author_id(
-                        &provider,
-                    ));
+            O::CliBridgeLoginInputSubmitted { provider } => {
+                if self.act_on_cloud_login(LoginAct::Send) {
+                    self.ack_settings_action(&crate::settings_dialog::cloud_cli_login_send_author_id(&provider));
                 }
                 true
             }
             O::CliBridgeLoginStopRequested { provider } => {
-                if self.dispatch_cli_login(&provider, None, true) {
-                    self.ack_cloud_action(&crate::settings_dialog::cloud_cli_login_stop_author_id(
-                        &provider,
-                    ));
+                if self.act_on_cloud_login(LoginAct::Stop) {
+                    self.ack_settings_action(&crate::settings_dialog::cloud_cli_login_stop_author_id(&provider));
                 }
                 true
             }
             O::CliBridgeLoginPanelClosed { provider } => {
-                if self.cloud_models.login_panel().is_some_and(|p| {
-                    p.provider == provider
-                        && (p.state.is_terminal() || (p.session_id.is_empty() && p.error.is_some()))
-                }) {
-                    self.clear_cloud_edit_state();
-                    self.cloud_models.close_login_panel();
-                    self.cloud_panel_generation = self.cloud_panel_generation.wrapping_add(1);
-                    self.ack_cloud_transition(
-                        &crate::settings_dialog::cloud_cli_login_close_author_id(&provider),
-                    );
+                if self.act_on_cloud_login(LoginAct::Close) {
+                    self.ack_settings_transition(&crate::settings_dialog::cloud_cli_login_close_author_id(&provider));
                 }
                 true
             }
@@ -8922,11 +8290,11 @@ impl HandshakeApp {
     /// save is re-armed and this driver dispatches it as soon as that operation completes.
     fn drive_settings_dialog(&mut self, ctx: &egui::Context) {
         if !self.capturing_snapshot {
-            self.pump_cloud_access(ctx);
+            self.drive_cloud_access(ctx);
         }
         self.drive_settings_saving(ctx);
         if !self.capturing_snapshot {
-            self.pump_swarm_concurrency(ctx);
+            self.drive_session_limit(ctx);
         }
         if !self.settings_open {
             return;
@@ -9024,10 +8392,10 @@ impl HandshakeApp {
                 });
                 crate::mcp::screenshot::record_viewport_window_handle(&windows, &window_id, epoch, ctx, &title, outer_rect_px);
                 if closing && self.settings_detached_exit_pending.is_none() {
-                    crate::settings_dialog::clear_cloud_key_state(ctx,&mut self.cloud_models);
+                    crate::settings_dialog::clear_cloud_key_state(ctx, &mut self.cloud.state);
                     self.engine_profiles.exit();self.engine_profiles_response=None;
 
-                    self.clear_cloud_edit_state();
+                    self.clear_cloud_typed();
                     self.settings_detached_exit_pending =
                         Some(crate::settings_dialog::SettingsOutcome::Close);
                     windows.begin_close(&window_id);
@@ -9169,14 +8537,14 @@ impl HandshakeApp {
         let palette = self.current_theme.palette();
         let kumihimo_owner=self.kumihimo_host.clone();
         let mut cloud_projection = if self.capturing_snapshot {
-            self.cloud_models.snapshot_projection()
+            self.cloud.state.without_secrets()
         } else {
-            crate::settings_dialog::CloudModelsSettingsState::default()
+            Default::default()
         };
         let cloud = if self.capturing_snapshot {
             &mut cloud_projection
         } else {
-            &mut self.cloud_models
+            &mut self.cloud.state
         };
         let mut profiles_projection = self.engine_profiles.snapshot_projection();
         let engine_profiles = if self.capturing_snapshot {
@@ -9193,7 +8561,7 @@ impl HandshakeApp {
             sign_in: self.local_account.sign_in.settings(),
             registered_features: &registered_features,
             open_count: self.settings_open_count,
-            swarm_model_sessions: &self.swarm_model_sessions,
+            session_limit: &self.session_limit.state,
             cloud,
             settings: &self.settings.state.current,
             persist_error: problem_line.as_deref(),
@@ -9254,13 +8622,13 @@ impl HandshakeApp {
                     | crate::settings_dialog::SettingsOutcome::Redock
             );
         if exit {
-            self.clear_cloud_edit_state();
+            self.clear_cloud_typed();
             let author = if frame.outcome == crate::settings_dialog::SettingsOutcome::Close {
                 crate::settings_dialog::CLOSE_AUTHOR_ID
             } else {
                 crate::settings_dialog::SETTINGS_REDOCK_AUTHOR_ID
             };
-            self.ack_cloud_action(author);
+            self.ack_settings_action(author);
             self.settings_detached_exit_pending = Some(frame.outcome);
             self.mcp_windows
                 .lock()
@@ -13447,8 +12815,7 @@ impl HandshakeApp {
                 windows.unregister(&crate::popout_window::argus_window_id(pane_id));
             }
         }
-        self.retain_unconfirmed_cloud_login();
-        crate::settings_dialog::clear_cloud_key_state(ctx, &mut self.cloud_models);
+        crate::settings_dialog::clear_cloud_key_state(ctx, &mut self.cloud.state);
         self.mcp_windows.lock().unwrap_or_else(|p| p.into_inner()).unregister(
             &crate::popout_window::argus_window_id(crate::settings_dialog::SETTINGS_POPOUT_KEY));
         for task in self.layout.tasks.drain(..) {
@@ -13479,8 +12846,6 @@ impl HandshakeApp {
         fresh.mcp_token = self.mcp_token.clone();
         fresh.mcp_snapshot = self.mcp_snapshot.clone();
         fresh.mcp_windows = self.mcp_windows.clone();
-        fresh.cloud_epoch = self.cloud_epoch;
-        fresh.cloud_uncertain_login_owners = std::mem::take(&mut self.cloud_uncertain_login_owners);
         fresh.mcp_action_channel = self.mcp_action_channel.clone();
         fresh.palmistry = self.palmistry.take();
         fresh.diagnostic_provenance = self.diagnostic_provenance.take();
@@ -13695,22 +13060,15 @@ impl HandshakeApp {
                 provenance.invalidate();
             }
             *self.mcp_durability.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            self.swarm_concurrency_pending = None;
-            self.swarm_model_sessions = crate::settings_dialog::SwarmModelSessionsSettingsState::default();
-            self.retain_unconfirmed_cloud_login();
-            self.cloud_cli_start_in_flight = false;
-            self.clear_cloud_edit_state();
+            self.session_limit.acts.push(SessionLimitAct::Forget);
+            self.clear_cloud_typed();
             self.settings_detached_context=None;
-            crate::settings_dialog::clear_cloud_key_state(ctx, &mut self.cloud_models);
-            self.cloud_models = crate::settings_dialog::CloudModelsSettingsState::default();
-            self.cloud_access_client = None;
+            crate::settings_dialog::clear_cloud_key_state(ctx, &mut self.cloud.state);
+            self.cloud = cloud_access::CloudAccessHost::default();
             self.settings_detached = false;
             self.settings_detached_exit_pending = None;
             self.mcp_windows.lock().unwrap_or_else(|p| p.into_inner()).unregister(
                 &crate::popout_window::argus_window_id(crate::settings_dialog::SETTINGS_POPOUT_KEY));
-            if let Ok(mut queue) = self.cloud_access_cell.lock() {
-                queue.clear();
-            }
             egui::CentralPanel::default().show(ctx, |ui| {
                 crate::local_account::account_form(ui, 308.0, |ui| {
                     ui.label("Your session has ended. Log in again. Unsaved edits are lost when you log in.");

@@ -1278,7 +1278,7 @@ checksum = "6ebaa1a2bf1290ab3bfe5a7b771d050ebffab2711c19a81691c683a5144a25de"
 dependencies = [
  "curve25519-dalek",
  "ed25519",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "subtle",
  "zeroize",
 ]
@@ -1556,6 +1556,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
 dependencies = [
  "simd-adler32",
+]
+
+[[package]]
+name = "ferriki-textmate"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cec4da8257210a5d777b5b4761d006c556b51f8db5fd9d7a2e38a57e2264fd79"
+dependencies = [
+ "ferroni",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "zstd",
+]
+
+[[package]]
+name = "ferroni"
+version = "2.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "052c4bfb36aac0fe1f4bdbab276e14c9eca89067e598ecd0331a8684cbc21df6"
+dependencies = [
+ "aho-corasick",
+ "bitflags 2.13.0",
+ "memchr",
+ "regex-automata",
+ "regex-syntax 0.8.12",
+ "smallvec",
 ]
 
 [[package]]
@@ -1955,6 +1982,7 @@ dependencies = [
  "handshake_app_state_background",
  "handshake_app_state_calendar",
  "handshake_app_state_canvas",
+ "handshake_app_state_cloud_access",
  "handshake_app_state_collections",
  "handshake_app_state_document_lifecycle",
  "handshake_app_state_folders",
@@ -1967,6 +1995,7 @@ dependencies = [
  "handshake_app_state_rename",
  "handshake_app_state_search_hits",
  "handshake_app_state_session",
+ "handshake_app_state_session_limit",
  "handshake_app_state_settings",
  "handshake_app_state_sidebar",
  "handshake_app_state_tags",
@@ -1976,6 +2005,7 @@ dependencies = [
  "handshake_backend_account",
  "handshake_backend_calendar",
  "handshake_backend_canvas",
+ "handshake_backend_cloud_access",
  "handshake_backend_collections",
  "handshake_backend_connection",
  "handshake_backend_folders",
@@ -1987,6 +2017,7 @@ dependencies = [
  "handshake_backend_model_launch",
  "handshake_backend_rename",
  "handshake_backend_search",
+ "handshake_backend_session_limit",
  "handshake_backend_settings",
  "handshake_backend_sidebar",
  "handshake_backend_tags",
@@ -2111,6 +2142,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_cloud_access"
+version = "0.1.0"
+dependencies = [
+ "zeroize",
+]
+
+[[package]]
 name = "handshake_app_state_collections"
 version = "0.1.0"
 dependencies = [
@@ -2204,6 +2242,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_session_limit"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_settings"
 version = "0.1.0"
 dependencies = [
@@ -2294,6 +2336,18 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "handshake_backend_cloud_access"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_cloud_access",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "zeroize",
 ]
 
 [[package]]
@@ -2412,6 +2466,16 @@ dependencies = [
  "reqwest",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "handshake_backend_session_limit"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_session_limit",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde_json",
 ]
 
 [[package]]
@@ -2541,6 +2605,7 @@ dependencies = [
 name = "handshake_code_editor_highlight"
 version = "0.1.0"
 dependencies = [
+ "ferriki-textmate",
  "tracing",
  "tree-sitter",
  "tree-sitter-bash",
@@ -2637,11 +2702,7 @@ dependencies = [
 name = "handshake_code_editor_text_input"
 version = "0.1.0"
 dependencies = [
- "dirs",
  "handshake_shortcuts",
- "serde",
- "serde_json",
- "tracing",
 ]
 
 [[package]]
@@ -3733,7 +3794,7 @@ version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
 dependencies = [
- "sha2 0.11.0",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -5457,9 +5518,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.0"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "446ba717509524cb3f22f17ecc096f10f4822d76ab5c0b9822c5f9c284e825f4"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
@@ -8017,6 +8078,34 @@ name = "zmij"
 version = "1.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
+
+[[package]]
+name = "zstd"
+version = "0.14.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d25f36787002b70aac879a442581115c6e081666bcb8c3ed9e84ce39d7808e7f"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "8.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f95732a2aa71ff534f91aeeab9563307c63f6cf74e84c6dac899e6bcdec8fcc"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.1+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2942abde77c8e89708627091e1001f664c8f50e4979ca99d0d30a4ee5f40127"
+dependencies = [
+ "cc",
+ "pkg-config",
+]
 
 [[package]]
 name = "zune-core"
