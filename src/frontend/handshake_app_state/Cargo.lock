@@ -1064,6 +1064,9 @@ dependencies = [
 [[package]]
 name = "handshake_app_state_background"
 version = "0.1.0"
+dependencies = [
+ "tokio",
+]
 
 [[package]]
 name = "handshake_app_state_calendar"
@@ -1092,6 +1095,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_code_folder"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_code_index"
 version = "0.1.0"
 
@@ -1116,6 +1123,7 @@ dependencies = [
 name = "handshake_app_state_document_lifecycle"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "url",
 ]
 
@@ -1229,6 +1237,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_problems"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_quick_switcher"
 version = "0.1.0"
 dependencies = [
@@ -1337,6 +1349,10 @@ version = "0.1.0"
 dependencies = [
  "handshake_app_state_newest",
 ]
+
+[[package]]
+name = "handshake_app_state_unsaved_code"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_app_state_wiki"

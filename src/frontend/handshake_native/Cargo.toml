@@ -87,7 +87,6 @@ kumihimo-core = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc
 kumihimo-content = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8", version = "=0.2.0", default-features = false }
 kumihimo-layout-json = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8", version = "=0.1.0", default-features = false }
 kumihimo-egui = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8", version = "=0.2.0", default-features = false, features = ["native-eframe"] }
-handshake-account-activation = { path = "../../shared/handshake_account_activation" }
 handshake_app_state_folders = { path = "../handshake_app_state/folders" }
 handshake_backend_folders = { path = "../handshake_backend/folders" }
 handshake_app_state_wiki = { path = "../handshake_app_state/wiki" }
@@ -140,7 +139,6 @@ handshake_diff_merge = { git = "https://github.com/Nuntissura/assets.git", rev =
 handshake_find_replace = { git = "https://github.com/Nuntissura/assets.git", rev = "cf676f2422aedcfef1e213f3a18118ad4f8c441a" }
 handshake_rename = { git = "https://github.com/Nuntissura/assets.git", rev = "6992220ed3668b754baee488fb2d22500f2aa35d" }
 handshake_gutter = { git = "https://github.com/Nuntissura/assets.git", rev = "3cf0d8f010bf2b3003f703342faf2dfac5006b22" }
-handshake_lsp_wire = { git = "https://github.com/Nuntissura/assets.git", rev = "61d2481b1a01d7f1d400633e983e3244662db436" }
 handshake_runtime_instance = { path = "../../backend/handshake_runtime_instance" }
 handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }
 handshake_wikilink_semantics = { git = "https://github.com/Nuntissura/assets.git", rev = "21279c68ba618fa4c387bf30344f96b6cefc96c7" }
@@ -289,10 +287,6 @@ regex = "1"
 # is type-only and adds no runtime). Pinned to 0.95.* per the MT impl note (LSP 3.17 compatible). It is a
 # pure-Rust, serde-only crate (no native build, no transitive HTTP/server stack).
 lsp-types = "0.95"
-tree-sitter = "0.25"
-tree-sitter-language = "0.1"
-tree-sitter-rust = "0.24"
-tree-sitter-javascript = "0.25"
 # WP-KERNEL-012 MT-010 Monaco-parity keymap: `dirs` (MIT) resolves the user home directory so the
 # operator keybinding override file lives at a PORTABLE `~/.handshake/keymap.json` rather than a
 # hardcoded absolute path (GLOBAL-PORTABILITY-004 / AC-007). Minimal, pure-Rust, no native build; it is
@@ -331,17 +325,6 @@ chrono-tz = "0.10"
 # wasm + flight-recorder stack), so declaring it adds NO new dependency family — it enables legacy `v4`
 # fixtures plus required time-ordered product `v7` ids. Pure-Rust, no native build; Cargo.lock pins the version.
 uuid = { version = "1", features = ["v4", "v7", "fast-rng", "serde"] }
-# WP-KERNEL-012 MT-059 wiki-page markdown rendering: `pulldown-cmark` (0.11) is the de-facto Rust
-# CommonMark parser (pure-Rust, MIT/Apache-2.0; used by mdBook and docs.rs). The shared
-# `rich_editor::markdown_render` adapter runs it over the read-only wiki projection `rendered_content`
-# string (GFM tables + strikethrough enabled via Options) and folds its FLAT event stream into typed
-# `MdBlock`/`MdSpan` values, which `render_blocks` then paints REUSING the MT-012 line_layout styling
-# constants (heading scale / quote bar / code frame / list indent). It is the ONLY new dependency family
-# MT-059 adds; pure-Rust, no native build, no transitive HTTP/server stack. `default-features = false`
-# drops the `getopts` CLI feature (only the library parser is used); the parser itself is always built.
-# Cargo.lock pins the resolved version (commit it). The contract's "same Cargo.toml MT-012 added
-# cosmic-text to" is STALE — MT-012 used egui LayoutJob/Galley, NOT cosmic-text; only pulldown-cmark is added.
-pulldown-cmark = { version = "0.11", default-features = false }
 # WP-KERNEL-012 MT-020 save-to-format file dialog: `rfd` (0.14) is the native Rust file-dialog crate
 # (Windows: the Win32 IFileSaveDialog COM API; no wry/webview dependency, unlike tauri-plugin-dialog).
 # It is the ONLY new dependency family MT-020 adds — `sha2` (canonical draft hash) and `base64` (HTML
@@ -354,35 +337,6 @@ pulldown-cmark = { version = "0.11", default-features = false }
 # is pulled on Windows). The synchronous `FileDialog::save_file()` is used on the dedicated dialog
 # thread, so no async runtime feature is needed.
 rfd = "0.14"
-# WP-KERNEL-012 MT-077 (E13 — i18n text segmentation): the two field-standard, mature, pure-Rust Unicode
-# segmentation crates (research verified 2026-06-26; reject hand-rolled char-class tables per the MT note).
-# - `unicode-segmentation` (UAX#29): grapheme-cluster + word boundaries — graphemes()/unicode_words()/
-#   GraphemeCursor for the grapheme caret + word count. ALREADY in the locked graph transitively (1.13.x via
-#   the existing dependency tree), so declaring it as a direct dep adds NO new family — it only makes the
-#   API directly callable. MIT OR Apache-2.0.
-# - `unicode-linebreak` (UAX#14): line-break opportunities incl. CJK + kinsoku classes. The ONE NEW
-#   dependency family MT-077 adds (~159 LOC + a generated Unicode table; Apache-2.0; pure-Rust, no native
-#   build). Supplements egui's native CJK Galley wrap where it falls short (Korean Hangul + opening-bracket
-#   kinsoku — verified gaps in epaint-0.33.3). Cargo.lock pins both resolved versions (commit it).
-unicode-segmentation = "1.13"
-unicode-linebreak = "0.1"
-# WP-KERNEL-012 MT-078 (E13 — i18n RTL/bidi): `unicode-bidi` is the canonical pure-Rust implementation of
-# UAX#9 (the Unicode Bidirectional Algorithm: resolve embedding levels for mixed LTR/RTL runs, detect the
-# paragraph base direction from the first strong character, and reorder a logical-order line into visual
-# order). It is the canonical Servo-ecosystem UAX#9 crate, audited, pure-Rust, no native build, no
-# transitive HTTP/server stack. HONESTY NOTE (verified): `cargo add` reported "Adding unicode-bidi v0.3.18"
-# — it was NOT already in THIS standalone crate's locked graph (the workspace's idna/url are in a DIFFERENT
-# crate's tree), so it IS one new dependency family. It resolves to a SINGLE Cargo.lock entry (v0.3.18 — no
-# duplicate family, verified). A hand-rolled bidi pass is rejected (UAX#9 is subtle — neutral resolution,
-# isolates, mirrored brackets — getting it wrong corrupts text), which is why this audited crate is the right
-# choice. It makes the `BidiInfo` / `Level::reorder_visual` API directly callable from `text_intl::bidi`. egui/epaint does NOT
-# perform bidi or complex-script shaping natively (verified — epaint-0.33.3 lays out runs LTR), so the
-# reorder + base-direction pass lives here and feeds the renderers; the rope stays LOGICAL order so the
-# DocJson backend round-trip + the MT-011 model invariants are unaffected (RISK-3). Complex-script SHAPING
-# (Arabic cursive joining, Indic conjuncts) is NOT covered by unicode-bidi (it needs HarfBuzz/rustybuzz) and
-# is the typed-limitation Tier-3 (AC5 / PROOF3) — never silently-broken Arabic. MIT OR Apache-2.0. Cargo.lock
-# pins the resolved version (commit it).
-unicode-bidi = "0.3"
 # WP-KERNEL-012 MT-082 (D2 — internal_diagnostics, Tier 2): the MT-081 shared-memory ring substrate
 # (`handshake-diag-ring`), a SIBLING standalone crate at `diag_ring/`. internal_diagnostics writes the
 # typed-allowlist DiagEvent into this ring so the external Palmistry watcher (Tier 3, MT-089+) reads it
@@ -419,15 +373,6 @@ sysinfo = "0.33"
 # callback signature. Use `crash_handler::CrashContext`. Single crash-context family (AC-012-6 / RISK-012-5).
 crash-handler = "0.7"
 minidumper = "0.10"
-# WP-KERNEL-012 MT-094 (§6.13.3 Palmistry launch + startup IPC handshake): `interprocess` is the
-# field-standard cross-platform local-socket IPC crate (Unix domain socket / Windows named pipe behind
-# one API). It is the SAME crate + version the `palmistry` watcher binds its MT-089 control socket with
-# (interprocess 2.4.2), so the launcher derives the IDENTICAL `GenericNamespaced` name and speaks the
-# byte-compatible newline-delimited JSON control protocol (HandshakeHello / Shutdown). It is one new
-# dependency family for THIS crate's standalone graph (handshake-native and palmistry are separate
-# workspaces with separate Cargo.lock files); pure-Rust, on Windows it uses the already-present
-# windows-sys family. Cargo.lock pins the resolved version.
-interprocess = "2"
 
 # MT-027 production screenshot: the live OS-window grab uses Win32 GDI `PrintWindow` (focus-safe — never
 # SetForegroundWindow/BringWindowToTop). `windows-sys` is already in the locked graph transitively; here
