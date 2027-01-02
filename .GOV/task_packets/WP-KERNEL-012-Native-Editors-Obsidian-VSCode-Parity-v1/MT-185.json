@@ -147,14 +147,14 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "PASS_V1",
+    "status": "IN_PROGRESS",
     "depends_on": [
       "MT-184",
       "MT-186"
     ],
     "blocks": [],
-    "active": false,
-    "validator_verdict": "PASS_V1",
+    "active": true,
+    "validator_verdict": null,
     "claimed_by": null,
     "completed_by": "Independent checker, 2027-01-02",
     "next_actor": null
@@ -363,5 +363,15 @@
     "text_corrections": [
       "AC1 says 'exact 2 additions'; the Operator approved 7 on 2027-01-02, and those count"
     ]
+  },
+  "operator_verdict_20270102": {
+    "recorded_at_utc": "2027-01-02T03:33:31Z",
+    "operator_words": "my app is still not woirking not a single mt is passed correctly",
+    "effect": "The pass is withdrawn. The earlier independent check stays on record but does not count as a pass.",
+    "before": {
+      "status": "PASS_V1",
+      "validator_verdict": "PASS_V1",
+      "active": false
+    }
   }
 }

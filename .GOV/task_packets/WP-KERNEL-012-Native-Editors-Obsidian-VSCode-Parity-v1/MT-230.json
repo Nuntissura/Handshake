@@ -123,15 +123,15 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "PASS_V1",
+    "status": "IN_PROGRESS",
     "depends_on": [
       "MT-229"
     ],
     "blocks": [
       "MT-266"
     ],
-    "active": false,
-    "validator_verdict": "PASS_V1",
+    "active": true,
+    "validator_verdict": null,
     "claimed_by": null,
     "completed_by": "Independent checker, 2027-01-01",
     "next_actor": null
@@ -328,5 +328,15 @@
       "Contact sheet, archive and restore were shown through the API only",
       "The narrow and wide layout steps passed in round 3; the check script was last changed during that run"
     ]
+  },
+  "operator_verdict_20270102": {
+    "recorded_at_utc": "2027-01-02T03:33:31Z",
+    "operator_words": "my app is still not woirking not a single mt is passed correctly",
+    "effect": "The pass is withdrawn. The earlier independent check stays on record but does not count as a pass.",
+    "before": {
+      "status": "PASS_V1",
+      "validator_verdict": "PASS_V1",
+      "active": false
+    }
   }
 }

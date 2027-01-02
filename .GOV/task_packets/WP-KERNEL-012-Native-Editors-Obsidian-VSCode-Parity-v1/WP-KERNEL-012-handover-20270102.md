@@ -34,7 +34,7 @@ Places, all under `Handshake Worktrees/`:
 
 # State on 2 January 2027, 04:30
 
-- Passed: MT-185, 219, 221, 222, 230. MT-214 passed with AC214-9 open again. MT-229 passes when a build contains 99e31a92d.
+- Nothing of this round counts as passed. The Operator withdrew MT-185, 214, 219, 221, 222 and 230 on 2 January 2027: "my app is still not woirking not a single mt is passed correctly". Their earlier checks are on record in each file.
 - Each MT in work has `progress_20270102` in its file: commits, what is done, what is open.
 - The new window opens as the real product but is still empty (one frame drawn); nothing of the editors is in it yet, the work on that has just started.
 - SurrealDB stays at 3.2.0 for the release build, unless 3.3.5 is complete first. 3.3.5 refused one place in the schema, which is repaired; it has not started yet.

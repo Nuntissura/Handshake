@@ -769,8 +769,8 @@
     "pin": "WP-KERNEL-012 is pinned at 896f4e15 (packet.json#/governance_pin). V2 and the HBR-HOST rows postdate that pin; they bind this new MT through the 2026-11-25 dispatch and the Operator decision WP012-OD8-KERNEL-ISSUER-20261127; no settled verdict is re-judged."
   },
   "lifecycle": {
-    "phase": "done",
-    "status": "PASS_V1",
+    "phase": "ready",
+    "status": "IN_PROGRESS",
     "blocked_on": null,
     "rounds_without_output": 0,
     "diagnosis_refs": [],
@@ -778,7 +778,7 @@
     "claim_ref": null,
     "last_submission_ref": null,
     "last_verdict_ref": null,
-    "updated_at_utc": "2027-01-01T23:35:02Z"
+    "updated_at_utc": "2027-01-02T03:33:31Z"
   },
   "submissions": [],
   "verdicts": [],
@@ -925,5 +925,14 @@
     "text_corrections": [
       "AC222-6 names a removed test; tests/handshake_kernel_authority/tests/issuer/grants.rs replaces it"
     ]
+  },
+  "operator_verdict_20270102": {
+    "recorded_at_utc": "2027-01-02T03:33:31Z",
+    "operator_words": "my app is still not woirking not a single mt is passed correctly",
+    "effect": "The pass is withdrawn. The earlier independent check stays on record but does not count as a pass.",
+    "before": {
+      "phase": "done",
+      "status": "PASS_V1"
+    }
   }
 }
