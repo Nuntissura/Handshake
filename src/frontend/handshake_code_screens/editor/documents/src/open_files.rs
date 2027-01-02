@@ -237,6 +237,14 @@ impl OpenFiles {
         self.inner().place.as_ref().map(|(dir, _)| dir.clone())
     }
 
+    /// The opened folders together with whose they are: the folder and the workspace given to
+    /// [`belongs_to`](Self::belongs_to), read at one moment. `None` while nobody is signed in.
+    pub fn opened_for(&self) -> Option<(PathBuf, String, Vec<PathBuf>)> {
+        let inner = self.inner();
+        let (dir, workspace) = inner.place.clone()?;
+        Some((dir, workspace, inner.folders.clone()))
+    }
+
     /// The opened folders, in their order.
     pub fn folders(&self) -> Vec<PathBuf> {
         self.inner().folders.clone()
@@ -337,11 +345,17 @@ impl OpenFiles {
         self.inner().find(id)?.text.clone()
     }
 
-    /// Where the cursors of the person are in this file, in bytes. The editor tells it after each input.
+    /// Where the cursors of the person are in this file, in bytes, the main one first. The editor tells it after each
+    /// input.
     pub fn set_cursors(&self, id: FileId, cursors: Vec<usize>) {
         if let Some(file) = self.inner().find(id) {
             file.cursors = cursors;
         }
+    }
+
+    /// Where the cursors of the person are in this file, in bytes, the main one first; empty before the first input.
+    pub fn cursors(&self, id: FileId) -> Vec<usize> {
+        self.inner().find(id).map(|file| file.cursors.clone()).unwrap_or_default()
     }
 
     /// The file that the person works in.

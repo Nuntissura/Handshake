@@ -17,6 +17,13 @@ use crate::viewer::Viewer;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FileId(pub(crate) u64);
 
+impl FileId {
+    /// For the ids of what is drawn for it.
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
 /// What another program did to an open file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outside {
