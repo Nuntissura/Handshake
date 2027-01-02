@@ -242,7 +242,17 @@
     "covers": "The temporary branches of the Library workflow for the change of Cabinet in this microtask, with their private clones, as in MT-213.",
     "condition": "Removed after the change is merged into feat/WP-KERNEL-012 and the released revision stands in the Portal Library and was read back.",
     "not_covered": "Branches for other assets or other work.",
-    "branches_made": [],
+    "branches_made": [
+      {
+        "branch": "codex/asset-48bcb2f4945e498bbded45d32704252d",
+        "kind": "temporary local branch of the Library workflow, in a private clone of the asset repository; not on the server",
+        "clone": "~/.handshake/workspaces/0c708e6a-c374-47a1-b0b4-71edd448dea0/source",
+        "session": "0c708e6a-c374-47a1-b0b4-71edd448dea0",
+        "base_commit": "4704a2ef516face00640423bf5ca45f6c518fc26",
+        "made_by": "agent aba1ee2455e7eaf65",
+        "made_at_utc": "2027-01-02T06:28:46Z"
+      }
+    ],
     "branches_removed": []
   }
 }
