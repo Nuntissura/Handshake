@@ -74,6 +74,10 @@ semantic_snapshot = { path = "../../handshake_host_ports/semantic_snapshot" }
 handshake-diag-ring = { path = "../../handshake_native/diag_ring" }
 handshake_internal_diagnostics = { path = "../../handshake_internal_diagnostics" }
 handshake-vulkan-renderer = { path = "../../handshake_native/vulkan-renderer" }
+# MT-280: what the watcher records reaches the backend and the person, and a crash leaves a memory dump.
+handshake_app_state_health = { path = "../../handshake_app_state/health" }
+handshake_shell_watcher = { path = "../watcher" }
+handshake_shell_crash_dumps = { path = "../crash_dumps" }
 # MT-214 S7: the toolkit-free Palmistry launcher (MT-215 AC215-11) and what its signed launch is made of: the embedded
 # runtime-instance lease, the ids, the zeroizing seed and the nonce. Exact pins equal the launcher's, so the shell adds no
 # second version of any of them.

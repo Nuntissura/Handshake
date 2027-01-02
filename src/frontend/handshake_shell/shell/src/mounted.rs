@@ -85,6 +85,7 @@ pub(crate) fn parts(
             Rc::new(move || files.folders())
         },
         events: Rc::default(),
+        watching: Rc::default(),
         app: Program::new(env!("CARGO_PKG_VERSION"), if cfg!(debug_assertions) { "debug" } else { "release" }),
         start_note: Rc::default(),
     };

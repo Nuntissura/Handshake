@@ -1,13 +1,14 @@
 //! The open folders and files follow who is signed in and which workspace is open. Before that the window shows nothing of
 //! them. Folders that an earlier version opened on this computer without an account are offered after the first sign-in.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use handshake_app_pages::in_front;
+use handshake_app_state_health::Watching;
 use handshake_app_state_settings_host::{SettingsHost, Shared};
 use handshake_code_arrivals::Arrivals;
 use handshake_code_assist_view::CodeHelp;
@@ -19,6 +20,7 @@ use handshake_explorer_screen::Signs;
 use handshake_kept_saves::Saves;
 use handshake_messages::{Messages, Weight};
 use handshake_settings_catalogue::{editor, terminal};
+use handshake_shell::palmistry::Watch;
 use handshake_shell_app::App;
 use handshake_shell_backend::Backend;
 use handshake_shell_part::{Layout, MotionPreference, PartWaker, WindowKeeper};
@@ -99,6 +101,10 @@ pub(crate) struct Following {
     /// The open folders that the terminals were told of.
     pub(crate) folders: Vec<PathBuf>,
     pub(crate) waker: Waker,
+    /// The crash watcher's connection with the backend.
+    pub(crate) watch: Watch,
+    /// How it does, for the health page.
+    pub(crate) watching: Rc<Cell<Option<Watching>>>,
     pub(crate) settings: Shared,
     /// The state of the settings that the terminals were told of.
     pub(crate) revision: Option<u64>,
@@ -127,6 +133,12 @@ impl Following {
         for problem in self.typing.take_problems() {
             self.messages.borrow_mut().say(Weight::Warning, "Help with typing", problem, Vec::new(), Instant::now());
         }
+        let workspace = self.app.seen().workspace.clone();
+        for told in self.watch.follow(&self.backend, workspace.as_deref()) {
+            // An error stays until the person closes it.
+            self.messages.borrow_mut().say(Weight::Error, "Handshake", told, Vec::new(), Instant::now());
+        }
+        self.watching.set(Some(self.watch.watching()));
     }
 
     fn follow_settings(&mut self) {

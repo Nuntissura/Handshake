@@ -51,6 +51,8 @@ fn run() -> ExitCode {
     use handshake_shell::palmistry::{self, Started};
     use handshake_shell::{run_product, run_program, ProgramConfig};
 
+    // Kept until the end: it handles the crashes of this process.
+    let _crashes = handshake_shell_crash_dumps::attach();
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let outcome = run_product(|authority| -> Result<_, &'static str> {
         println!("{}", authority.receipt());
@@ -91,6 +93,7 @@ fn run() -> ExitCode {
         let Started {
             ring,
             watcher,
+            watch,
             lease,
             ..
         } = started;
@@ -115,6 +118,8 @@ fn run() -> ExitCode {
                     project: None,
                     folders: Vec::new(),
                     waker,
+                    watch,
+                    watching: std::rc::Rc::clone(&mounted.pages.watching),
                     settings: mounted.pages.settings,
                     revision: None,
                     messages: mounted.messages,
