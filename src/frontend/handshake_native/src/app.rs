@@ -31,6 +31,7 @@ mod note_reference_navigation;
 pub(crate) mod drawer;
 mod engine_profiles;
 mod flight_recorder;
+mod stage;
 mod session_limit;
 mod settings_saving;
 mod backend_watch;
@@ -55,7 +56,6 @@ mod collections;
 mod tags;
 mod wiki;
 
-use handshake_backend_connection::Authorize as _;
 use handshake_backend_settings::SettingsBackend;
 use observed_actions::{find_result_open, host_mount, routed_locus_ref, search_result_open, DispatchGate};
 
@@ -98,255 +98,13 @@ use crate::rich_editor::renderer::rich_editor_widget::RichEditorState;
 use crate::split_layout::{
     SplitLayoutWidget, SplitWeights, TabCloseRequest,
 };
-use crate::stage_pane::{StageContent, StagePane};
+use crate::stage_pane::StagePane;
 use crate::tab_bar::{TabBar, TabBarColors, TabBarState, TabState, TAB_BAR_HEIGHT};
 use crate::theme::{self, HsTheme};
 use crate::top_menu_bar::{
     EditorMetaSegmentState, EditorSegmentAction, EditorStatusSegments, MenuBar, MenuBarAction,
     MenuBarState, MenuWindow,
 };
-
-use handshake_app_state_canvas::{Board, Created, Frame};
-use handshake_backend_canvas::stage::Capture;
-
-struct PreparedStageEmbed {
-    in_flight_lease: crate::stage_pane::StageEmbedInFlightLease,
-    launch_runtime: tokio::runtime::Handle,
-    target: crate::stage_pane::EmbedTarget,
-    target_epoch: u64,
-    workspace_id: String,
-    causal_action_id: Option<String>,
-    fetch_result: Result<crate::interop::StageArtifactRef, crate::interop::StageInteropError>,
-    canvas_inserted: bool,
-    /// The card that this capture made, so that it can be taken away when its target is gone.
-    canvas_created: Option<(Board, Created, Capture)>,
-    event_emitter: Option<crate::event_emitter::NativeEditorEventEmitter>,
-}
-
-/// Exact immutable EventLedger receipt retained after the rich document has already saved. Every
-/// failure replays this same event/event_id; none may re-run capture or insert another hsLink.
-struct PendingStageLedgerEmission {
-    _in_flight_lease: Option<crate::stage_pane::StageEmbedInFlightLease>,
-    emitter: crate::event_emitter::NativeEditorEventEmitter,
-    receipt: crate::event_emitter::NativeEditorEvent,
-    artifact_id: String,
-    sha256: String,
-    target_pane: String,
-    workspace_id: String,
-    target_epoch: u64,
-    last_error: Option<crate::event_emitter::EmitError>,
-}
-
-enum StageEmbedUiCompletion {
-    Prepared(PreparedStageEmbed),
-    Compensation {
-        _in_flight_lease: crate::stage_pane::StageEmbedInFlightLease,
-        target_pane: String,
-        result: Result<(), String>,
-    },
-    Ledger {
-        pending: PendingStageLedgerEmission,
-        result: Result<crate::event_emitter::NativeEditorEvent, crate::event_emitter::EmitError>,
-    },
-    RouteLedger {
-        receipt: crate::event_emitter::NativeEditorEvent,
-        emitter: crate::event_emitter::NativeEditorEventEmitter,
-        result: Result<crate::event_emitter::NativeEditorEvent, crate::event_emitter::EmitError>,
-    },
-}
-
-type StageEmbedUiQueue = Arc<Mutex<Vec<StageEmbedUiCompletion>>>;
-
-const STAGE_LEDGER_EMIT_ATTEMPTS: usize = 3;
-
-fn stage_ledger_error_should_retry_same_emitter(error: &crate::event_emitter::EmitError) -> bool {
-    matches!(
-        error,
-        crate::event_emitter::EmitError::Backpressure(_)
-            | crate::event_emitter::EmitError::Transport(_)
-            | crate::event_emitter::EmitError::PersistenceTimeout { .. }
-    )
-}
-
-/// Once the hsLink save is canonical, EVERY emit failure retains the exact receipt and in-flight lease.
-/// No error class is permission to mint a replacement receipt or run capture again. Errors tied to an
-/// emitter generation (NoRuntime/WorkerClosed/WorkspaceMismatch) recover by rebinding on operator retry.
-fn stage_ledger_error_requires_retention(_error: &crate::event_emitter::EmitError) -> bool {
-    true
-}
-
-fn stage_ledger_pending_outcome(
-    pending: &PendingStageLedgerEmission,
-    error: impl Into<String>,
-) -> crate::stage_pane::EmbedBackOutcome {
-    crate::stage_pane::EmbedBackOutcome::LedgerPending {
-        artifact_id: pending.artifact_id.clone(),
-        sha256: pending.sha256.clone(),
-        target_pane: pending.target_pane.clone(),
-        event_id: pending.receipt.event_id.clone(),
-        error: error.into(),
-    }
-}
-
-/// Preserve a committed Stage route receipt outside the generic bounded frame queue until EventLedger
-/// durably acknowledges that exact event. Queue admission alone never clears the slot, and the Stage
-/// pane admits no later route while it is occupied.
-fn dispatch_or_retain_stage_route_receipt(
-    ctx: &egui::Context,
-    stage: &Arc<Mutex<StagePane>>,
-    queue: &StageEmbedUiQueue,
-    runtime: Option<tokio::runtime::Handle>,
-    receipt: crate::event_emitter::NativeEditorEvent,
-) -> bool {
-    let attempt = if let Ok(mut pane) = stage.lock() {
-        pane.retain_route_receipt(receipt);
-        pane.begin_route_receipt_attempt()
-    } else {
-        None
-    };
-    let Some(receipt) = attempt else {
-        return false;
-    };
-    let Some(runtime) = runtime else {
-        if let Ok(mut pane) = stage.lock() {
-            pane.finish_route_receipt_attempt(&receipt.event_id, false);
-        }
-        return false;
-    };
-    let bus = crate::interop::InteractionBus::get_or_init(ctx);
-    let emitter = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-        bus.event_emitter()
-            .filter(|emitter| emitter.workspace_id() == receipt.workspace_id)
-            .cloned()
-    })
-    .flatten();
-    let Some(emitter) = emitter else {
-        if let Ok(mut pane) = stage.lock() {
-            pane.finish_route_receipt_attempt(&receipt.event_id, false);
-        }
-        return false;
-    };
-    let queue = Arc::clone(queue);
-    let repaint = ctx.clone();
-    runtime.spawn(async move {
-        let result = emitter
-            .emit_persisted(receipt.clone(), std::time::Duration::from_secs(10))
-            .await;
-        queue
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .push(StageEmbedUiCompletion::RouteLedger {
-                receipt,
-                emitter,
-                result,
-            });
-        repaint.request_repaint();
-    });
-    true
-}
-
-fn apply_stage_route_ledger_completion(
-    ctx: &egui::Context,
-    stage: &Arc<Mutex<StagePane>>,
-    receipt: crate::event_emitter::NativeEditorEvent,
-    emitter: crate::event_emitter::NativeEditorEventEmitter,
-    result: Result<crate::event_emitter::NativeEditorEvent, crate::event_emitter::EmitError>,
-) -> Option<StageEmbedUiCompletion> {
-    let persisted = matches!(
-        result.as_ref(),
-        Ok(acknowledged) if acknowledged.event_id == receipt.event_id
-    );
-    if persisted {
-        let acknowledged = result
-            .as_ref()
-            .expect("persisted Stage route result was matched above");
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let callback_dispatched = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-            bus.surface_registry()
-                .dispatch_event_emitted(acknowledged, &emitter);
-        })
-        .is_some();
-        if !callback_dispatched {
-            return Some(StageEmbedUiCompletion::RouteLedger {
-                receipt,
-                emitter,
-                result,
-            });
-        }
-    }
-    if let Ok(mut pane) = stage.lock() {
-        pane.finish_route_receipt_attempt(&receipt.event_id, persisted);
-    }
-    None
-}
-
-/// Move a retained post-save receipt onto the currently installed emitter only when that emitter is
-/// live for the receipt's immutable workspace. The event itself is never rewritten.
-fn rebind_stage_ledger_emitter_from_bus(
-    ctx: &egui::Context,
-    pending: &mut PendingStageLedgerEmission,
-) -> bool {
-    let bus = crate::interop::InteractionBus::get_or_init(ctx);
-    let live = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-        bus.event_emitter()
-            .filter(|emitter| emitter.workspace_id() == pending.workspace_id)
-            .cloned()
-    })
-    .flatten();
-    if let Some(emitter) = live {
-        pending.emitter = emitter;
-        true
-    } else {
-        false
-    }
-}
-
-/// Run a bounded same-identity persistence retry off the frame thread. `pending.receipt` is cloned for
-/// each attempt, preserving every payload field and the event_id. The completion always returns through
-/// the UI queue; this task never mutates Stage/editor state.
-async fn emit_stage_ledger_with_retry(
-    pending: &PendingStageLedgerEmission,
-    timeout: std::time::Duration,
-    max_attempts: usize,
-) -> Result<crate::event_emitter::NativeEditorEvent, crate::event_emitter::EmitError> {
-    let mut attempt = 0usize;
-    loop {
-        attempt += 1;
-        let result = pending
-            .emitter
-            .emit_persisted(pending.receipt.clone(), timeout)
-            .await;
-        let retry = result
-            .as_ref()
-            .err()
-            .is_some_and(stage_ledger_error_should_retry_same_emitter)
-            && attempt < max_attempts.max(1);
-        if !retry {
-            return result;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(150 * attempt as u64)).await;
-    }
-}
-
-fn spawn_stage_ledger_emit(
-    runtime: tokio::runtime::Handle,
-    queue: StageEmbedUiQueue,
-    repaint: egui::Context,
-    pending: PendingStageLedgerEmission,
-) {
-    runtime.spawn(async move {
-        let result = emit_stage_ledger_with_retry(
-            &pending,
-            std::time::Duration::from_secs(10),
-            STAGE_LEDGER_EMIT_ATTEMPTS,
-        )
-        .await;
-        let mut queue = queue.lock().unwrap_or_else(|error| error.into_inner());
-        queue.push(StageEmbedUiCompletion::Ledger { pending, result });
-        drop(queue);
-        repaint.request_repaint();
-    });
-}
 
 /// Stable AccessKit id for the theme-toggle button. egui maps `accesskit::NodeId` directly
 /// from an `egui::Id`'s u64 value (egui 0.33 `Id::accesskit_id`), so a fixed-value `Id`
@@ -912,32 +670,7 @@ pub struct HandshakeApp {
     /// SAME `Arc<Mutex<StagePane>>` behind `editor_mounts.secondary.stage`, so routed content and the
     /// embed-back round-trip surface share ONE state (the audit found two forked StagePane instances).
     stage_pane: Arc<Mutex<StagePane>>,
-    /// MT-033: whether the Stage pane (bottom panel) is shown. Starts closed; the shell drain OPENS it the
-    /// frame content is routed in (so "Route to Stage" is observable, not a silent no-op). A future
-    /// affordance / pane-close action can flip it back.
-    stage_panel_open: bool,
-    /// WP-KERNEL-012 MT-066 REMEDIATION (operator reopen item 4 — the embed-back leg is now LIVE):
-    /// OPTIONAL test override for the Stage embed-back read client base URL. `None` in production, so the
-    /// `drive_secondary_mounts` embed-back drain builds `StageClient::production()` (the config-resolved
-    /// [`crate::backend_client::BACKEND_BASE_URL`] + the shared reqwest pool — the exact surface
-    /// `stage_interop` documents). A test points this at a mock server so the LIVE off-thread embed-back
-    /// fetch resolves deterministically (e.g. a 404 => the honest `EmbedBackEndpointAbsent` typed blocker)
-    /// without a real backend.
-    stage_embed_back_base_url: Option<String>,
-    /// Exact editor target captured before Stage takes focus. Opening the dock replaces the active tab,
-    /// so resolving the target later would misclassify a Canvas origin as a note.
-    stage_embed_target: Option<crate::stage_pane::EmbedTarget>,
-    /// Invalidates an off-thread embed when its retained pane/tab/board target changes before mutation.
-    stage_embed_target_epoch: Arc<std::sync::atomic::AtomicU64>,
-    /// WP-KERNEL-012 MT-066 REMEDIATION: guards the off-thread Stage embed-back read so a repeated
-    /// "Embed Stage Capture" press cannot stack duplicate in-flight probes; cleared when the read resolves.
-    stage_embed_back_in_flight: Arc<std::sync::atomic::AtomicBool>,
-    /// Off-thread Stage IO publishes here; only the UI-authority drain may revalidate the retained
-    /// target and mutate rich/Stage state.
-    stage_embed_ui_queue: StageEmbedUiQueue,
-    /// A document-saved Stage receipt whose persistence result remained ambiguous after bounded retries.
-    /// The Stage action consumes this exact value before it is allowed to start another capture.
-    stage_embed_ledger_retry: Option<PendingStageLedgerEmission>,
+    stage: stage::StageHost,
     /// WP-KERNEL-012 MT-036 REMEDIATION (workspace-rebind hardened): the workspace id the ONE
     /// native-editor event emitter is currently installed FOR on the shared InteractionBus (previously
     /// `set_event_emitter` had ZERO production callers, so every LIVE emit call site was a guaranteed
@@ -1102,9 +835,7 @@ struct SecondaryMountHandles {
     /// The relevant-memory panel state + its outbound memory-nav queue.
     relevant_memory: Arc<Mutex<crate::fems::relevant_memory_panel::RelevantMemoryPanel>>,
     relevant_memory_nav: Arc<Mutex<Vec<crate::fems::relevant_memory_panel::MemoryNavTarget>>>,
-    /// The Stage pane state + the embed-back request flag.
     stage: Arc<Mutex<crate::stage_pane::StagePane>>,
-    stage_embed_requested: Arc<std::sync::atomic::AtomicBool>,
     calendar: calendar::CalendarHost,
     /// The manual pane search/selection state (the registry content is immutable, held by the factory).
     manual_state: Arc<Mutex<crate::manual_pane::ManualPaneState>>,
@@ -1421,16 +1152,9 @@ fn install_secondary_mounts(
     );
 
     // ── Stage pane (PaneType::Placeholder("Stage")) ──────────────────────────────────────────────────
-    let stage = Arc::new(Mutex::new(crate::stage_pane::StagePane::new()));
-    let stage_embed_requested = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    map.insert(
-        PaneType::Placeholder("Stage".to_owned()),
-        Box::new(StagePaneMount::new(
-            Arc::clone(&stage),
-            Arc::clone(&palette),
-            Arc::clone(&stage_embed_requested),
-        )),
-    );
+    let stage = Arc::new(Mutex::new(StagePane::default()));
+    let stage_mount = StagePaneMount { pane: Arc::clone(&stage), palette: Arc::clone(&palette) };
+    map.insert(stage_mount.pane_type(), Box::new(stage_mount));
 
     // ── Daily-journal pane (PaneType::LoomDailyJournal) — MT-019 REMEDIATION: the journal EDITING
     // surface (JournalPanelState + embedded editor + auto-save) folds into this pane host; the shell
@@ -1562,7 +1286,6 @@ fn install_secondary_mounts(
         relevant_memory,
         relevant_memory_nav,
         stage,
-        stage_embed_requested,
         calendar,
         manual_state,
         tags,
@@ -2087,13 +1810,7 @@ impl HandshakeApp {
             atelier_side_panel: atelier_side_panel_shared,
             atelier_panel_open: false,
             stage_pane: stage_pane_shared,
-            stage_panel_open: false,
-            stage_embed_back_base_url: None,
-            stage_embed_target: None,
-            stage_embed_target_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            stage_embed_back_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            stage_embed_ui_queue: Arc::new(Mutex::new(Vec::new())),
-            stage_embed_ledger_retry: None,
+            stage: Default::default(),
             event_emitter_bound_ws: None,
             native_editor_error_ring: crate::event_emitter::ErrorRing::new(),
             undo_history_open: false,
@@ -2734,181 +2451,6 @@ impl HandshakeApp {
         self.current_theme
     }
 
-    /// MT-033: the Stage pane's currently-staged content (a clone; for tests asserting the shell drain
-    /// delivered routed content into the mounted pane). MT-066 REMEDIATION: reads through the ONE shared
-    /// `Arc<Mutex<StagePane>>` the bottom panel and the dockable Stage pane both render.
-    pub fn stage_content(&self) -> StageContent {
-        self.stage_pane
-            .lock()
-            .map(|p| p.content.clone())
-            .unwrap_or_else(|p| p.into_inner().content.clone())
-    }
-
-    /// MT-033: whether the Stage pane (bottom panel) is currently shown.
-    pub fn stage_panel_open(&self) -> bool {
-        self.stage_panel_open
-    }
-
-    /// Open/focus the one docked Stage factory. `stage_panel_open` remains the observable logical
-    /// route-open flag for compatibility, but no second bottom host is rendered.
-    fn open_stage_surface(&mut self, ctx: &egui::Context) {
-        self.remember_stage_embed_target();
-        self.stage_panel_open = true;
-        let stage_type = crate::editor_pane_factories::placeholder_pane_type(
-            crate::editor_pane_factories::STAGE_PANE_LABEL,
-        );
-        if !self.activate_unique_stage_tab(&stage_type) {
-            self.open_content_on_active_pane(stage_type, None);
-        }
-        ctx.request_repaint();
-    }
-
-    /// Retain the exact editor active before Stage takes over its tab. A Stage-to-Stage open leaves the
-    /// previous target intact so the in-pane embed action returns to the original editor.
-    fn remember_stage_embed_target(&mut self) {
-        let Some(pane_id) = self.active_pane.as_ref() else {
-            return;
-        };
-        let Some(tab) = self
-            .tab_bar_states
-            .get(pane_id)
-            .and_then(|bar| bar.active())
-        else {
-            return;
-        };
-        if tab.pane_type
-            == crate::editor_pane_factories::placeholder_pane_type(
-                crate::editor_pane_factories::STAGE_PANE_LABEL,
-            )
-        {
-            return;
-        }
-
-        let pane_id = pane_id.as_ref().to_owned();
-        let target = if tab.pane_type == PaneType::AtelierEditor {
-            tab.content_id
-                .clone()
-                .filter(|id| !id.trim().is_empty())
-                .or_else(|| {
-                    self.editor_mounts
-                        .secondary
-                        .canvas.view
-                        .lock()
-                        .ok()
-                        .map(|board| board.canvas_block_id.clone())
-                        .filter(|id| !id.trim().is_empty())
-                })
-                .map(|canvas_id| crate::stage_pane::EmbedTarget::Canvas { pane_id, canvas_id })
-        } else {
-            self.active_rich_document_id()
-                .filter(|id| !id.trim().is_empty())
-                .map(|document_id| crate::stage_pane::EmbedTarget::Note {
-                    pane_id,
-                    document_id,
-                })
-        };
-        if let Some(target) = target {
-            if self.stage_embed_target.as_ref() != Some(&target) {
-                self.stage_embed_target = Some(target);
-                self.stage_embed_target_epoch
-                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-            }
-        }
-    }
-
-    fn retained_stage_embed_target_is_live(&self, target: &crate::stage_pane::EmbedTarget) -> bool {
-        match target {
-            crate::stage_pane::EmbedTarget::Note {
-                pane_id,
-                document_id,
-            } => self
-                .tab_bar_states
-                .get(&PaneId::from(pane_id.as_str()))
-                .is_some_and(|bar| {
-                    bar.tabs.iter().any(|tab| {
-                        tab.pane_type == PaneType::LoomWikiPage
-                            && tab.content_id.as_deref() == Some(document_id.as_str())
-                    })
-                }),
-            crate::stage_pane::EmbedTarget::Canvas { pane_id, canvas_id } => {
-                let tab_live = self
-                    .tab_bar_states
-                    .get(&PaneId::from(pane_id.as_str()))
-                    .is_some_and(|bar| {
-                        bar.tabs
-                            .iter()
-                            .any(|tab| tab.pane_type == PaneType::AtelierEditor)
-                    });
-                let board_live = self
-                    .editor_mounts
-                    .secondary
-                    .canvas.view
-                    .lock()
-                    .map(|board| board.canvas_block_id == *canvas_id)
-                    .unwrap_or(false);
-                tab_live && board_live
-            }
-        }
-    }
-
-    fn invalidate_stale_stage_embed_target(&mut self) {
-        let stale = self
-            .stage_embed_target
-            .as_ref()
-            .is_some_and(|target| !self.retained_stage_embed_target_is_live(target));
-        if stale {
-            self.stage_embed_target = None;
-            self.stage_embed_target_epoch
-                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        }
-    }
-
-    /// Focus the shell-wide Stage tab and remove duplicate Stage tabs left by older pane-local open
-    /// behavior. A stable `stage-pane` AccessKit id must identify exactly one live host regardless of
-    /// which editor pane was active when Stage was opened or routed.
-    fn activate_unique_stage_tab(&mut self, stage_type: &PaneType) -> bool {
-        let mut pane_ids = self.tab_bar_states.keys().cloned().collect::<Vec<_>>();
-        pane_ids.sort();
-        let Some(canonical_pane) = pane_ids.iter().find_map(|pane_id| {
-            self.tab_bar_states.get(pane_id).and_then(|bar| {
-                bar.tabs
-                    .iter()
-                    .any(|tab| tab.pane_type == *stage_type && tab.content_id.is_none())
-                    .then(|| pane_id.clone())
-            })
-        }) else {
-            return false;
-        };
-
-        for pane_id in pane_ids {
-            let Some(bar) = self.tab_bar_states.get_mut(&pane_id) else {
-                continue;
-            };
-            let stage_indices = bar
-                .tabs
-                .iter()
-                .enumerate()
-                .filter_map(|(index, tab)| {
-                    (tab.pane_type == *stage_type && tab.content_id.is_none()).then_some(index)
-                })
-                .collect::<Vec<_>>();
-            if pane_id == canonical_pane {
-                if let Some(&index) = stage_indices.first() {
-                    for &duplicate in stage_indices.iter().skip(1).rev() {
-                        let _ = bar.take_tab(duplicate);
-                    }
-                    bar.activate(index);
-                }
-            } else {
-                for &index in stage_indices.iter().rev() {
-                    let _ = bar.take_tab(index);
-                }
-            }
-        }
-        self.active_pane = Some(canonical_pane);
-        true
-    }
-
     /// Drain the shell event bus (MT-014 FIX-B) and apply each event to the live project tree so a
     /// document / bookmark deleted from another surface disappears with no stale row. Called
     /// once per frame at the top of [`ui`](Self::ui), before the tree renders. Returns the number of
@@ -3316,159 +2858,16 @@ impl HandshakeApp {
                 }
                 dispatched.0
             }
-            "interop.route-to-stage" => {
-                // WP-KERNEL-012 MT-033 (E5 — route-to-Stage): dispatch the Route-to-Stage command on the
-                // shared MT-031 InteractionBus. The bus command opens/focuses the local Stage pane with
-                // whatever content the focused pane staged (a selection / document / CKC item) via
-                // `route_to_stage`. The bus is the single melt-together command surface (the
-                // context-menu "Route to Stage" path stages content THEN dispatches the same command); the
-                // palette entry dispatches the command so it is discoverable + runnable out-of-process.
-                // Registering the command is idempotent, so a first palette use wires it up.
-                let mt033_target = self.dispatched_target().filter(|target| {
-                    matches!(
-                        target.as_str(),
-                        "menu.editors.route-to-stage"
-                            | "command-palette.option.hs-stage-palette-route"
-                    )
-                });
-                let bus = crate::interop::InteractionBus::get_or_init(ctx);
-                let rich_state = self.active_rich_state();
-                let route = rich_state
-                    .lock()
-                    .ok()
-                    .and_then(|state| state.stage_route_content());
-                let causal_action_id = format!("stage-route-{}", uuid::Uuid::now_v7().simple());
-                let retained_route = route.map(|content| {
-                    let content_kind = content.content_kind().to_owned();
-                    crate::interop::PendingStageRoute::new(
-                        content,
-                        content_kind,
-                        Some(causal_action_id.clone()),
-                        self.active_pane
-                            .as_ref()
-                            .map(ToString::to_string)
-                            .unwrap_or_else(|| "stage-route-source".to_owned()),
-                        self.active_project_id.clone(),
-                    )
-                });
-                let (dispatched, admitted_route, admitted_error) =
-                    crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                        bus.register_route_to_stage_command();
-                        if let Some(route) = retained_route.as_ref() {
-                            let dispatched = bus.admit_stage_route(ctx, route.clone());
-                            let admitted = dispatched
-                                .then(|| bus.pending_stage_route().cloned())
-                                .flatten();
-                            (dispatched, admitted, None)
-                        } else {
-                            let dispatched = bus.route_to_stage_error_correlated(
-                                ctx,
-                                "Route to Stage unavailable: activate a saved rich document first.",
-                                Some(&causal_action_id),
-                            );
-                            let admitted = dispatched
-                                .then(|| bus.pending_stage_error().cloned())
-                                .flatten();
-                            (dispatched, None, admitted)
-                        }
-                    })
-                    .unwrap_or((false, None, None));
-                if let Some(target) = mt033_target.as_deref() {
-                    let mt033_semantic = self.stage_route_semantic(target);
-                    if let Some(route) = admitted_route.as_ref() {
-                        let admitted_causal = route
-                            .causal_action_id
-                            .clone()
-                            .expect("MT-033 model route always carries its generated causal id");
-                        self.observed.stage_action.begin_route_success(Instant::now(), target,
-                            mt033_semantic,
-                            route.receipt.event_id.clone(),
-                            admitted_causal,
-                        );
-                    } else if let Some(error) = admitted_error.as_ref() {
-                        self.observed.stage_action.begin_route_error(Instant::now(), target,
-                            mt033_semantic,
-                            error.request_id.clone(),
-                            error.causal_action_id.clone(),
-                        );
-                    } else {
-                        self.observed.stage_action
-                            .begin(Instant::now(), target, mt033_semantic);
-                        self.observed.stage_action.failed_for(
-                            target,
-                            "Route to Stage is busy; another exact request is pending.".to_owned(),
-                            serde_json::json!({
-                                "typed_outcome": "route_busy",
-                                "stage_content": "unchanged",
-                            })
-                            .to_string(),
-                        );
-                    }
-                }
-                if !dispatched {
-                    if let Some(route) = retained_route {
-                        if let Ok(mut stage) = self.stage_pane.lock() {
-                            stage.set_route_busy(route);
-                        }
-                    } else if let Ok(mut stage) = self.stage_pane.lock() {
-                        stage.set_route_error(
-                            "Route to Stage unavailable: activate a saved rich document first.",
-                        );
-                    }
-                    // `set_route_busy`/`set_route_error` clear stale pane-local embed status. Restore a
-                    // recovery surface only when the shell still owns the exact immutable receipt.
-                    if let Some(pending) = self.stage_embed_ledger_retry.as_ref() {
-                        let error = pending
-                            .last_error
-                            .as_ref()
-                            .map(ToString::to_string)
-                            .unwrap_or_else(|| {
-                                "exact EventLedger acknowledgement remains pending".to_owned()
-                            });
-                        let outcome = stage_ledger_pending_outcome(pending, error);
-                        if let Ok(mut stage) = self.stage_pane.lock() {
-                            stage.last_embed_back = Some(outcome);
-                        }
-                    }
-                }
-                // A successful route must land the operator on the same canonical Stage surface that
-                // received the content. Previously only the contended/error fallback opened Stage,
-                // leaving a successful route on the source editor with a stale AccessKit Stage node;
-                // an accessibility click against that non-rendered node could never request embed-back.
-                // Open while the source editor is still active so `remember_stage_embed_target` retains
-                // the exact note/canvas target for the return leg.
-                self.open_stage_surface(ctx);
-                dispatched
-            }
+            "interop.route-to-stage" => self.route_to_stage(ctx),
             crate::interop::CMD_EMBED_STAGE_CAPTURE => {
-                // WP-KERNEL-012 MT-066 REMEDIATION (operator reopen item 4 — the embed-back leg is now
-                // LIVE, no longer a dead-in-prod no-op). The "Embed Stage Capture" palette row:
-                //   (a) registers + dispatches the ONE named bus command (idempotent WRAP-not-fork, exactly
-                //       as route-to-stage does),
-                //   (b) sets `stage_embed_requested` so the per-frame `drive_secondary_mounts` embed-back
-                //       drain runs the privileged create and exact-byte retrieval off the tokio runtime
-                //       handle (StageClient::production -> create_stage_capture -> fetch_stage_artifact ->
-                //       StagePane::capture_and_embed_back),
-                //       delivering the typed outcome onto the SHARED Stage pane (the same flag the in-pane
-                //       "Capture -> Embed back" button sets — one drain, two triggers), and
-                //   (c) opens/focuses the Stage round-trip DOCK surface (StagePaneMount -> show_round_trip)
-                //       so the operator ENDS UP looking at the surface that renders the outcome banner.
-                // Any missing create/descriptor/content route remains an honest EndpointAbsent banner;
-                // integrity, target, and insertion failures likewise remain visible rather than fabricated.
                 let bus = crate::interop::InteractionBus::get_or_init(ctx);
-                let dispatched = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
+                crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
                     crate::interop::register_embed_stage_capture_command(bus);
                     bus.dispatch_command(ctx, crate::interop::CMD_EMBED_STAGE_CAPTURE)
-                })
-                .unwrap_or(false);
-                self.editor_mounts
-                    .secondary
-                    .stage_embed_requested
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                });
                 self.open_stage_surface(ctx);
-                // The operator-visible Stage surface opened even when the bus was briefly contended;
-                // the per-frame embed request remains armed and will surface its typed outcome there.
-                dispatched || self.stage_panel_open
+                self.stage().press_embed();
+                true
             }
             // ── WP-KERNEL-012 E11 remediation wave: the `view.*` operator open routes for the previously
             // ORPHANED side panes. Each opens the named pane on the active work surface through the SAME
@@ -8958,44 +8357,8 @@ impl HandshakeApp {
                 true
             }
             LeftRailEvent::RouteToStage { document_id, title } => {
-                // MT-033 (E5 — route-to-Stage) named context-menu surface: "Route to Stage" on a Document
-                // row STAGES the document on the shared MT-031 InteractionBus and dispatches the
-                // Route-to-Stage command (registering it idempotently first). `drive_ckc_interop` DRAINS
-                // the staged content into the mounted Stage pane next frame and opens it — so the
-                // context-menu path produces a visible result, not a silent no-op. The Stage pane displays
-                // the document's identity (title + id); deeper Stage capture/embed-back is E10 (MT-066).
-                let content =
-                    StageContent::Document(crate::rich_editor::save::save_manager::RichDocLoad {
-                        rich_document_id: document_id,
-                        doc_version: 0,
-                        title,
-                        content_json: None,
-                        updated_at: None,
-                    });
-                let retained = content.clone();
-                let causal_action_id = format!("stage-route-{}", uuid::Uuid::now_v7().simple());
-                let retained_route = crate::interop::PendingStageRoute::new(
-                    retained,
-                    content.content_kind(),
-                    Some(causal_action_id.clone()),
-                    "left-rail",
-                    self.active_project_id.clone(),
-                );
-                let bus = crate::interop::InteractionBus::get_or_init(ctx);
-                let dispatched = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                    bus.register_route_to_stage_command();
-                    bus.route_to_stage_correlated(ctx, content, Some(&causal_action_id))
-                });
-                match dispatched {
-                    Some(true) => true,
-                    Some(false) | None => {
-                        if let Ok(mut stage) = self.stage_pane.lock() {
-                            stage.set_route_busy(retained_route);
-                        }
-                        self.open_stage_surface(ctx);
-                        true
-                    }
-                }
+                self.route_document_to_stage(ctx, document_id, title);
+                true
             }
             LeftRailEvent::OpenModuleTab(pane_type) => {
                 self.open_content_on_active_pane(pane_type, None)
@@ -9597,388 +8960,21 @@ impl HandshakeApp {
     /// drain discipline (drained AFTER the pane host so a gesture handled THIS frame is routed THIS frame;
     /// skipped during a snapshot-capture pass so the throwaway capture context stays side-effect-free).
     ///
-    /// The five live routes:
-    /// 1. **Canvas events** (AC-080-2 / MT-061). A `ResizePlacement`/`AssignSection` maps to the EXISTING
-    ///    `CanvasBoardClient` PATCH (resize / group / clear-group); the host dispatches it + re-fetches the
-    ///    board. An `EditTextCard`/`TextCardEditBlocked` has no bindable persistence route, so it stays the
-    ///    honest typed blocker (no fake write). The live PATCH round-trip is `NEEDS_MANAGED_RESOURCE_PROOF`
-    ///    (needs a live SurrealDB board) — the host wiring is proven; the DB write is gated.
-    /// 2. **Graph depth** (AC-080-3 / MT-060). A `GraphEvent::DepthChanged { depth }` re-fires the
-    ///    depth-parameterized `graph/local` (`fetch_local_with_depth`) carrying the NEW `max_depth`;
-    ///    `OpenNode`/`SelectNode` route to the active pane open path.
-    /// 3. **Outgoing-links nav** (AC-080-5 / MT-062). A clicked link routes to the MT-030 nav bus.
-    /// 4. **Relevant-memory nav** (AC-080-5 / MT-063). A "Go to source" click routes to the nav bus; the
-    ///    FEMS read route is ABSENT, so the panel shows the `EndpointMissing` empty-state (surfaced once).
-    /// 5. **Daily-journal date** (AC-080-5 / MT-067). A `DateNavigated` maps to `open_or_create_daily_note`.
-    ///
-    /// Snapshot the retained target before off-thread Stage IO. The prepared result returns to the UI
-    /// queue, where epoch + canonical live target are revalidated immediately before final mutation.
-    fn stage_embed_back_inputs(&self) -> Option<crate::stage_pane::EmbedTarget> {
-        self.stage_embed_target.clone()
-    }
-
-    /// Apply off-thread Stage IO completions on the UI authority. Target epoch/liveness is checked in
-    /// the same frame turn as the final rich/Stage mutation; stale owned Canvas work is compensated
-    /// before the in-flight latch is released.
-    fn drain_stage_embed_ui_completions(&mut self, ctx: &egui::Context) {
-        let completions = {
-            let mut queue = self
-                .stage_embed_ui_queue
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            std::mem::take(&mut *queue)
-        };
-        for completion in completions {
-            match completion {
-                StageEmbedUiCompletion::Compensation {
-                    _in_flight_lease,
-                    target_pane,
-                    result,
-                } => {
-                    if let Ok(mut pane) = self.stage_pane.lock() {
-                        pane.last_embed_back = Some(match result {
-                            Ok(()) => crate::stage_pane::EmbedBackOutcome::TargetGone {
-                                pane_id: target_pane,
-                            },
-                            Err(error) => crate::stage_pane::EmbedBackOutcome::Failed(format!(
-                                "Stage target changed and stale Canvas placement cleanup failed: {error}"
-                            )),
-                        });
-                    }
-                    ctx.request_repaint();
-                }
-                StageEmbedUiCompletion::Ledger {
-                    mut pending,
-                    result,
-                } => {
-                    let ui_is_current =
-                        self.active_project_id.as_str() == pending.workspace_id.as_str()
-                            && self
-                                .stage_embed_target_epoch
-                                .load(std::sync::atomic::Ordering::Acquire)
-                                == pending.target_epoch
-                            && self.stage_embed_target.as_ref().is_some_and(|target| {
-                                target.pane_id() == pending.target_pane.as_str()
-                            });
-                    match result {
-                        Ok(acknowledged) => {
-                            debug_assert_eq!(
-                                acknowledged.event_id, pending.receipt.event_id,
-                                "Stage ledger acknowledgement must preserve immutable event identity"
-                            );
-                            if ui_is_current {
-                                if let Ok(mut pane) = self.stage_pane.lock() {
-                                    pane.last_embed_back =
-                                        Some(crate::stage_pane::EmbedBackOutcome::Embedded {
-                                            artifact_id: pending.artifact_id,
-                                            sha256: pending.sha256,
-                                            target_pane: pending.target_pane,
-                                        });
-                                }
-                            }
-                            // `pending` (and its in-flight lease) drops only after exact acknowledgement.
-                        }
-                        Err(error) if stage_ledger_error_requires_retention(&error) => {
-                            pending.last_error = Some(error.clone());
-                            if ui_is_current {
-                                if let Ok(mut pane) = self.stage_pane.lock() {
-                                    pane.last_embed_back =
-                                        Some(crate::stage_pane::EmbedBackOutcome::LedgerPending {
-                                            artifact_id: pending.artifact_id.clone(),
-                                            sha256: pending.sha256.clone(),
-                                            target_pane: pending.target_pane.clone(),
-                                            event_id: pending.receipt.event_id.clone(),
-                                            error: error.to_string(),
-                                        });
-                                }
-                            }
-                            // Retain the exact emitter+event+lease. The next Stage action retries this
-                            // receipt before any new capture is permitted.
-                            self.stage_embed_ledger_retry = Some(pending);
-                        }
-                        Err(_) => {
-                            unreachable!("every post-save ledger error retains the exact receipt")
-                        }
-                    }
-                    ctx.request_repaint();
-                }
-                StageEmbedUiCompletion::RouteLedger {
-                    receipt,
-                    emitter,
-                    result,
-                } => {
-                    if let Some(retry_completion) = apply_stage_route_ledger_completion(
-                        ctx,
-                        &self.stage_pane,
-                        receipt,
-                        emitter,
-                        result,
-                    ) {
-                        self.stage_embed_ui_queue
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
-                            .push(retry_completion);
-                    }
-                    ctx.request_repaint();
-                }
-                StageEmbedUiCompletion::Prepared(prepared) => {
-                    let PreparedStageEmbed {
-                        in_flight_lease,
-                        launch_runtime,
-                        target,
-                        target_epoch,
-                        workspace_id,
-                        causal_action_id,
-                        fetch_result,
-                        canvas_inserted,
-                        canvas_created,
-                        event_emitter,
-                    } = prepared;
-                    let mut in_flight_lease = Some(in_flight_lease);
-                    let target_is_current = self
-                        .stage_embed_target_epoch
-                        .load(std::sync::atomic::Ordering::Acquire)
-                        == target_epoch
-                        && self.stage_embed_target.as_ref() == Some(&target)
-                        && self.retained_stage_embed_target_is_live(&target);
-                    if !target_is_current {
-                        if let Some((board, created, capture)) = canvas_created {
-                            let backend = self.loom_backend();
-                            let queue = Arc::clone(&self.stage_embed_ui_queue);
-                            let repaint = ctx.clone();
-                            let target_pane = target.pane_id().to_owned();
-                            let in_flight_lease = in_flight_lease
-                                .take()
-                                .expect("prepared Stage embed owns its in-flight lease");
-                            launch_runtime.spawn(async move {
-                                let result = handshake_backend_canvas::stage::take_back(&backend, &board, &created, &capture).await;
-                                let mut queue =
-                                    queue.lock().unwrap_or_else(|error| error.into_inner());
-                                queue.push(StageEmbedUiCompletion::Compensation {
-                                    _in_flight_lease: in_flight_lease,
-                                    target_pane,
-                                    result,
-                                });
-                                drop(queue);
-                                repaint.request_repaint();
-                            });
-                            continue;
-                        }
-                        if let Ok(mut pane) = self.stage_pane.lock() {
-                            pane.last_embed_back =
-                                Some(crate::stage_pane::EmbedBackOutcome::TargetGone {
-                                    pane_id: target.pane_id().to_owned(),
-                                });
-                        }
-                        continue;
-                    }
-
-                    let event_provenance = fetch_result.as_ref().ok().map(|artifact| {
-                        (
-                            artifact.artifact_id.clone(),
-                            artifact.sha256.clone(),
-                            artifact.manifest.manifest_ref.clone(),
-                        )
-                    });
-                    let outcome = match fetch_result {
-                        Err(crate::interop::StageInteropError::EmbedBackEndpointAbsent {
-                            probed_path,
-                        }) => crate::stage_pane::EmbedBackOutcome::EndpointAbsent { probed_path },
-                        Err(crate::interop::StageInteropError::ProvenanceMissing) => {
-                            crate::stage_pane::EmbedBackOutcome::ProvenanceMissing
-                        }
-                        Err(error) => {
-                            crate::stage_pane::EmbedBackOutcome::Failed(error.to_string())
-                        }
-                        Ok(artifact) => {
-                            match crate::interop::embed_artifact_as_nodeview(&artifact) {
-                                Err(crate::interop::StageInteropError::ProvenanceMissing) => {
-                                    crate::stage_pane::EmbedBackOutcome::ProvenanceMissing
-                                }
-                                Err(error) => {
-                                    crate::stage_pane::EmbedBackOutcome::Failed(error.to_string())
-                                }
-                                Ok(view) => {
-                                    match &target {
-                                        crate::stage_pane::EmbedTarget::Note {
-                                            pane_id,
-                                            document_id,
-                                        } => {
-                                            // Mutate the retained split pane at its own caret, then publish the
-                                            // exact doc/undo result into the stable canonical save authority.
-                                            // No temporary authority promotion can be undone by next-frame
-                                            // prepare_visible_views while persistence is in flight.
-                                            let result = (|| {
-                                                let emitter = event_emitter.clone().ok_or_else(|| {
-                                            "Stage embed target has no bound EventLedger emitter".to_owned()
-                                        })?;
-                                                let receipt = match causal_action_id.as_deref() {
-                                            Some(id) => crate::event_emitter::NativeEditorEvent::stage_embed_back_correlated(
-                                                view.provenance.artifact_id.clone(), pane_id.clone(), view.provenance.sha256.clone(),
-                                                view.provenance.manifest_ref.clone(), id,
-                                                crate::event_emitter::native_editor_actor_id(pane_id), workspace_id.clone(),
-                                            ),
-                                            None => crate::event_emitter::NativeEditorEvent::stage_embed_back(
-                                                view.provenance.artifact_id.clone(), pane_id.clone(), view.provenance.sha256.clone(),
-                                                view.provenance.manifest_ref.clone(),
-                                                crate::event_emitter::native_editor_actor_id(pane_id), workspace_id.clone(),
-                                            ),
-                                        };
-                                                let pending = crate::rich_editor::renderer::rich_editor_widget::PendingStageEmbedSave {
-                                            link: view.node,
-                                            artifact_id: view.provenance.artifact_id.clone(),
-                                            sha256: view.provenance.sha256.clone(),
-                                            target_pane: pane_id.clone(),
-                                            workspace_id: workspace_id.clone(),
-                                            target_epoch,
-                                            emitter,
-                                            receipt,
-                                            in_flight_lease: in_flight_lease.take(),
-                                            launch_runtime: Some(launch_runtime.clone()),
-                                        };
-                                                self.editor_mounts.rich_documents.insert_stage_embed_at_view_and_request_canonical_save(
-                                            document_id,
-                                            pane_id,
-                                            pending,
-                                        )
-                                            })(
-                                            );
-                                            match result {
-                                        Ok(()) => crate::stage_pane::EmbedBackOutcome::Persisting {
-                                            artifact_id: view.provenance.artifact_id,
-                                            sha256: view.provenance.sha256,
-                                            target_pane: pane_id.clone(),
-                                        },
-                                        Err(error) if error.contains("another Stage embed") || error.contains("save in flight") => crate::stage_pane::EmbedBackOutcome::Busy,
-                                        Err(error) => crate::stage_pane::EmbedBackOutcome::Failed(error),
-                                    }
-                                        }
-                                        crate::stage_pane::EmbedTarget::Canvas {
-                                            pane_id, ..
-                                        } => {
-                                            if canvas_inserted {
-                                                crate::stage_pane::EmbedBackOutcome::Embedded {
-                                                    artifact_id: view.provenance.artifact_id,
-                                                    sha256: view.provenance.sha256,
-                                                    target_pane: pane_id.clone(),
-                                                }
-                                            } else {
-                                                crate::stage_pane::EmbedBackOutcome::Failed(
-                                            "Stage capture fetched but Canvas insertion was not reconciled"
-                                                .to_owned(),
-                                        )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    };
-                    if matches!(
-                        outcome,
-                        crate::stage_pane::EmbedBackOutcome::Embedded { .. }
-                    ) {
-                        if let Some((artifact_id, sha256, manifest_ref)) = event_provenance {
-                            let target_pane = target.pane_id().to_owned();
-                            let event = match causal_action_id {
-                                Some(id) => crate::event_emitter::NativeEditorEvent::stage_embed_back_correlated(
-                                    artifact_id, target_pane.clone(), sha256, manifest_ref, id,
-                                    crate::event_emitter::native_editor_actor_id(&target_pane), workspace_id,
-                                ),
-                                None => crate::event_emitter::NativeEditorEvent::stage_embed_back(
-                                    artifact_id, target_pane.clone(), sha256, manifest_ref,
-                                    crate::event_emitter::native_editor_actor_id(&target_pane), workspace_id,
-                                ),
-                            };
-                            crate::event_emitter::dispatch_event_from_frame(ctx, event);
-                        }
-                        if let Ok(mut queue) = self.editor_mounts.secondary.canvas.events.lock() {
-                            queue.push(crate::graph::canvas_board::CanvasEvent::Retry);
-                        }
-                    }
-                    if let Ok(mut pane) = self.stage_pane.lock() {
-                        pane.last_embed_back = Some(outcome);
-                    }
-                    ctx.request_repaint();
-                }
-            }
-        }
-    }
-
     fn drive_secondary_mounts(&mut self, ctx: &egui::Context) {
         if self.capturing_snapshot {
             return;
         }
-        self.invalidate_stale_stage_embed_target();
-        self.drain_stage_embed_ui_completions(ctx);
-
-        // Save completion authority is shell-owned, not render-owned: drive and drain every rich state,
-        // including hidden tabs. Locks are released before awaiting EventLedger persistence.
-        let mut stage_embed_completions = Vec::new();
+        // Saving goes on in hidden tabs too.
+        let mut saves = stage::NoteSaves::default();
         for rich_state in self.editor_mounts.rich_documents.states() {
             if let Ok(mut state) = rich_state.lock() {
-                crate::rich_editor::renderer::rich_editor_widget::RichEditorWidget::drive_save_and_draft(
-                    ctx,
-                    &mut state,
-                );
-                if let Some(completion) = state.take_stage_embed_save_completion() {
-                    stage_embed_completions.push(completion);
-                }
+                crate::rich_editor::renderer::rich_editor_widget::RichEditorWidget::drive_save_and_draft(ctx, &mut state);
+                saves.done.extend(state.take_stage_embed_save_completion());
+                saves.waiting |= state.pending_stage_embed_save.is_some();
             }
         }
         self.take_note_block_saves(ctx);
-        for completion in stage_embed_completions {
-            match completion {
-                crate::rich_editor::renderer::rich_editor_widget::StageEmbedSaveCompletion::Persisted(
-                    pending,
-                ) => {
-                    let runtime = pending
-                        .launch_runtime
-                        .clone()
-                        .or_else(|| self.runtime_handle.clone());
-                    let ledger_pending = PendingStageLedgerEmission {
-                        _in_flight_lease: pending.in_flight_lease,
-                        emitter: pending.emitter,
-                        receipt: pending.receipt,
-                        artifact_id: pending.artifact_id,
-                        sha256: pending.sha256,
-                        target_pane: pending.target_pane,
-                        workspace_id: pending.workspace_id,
-                        target_epoch: pending.target_epoch,
-                        last_error: None,
-                    };
-                    if let Some(runtime) = runtime {
-                        spawn_stage_ledger_emit(
-                            runtime,
-                            Arc::clone(&self.stage_embed_ui_queue),
-                            ctx.clone(),
-                            ledger_pending,
-                        );
-                    } else {
-                        let mut queue = self
-                            .stage_embed_ui_queue
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner());
-                        queue.push(StageEmbedUiCompletion::Ledger {
-                            pending: ledger_pending,
-                            result: Err(crate::event_emitter::EmitError::NoRuntime(
-                                "stage_embed_back".to_owned(),
-                            )),
-                        });
-                        drop(queue);
-                        ctx.request_repaint();
-                    }
-                }
-                crate::rich_editor::renderer::rich_editor_widget::StageEmbedSaveCompletion::Failed(
-                    error,
-                ) => {
-                    if let Ok(mut pane) = self.stage_pane.lock() {
-                        pane.last_embed_back =
-                            Some(crate::stage_pane::EmbedBackOutcome::Failed(error));
-                    }
-                }
-            }
-        }
+        self.drive_stage(ctx, saves);
 
         // Capture the authoritative editor context on every frame, not only after Relevant Memory is
         // opened. The operator route opens that pane as a tab in the active pane; by then the editor tab
@@ -10038,12 +9034,6 @@ impl HandshakeApp {
             .lock()
             .map(|mut q| std::mem::take(&mut *q))
             .unwrap_or_default();
-        let stage_embed = self
-            .editor_mounts
-            .secondary
-            .stage_embed_requested
-            .swap(false, std::sync::atomic::Ordering::Relaxed);
-
         // 1. Canvas events -> real PATCH/POST via the MT-026 CanvasBoardClient (live round-trip gated).
         if !canvas_events.is_empty() {
             self.route_canvas_events(canvas_events, ctx);
@@ -10146,199 +9136,6 @@ impl HandshakeApp {
                 }
                 DailyJournalEvent::None => {}
             }
-        }
-
-        // WP-KERNEL-012 MT-066 REMEDIATION (operator reopen item 4 — the embed-back leg is LIVE):
-        // when "Embed Stage Capture" fired (the palette command arm OR the in-pane "Capture -> Embed back"
-        // button both set `stage_embed_requested`), actually RUN the embed-back read off the tokio runtime
-        // handle and feed the typed outcome onto the SHARED Stage pane, mirroring the relevant-memory
-        // off-thread FEMS read below. The main-thread inputs (embed target, probe id, live-pane snapshot)
-        // are resolved first, then moved into the off-thread task. The Stage embed-back HTTP route is
-        // resolved through the live Stage artifact read. A successful fetch is inserted into the active
-        // rich document with persisted provenance before success is recorded/emitted; any transport,
-        // endpoint, stale-target, or insertion failure remains an honest typed outcome. An in-flight guard
-        // prevents a repeated press from stacking probes.
-        if stage_embed {
-            if let Some(mut pending) = self.stage_embed_ledger_retry.take() {
-                if self.active_project_id != pending.workspace_id {
-                    let workspace_id = pending.workspace_id.clone();
-                    let outcome = stage_ledger_pending_outcome(
-                        &pending,
-                        format!(
-                            "receipt belongs to workspace '{workspace_id}'; switch back before retrying"
-                        ),
-                    );
-                    self.stage_embed_ledger_retry = Some(pending);
-                    if let Ok(mut pane) = self.stage_pane.lock() {
-                        pane.last_embed_back = Some(outcome);
-                    }
-                } else if rebind_stage_ledger_emitter_from_bus(ctx, &mut pending) {
-                    // WorkerClosed/NoRuntime/WorkspaceMismatch belong to the old emitter generation.
-                    // Rebind the exact immutable receipt to the current emitter for its own workspace.
-                    let Some(runtime) = self.runtime_handle.clone() else {
-                        let outcome = stage_ledger_pending_outcome(
-                            &pending,
-                            "live same-workspace emitter exists but the async runtime is unavailable",
-                        );
-                        self.stage_embed_ledger_retry = Some(pending);
-                        if let Ok(mut pane) = self.stage_pane.lock() {
-                            pane.last_embed_back = Some(outcome);
-                        }
-                        ctx.request_repaint();
-                        return;
-                    };
-                    spawn_stage_ledger_emit(
-                        runtime,
-                        Arc::clone(&self.stage_embed_ui_queue),
-                        ctx.clone(),
-                        pending,
-                    );
-                } else {
-                    let outcome = stage_ledger_pending_outcome(
-                        &pending,
-                        "no live same-workspace EventLedger emitter is bound; retry after runtime rebind",
-                    );
-                    self.stage_embed_ledger_retry = Some(pending);
-                    if let Ok(mut pane) = self.stage_pane.lock() {
-                        pane.last_embed_back = Some(outcome);
-                    }
-                }
-                ctx.request_repaint();
-            } else if let Some(rt) = self.runtime_handle.clone() {
-                if !self
-                    .stage_embed_back_in_flight
-                    .swap(true, std::sync::atomic::Ordering::AcqRel)
-                {
-                    let target = self.stage_embed_back_inputs();
-                    let Some(target) = target else {
-                        self.stage_embed_back_in_flight
-                            .store(false, std::sync::atomic::Ordering::Release);
-                        if let Ok(mut pane) = self.stage_pane.lock() {
-                            pane.last_embed_back = Some(
-                                crate::stage_pane::EmbedBackOutcome::Failed(
-                                    "Stage embed-back requires a live retained note or Canvas target"
-                                        .to_owned(),
-                                ),
-                            );
-                        }
-                        ctx.request_repaint();
-                        return;
-                    };
-                    let target_epoch = self
-                        .stage_embed_target_epoch
-                        .load(std::sync::atomic::Ordering::Acquire);
-                    let workspace = self.active_project_id.clone();
-                    let base_url = self.stage_embed_back_base_url.clone();
-                    let stage = Arc::clone(&self.stage_pane);
-                    let capture_request = stage.lock().ok().and_then(|pane| {
-                        pane.causal_action_id.as_deref().map(|causal_action_id| {
-                            crate::interop::StageCaptureRequest::from_routed_content(
-                                &pane.content,
-                                causal_action_id,
-                            )
-                        })
-                    });
-                    let stage_causal_action_id = capture_request
-                        .as_ref()
-                        .and_then(|request| request.as_ref().ok())
-                        .map(|request| request.correlation_id.clone());
-                    let stage_event_emitter = {
-                        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-                        crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                            bus.event_emitter().cloned()
-                        })
-                        .flatten()
-                    };
-                    let account = self.local_account.context().cloned();
-                    let backend = self.loom_backend();
-                    let in_flight = Arc::clone(&self.stage_embed_back_in_flight);
-                    let completion_queue = Arc::clone(&self.stage_embed_ui_queue);
-                    let repaint = ctx.clone();
-                    let launch_runtime = rt.clone();
-                    rt.spawn(async move {
-                        let in_flight_lease =
-                            crate::stage_pane::StageEmbedInFlightLease::new(in_flight);
-                        let client = match base_url {
-                            Some(url) => crate::interop::StageClient::with_base_url(url),
-                            None => crate::interop::StageClient::production(),
-                        }
-                        .with_authenticated_context(account);
-                        let mut fetch_result = match capture_request {
-                            Some(Ok(request)) => match client
-                                .create_stage_capture(&workspace, &request)
-                                .await
-                            {
-                                Ok(created) => {
-                                    client
-                                        .fetch_stage_artifact(&workspace, &created.artifact_id)
-                                        .await
-                                }
-                                Err(error) => Err(error),
-                            },
-                            Some(Err(error)) => Err(error),
-                            None => Err(crate::interop::StageInteropError::BadSelection(
-                                "Stage capture requires routed content with a causal action id"
-                                    .to_owned(),
-                            )),
-                        };
-                        let mut canvas_inserted = false;
-                        let mut canvas_created_by_this_request = None;
-                        if let (Ok(artifact), crate::stage_pane::EmbedTarget::Canvas { canvas_id, .. }) =
-                            (&fetch_result, &target)
-                        {
-                            let board = Board { workspace: workspace.clone(), canvas: canvas_id.clone() };
-                            let capture = Capture::new(
-                                artifact.artifact_id.clone(),
-                                artifact.sha256.clone(),
-                                artifact.manifest.manifest_ref.clone(),
-                                artifact.correlation_id.clone(),
-                            );
-                            let frame = Frame {
-                                x: 40.0,
-                                y: 40.0,
-                                w: crate::graph::canvas_board::DEFAULT_CARD_W,
-                                h: crate::graph::canvas_board::DEFAULT_CARD_H,
-                            };
-                            match handshake_backend_canvas::stage::ensure_card(&backend, &board, &capture, frame).await {
-                                Ok(created) => {
-                                    canvas_inserted = true;
-                                    if created.by_request {
-                                        canvas_created_by_this_request = Some((board, created, capture));
-                                    }
-                                }
-                                Err(error) => {
-                                    fetch_result = Err(crate::interop::StageInteropError::Transport(format!(
-                                        "Stage capture stored but Canvas insertion/reconciliation failed: {error}"
-                                    )));
-                                }
-                            }
-                        }
-                        let mut queue = completion_queue
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner());
-                        queue.push(StageEmbedUiCompletion::Prepared(PreparedStageEmbed {
-                            in_flight_lease,
-                            launch_runtime,
-                            target,
-                            target_epoch,
-                            workspace_id: workspace,
-                            causal_action_id: stage_causal_action_id,
-                            fetch_result,
-                            canvas_inserted,
-                            canvas_created: canvas_created_by_this_request,
-                            event_emitter: stage_event_emitter,
-                        }));
-                        drop(queue);
-                        repaint.request_repaint();
-                    });
-                } else if let Ok(mut pane) = self.stage_pane.lock() {
-                    pane.last_embed_back = Some(crate::stage_pane::EmbedBackOutcome::Busy);
-                }
-            } else if let Ok(mut pane) = self.stage_pane.lock() {
-                pane.last_embed_back =
-                    Some(crate::stage_pane::EmbedBackOutcome::RuntimeUnavailable);
-            }
-            ctx.request_repaint();
         }
 
         // 6. Relevant-memory refresh-for-context (AC-080-5 / MT-063). Once the operator/agent opens the
@@ -10591,24 +9388,6 @@ impl HandshakeApp {
         }
     }
 
-    fn reconcile_stage_ledger_pending_ui(&self) {
-        let Some(pending) = self.stage_embed_ledger_retry.as_ref() else {
-            return;
-        };
-        if self.active_project_id != pending.workspace_id {
-            return;
-        }
-        let error = pending
-            .last_error
-            .as_ref()
-            .map(ToString::to_string)
-            .unwrap_or_else(|| "exact EventLedger acknowledgement remains pending".to_owned());
-        let outcome = stage_ledger_pending_outcome(pending, error);
-        if let Ok(mut stage) = self.stage_pane.lock() {
-            stage.last_embed_back = Some(outcome);
-        }
-    }
-
     /// HBR-QUIET: no foreground window is popped; both surfaces are docked panels drawn inside the frame.
     fn drive_ckc_interop(&mut self, ctx: &egui::Context) {
         // A snapshot-capture pass must NOT consume the bus (the real frame owns the drain), or a routed
@@ -10650,27 +9429,7 @@ impl HandshakeApp {
                     }
                 }
             }
-            // A route already visible in Stage keeps its exact receipt in a route-owned slot until the
-            // bounded frame/EventLedger path accepts it. Retry before admitting or applying another route.
-            let retained_stage_receipt = self
-                .stage_pane
-                .lock()
-                .ok()
-                .and_then(|pane| pane.pending_route_receipt());
-            if let Some(receipt) = retained_stage_receipt {
-                if !dispatch_or_retain_stage_route_receipt(
-                    ctx,
-                    &self.stage_pane,
-                    &self.stage_embed_ui_queue,
-                    self.runtime_handle.clone(),
-                    receipt,
-                ) {
-                    ctx.request_repaint();
-                }
-            }
-            // WP-KERNEL-012 MT-032/033/034/068 REMEDIATION: drain all pending interop seams each frame
-            // (previously only the stage-content drain existed; the navigation / code-symbol / locus
-            // seams were staged by real click paths but drained ONLY by tests — a live dead-end).
+            self.record_stage_route(ctx);
             let drained = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
                 (
                     bus.pending_stage_route().cloned(),
@@ -10681,131 +9440,11 @@ impl HandshakeApp {
                 )
             });
             if let Some((stage_route, route_error, nav_doc, code_symbol, locus_ref)) = drained {
-                let stage_route_attempted = stage_route.is_some() || route_error.is_some();
                 if let Some(route) = stage_route {
-                    let stage = Arc::clone(&self.stage_pane);
-                    // Lock order is Stage -> bus. The Stage mutation, exact-event acknowledgement, and
-                    // undo registration are one critical section. The immutable receipt is returned from
-                    // that section and handed to the bounded frame retry bridge only after BOTH locks are
-                    // released. The UI-completion bridge keeps the exact receipt through queue admission
-                    // and clears it only after EventLedger persistence acknowledgement.
-                    let committed_receipt = if let Ok(mut pane) = stage.try_lock() {
-                        crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                            let pending_matches =
-                                bus.pending_stage_route().is_some_and(|pending| {
-                                    pending.receipt.event_id == route.receipt.event_id
-                                });
-                            if !pending_matches {
-                                return None;
-                            }
-                            if pane.has_pending_route_receipt() {
-                                return None;
-                            }
-
-                            let previous = pane.route_snapshot();
-                            pane.set_content_correlated(
-                                route.content.clone(),
-                                route.causal_action_id.clone(),
-                            );
-                            let next = pane.route_snapshot();
-                            let acknowledged =
-                                bus.ack_pending_stage_route(&route.receipt.event_id).expect(
-                                    "exact pending Stage route was checked while bus lock was held",
-                                );
-                            crate::stage_pane::push_route_to_stage_undo(
-                                bus,
-                                &stage,
-                                previous,
-                                next,
-                                format!("sending {} to Stage", route.content.notice_name()),
-                            );
-                            Some(acknowledged.receipt)
-                        })
-                        .flatten()
-                    } else {
-                        None
-                    };
-                    if let Some(receipt) = committed_receipt {
-                        let causal_action_id = receipt
-                            .payload
-                            .get("causal_action_id")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or("uncorrelated")
-                            .to_owned();
-                        if self
-                            .observed.stage_action
-                            .matches_route_success(&receipt.event_id, &causal_action_id)
-                        {
-                            let target = self
-                                .observed.stage_action
-                                .target()
-                                .map(str::to_owned)
-                                .expect("exact route completion retains its target");
-                            let detail = serde_json::json!({
-                                "route_receipt_event_id": receipt.event_id,
-                                "flight_recorder_action": receipt.action.as_str(),
-                                "causal_action_id": causal_action_id,
-                                "actor_id": receipt.actor_id,
-                                "workspace_id": receipt.workspace_id,
-                                "content_kind": route.content_kind,
-                                "content_summary": route.content.summary(),
-                            })
-                            .to_string();
-                            self.observed.stage_action.applied_for(&target, detail);
-                        }
-                        dispatch_or_retain_stage_route_receipt(
-                            ctx,
-                            &stage,
-                            &self.stage_embed_ui_queue,
-                            self.runtime_handle.clone(),
-                            receipt,
-                        );
-                    } else {
-                        ctx.request_repaint();
-                    }
-                    self.open_stage_surface(ctx);
+                    self.take_stage_route(ctx, route);
                 }
                 if let Some(error) = route_error {
-                    if self.observed.stage_action.target()
-                        == Some("command-palette.option.hs-stage-palette-route")
-                        && self
-                            .observed.stage_action
-                            .matches_route_error(&error.request_id, &error.causal_action_id)
-                    {
-                        let target = "command-palette.option.hs-stage-palette-route";
-                        self.observed.stage_action.failed_for(
-                            target,
-                            error.message.clone(),
-                            serde_json::json!({
-                                "typed_outcome": "route_unavailable",
-                                "route_error_request_id": error.request_id,
-                                "causal_action_id": error.causal_action_id,
-                                "correlation_generation": self.observed.stage_action.generation(),
-                                "stage_content": "empty",
-                                "stage_visible_value": "(nothing routed to Stage)",
-                            })
-                            .to_string(),
-                        );
-                    }
-                    if let Ok(mut stage) = self.stage_pane.lock() {
-                        stage.set_route_error(error.message);
-                    }
-                    self.open_stage_surface(ctx);
-                }
-                if stage_route_attempted {
-                    if let Some(pending) = self.stage_embed_ledger_retry.as_ref() {
-                        let error = pending
-                            .last_error
-                            .as_ref()
-                            .map(ToString::to_string)
-                            .unwrap_or_else(|| {
-                                "exact EventLedger acknowledgement remains pending".to_owned()
-                            });
-                        let outcome = stage_ledger_pending_outcome(pending, error);
-                        if let Ok(mut stage) = self.stage_pane.lock() {
-                            stage.last_embed_back = Some(outcome);
-                        }
-                    }
+                    self.take_stage_error(ctx, error);
                 }
                 // MT-032: a staged CMD_OPEN_DOCUMENT target (NoteRefs click / backlink row) opens the
                 // document through the SAME ShellNavigator seam the quick switcher uses.
@@ -10874,10 +9513,6 @@ impl HandshakeApp {
                     ctx.request_repaint();
                 }
             }
-            // Route undo/redo restores route-owned snapshot state only. Reconcile LedgerPending from
-            // the shell's exact retained receipt in the same frame so the action never masquerades as
-            // a new capture after history navigation.
-            self.reconcile_stage_ledger_pending_ui();
         }
 
         let palette = self.current_theme.palette();
@@ -11053,9 +9688,6 @@ impl HandshakeApp {
         self.active_project_id = project_id.to_owned();
         // Files and notes of the old layout must not reach the next one, which has panes of the same names.
         self.layout_restore = Default::default();
-        self.stage_embed_target = None;
-        self.stage_embed_target_epoch
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         self.split_weights = SplitWeights::WORK_SURFACE_START;
         self.active_pane = None;
         self.popout_manager = PopOutManager::new();

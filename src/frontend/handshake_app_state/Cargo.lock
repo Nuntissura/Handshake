@@ -430,6 +430,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_stage"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_atelier_item",
+ "handshake_app_state_canvas",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_app_state_start_page"
 version = "0.1.0"
 

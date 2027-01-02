@@ -3417,16 +3417,10 @@ impl HandshakeApp {
             crate::stage_pane::STAGE_CAPTURE_EMBED_BACK_AUTHOR_ID => {
                 // Only an ALREADY-terminal embed is a baseline. `Persisting`/`LedgerPending`/`Failed`
                 // are not durable successes, so they must not suppress the transition this click makes.
-                let baseline = self.stage_pane.lock().ok().and_then(|pane| {
-                    match pane.last_embed_back.as_ref() {
-                        Some(crate::stage_pane::EmbedBackOutcome::Embedded {
-                            artifact_id,
-                            sha256,
-                            ..
-                        }) => Some((artifact_id.clone(), sha256.clone())),
-                        _ => None,
-                    }
-                });
+                let baseline = match self.stage().embed.status() {
+                    Some(crate::stage_pane::Status::Embedded { artifact_id, sha256, .. }) => Some((artifact_id, sha256)),
+                    _ => None,
+                };
                 serde_json::json!({
                     "action": "stage-embed-back",
                     "target": author_id,
@@ -3597,16 +3591,8 @@ impl HandshakeApp {
                 baseline_artifact_id,
                 baseline_sha256,
             } => {
-                let outcome = self
-                    .stage_pane
-                    .lock()
-                    .ok()
-                    .and_then(|pane| pane.last_embed_back.clone());
-                let Some(crate::stage_pane::EmbedBackOutcome::Embedded {
-                    artifact_id,
-                    sha256,
-                    target_pane,
-                }) = outcome
+                let Some(crate::stage_pane::Status::Embedded { artifact_id, sha256, target_pane }) =
+                    self.stage().embed.status()
                 else {
                     return;
                 };

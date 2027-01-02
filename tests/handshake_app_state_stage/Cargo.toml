@@ -1,0 +1,12 @@
+# Checks of what is on Stage and its way back into a note or a canvas (MT-218). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_app_state_stage_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+handshake_app_state_canvas = { path = "../../src/frontend/handshake_app_state/canvas" }
+handshake_app_state_stage = { path = "../../src/frontend/handshake_app_state/stage" }

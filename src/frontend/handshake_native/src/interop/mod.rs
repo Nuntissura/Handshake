@@ -31,12 +31,6 @@ pub mod interaction_bus;
 // backend. The reverse direction (`find_notes_referencing_symbol`) lists notes mentioning a symbol via
 // the verified loom search-v2 route, feeding the code pane's NoteRefsPanel.
 pub mod cross_ref;
-// WP-KERNEL-012 MT-066 (E10 — Stage/Pillar 17 interop): the bidirectional editors <-> Stage round-trip.
-// The route leg EXTENDS the MT-033 `interop.route-to-stage` bus command with Selection + CanvasNode
-// payload builders (Stage has NO `/stage/` backend HTTP routes, so routing stays bus-only). The
-// embed-back leg fetches a Stage capture artifact (with its SHA-256 manifest provenance) and converts it
-// to an MT-014 `hsLink` embed atom; the absent embed-back route is the typed blocker
-// `StageInteropError::EmbedBackEndpointAbsent` (no backend route added).
 pub mod stage_interop;
 // WP-KERNEL-012 MT-068 (E10 — Locus/Pillar 6 interop): the editors <-> Locus cross-reference edge. A
 // `locus://wp/{id}` / `locus://mt/{id}` ref in a note/comment is the EXISTING `hsLink` atom
@@ -80,13 +74,7 @@ pub use locus_interop::{
     LocusRecord, LocusRef, LocusRefKind, LocusResult, LOCUS_REF_KIND, LOCUS_URI_SCHEME,
 };
 
-pub use stage_interop::{
-    build_from_canvas_node, build_from_canvas_node_live, build_from_selection,
-    build_from_selection_live, embed_artifact_as_nodeview, embed_stage_capture_descriptor,
-    register_embed_stage_capture_command, route_to_stage, CanvasNodeRef, EmbedNodeView, RouteAck,
-    StageArtifactRef, StageCaptureRequest, StageClient, StageEmbedProvenance, StageInteropError,
-    StageManifest, StageRoutePayload, StageRouteSource, STAGE_CAPTURE_REF_KIND,
-};
+pub use stage_interop::register_embed_stage_capture_command;
 
 // ── MT-035 (E5 unified undo) — the per-pane "Undo ({n})" title-bar indicator ──────────────────────────
 

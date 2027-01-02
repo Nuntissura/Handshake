@@ -1,0 +1,11 @@
+[package]
+name = "handshake_app_state_stage"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What is on Stage, and how a capture of it gets back into the note or the canvas that it came from."
+
+[dependencies]
+handshake_app_state_atelier_item = { path = "../atelier_item" }
+handshake_app_state_canvas = { path = "../canvas" }
+serde_json = "1"

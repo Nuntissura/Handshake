@@ -604,7 +604,7 @@ impl RichEditorDocumentStore {
         &self,
         document_id: &str,
         pane_id: &str,
-        pending: crate::rich_editor::renderer::rich_editor_widget::PendingStageEmbedSave,
+        link: crate::rich_editor::document_model::node::HsLinkNode,
     ) -> Result<(), String> {
         let canonical = self
             .canonical_state_for_document(document_id)
@@ -622,7 +622,7 @@ impl RichEditorDocumentStore {
             let mut target = target.lock().unwrap_or_else(|e| e.into_inner());
             if !crate::rich_editor::renderer::rich_editor_widget::RichEditorWidget::insert_atelier_embed_at_caret(
                 &mut target,
-                pending.link.clone(),
+                link.clone(),
             ) {
                 return Err(
                     "Stage capture fetched but the retained note view rejected the embed insertion"
@@ -638,7 +638,7 @@ impl RichEditorDocumentStore {
         let mut canonical = canonical.lock().unwrap_or_else(|e| e.into_inner());
         crate::rich_editor::renderer::rich_editor_widget::RichEditorWidget::request_existing_stage_embed_save(
             &mut canonical,
-            pending,
+            link,
         )
     }
 
@@ -2345,30 +2345,9 @@ impl PaneFactory for RelevantMemoryPaneMount {
     }
 }
 
-/// WP-KERNEL-012 MT-080 (GROUP A / MT-066): the live STAGE pane. Registered over
-/// `PaneType::Placeholder("Stage")`. Wraps the existing [`crate::stage_pane::StagePane`] full round-trip
-/// surface; the embed-back action is signalled through a shared flag the shell drains. The Stage embed-back
-/// HTTP route is ABSENT, so the embed action surfaces the honest typed blocker — never a faked embed.
 pub struct StagePaneMount {
-    pane: Arc<Mutex<crate::stage_pane::StagePane>>,
-    palette: SharedPalette,
-    /// Set true on the frame the operator/agent pressed "Embed back into note" so the shell can surface
-    /// the typed blocker / route it once.
-    embed_requested: Arc<std::sync::atomic::AtomicBool>,
-}
-
-impl StagePaneMount {
-    pub fn new(
-        pane: Arc<Mutex<crate::stage_pane::StagePane>>,
-        palette: SharedPalette,
-        embed_requested: Arc<std::sync::atomic::AtomicBool>,
-    ) -> Self {
-        Self {
-            pane,
-            palette,
-            embed_requested,
-        }
-    }
+    pub pane: Arc<Mutex<crate::stage_pane::StagePane>>,
+    pub palette: SharedPalette,
 }
 
 impl PaneFactory for StagePaneMount {
@@ -2379,11 +2358,7 @@ impl PaneFactory for StagePaneMount {
     fn render(&self, ui: &mut egui::Ui, _ctx: &PaneRenderContext) {
         let palette = palette_of(&self.palette);
         if let Ok(mut pane) = self.pane.lock() {
-            let embed = pane.show_round_trip(ui, &palette);
-            if embed {
-                self.embed_requested
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-            }
+            pane.show(ui, &palette);
         }
     }
 }

@@ -2014,6 +2014,7 @@ dependencies = [
  "handshake_app_state_session_limit",
  "handshake_app_state_settings",
  "handshake_app_state_sidebar",
+ "handshake_app_state_stage",
  "handshake_app_state_tags",
  "handshake_app_state_wiki",
  "handshake_app_state_workspace",
@@ -2039,6 +2040,7 @@ dependencies = [
  "handshake_backend_session_limit",
  "handshake_backend_settings",
  "handshake_backend_sidebar",
+ "handshake_backend_stage",
  "handshake_backend_tags",
  "handshake_backend_wiki",
  "handshake_backend_workspaces",
@@ -2314,6 +2316,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_stage"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_atelier_item",
+ "handshake_app_state_canvas",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_app_state_tags"
 version = "0.1.0"
 dependencies = [
@@ -2578,6 +2589,21 @@ dependencies = [
  "handshake_backend_loom",
  "reqwest",
  "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_stage"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "handshake_app_state_canvas",
+ "handshake_app_state_stage",
+ "handshake_backend_canvas",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

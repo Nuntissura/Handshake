@@ -93,9 +93,7 @@ pub const CMD_ROUTE_TO_STAGE: &str = "interop.route-to-stage";
 /// pane's "Capture -> Embed back": it fetches a Stage capture artifact (with SHA-256 manifest provenance)
 /// and inserts it into the focused note/canvas as an MT-014 embed NodeView. This EXTENDS the Stage
 /// round-trip; the route-to-stage leg stays [`CMD_ROUTE_TO_STAGE`] (NOT duplicated — AC-005/MC-003). The
-/// runtime handler is registered by `crate::interop::stage_interop::register_embed_stage_capture_command`;
-/// the Stage embed-back backend route is ABSENT, so the embed-back raises the typed blocker
-/// `StageInteropError::EmbedBackEndpointAbsent` rather than fabricating an artifact.
+/// runtime handler is registered by `crate::interop::stage_interop::register_embed_stage_capture_command`.
 pub const CMD_EMBED_STAGE_CAPTURE: &str = "interop.embed-stage-capture";
 /// WP-KERNEL-012 MT-034 (E5 — code<->note cross-refs): cross-pane Open-Code-Symbol command id. A
 /// clicked `[[code:…]]` chip in a note dispatches this with the target symbol entity id staged via
@@ -1343,7 +1341,7 @@ impl InteractionBus {
         content: crate::stage_pane::StageContent,
         causal_action_id: Option<&str>,
     ) -> bool {
-        let content_kind = content.content_kind();
+        let content_kind = content.kind();
         self.route_to_stage_correlated_with_kind(ctx, content, content_kind, causal_action_id)
     }
 

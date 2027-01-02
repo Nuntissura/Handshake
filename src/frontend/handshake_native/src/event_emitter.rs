@@ -357,29 +357,6 @@ impl NativeEditorEvent {
         )
     }
 
-    pub fn stage_embed_back(
-        artifact_id: impl Into<String>,
-        target_pane_id: impl Into<String>,
-        sha256: impl Into<String>,
-        manifest_ref: impl Into<String>,
-        actor_id: impl Into<String>,
-        workspace_id: impl Into<String>,
-    ) -> Self {
-        let target_pane_id = target_pane_id.into();
-        Self::new(
-            NativeEditorAction::StageEmbedBack,
-            target_pane_id.clone(),
-            actor_id,
-            workspace_id,
-            json!({
-                "artifact_id": artifact_id.into(),
-                "target_pane_id": target_pane_id,
-                "sha256": sha256.into(),
-                "manifest_ref": manifest_ref.into(),
-            }),
-        )
-    }
-
     pub fn stage_embed_back_correlated(
         artifact_id: impl Into<String>,
         target_pane_id: impl Into<String>,

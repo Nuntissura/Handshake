@@ -94,26 +94,9 @@ pub fn rich_code_block_open_author_id(block_path: &[usize]) -> String {
     )
 }
 
-/// A locally inserted Stage embed awaiting canonical rich-document persistence. The exact hsLink and
-/// prebuilt receipt travel together so save verification and retry cannot drift provenance or identity.
-pub struct PendingStageEmbedSave {
-    pub link: crate::rich_editor::document_model::node::HsLinkNode,
-    pub artifact_id: String,
-    pub sha256: String,
-    pub target_pane: String,
-    pub workspace_id: String,
-    pub target_epoch: u64,
-    pub emitter: crate::event_emitter::NativeEditorEventEmitter,
-    pub receipt: crate::event_emitter::NativeEditorEvent,
-    pub(crate) in_flight_lease: Option<crate::stage_pane::StageEmbedInFlightLease>,
-    pub(crate) launch_runtime: Option<tokio::runtime::Handle>,
-}
-
-/// One-shot shell delivery produced only after the save state machine resolves the pending Stage embed.
-// PendingStageEmbedSave retains the full immutable persistence/event receipt across the save boundary.
-#[allow(clippy::large_enum_variant)]
+/// What became of saving the note with a capture from Stage in it.
 pub enum StageEmbedSaveCompletion {
-    Persisted(PendingStageEmbedSave),
+    Persisted,
     Failed(String),
 }
 
@@ -330,7 +313,7 @@ pub struct RichEditorState {
     /// undoable path a typed edit uses.
     pub swarm_undo_fired_count: u64,
     /// Stage embed inserted locally but not yet proven in a successful canonical save.
-    pub pending_stage_embed_save: Option<PendingStageEmbedSave>,
+    pub pending_stage_embed_save: Option<crate::rich_editor::document_model::node::HsLinkNode>,
     /// One-shot completion drained by the shell even when this tab is hidden.
     pub(crate) pending_stage_embed_completion: Option<StageEmbedSaveCompletion>,
     /// Exact Route-to-Stage payload retained when the shared bus is contended, so the visible Retry
@@ -840,15 +823,11 @@ impl RichEditorState {
             .as_ref()
             .map(|properties| properties.doc_metadata.title.clone())
             .unwrap_or_default();
-        Some(crate::stage_pane::StageContent::Document(
-            crate::rich_editor::save::save_manager::RichDocLoad {
-                rich_document_id: document_id,
-                doc_version: 0,
-                title,
-                content_json: Some(self.current_content_json()),
-                updated_at: None,
-            },
-        ))
+        Some(crate::stage_pane::StageContent::Document(crate::stage_pane::StageDocument {
+            id: document_id,
+            title,
+            content: Some(self.current_content_json()),
+        }))
     }
 }
 
@@ -1095,7 +1074,7 @@ impl RichEditorWidget {
                                 format!("stage-route-{}", uuid::Uuid::new_v4().simple())
                             });
                             let retry_route = retry_route.map(|content| {
-                                let content_kind = content.content_kind().to_owned();
+                                let content_kind = content.kind().to_owned();
                                 crate::interop::PendingStageRoute::new(
                                     content,
                                     content_kind,
@@ -2551,8 +2530,8 @@ impl RichEditorWidget {
                 ..
             } => {
                 if let Some(pending) = state.pending_stage_embed_save.take() {
-                    if note_session::saved_content_contains_exact_hs_link(&saved_content, &pending.link) {
-                        state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Persisted(pending));
+                    if note_session::saved_content_contains_exact_hs_link(&saved_content, &pending) {
+                        state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Persisted);
                     } else {
                         state.pending_stage_embed_save = Some(pending);
                         let message = "Document save completed without the exact pending Stage embed tuple; success was withheld"
@@ -2770,22 +2749,6 @@ impl RichEditorWidget {
     /// `(before, after)` content_json pair is queued on `pending_bus_undo` so the MT-035 unified undo bus
     /// records it — a real Ctrl+Z removes the dropped embed exactly (the drop ran inside the render
     /// closure, invisible to the frame-input diff). No direct children mutation bypasses the undo system.
-    /// Insert one Stage capture hsLink and immediately dispatch the canonical rich-document save. The
-    /// preflight rejects missing/busy save authority and any existing pending Stage embed before the
-    /// document mutates. Success here means "persisting", never "embedded".
-    pub fn insert_stage_embed_and_request_save(
-        state: &mut RichEditorState,
-        pending: PendingStageEmbedSave,
-    ) -> Result<(), String> {
-        Self::ensure_stage_embed_save_available(state)?;
-        if !Self::insert_atelier_embed_at_caret(state, pending.link.clone()) {
-            return Err(
-                "Stage capture fetched but the active note rejected the embed insertion".to_owned(),
-            );
-        }
-        Self::request_existing_stage_embed_save(state, pending)
-    }
-
     pub(crate) fn ensure_stage_embed_save_available(state: &RichEditorState) -> Result<(), String> {
         if state.pending_stage_embed_save.is_some() {
             return Err("another Stage embed is still awaiting document persistence".to_owned());
@@ -2803,18 +2766,18 @@ impl RichEditorWidget {
     /// published into the stable canonical document authority. This never inserts a second atom.
     pub(crate) fn request_existing_stage_embed_save(
         state: &mut RichEditorState,
-        pending: PendingStageEmbedSave,
+        link: crate::rich_editor::document_model::node::HsLinkNode,
     ) -> Result<(), String> {
         Self::ensure_stage_embed_save_available(state)?;
         let current =
             crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-        if !note_session::saved_content_contains_exact_hs_link(&current, &pending.link) {
+        if !note_session::saved_content_contains_exact_hs_link(&current, &link) {
             return Err(
                 "canonical Stage embed save requested before the exact hsLink was published"
                     .to_owned(),
             );
         }
-        state.pending_stage_embed_save = Some(pending);
+        state.pending_stage_embed_save = Some(link);
         if !state.request_save_for_host() {
             state.pending_stage_embed_save = None;
             return Err("the embed is in the note, but the note could not be saved".to_owned());

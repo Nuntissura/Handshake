@@ -336,17 +336,7 @@ const APP_COMMANDS: &[AppCommand] = &[
         stable_id: "hs-stage-palette-route",
         disabled: false,
     },
-    // WP-KERNEL-012 MT-066 (E10 — Stage embed-back): the discoverable palette entry for the
-    // "Embed Stage Capture" command — the embed-back leg of the Stage round-trip. It fetches a Stage
-    // capture artifact (with its SHA-256 manifest provenance) and inserts it into the focused note/canvas
-    // as an MT-014 embed NodeView. This is the NEW command this MT adds; the route-to-stage command
-    // (`interop.route-to-stage`, above) is REUSED from MT-033, NOT duplicated (AC-005/MC-003). The Stage
-    // embed-back backend route is live in this build; dispatching this command (see the app's
-    // `CMD_EMBED_STAGE_CAPTURE` arm) flags the per-frame embed-back drain, which runs the read off the
-    // tokio runtime handle (`StageClient::production` -> `fetch_stage_artifact` ->
-    // `StagePane::capture_and_embed_back`). A genuinely unavailable endpoint still surfaces the typed
-    // `StageInteropError::EmbedBackEndpointAbsent` recovery state. Enabled (palette/menu-driven; no
-    // keybind — does NOT steal a VS Code binding).
+    // Puts a capture of what is on Stage into the note or canvas; see `app/stage.rs`. It has no key.
     AppCommand {
         id: "interop.embed-stage-capture",
         kind: CommandKind::App,

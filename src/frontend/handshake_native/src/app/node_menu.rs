@@ -5,11 +5,10 @@ use crate::context_menu_surfaces::{node_navigation_target, NodeMenuAction};
 use crate::editor_pane_factories::{placeholder_pane_type, GRAPH_VIEW_PANE_LABEL};
 use crate::graph::canvas_board::CanvasPlacementCard;
 use handshake_app_state_atelier_item::atelier_open_targets;
-use crate::interop::{build_from_canvas_node_live, AtelierRef, CanvasNodeRef, InteractionBus, PendingStageRoute};
+use crate::interop::{AtelierRef, InteractionBus, PendingStageRoute};
 use crate::navigation_bus::NavError;
 use crate::pane_registry::PaneId;
-use crate::rich_editor::save::save_manager::RichDocLoad;
-use crate::stage_pane::StageContent;
+use crate::stage_pane::{StageContent, StageDocument};
 
 /// Where the menu was opened. The tab may have been closed since.
 pub(super) enum NodeMenuSource {
@@ -130,39 +129,31 @@ impl HandshakeApp {
         (workspace_id, canvas_id): (String, String),
         card: Option<CanvasPlacementCard>,
     ) -> Result<(), String> {
-        let node = CanvasNodeRef {
-            workspace_id: workspace_id.clone(),
-            canvas_id: canvas_id.clone(),
-            node_id: node_id.to_owned(),
-            node_kind: "loom_block".to_owned(),
-            pane_id: pane_id.to_string(),
-        };
-        let payload =
-            build_from_canvas_node_live(&node, std::slice::from_ref(&pane_id)).map_err(|error| error.to_string())?;
+        if node_id.trim().is_empty() {
+            return Err("this card has no node that could be sent to Stage".to_owned());
+        }
+        let action = crate::project_tree::stable_part(&format!("stage-route-node-{canvas_id}-{node_id}"));
         let content = match atelier_item(card.as_ref(), 0) {
             Some(item) => StageContent::AtelierItem(AtelierRef { loom_block_id: Some(node_id.to_owned()), ..item }),
             None if page_of(PaneType::LoomBlock, Some(node_id)) == PaneType::LoomWikiPage => {
-                StageContent::Document(RichDocLoad {
-                    rich_document_id: node_id.to_owned(),
-                    doc_version: 0,
+                StageContent::Document(StageDocument {
+                    id: node_id.to_owned(),
                     title: card.as_ref().map(|card| card.display_title().to_owned()).unwrap_or_default(),
-                    content_json: None,
-                    updated_at: None,
+                    content: None,
                 })
             }
             None => StageContent::Selection(format!("canvas node {node_id}"), format!("node://{canvas_id}/{node_id}")),
         };
+        let route = PendingStageRoute::new(content, "canvas_node", Some(action), pane_id.to_string(), &workspace_id);
         let bus = InteractionBus::get_or_init(ctx);
         let routed = InteractionBus::with_try_lock(&bus, |bus| {
             bus.register_route_to_stage_command();
-            bus.route_to_stage_correlated_with_kind(ctx, content.clone(), "canvas_node", Some(&payload.correlation_id))
+            bus.admit_stage_route(ctx, route.clone())
         });
         if routed == Some(true) {
             return Ok(());
         }
-        let route =
-            PendingStageRoute::new(content, "canvas_node", Some(payload.correlation_id), pane_id.to_string(), &workspace_id);
-        self.stage_pane.lock().unwrap_or_else(|error| error.into_inner()).set_route_busy(route);
+        self.stage().refuse(route);
         self.open_stage_surface(ctx);
         Err("Route to Stage is busy; the exact Canvas request was retained in Stage.".to_owned())
     }

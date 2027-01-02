@@ -1,0 +1,17 @@
+[package]
+name = "handshake_backend_stage"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Keeps a capture of Stage in the backend, reads it back and puts it on a canvas."
+
+[dependencies]
+handshake_app_state_canvas = { path = "../../handshake_app_state/canvas" }
+handshake_app_state_stage = { path = "../../handshake_app_state/stage" }
+handshake_backend_canvas = { path = "../canvas" }
+handshake_backend_loom = { path = "../loom" }
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
