@@ -2145,6 +2145,7 @@ dependencies = [
  "handshake_app_state_calendar",
  "handshake_app_state_canvas",
  "handshake_app_state_cloud_access",
+ "handshake_app_state_code_folder",
  "handshake_app_state_collections",
  "handshake_app_state_document_lifecycle",
  "handshake_app_state_drawer_counts",
@@ -2160,6 +2161,7 @@ dependencies = [
  "handshake_app_state_motion",
  "handshake_app_state_navigation",
  "handshake_app_state_operations",
+ "handshake_app_state_problems",
  "handshake_app_state_quick_switcher",
  "handshake_app_state_relevant_memory",
  "handshake_app_state_rename",
@@ -2327,6 +2329,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_code_folder"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_collections"
 version = "0.1.0"
 dependencies = [
@@ -2440,6 +2446,10 @@ dependencies = [
  "semantic_snapshot",
  "serde_json",
 ]
+
+[[package]]
+name = "handshake_app_state_problems"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_app_state_quick_switcher"

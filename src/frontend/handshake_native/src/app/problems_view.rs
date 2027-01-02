@@ -1,5 +1,5 @@
 //! The tab Problems: what the language servers report. A click opens the line.
-//! What is shown is worked out in `crate::problems`.
+//! What is shown is worked out in `handshake_app_state_problems`.
 use handshake_app_state_document_lifecycle::code_path;
 use handshake_code_editor_files as documents;
 use super::code_explorer_view::asked_now;
@@ -7,7 +7,8 @@ use super::code_files_view::named_button;
 use super::*;
 use crate::code_editor::lsp_client::{LspClient, LspDiagnostic};
 use crate::context_menu::{ContextMenu, ContextMenuItem};
-use crate::problems::{lines, summary, File, Line, Problem, Weight};
+use crate::problems;
+use handshake_app_state_problems::{same_file_key, summary, File, Line, List, Problem, Sources, Weight};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -30,9 +31,7 @@ struct Open {
 
 #[derive(Default)]
 struct View {
-    files: Vec<File>,
-    lines: Vec<Line>,
-    filter: String,
+    list: List,
     /// Drawn since the last look.
     shown: bool,
     open: Option<Open>,
@@ -94,8 +93,6 @@ pub(super) struct ProblemsPane(Arc<Mutex<View>>);
 pub(super) struct Problems {
     pub(super) pane: ProblemsPane,
     listening: Vec<Listening>,
-    /// The open files and the count of reports that the list was made from.
-    made_from: Option<(Vec<String>, Vec<File>, u64)>,
     /// File key, line, person input counter (None for a model), and start time.
     opening: Option<(String, usize, Option<u64>, Instant)>,
     last_look: Option<Instant>,
@@ -121,20 +118,21 @@ impl PaneFactory for ProblemsPane {
 
 impl View {
     fn show(&mut self, ui: &mut egui::Ui, prefix: &str) {
-        if self.files.is_empty() {
+        if self.list.files().is_empty() {
             ui.label("No language server reports a problem. The status bar tells whether a language server runs.");
             return;
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(summary(&self.files));
-            let mut field = ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Filter"));
-            crate::mcp::accesskit_text_field(ui, &mut field, &mut self.filter);
+            ui.label(summary(self.list.files()));
+            let mut filter = self.list.filter().to_owned();
+            let mut field = ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Filter"));
+            crate::mcp::accesskit_text_field(ui, &mut field, &mut filter);
             crate::accessibility::emit_interactive_node(ui.ctx(), field.id, &format!("{prefix}filter"));
             if field.changed() {
-                self.lines = lines(&self.files, &self.filter);
+                self.list.set_filter(filter);
             }
         });
-        if self.lines.is_empty() {
+        if self.list.lines().is_empty() {
             ui.label("No problem has this text.");
             return;
         }
@@ -143,17 +141,17 @@ impl View {
         egui::ScrollArea::vertical().id_salt("problems").auto_shrink(false).show_rows(
             ui,
             height,
-            self.lines.len(),
+            self.list.lines().len(),
             |ui, visible| {
-                for line in &self.lines[visible] {
+                for line in &self.list.lines()[visible] {
                     match *line {
                         Line::File(file) => {
-                            let file = &self.files[file];
+                            let file = &self.list.files()[file];
                             let text = format!("{} ({})", file.path, file.problems.len());
                             ui.add(egui::Label::new(egui::RichText::new(text).strong()).truncate());
                         }
                         Line::Problem(file, at) => {
-                            let file = &self.files[file];
+                            let file = &self.list.files()[file];
                             let problem = &file.problems[at];
                             if show_problem(ui, &format!("{prefix}{}.{at}", file.path), problem) {
                                 open = Some(Open {
@@ -265,29 +263,22 @@ impl HandshakeApp {
             // A document behind another tab is not drawn, so its reports are taken in here.
             panel.drain_lsp_diagnostics();
             let path = documents::plain(std::path::Path::new(&path));
-            open.push(same_file_key(std::path::Path::new(&path)));
-            files.extend(File::read(content_id, path, &panel.diagnostic_markers()));
+            open.push(same_file_key(&path));
+            files.extend(problems::read(content_id, path, &panel.diagnostic_markers()));
         }
-        let problems = &mut self.problems;
+        let problems = &self.problems;
         let reports = |at: &Listening| at.reports.lock().unwrap_or_else(|error| error.into_inner()).changes;
         let changes = problems.listening.iter().map(reports).fold(problems.listening.len() as u64, u64::wrapping_add);
-        // A very long list is put together only when something changed.
-        let made_from = (open, files, changes);
-        if problems.made_from.as_ref() != Some(&made_from) {
-            let (open, mut files, _) = made_from.clone();
+        let reported = || {
+            let mut files = Vec::new();
             for at in &problems.listening {
                 let reports = at.reports.lock().unwrap_or_else(|error| error.into_inner());
-                files.extend(reports.files.iter().filter_map(|(path, reports)| {
-                    let path = documents::plain(path);
-                    let shown = open.contains(&same_file_key(std::path::Path::new(&path)));
-                    if shown { None } else { File::reported(path, reports) }
-                }));
+                let found = reports.files.iter();
+                files.extend(found.filter_map(|(path, reports)| crate::problems::reported(documents::plain(path), reports)));
             }
-            files.sort_by(|a, b| a.path.cmp(&b.path));
-            let mut view = problems.pane.lock();
-            view.lines = lines(&files, &view.filter);
-            view.files = files;
-            problems.made_from = Some(made_from);
+            files
+        };
+        if problems.pane.lock().list.update(Sources { open, files, changes }, reported) {
             ctx.request_repaint();
         }
         if shown {
@@ -336,16 +327,9 @@ impl HandshakeApp {
 
     /// The number of problems in the status bar. A click opens the tab.
     pub(super) fn problems_segment(&mut self, ui: &mut egui::Ui) {
-        let text = summary(&self.problems.pane.lock().files);
+        let text = summary(self.problems.pane.lock().list.files());
         if !text.is_empty() && named_button(ui, true, &text, "status-bar.problems").clicked() {
             self.open_content_on_active_pane(PaneType::Problems, None);
         }
     }
-}
-
-/// The same file has the same key, however its path is written. Windows does not look at capitals.
-fn same_file_key(path: &std::path::Path) -> String {
-    let path = path.to_string_lossy().replace('\\', "/");
-    let path = path.trim_start_matches("//?/").trim_end_matches('/');
-    if cfg!(windows) { path.to_lowercase() } else { path.to_owned() }
 }
