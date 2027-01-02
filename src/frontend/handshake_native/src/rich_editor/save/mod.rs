@@ -33,4 +33,5 @@ pub mod conflict_ui;
 pub use handshake_rich_editor_drafts as draft_manager;
 pub use handshake_rich_editor_export as export;
 pub mod first_save;
+pub mod merge_view;
 pub mod save_manager;

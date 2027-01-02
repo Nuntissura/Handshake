@@ -9,7 +9,7 @@ use handshake_rich_document_model::node::{BlockNode, Child};
 use handshake_rich_document_model::position::DocPosition;
 use handshake_rich_document_model::selection::Selection;
 use handshake_rich_editor_drafts::DraftManager;
-use handshake_rich_editor_saving::{SaveManager, SaveOutcome};
+use handshake_rich_editor_saving::{SaveManager, SaveOutcome, SaveState};
 
 use crate::EditorSession;
 
@@ -282,6 +282,51 @@ impl<V> EditorSession<V> {
             self.discard_stage_embed();
         }
         server_taken
+    }
+
+    /// The server's version and the person's, while a choice between them can be made.
+    pub fn conflict_versions(&self) -> Option<(&serde_json::Value, &serde_json::Value)> {
+        match &self.save.as_ref()?.state {
+            SaveState::Conflict { server, local_content } | SaveState::ConfirmKeepYours { server, local_content } =>
+                Some((server.content_json.as_ref()?, local_content)),
+            _ => None,
+        }
+    }
+
+    /// Puts `merged`, made from `versions` of [`Self::conflict_versions`], into the note and saves it on top of the
+    /// server's version. Changes nothing when the versions are others by now, or when it gives an error.
+    pub fn save_merge(
+        &mut self,
+        versions: (&serde_json::Value, &serde_json::Value),
+        merged: Vec<BlockNode>,
+    ) -> Result<(), String> {
+        if self.server_version_needed() != (false, false) || self.conflict_versions() != Some(versions) {
+            return Err("The note or the server's version changed since this merge was opened.".to_owned());
+        }
+        let mut document = from_json_value(versions.0).map_err(|error| error.to_string())?;
+        document.children = merged.into_iter().map(Child::Block).collect();
+        handshake_rich_editor_block_identity::separate_repeated_ids(&mut document).map_err(|error| error.to_string())?;
+        let document = handshake_rich_editor_document_state::editable_document(document);
+        self.answer_conflict(ConflictOutcome::CancelKeepYours);
+        if !self.answer_conflict(ConflictOutcome::KeepServer) {
+            return Err("The server's version could not be taken as the base of the merged note.".to_owned());
+        }
+        let edit = self
+            .edit_document(|current, history| {
+                *current = document;
+                *history = UndoManager::new();
+                Ok::<_, Infallible>(())
+            })
+            .map_err(|_| "The note now holds the server's version. The merged text below was not put in; copy it from here.".to_owned())?;
+        self.selection = Selection::caret(DocPosition::new(vec![0, 0], 0));
+        // Both versions were looked at, so the person is not asked about their own once more.
+        if let Some(draft) = self.draft.as_mut() {
+            draft.dismiss_banner();
+        }
+        if edit.content_changed {
+            self.request_save_for_host();
+        }
+        Ok(())
     }
 
     /// Carries out what the user chose for a text that was never saved.

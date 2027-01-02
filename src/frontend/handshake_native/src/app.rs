@@ -751,8 +751,8 @@ struct SecondaryMountHandles {
 
     folders: folders::FoldersHost,
 
-    /// MT-009: the diff/merge pane slot (None => honest empty state).
-    diff_slot: Arc<Mutex<Option<Arc<crate::code_editor::DiffEditorPanel>>>>,
+    /// What the Diff/Merge pane shows.
+    diff_slot: crate::editor_pane_factories::SharedComparison,
 
     /// MT-036: the flight-recorder pane + its fetch cell + lifecycle flags.
     flight_recorder: flight_recorder::FlightRecorderHost,
@@ -1145,7 +1145,7 @@ fn install_secondary_mounts(
     );
 
     // ── MT-009: Diff/merge pane (Placeholder "Diff Merge" — no CodeSymbol collision) ─────────────────
-    let diff_slot = Arc::new(Mutex::new(None));
+    let diff_slot = crate::editor_pane_factories::SharedComparison::default();
     map.insert(
         crate::editor_pane_factories::placeholder_pane_type(
             crate::editor_pane_factories::DIFF_MERGE_PANE_LABEL,

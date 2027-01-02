@@ -16,6 +16,24 @@ pub fn fresh_template_copy(template: &BlockNode, destination: &BlockNode)
     copy_with_generator(template, destination, &mut || uuid::Uuid::new_v4().to_string())
 }
 
+/// For a document put together from two versions: where a block id comes twice, the later block gets a new one.
+pub fn separate_repeated_ids(document: &mut BlockNode) -> Result<(), TransformError> {
+    let mut occupied = HashSet::new();
+    collect_ids(document, &mut occupied)?;
+    let mut seen = HashSet::new();
+    let mut repeated = Vec::new();
+    for (path, block) in blocks(document) {
+        if let Some(id) = block_id(block)? {
+            if !seen.insert(id.to_owned()) { repeated.push(path); }
+        }
+    }
+    for path in repeated {
+        let id = fresh_id(&mut occupied, &mut || uuid::Uuid::new_v4().to_string())?;
+        block_at_mut(document, &path)?.attrs.insert("block_id".into(), Value::String(id));
+    }
+    Ok(())
+}
+
 /// Call before pushing the receipt and committing the original prepared owner candidate.
 pub fn finish_block_identity(before: &BlockNode, edited: &mut BlockNode,
     traced: TracedTransactionReceipt) -> Result<TransactionReceipt, TransformError> {

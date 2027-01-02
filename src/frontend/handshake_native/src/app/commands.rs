@@ -195,12 +195,7 @@ impl HandshakeApp {
                 true
             }
             crate::command_registry::CMD_VIEW_DIFF_MERGE => {
-                // WP-KERNEL-012 MT-009 REMEDIATION: the palette route now CONSTRUCTS a real diff when
-                // the mounted rich document's SaveManager sits in a save CONFLICT (server vs local —
-                // the two real buffers the shell holds); otherwise it clears any previous diff and opens
-                // the pane on the honest empty state ("open one from a conflict dialog or the palette").
-                // Previously this only opened the pane and `diff_slot` was NEVER populated (a permanent
-                // empty state), and a later no-conflict open could leave a stale prior diff visible.
+                // With a save conflict in the note in front its merge opens; without one the pane is emptied.
                 self.open_diff_from_save_conflict();
                 self.open_content_on_active_pane(
                     crate::editor_pane_factories::placeholder_pane_type(

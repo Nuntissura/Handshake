@@ -70,9 +70,7 @@ pub const EXPORT_PICKER_AUTHOR_ID: &str = "export-format-picker";
 // Instead, the "Open merge" button raises a flag in egui MEMORY (a channel both this module — via the
 // `ctx` it already receives — and the shell — via the same `ctx` each frame — can reach). The shell
 // (`app::HandshakeApp::drive_editor_mounts`) DRAINS the flag each frame and calls
-// `open_diff_from_save_conflict()`, which builds the REAL server-vs-local `DiffEditorPanel` into the
-// mounted `diff_slot` and opens the Diff/Merge pane. This is a real signal path — click -> flag ->
-// shell open -> live diff pane — not a no-op.
+// `open_diff_from_save_conflict()`, which opens a `merge_view::NoteMergeView` in the Diff/Merge pane.
 
 /// The stable egui-memory id the "Open merge" button raises + the shell drains.
 fn open_merge_request_id() -> egui::Id {
@@ -86,8 +84,8 @@ fn request_open_merge(ctx: &egui::Context) {
 }
 
 /// Drain the pending "open merge" request raised by the conflict dialog's Open-merge button, returning
-/// `true` exactly once per raise. The shell calls this each frame; on `true` it builds the real
-/// server-vs-local diff into its `diff_slot` and opens the Diff/Merge pane. Clearing the flag on read
+/// `true` exactly once per raise. The shell calls this each frame; on `true` it opens the merge of the two
+/// versions in the Diff/Merge pane. Clearing the flag on read
 /// makes the open fire once per click (no repeat-open loop).
 pub fn take_open_merge_request(ctx: &egui::Context) -> bool {
     ctx.data_mut(|d| {
@@ -183,16 +181,12 @@ pub fn show_conflict(
                 let open_merge = ui.button("Open merge");
                 emit_button_id(ui, &open_merge, CONFLICT_OPEN_MERGE_AUTHOR_ID);
                 if open_merge.clicked() {
-                    // WP-KERNEL-012 wave-6 (S6 item 2 / MT-009 wire-up): raise the shell open-merge
-                    // request in egui memory. The shell drains it next frame and builds the REAL
-                    // server-vs-local DiffEditorPanel into `diff_slot`, opening the Diff/Merge pane — a
-                    // real open, no longer a no-op. This is the SAME context the shell polls.
                     request_open_merge(ui.ctx());
                 }
             });
             ui.colored_label(
                 palette.text_subtle,
-                "Open merge opens the Diff/Merge editor with the server and your versions side by side.",
+                "Open merge shows both versions side by side; you choose at each difference and save the result.",
             );
         }
     });

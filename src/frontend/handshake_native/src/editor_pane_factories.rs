@@ -2557,22 +2557,29 @@ impl PaneFactory for FolderTreePaneMount {
 
 // ── MT-009: Diff / merge editor pane (own key — no CodeSymbol collision) ─────────────────────────────
 
-/// WP-KERNEL-012 MT-009 REMEDIATION: the live DIFF/MERGE pane, registered over its OWN key
-/// `PaneType::Placeholder("Diff Merge")`. The widget's own `DiffEditorPaneFactory::pane_type()` uses
-/// the same placeholder key, so direct registration and the shell mount both avoid replacing the mounted
-/// code editor. The slot holds the currently-open
-/// [`crate::code_editor::DiffEditorPanel`] (set by the shell's open-diff/open-merge routes); an empty
-/// slot renders an honest empty state, never a fake diff.
+/// What the Diff/Merge pane shows.
+#[derive(Default)]
+pub enum Comparison {
+    #[default]
+    None,
+    /// Two texts beside each other.
+    Texts(Arc<crate::code_editor::DiffEditorPanel>),
+    /// The two versions of a note after a save conflict.
+    Note(crate::rich_editor::save::merge_view::NoteMergeView),
+    /// How the last merge ended, or why there is none.
+    Said(String),
+}
+
+pub type SharedComparison = Arc<Mutex<Comparison>>;
+
+/// The Diff/Merge pane, under its own key `PaneType::Placeholder("Diff Merge")`.
 pub struct DiffMergePaneMount {
-    slot: Arc<Mutex<Option<Arc<crate::code_editor::DiffEditorPanel>>>>,
+    slot: SharedComparison,
     palette: SharedPalette,
 }
 
 impl DiffMergePaneMount {
-    pub fn new(
-        slot: Arc<Mutex<Option<Arc<crate::code_editor::DiffEditorPanel>>>>,
-        palette: SharedPalette,
-    ) -> Self {
+    pub fn new(slot: SharedComparison, palette: SharedPalette) -> Self {
         Self { slot, palette }
     }
 }
@@ -2584,12 +2591,23 @@ impl PaneFactory for DiffMergePaneMount {
 
     fn render(&self, ui: &mut egui::Ui, _ctx: &PaneRenderContext) {
         let palette = palette_of(&self.palette);
-        let panel = self.slot.lock().ok().and_then(|s| s.clone());
-        match panel {
-            Some(panel) => {
+        let mut slot = self.slot.lock().unwrap_or_else(|error| error.into_inner());
+        if let Comparison::Note(merge) = &mut *slot {
+            let Some(ended) = merge.show(ui, &palette) else { return };
+            *slot = Comparison::Said(ended.to_owned());
+        }
+        match &*slot {
+            Comparison::Note(_) => {}
+            Comparison::Texts(panel) => {
                 panel.show(ui);
             }
-            None => {
+            Comparison::Said(text) => {
+                let line = ui.add(egui::Label::new(egui::RichText::new(text).color(palette.text_subtle)).wrap());
+                ui.ctx().accesskit_node_builder(line.id, |node| {
+                    node.set_author_id(crate::rich_editor::save::merge_view::MERGE_STATUS_AUTHOR_ID.to_owned());
+                });
+            }
+            Comparison::None => {
                 let resp = ui.label(
                     egui::RichText::new(
                         "No diff or merge open. Open one from a conflict dialog or the palette.",

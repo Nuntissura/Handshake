@@ -126,8 +126,8 @@ impl HandshakeApp {
 
         // ── WP-KERNEL-012 wave-6 (S6 item 2 / MT-009 wire-up): the rich-editor save-conflict dialog's
         // "Open merge" button raises a request in egui memory (it cannot reach `diff_slot` from the rich
-        // pane host). Drain it here and build the REAL server-vs-local diff into `diff_slot`, opening the
-        // Diff/Merge pane — the same route the palette `View: Diff / Merge` command uses. Once per click.
+        // pane host). Drain it here and open the merge in the Diff/Merge pane — the same route the palette
+        // `View: Diff / Merge` command uses. Once per click.
         if crate::rich_editor::save::conflict_ui::take_open_merge_request(ctx) {
             self.open_diff_from_save_conflict();
             ctx.request_repaint();

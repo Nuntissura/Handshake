@@ -13,4 +13,5 @@ pub mod merge;
 pub mod minimap;
 pub mod outline;
 pub mod row_moves;
+pub mod two_versions;
 pub mod visual_rows;

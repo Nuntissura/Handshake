@@ -2103,20 +2103,18 @@ is rendered as an authoritative empty event or zero-span result."
 }
 
 fn diff_and_merge_body() -> String {
-    "The Diff and Merge editor shows VS Code-style side-by-side and inline diffs, plus a three-pane \
-base/local/remote merge view with Accept Local, Accept Remote, and Accept Both buttons. Open it by running \
-'View: Diff/Merge' from the Command Palette (command id view.diff-merge), clicking VIEW > Open Diff Editor \
-(menu.view.open-diff-editor), or clicking the conflict dialog's Open merge button (conflict-open-merge). When the mounted document's \
-SaveManager is sitting in a save CONFLICT (the local buffer versus the server revision — the two real buffers \
-the shell holds), the pane constructs and shows that real diff; otherwise it opens on an HONEST empty state \
-('open one from a conflict dialog or the palette') rather than pretending to have a diff. Side-by-side diff \
-scrolling follows the live user-scrolled pane through the diff line map, diff tints are positioned from the \
-current visible top line, and inputs over 10k lines dispatch their line diff through a background worker before \
-publishing blocks back to the pane. Visual proof must be real screenshot/pixel evidence; a missing GPU render is \
-not accepted as a passed screenshot proof. Resolving a conflict \
-reloads the newer revision and re-saves through PUT /knowledge/documents/:id/save on handshake_core \
-(SurrealDB/EventLedger). This is the native equivalent of a VS Code diff/merge view; it never writes to a \
-database directly."
+    "The Diff/Merge pane compares two texts, or joins the two versions of a note after a save conflict. Open it with \
+'View: Diff/Merge' in the Command Palette (command id view.diff-merge), VIEW > Open Diff Editor \
+(menu.view.open-diff-editor), or Open merge in the message of the conflict (conflict-open-merge). While the note in \
+front has a conflict, the pane shows its text in reading order: what is the same once, and every difference with the \
+Local (yours) and the Remote (server) text beside each other. Choose for each one with Accept Local \
+(diff_block_0_accept_local, counted from 0), Accept Remote (diff_block_0_accept_remote) or Accept Both \
+(diff_block_0_accept_both, the local text first). diff-merge-status says how many choices are open. Save the merged \
+note (diff-merge-save) is enabled when all are made: it puts the result into the note and saves it on top of the \
+server's version through PUT /knowledge/documents/:id/save. If you typed on in the note after the conflict, press \
+Read current server document there and open the merge again. Without a conflict the pane is empty \
+(diff-merge-empty). Comparing a changed file on disk with your text shows both side by side, without choices; \
+their scrolling stays together."
         .to_owned()
 }
 
