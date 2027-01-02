@@ -19,5 +19,6 @@ handshake_settings_values = { path = "../../handshake_settings/values" }
 handshake_shell_part = { path = "../../handshake_shell/part" }
 handshake_shortcuts = { path = "../../handshake_shortcuts" }
 handshake_shortcuts_page = { path = "../shortcuts" }
+handshake_work_profiles_page = { path = "../work_profiles" }
 serde_json = "1"
 tokio = { version = "1", features = ["rt"] }

@@ -15,6 +15,7 @@ use handshake_page_view::Page;
 use handshake_shell_part::{Part, WindowKeeper};
 use handshake_shortcuts::Shortcuts;
 use handshake_shortcuts_page::ShortcutsPage;
+use handshake_work_profiles_page::WorkProfilesPage;
 use tokio::runtime::Handle;
 
 use kept::keep;
@@ -46,6 +47,12 @@ impl AppPages {
         let settings = self.settings.clone();
         let shows = move || settings.borrow().options().settings_screen.start_keys;
         Box::new(ShortcutsPage::new(self.shortcuts.clone(), Box::new(save)).with_start_keys(Box::new(shows)))
+    }
+
+    /// For Settings > Work profiles.
+    pub fn work_profiles(&self) -> Box<dyn Page> {
+        let events = self.events.clone();
+        Box::new(WorkProfilesPage::new(Box::new(move || events.borrow().clone()), self.runtime.clone()))
     }
 
     /// For Settings > Updates and safety.
