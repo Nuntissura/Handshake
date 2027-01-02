@@ -261,7 +261,7 @@ impl AccountUi {
                         egui::ScrollArea::vertical()
                             .id_salt("account-menu-scroll")
                             .max_height(height)
-                            .min_scrolled_height(height.min(32.0))
+                            .min_scrolled_height(height)
                             .auto_shrink([false, true])
                             .show(ui, |ui| pressed = self.show_controls(ui, allow_actions));
                     });
@@ -303,42 +303,51 @@ impl AccountUi {
     /// Returns the action that was pressed, with the control that was used for it.
     fn show_controls(&mut self, ui: &mut egui::Ui, allow_actions: bool) -> Option<(Action, &'static str)> {
         ui.scope(|ui| {
-            let mut pressed = if self.sign_in.context().is_some() {
-                self.show_signed_in(ui, allow_actions)
-            } else {
-                self.show_signed_out(ui, allow_actions)
-            };
-            if self.sign_in.asks_to_discard() {
-                ui.label("Continuing discards unsaved workspace edits. Cancel to keep them.");
-                let confirm = if self.sign_in.context().is_some() {
-                    "Discard edits and log out"
-                } else {
-                    "Discard edits and log in"
-                };
-                if button(ui, true, confirm, "account.confirm-discard", allow_actions) {
-                    pressed = Some((self.sign_in.confirm_discard(), "account.confirm-discard"));
-                }
-                if button(ui, true, "Cancel", "account.cancel-discard", allow_actions) {
-                    self.sign_in.cancel_discard();
-                    acknowledge(ui.ctx(), "account.cancel-discard");
-                }
+            if self.sign_in.context().is_none() {
+                let pressed = self.show_signed_out(ui, allow_actions);
+                return self.show_state(ui, allow_actions).or(pressed);
             }
-            if self.sign_in.is_pending() {
-                ui.spinner();
-            }
-            if self.sign_in.is_held() {
-                ui.spinner();
-                line(ui, "The backend does not answer yet. This is sent as soon as it does.", "account.waiting");
-                if button(ui, true, "Cancel", "account.cancel-waiting", allow_actions) {
-                    self.sign_in.cancel_held();
-                    acknowledge(ui.ctx(), "account.cancel-waiting");
-                }
-            }
-            if let Some(error) = self.sign_in.error() {
-                line(ui, error, "account.error");
-            }
-            pressed
+            // First in the menu: what comes after the rest can lie below its edge. While the question stands, only it.
+            let asks = self.sign_in.asks_to_discard();
+            let pressed = self.show_state(ui, allow_actions);
+            if asks { pressed } else { pressed.or_else(|| self.show_signed_in(ui, allow_actions)) }
         }).inner
+    }
+
+    /// The question before unsaved edits go, what is waited for, and what failed.
+    fn show_state(&mut self, ui: &mut egui::Ui, allow_actions: bool) -> Option<(Action, &'static str)> {
+        let mut pressed = None;
+        if self.sign_in.asks_to_discard() {
+            line(ui, "Continuing discards unsaved workspace edits. Cancel to keep them.", "account.discard-question");
+            let confirm = if self.sign_in.context().is_some() {
+                "Discard edits and log out"
+            } else {
+                "Discard edits and log in"
+            };
+            if button(ui, true, confirm, "account.confirm-discard", allow_actions) {
+                pressed = Some((self.sign_in.confirm_discard(), "account.confirm-discard"));
+            }
+            if button(ui, true, "Cancel", "account.cancel-discard", allow_actions) {
+                self.sign_in.cancel_discard();
+                acknowledge(ui.ctx(), "account.cancel-discard");
+            }
+        }
+        if self.sign_in.is_pending() {
+            ui.spinner();
+            line(ui, "Waiting for the backend to answer.", "account.pending");
+        }
+        if self.sign_in.is_held() {
+            ui.spinner();
+            line(ui, "The backend does not answer yet. This is sent as soon as it does.", "account.waiting");
+            if button(ui, true, "Cancel", "account.cancel-waiting", allow_actions) {
+                self.sign_in.cancel_held();
+                acknowledge(ui.ctx(), "account.cancel-waiting");
+            }
+        }
+        if let Some(error) = self.sign_in.error() {
+            line(ui, error, "account.error");
+        }
+        pressed
     }
 
     fn show_signed_in(&mut self, ui: &mut egui::Ui, allow_actions: bool) -> Option<(Action, &'static str)> {
@@ -353,6 +362,7 @@ impl AccountUi {
         }
         if button(ui, idle, "Log out", "account.logout", allow_actions) {
             self.sign_in.ask_log_out();
+            ui.ctx().request_repaint();
             acknowledge(ui.ctx(), "account.logout");
         }
         account_text_edit(ui, "New workspace name", "account.workspace-name",
