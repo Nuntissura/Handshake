@@ -159,6 +159,11 @@ fn button(id: &str, label: &str) -> Button {
 }
 
 impl Page for ReferencesPage {
+    fn person_left(&mut self) {
+        self.places.with(|state| *state = Default::default());
+        self.wishes.clear();
+    }
+
     fn update(&mut self) {
         self.places.frame();
         if self.places.with(|state| std::mem::take(&mut state.show_list)) {

@@ -110,6 +110,10 @@ impl Page for QuickSearch {
         self.wake.set(waker);
     }
 
+    fn person_left(&mut self) {
+        *self = Self { wake: self.wake.clone(), ..Self::new(self.files.clone(), Rc::clone(&self.rules)) };
+    }
+
     fn blocks(&self) -> Vec<Block> {
         let rows = Rc::clone(&self.rows);
         vec![

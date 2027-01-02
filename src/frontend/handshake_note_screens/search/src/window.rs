@@ -98,6 +98,11 @@ impl Part for NoteSearch {
         self.search.borrow_mut().backend(context.backend);
     }
 
+    fn person_left(&mut self) {
+        self.search.borrow_mut().person_left();
+        self.view.person_left();
+    }
+
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
         self.view.draw(frame.area(), frame.focused, frame);
     }

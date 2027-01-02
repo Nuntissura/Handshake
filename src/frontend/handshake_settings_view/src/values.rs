@@ -399,6 +399,14 @@ impl Page for ValuesPage {
         Ok(())
     }
 
+    fn person_left(&mut self) {
+        self.editing.clear();
+        self.wishes.clear();
+        if let Some(page) = &mut self.under {
+            page.person_left();
+        }
+    }
+
     fn update(&mut self) {
         if let Some(page) = &mut self.under {
             page.update();

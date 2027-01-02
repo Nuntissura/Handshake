@@ -399,6 +399,11 @@ impl Page for SearchView {
         self.wake.set(waker);
     }
 
+    fn person_left(&mut self) {
+        let wake = self.wake.clone();
+        *self = Self { wake: wake.clone(), search: FolderSearch::new(Arc::new(move || wake.wake())), ..Self::new(self.files.clone(), Rc::clone(&self.rules)) };
+    }
+
     fn blocks(&self) -> Vec<Block> {
         let mut blocks = vec![
             field(FIND, "Search for", &self.query.text, "Search for"),

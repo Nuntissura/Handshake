@@ -86,6 +86,13 @@ impl State {
         self.account.is_some()
     }
 
+    /// What the person ran ends. For the next one it begins anew with [`State::follow_window`].
+    pub fn person_left(&mut self) {
+        self.account = None;
+        self.open_folder(0);
+        self.results = Results::Console;
+    }
+
     /// The account, the opened folders and the file in front, as they are now. What ran for another one ends.
     pub fn follow_window(&mut self) {
         let account = self.home.trust.now();

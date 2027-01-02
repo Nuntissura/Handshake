@@ -88,11 +88,12 @@ pub(crate) fn parts(
         app: Program::new(env!("CARGO_PKG_VERSION"), if cfg!(debug_assertions) { "debug" } else { "release" }),
         start_note: Rc::default(),
     };
+    let person = Rc::clone(backend);
     let workbench = Workbench {
         settings: Rc::clone(&settings),
         shortcuts: Rc::clone(&pages.shortcuts),
         place: Rc::default(),
-        recent: recovery_dir(THIS_COMPUTER).map(|dir| dir.join("recent-commands.json")),
+        recent: Rc::new(move || Some(recovery_dir(&person.account()?.account_id)?.join("recent-commands.json"))),
         messages: Rc::clone(&messages),
         output: Rc::default(),
     };

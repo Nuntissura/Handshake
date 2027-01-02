@@ -49,6 +49,9 @@ pub trait Page {
         false
     }
 
+    /// The person logged out, or another one signed in: nothing that was typed or found here may stay.
+    fn person_left(&mut self) {}
+
     /// Opens this, if it can. False: it is for another part.
     fn open(&mut self, _target: &OpenTarget, _by: Actor) -> bool {
         false

@@ -785,6 +785,14 @@ impl Part for TextPart {
         }
     }
 
+    fn person_left(&mut self) {
+        self.closed.clear();
+        self.wanted.clear();
+        (self.picker, self.closing, self.closes, self.terminal) = (None, None, None, None);
+        self.gives_up = false;
+        self.bar.person_left();
+    }
+
     fn woken(&mut self, context: &mut PartContext<'_>) {
         if let Some(pane) = self.new_inset.take().and_then(|id| self.panes.get_mut(&id)) {
             if let Some(inset) = pane.inset() {

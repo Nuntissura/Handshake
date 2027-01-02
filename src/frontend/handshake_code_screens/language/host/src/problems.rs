@@ -235,6 +235,13 @@ impl ProblemsPage {
 }
 
 impl Page for ProblemsPage {
+    fn person_left(&mut self) {
+        (self.problems, self.selected, self.shown) = (Rc::default(), None, None);
+        self.folders.clear();
+        self.without.clear();
+        self.wishes.clear();
+    }
+
     fn update(&mut self) {
         self.languages.update();
         self.problems = Rc::new(self.languages.problems());

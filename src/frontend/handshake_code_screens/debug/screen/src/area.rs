@@ -124,6 +124,11 @@ impl Part for DebugPart {
         self.pages.iter_mut().for_each(|page| page.started(waker.clone()));
     }
 
+    fn person_left(&mut self) {
+        self.state.borrow_mut().person_left();
+        self.pages.iter_mut().for_each(PageView::person_left);
+    }
+
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
         let (focused, areas) = (frame.focused, areas(frame.area()));
         for (at, (page, area)) in self.pages.iter_mut().zip(areas).enumerate() {

@@ -56,6 +56,9 @@ pub trait Source {
         String::new()
     }
 
+    /// The person left: nothing that was typed or found here may stay.
+    fn person_left(&mut self) {}
+
     /// Called for every change of the text, and after [`Source::changed`] said so.
     fn find(&mut self, query: Query<'_>) -> Found;
 

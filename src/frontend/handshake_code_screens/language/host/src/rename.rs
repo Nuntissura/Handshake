@@ -35,6 +35,12 @@ impl RenamePage {
 }
 
 impl Page for RenamePage {
+    fn person_left(&mut self) {
+        self.old.clear();
+        self.new.clear();
+        self.wishes.clear();
+    }
+
     fn blocks(&self) -> Vec<Block> {
         if self.old.is_empty() {
             return vec![Block::Text(Words::new("Put the cursor in a name in the text first.", Look::Normal))];

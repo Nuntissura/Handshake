@@ -78,6 +78,11 @@ impl Page for InsertSnippet {
         ]
     }
 
+    fn person_left(&mut self) {
+        (self.typed, self.selected) = (String::new(), 0);
+        self.wishes.clear();
+    }
+
     fn act(&mut self, act: Act, by: Actor) -> Result<(), String> {
         match act {
             Act::Type(id, text) if id == NAME => {

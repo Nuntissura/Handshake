@@ -39,6 +39,13 @@ impl OutputPage {
 }
 
 impl Page for OutputPage {
+    fn person_left(&mut self) {
+        self.output.borrow_mut().forget_all();
+        self.program.clear();
+        self.line = None;
+        self.wishes.clear();
+    }
+
     fn blocks(&self) -> Vec<Block> {
         let output = self.output.borrow();
         let channels = output.channels();

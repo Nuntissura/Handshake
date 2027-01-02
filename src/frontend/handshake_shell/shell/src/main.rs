@@ -100,6 +100,7 @@ fn run() -> ExitCode {
                     files,
                     terminals,
                     owner,
+                    left: false,
                     project: None,
                     folders: Vec::new(),
                     waker,

@@ -119,6 +119,15 @@ impl PageView {
         self.page.started(waker);
     }
 
+    /// The page forgets what belongs to the person who left, and with it goes what its fields could undo.
+    pub fn person_left(&mut self) {
+        self.page.person_left();
+        (self.held, self.areas) = (Held::default(), Areas::default());
+        self.given.clear();
+        (self.question, self.open, self.refused, self.seek) = (None, None, None, None);
+        (self.selecting, self.typing, self.offset) = (None, None, 0.0);
+    }
+
     /// Whether this point of the part is in the area of the page.
     pub fn contains(&self, at: Point) -> bool {
         self.area.contains(at)

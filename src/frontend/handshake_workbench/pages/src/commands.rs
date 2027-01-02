@@ -58,7 +58,9 @@ pub struct CommandSource {
     /// Where the person worked before the search bar opened. The window writes it.
     place: Rc<RefCell<Context>>,
     recent: Recent,
-    /// Where the names of the recently used commands are kept.
+    /// Where the names of the recently used commands of the person are kept who is signed in now.
+    kept_in: Rc<dyn Fn() -> Option<PathBuf>>,
+    /// Where `recent` came from.
     file: Option<PathBuf>,
     /// What was typed when a command was chosen last.
     typed: String,
@@ -67,17 +69,27 @@ pub struct CommandSource {
 }
 
 impl CommandSource {
-    /// `file` keeps the recently used commands of this person; without it they are forgotten when the app ends.
+    /// `kept_in` gives the file with the recently used commands of the person; without it they are forgotten.
     pub fn new(
         settings: Shared,
         shortcuts: Rc<RefCell<Shortcuts>>,
         place: Rc<RefCell<Context>>,
-        file: Option<PathBuf>,
+        kept_in: Rc<dyn Fn() -> Option<PathBuf>>,
     ) -> Self {
+        let (recent, typed) = (Recent::default(), String::new());
+        Self { settings, shortcuts, place, recent, kept_in, file: None, typed, made_from: None }
+    }
+
+    /// Takes the list of the person who is signed in now.
+    fn follow_person(&mut self) {
+        let file = (self.kept_in)();
+        if file == self.file {
+            return;
+        }
         // The first time there is no such file.
         let kept = file.as_deref().and_then(|file| read_text_file(file).ok());
-        let recent = kept.map(|kept| Recent::read(&kept.text)).unwrap_or_default();
-        Self { settings, shortcuts, place, recent, file, typed: String::new(), made_from: None }
+        self.recent = kept.map(|kept| Recent::read(&kept.text)).unwrap_or_default();
+        self.file = file;
     }
 
     fn now(&self) -> (Context, Choices) {
@@ -124,7 +136,13 @@ impl Source for CommandSource {
         if keeps { self.typed.clone() } else { String::new() }
     }
 
+    fn person_left(&mut self) {
+        self.typed.clear();
+        (self.recent, self.file, self.made_from) = (Recent::default(), None, None);
+    }
+
     fn find(&mut self, query: Query<'_>) -> Found {
+        self.follow_person();
         let now = self.now();
         let (context, choices) = &now;
         let mut found = entries(&self.shortcuts.borrow(), context, query.text, choices, &self.recent);
@@ -159,6 +177,7 @@ impl Source for CommandSource {
         if query.list == COMMANDS {
             self.typed = query.text.to_owned();
         }
+        self.follow_person();
         let history = self.settings.borrow().options().commands.history;
         self.recent.ran(command, history);
         self.file.as_ref().map_or(Ok(()), |file| {

@@ -156,6 +156,10 @@ pub trait Part {
         let _ = context;
     }
 
+    /// The person logged out, or another one signed in: nothing that was typed, opened or found here may stay. A session
+    /// that ended by itself does not count, because then the same person can go on.
+    fn person_left(&mut self) {}
+
     /// Draw what it shows now.
     fn draw(&mut self, frame: &mut PartFrame<'_>);
 

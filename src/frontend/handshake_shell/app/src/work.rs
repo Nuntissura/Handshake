@@ -173,6 +173,7 @@ impl Work {
             }
             Act::OpenWorkspace(workspace) => self.open_workspace(&workspace),
             Act::ReadWorkspaces => self.read_workspaces(),
+            Act::TryAgain => self.try_again(),
             Act::ChangeSetting(edit) => {
                 self.settings.edit(Instant::now(), edit);
             }
@@ -202,10 +203,10 @@ impl Work {
     /// Returns when the next round must come although nothing happens.
     fn round(&mut self, came: Came) -> Option<Duration> {
         let now = Instant::now();
-        self.drive_workspaces(came.opening);
+        let workspaces = self.drive_workspaces(now, came.opening);
         let settings = self.drive_settings(now, came.settings);
         let layout = self.drive_layout(now, came.layout, came.used);
-        [settings, layout].into_iter().flatten().min()
+        [workspaces, settings, layout].into_iter().flatten().min()
     }
 
     /// The window shows another workspace from now on, with the parts that it has until the stored layout is here.
@@ -342,6 +343,7 @@ impl Work {
             workspace: self.workspace_is_open().then(|| self.workspaces.shown.clone()),
             line,
             details,
+            waiting: self.waiting(),
             settings: if *before.settings == *settings {
                 Arc::clone(&before.settings)
             } else {

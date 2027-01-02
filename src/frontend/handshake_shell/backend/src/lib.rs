@@ -82,6 +82,8 @@ struct Inner {
     /// Why the account that signed in was sent away again.
     refused: Option<String>,
     reach: BackendReach,
+    /// Since when it does not answer.
+    silent_since: Option<Instant>,
     sender: mpsc::Sender<Result<HealthInfo, String>>,
     answers: mpsc::Receiver<Result<HealthInfo, String>>,
     timer: Option<JoinHandle<()>>,
@@ -140,6 +142,7 @@ impl Backend {
                 logged_out: false,
                 refused: None,
                 reach: BackendReach::default(),
+                silent_since: Some(Instant::now()),
                 sender,
                 answers,
                 timer: None,
@@ -161,6 +164,11 @@ impl Backend {
 
     pub fn is_down(&self) -> bool {
         !self.inner.borrow().reach.answers()
+    }
+
+    /// Since when the backend does not answer.
+    pub fn silent_since(&self) -> Option<Instant> {
+        self.inner.borrow().silent_since
     }
 
     /// A request of the signed-in person to `path`, which begins with a slash.
@@ -271,6 +279,8 @@ impl Backend {
         }
         match &self.not_started {
             Some(why) if !inner.reach.answers() => (why.clone(), false),
+            _ if down => ("The backend does not answer. Handshake keeps asking.".to_owned(), false),
+            _ if !inner.reach.answers() => ("Waiting for the first answer of the backend.".to_owned(), false),
             _ => (inner.reach.line(), false),
         }
     }
@@ -312,6 +322,7 @@ impl Backend {
         let inner = &mut *inner;
         let answer = inner.answers.try_iter().last();
         let reach = inner.reach.update(Instant::now(), true, answer);
+        inner.silent_since = if inner.reach.answers() { None } else { inner.silent_since.or_else(|| Some(Instant::now())) };
         if self.own.as_ref().is_some_and(OwnBackend::take_restarted) && reach.edge != Some(Edge::Back) {
             events.push(Event::Reach { down: true });
             events.push(Event::Reach { down: false });

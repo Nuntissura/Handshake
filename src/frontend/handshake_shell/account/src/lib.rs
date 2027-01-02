@@ -4,6 +4,7 @@
 //! parts when asked for. Everything it does goes through [`Backend`] and [`App`]; it keeps nothing itself.
 
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use handshake_page_view::{part as page_part, Act, Actor, Block, Button, Field, List, Look, Page, Place, Row, Wish, Words};
 use handshake_shell_app::{Act as AppAct, App, Seen};
@@ -26,6 +27,7 @@ const READ_WORKSPACES: &str = "account.read-workspaces";
 const WORKSPACE_NAME: &str = "account.workspace-name";
 const CREATE_WORKSPACE: &str = "account.create-workspace";
 const START_BACKEND: &str = "account.start-backend";
+const TRY_AGAIN: &str = "account.try-again";
 const CLOSE: &str = "account.close";
 
 pub fn part(backend: &Rc<Backend>, app: &Rc<App>) -> Box<dyn Part> {
@@ -62,6 +64,43 @@ fn message(id: &str, text: impl Into<String>, look: Look) -> Block {
     Block::Message { id: id.to_owned(), words: Words::new(text, look) }
 }
 
+fn seconds(time: Duration) -> String {
+    match time.as_secs() {
+        1 => "1 second".to_owned(),
+        count => format!("{count} seconds"),
+    }
+}
+
+/// From this time on the person can begin anew by hand.
+const LONG: Duration = Duration::from_secs(30);
+
+/// What the person waits for, and how long already. The line above it says what is done; a screen reader does not read
+/// every second aloud.
+fn waiting(seen: &Seen, blocks: &mut Vec<Block>) {
+    let Some(waiting) = seen.waiting else { return };
+    let (now, mut long) = (Instant::now(), false);
+    let time = now.duration_since(waiting.since);
+    let line = match waiting.again_at {
+        Some(at) => {
+            long = true;
+            format!("The next try is in {}. Waiting for {}.", seconds(at.saturating_duration_since(now)), seconds(time))
+        }
+        None if time >= LONG => {
+            long = true;
+            format!("This takes longer than usual: {}. It opens by itself as soon as the backend is ready.", seconds(time))
+        }
+        None if seen.workspaces.is_empty() => format!("The backend reads the list of your workspaces: {}.", seconds(time)),
+        None => format!(
+            "The backend answers and now opens the data. Just after a start that can take half a minute: {} so far.",
+            seconds(time)
+        ),
+    };
+    blocks.push(text(line, Look::Busy));
+    if long {
+        blocks.push(Block::Buttons(vec![button(TRY_AGAIN, "Try again now", None)]));
+    }
+}
+
 fn signed_out(sign_in: &SignIn, blocks: &mut Vec<Block>) {
     let busy = if sign_in.is_held() {
         Some("It waits for the backend.")
@@ -82,7 +121,7 @@ fn signed_out(sign_in: &SignIn, blocks: &mut Vec<Block>) {
     blocks.push(Block::Buttons(vec![button(SUBMIT, submit, busy), button(CHECK_SETUP, "Check setup", busy)]));
 }
 
-fn signed_in(sign_in: &SignIn, seen: &Seen, leaving: bool, blocks: &mut Vec<Block>) {
+fn signed_in(sign_in: &SignIn, seen: &Seen, leaving: bool, down: bool, blocks: &mut Vec<Block>) {
     let busy = if leaving {
         Some("Everything is being stored before the log out.")
     } else {
@@ -94,6 +133,9 @@ fn signed_in(sign_in: &SignIn, seen: &Seen, leaving: bool, blocks: &mut Vec<Bloc
         blocks.push(message("account.workspace-line", seen.line.clone(), Look::Normal));
         if let Some(details) = &seen.details {
             blocks.push(text(details.clone(), Look::Small));
+        }
+        if !down {
+            waiting(seen, blocks);
         }
     }
     if !seen.workspaces.is_empty() {
@@ -156,6 +198,7 @@ impl AccountPage {
             READ_WORKSPACES => self.app.act(AppAct::ReadWorkspaces),
             CREATE_WORKSPACE => self.create_workspace(),
             START_BACKEND => self.backend.start_again(),
+            TRY_AGAIN => self.app.act(AppAct::TryAgain),
             CLOSE => self.hide = true,
             _ => {}
         }
@@ -186,7 +229,11 @@ impl Page for AccountPage {
         let seen = self.app.seen();
         blocks.push(Block::Heading(Words::new("Account", Look::Strong)));
         if down || can_start {
-            blocks.push(message("account.backend", line, Look::Bad));
+            // With the button it has stopped; without it something goes on.
+            blocks.push(message("account.backend", line, if can_start { Look::Bad } else { Look::Busy }));
+            if let Some(since) = self.backend.silent_since().filter(|_| !can_start) {
+                blocks.push(text(format!("Waiting for {}.", seconds(since.elapsed())), Look::Busy));
+            }
             if account {
                 blocks.push(text("Your open work stays, and files on this computer can be saved.", Look::Quiet));
             }
@@ -201,7 +248,7 @@ impl Page for AccountPage {
         }
         self.backend.sign_in_seen(|sign_in| {
             if account {
-                signed_in(sign_in, &seen, leaving, &mut blocks);
+                signed_in(sign_in, &seen, leaving, down, &mut blocks);
             } else {
                 signed_out(sign_in, &mut blocks);
             }
@@ -241,6 +288,12 @@ impl Page for AccountPage {
             _ => {}
         }
         Ok(())
+    }
+
+    /// The seconds go on while somebody waits.
+    fn again(&self) -> Option<Duration> {
+        let waits = self.backend.silent_since().is_some() || self.app.seen().waiting.is_some();
+        waits.then_some(Duration::from_secs(1))
     }
 
     fn wishes(&mut self) -> Vec<Wish> {

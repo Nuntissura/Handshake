@@ -209,6 +209,13 @@ impl Part for SourceControlPart {
         }
     }
 
+    fn person_left(&mut self) {
+        self.screen.borrow_mut().person_left();
+        for view in &mut self.views {
+            view.person_left();
+        }
+    }
+
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
         self.screen.borrow_mut().take_news();
         let (width, height) = frame.size;

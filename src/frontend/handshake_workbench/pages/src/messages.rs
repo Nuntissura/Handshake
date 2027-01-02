@@ -51,6 +51,11 @@ impl MessagesPage {
 }
 
 impl Page for MessagesPage {
+    fn person_left(&mut self) {
+        self.messages.borrow_mut().forget_all();
+        self.wishes.clear();
+    }
+
     fn blocks(&self) -> Vec<Block> {
         let quiet = self.settings.borrow().options().quiet.all;
         let mut blocks = vec![

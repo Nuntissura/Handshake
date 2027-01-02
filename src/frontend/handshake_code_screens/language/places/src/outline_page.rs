@@ -203,6 +203,13 @@ impl Page for OutlinePage {
         Ok(())
     }
 
+    fn person_left(&mut self) {
+        self.filter.clear();
+        (self.document, self.cursor, self.selected) = (None, None, 0);
+        (self.entries, self.shown) = Default::default();
+        self.wishes.clear();
+    }
+
     fn wishes(&mut self) -> Vec<Wish> {
         std::mem::take(&mut self.wishes)
     }

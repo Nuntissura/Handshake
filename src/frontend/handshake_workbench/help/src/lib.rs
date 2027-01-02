@@ -208,6 +208,14 @@ fn button(id: String, label: &str) -> Button {
 }
 
 impl Page for HelpPage {
+    fn person_left(&mut self) {
+        self.typed.clear();
+        self.way.clear();
+        (self.asked, self.found, self.open, self.problem) = (None, None, None, None);
+        self.selected = 0;
+        self.wishes.clear();
+    }
+
     fn started(&mut self, waker: PartWaker) {
         self.waker = Some(waker);
     }

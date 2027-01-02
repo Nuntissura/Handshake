@@ -202,6 +202,11 @@ impl Source for FindFiles {
         self.wake.set(waker);
     }
 
+    fn person_left(&mut self) {
+        (self.reading, self.error, self.is_read) = (None, None, false);
+        self.names.clear();
+    }
+
     fn opened(&mut self, _list: &str) -> String {
         self.is_read = false;
         String::new()

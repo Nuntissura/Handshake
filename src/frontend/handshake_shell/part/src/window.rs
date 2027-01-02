@@ -38,6 +38,12 @@ pub trait WindowKeeper {
         true
     }
 
+    /// True once after the person whose work was open left it: then every part forgets what belongs to them. Asked after
+    /// [`restore`](Self::restore).
+    fn person_left(&mut self) -> bool {
+        false
+    }
+
     /// The person changed the layout. Dragging the divider counts once, when it is let go.
     fn changed(&mut self, layout: &Layout) {
         let _ = layout;

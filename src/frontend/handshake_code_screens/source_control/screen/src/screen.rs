@@ -240,6 +240,22 @@ impl Screen {
         }
     }
 
+    /// The messages and everything that was looked at go. The repositories go with the opened folders.
+    pub fn person_left(&mut self) {
+        self.git.drafts = Default::default();
+        (self.tab, self.file, self.conflict, self.history_of) = (Tab::Difference, None, None, None);
+        (self.chosen, self.chosen_in) = Default::default();
+        (self.in_commit, self.compare_from, self.compared, self.trouble) = (None, None, None, None);
+        (self.recalls, self.messages_of, self.text_asked) = (false, None, None);
+        self.closed.clear();
+        self.fields.clear();
+        self.switches.clear();
+        self.rows.clear();
+        self.older.clear();
+        self.output.clear();
+        self.texts.clear();
+    }
+
     // What comes in.
 
     /// True: something came.

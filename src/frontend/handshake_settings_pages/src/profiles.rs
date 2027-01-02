@@ -247,6 +247,11 @@ fn name_from(path: &Path) -> String {
 }
 
 impl Page for ProfilesPage {
+    fn person_left(&mut self) {
+        (self.message, self.taken) = (None, None);
+        self.left_out.clear();
+    }
+
     fn blocks(&self) -> Vec<Block> {
         let mut blocks = vec![
             Block::Heading(Words::new("Profiles", Look::Normal)),

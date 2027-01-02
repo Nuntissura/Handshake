@@ -131,6 +131,13 @@ impl Symbols {
 }
 
 impl Source for Symbols {
+    fn person_left(&mut self) {
+        self.of_file = Rc::default();
+        self.of_project.clear();
+        self.asked.clear();
+        self.ask.stop();
+    }
+
     fn lists(&self) -> &[&'static str] {
         &[IN_FILE, BY_KIND, IN_PROJECT]
     }

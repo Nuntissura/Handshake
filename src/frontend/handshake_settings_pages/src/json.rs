@@ -181,6 +181,11 @@ impl JsonPage {
 }
 
 impl Page for JsonPage {
+    fn person_left(&mut self) {
+        (self.level, self.draft, self.caret) = (Level::Person, None, 0);
+        (self.offers, self.typed) = (false, false);
+    }
+
     fn blocks(&self) -> Vec<Block> {
         let mut blocks = vec![Block::Heading(Words::new("Settings as JSON", Look::Normal))];
         let host = self.host.borrow();

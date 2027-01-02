@@ -53,6 +53,10 @@ impl Part for PagePart {
         self.view.woken(context);
     }
 
+    fn person_left(&mut self) {
+        self.view.person_left();
+    }
+
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
         self.view.draw(frame.area(), frame.focused, frame);
     }

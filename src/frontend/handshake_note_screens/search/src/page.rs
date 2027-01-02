@@ -128,6 +128,17 @@ impl Search {
         }
     }
 
+    /// The next person begins with an empty page.
+    pub fn person_left(&mut self) {
+        self.whose = None;
+        self.typed.clear();
+        self.recent.clear();
+        self.otherwise.clear();
+        self.wishes.clear();
+        self.copies = None;
+        self.changed(Duration::ZERO);
+    }
+
     /// Nothing of one account or workspace stays for another.
     fn follow(&mut self) {
         let account = self.backend.as_ref().and_then(|backend| backend.account());

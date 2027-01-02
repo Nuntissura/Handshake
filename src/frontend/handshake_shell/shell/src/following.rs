@@ -79,6 +79,8 @@ pub(crate) struct Following {
     pub(crate) files: OpenFiles,
     pub(crate) terminals: Door,
     pub(crate) owner: SharedOwner,
+    /// The one whose work was open left it, and the parts were not told yet.
+    pub(crate) left: bool,
     /// The workspace and the folder that the terminals were told of.
     pub(crate) project: Option<(String, PathBuf)>,
     /// The open folders that the terminals were told of.
@@ -143,12 +145,13 @@ impl Following {
         Some((account.account_id.clone(), self.app.seen().workspace.clone()?))
     }
 
-    fn follow_owner(&self) {
+    fn follow_owner(&mut self) {
         let before = self.owner.borrow().clone().flatten();
         let Some(now) = self.now() else {
             // A session that ended by itself is no log out: the open work waits behind the sign-in page.
             if before.is_some() && self.backend.was_logged_out() {
                 *self.owner.borrow_mut() = Some(None);
+                self.left = true;
                 self.files.logged_out();
                 self.file_views.comparisons.show(Comparison { title: String::new(), pairs: Vec::new() });
             }
@@ -164,6 +167,7 @@ impl Following {
                 }
                 return;
             }
+            self.left |= before.0 != now.0;
             self.files.signed_out();
         }
         if let Some(dir) = recovery_dir(&now.0) {
@@ -200,6 +204,10 @@ impl WindowKeeper for Following {
         owner.as_ref().and_then(Option::as_ref).is_some_and(|(of, shown)| {
             *of == account.account_id && workspace.is_none_or(|workspace| workspace == *shown)
         })
+    }
+
+    fn person_left(&mut self) -> bool {
+        std::mem::take(&mut self.left)
     }
 
     fn changed(&mut self, layout: &Layout) {

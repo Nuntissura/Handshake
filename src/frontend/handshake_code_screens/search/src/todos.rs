@@ -139,6 +139,10 @@ impl Page for TodoList {
         self.wake.set(waker);
     }
 
+    fn person_left(&mut self) {
+        *self = Self { wake: self.wake.clone(), ..Self::new(self.files.clone(), Rc::clone(&self.rules)) };
+    }
+
     fn blocks(&self) -> Vec<Block> {
         let mut count = BTreeMap::<&str, usize>::new();
         self.todos.iter().for_each(|todo| *count.entry(&todo.tag).or_default() += 1);

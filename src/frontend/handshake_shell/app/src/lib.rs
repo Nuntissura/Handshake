@@ -17,7 +17,7 @@ pub use handshake_app_state_motion::MotionPreference;
 pub use handshake_app_state_settings::model::WorkspaceSettingsState;
 pub use handshake_app_state_settings::Edit;
 pub use layout::Arrangement;
-pub use seen::{Seen, Workspace};
+pub use seen::{Seen, Waiting, Workspace};
 
 /// Something that happened.
 pub enum Act {
@@ -28,6 +28,8 @@ pub enum Act {
     OpenWorkspace(String),
     /// Reads the list of workspaces again.
     ReadWorkspaces,
+    /// Asks anew for the workspace that did not open.
+    TryAgain,
     ChangeSetting(Edit),
     /// Which parts stand in the window now.
     Arranged(Arrangement),

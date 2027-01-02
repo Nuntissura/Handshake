@@ -33,6 +33,10 @@ impl ShortcutsPage {
 }
 
 impl Page for ShortcutsPage {
+    fn person_left(&mut self) {
+        self.0.search(String::new());
+    }
+
     fn blocks(&self) -> Vec<Block> {
         view::blocks(&self.0)
     }

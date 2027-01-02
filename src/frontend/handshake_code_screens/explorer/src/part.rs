@@ -333,11 +333,7 @@ impl Part for ExplorerPart {
         self.files.on_change(move || waker.wake());
     }
 
-    fn backend_changed(&mut self, context: &mut PartContext<'_>) {
-        if !context.backend.was_logged_out() {
-            return;
-        }
-        // Nothing that was typed, asked or copied here is for the next person.
+    fn person_left(&mut self) {
         self.clear_filter();
         if self.name.is_some() {
             self.cancel_name();

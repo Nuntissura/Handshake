@@ -141,6 +141,18 @@ impl Part for SettingsPart {
         self.update();
     }
 
+    fn person_left(&mut self) {
+        {
+            let mut places = self.places.borrow_mut();
+            places.go(0);
+            (places.level, places.language) = (Level::Person, None);
+        }
+        self.in_page = false;
+        for view in [&mut self.list, &mut self.found].into_iter().chain(self.pages.iter_mut().map(|(_, page)| page)) {
+            view.person_left();
+        }
+    }
+
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
         if let Some(wake) = self.update() {
             let wait = wake.saturating_duration_since(Instant::now());

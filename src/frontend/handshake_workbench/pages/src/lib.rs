@@ -36,8 +36,8 @@ pub struct Workbench {
     pub shortcuts: Rc<RefCell<Shortcuts>>,
     /// Where the person worked before the search bar opened. The window writes it.
     pub place: Rc<RefCell<Context>>,
-    /// Keeps the recently used commands of this person; without it they are forgotten when the app ends.
-    pub recent: Option<PathBuf>,
+    /// Where the recently used commands of the person are kept who is signed in now. Without it they are forgotten.
+    pub recent: Rc<dyn Fn() -> Option<PathBuf>>,
     pub messages: Rc<RefCell<Messages>>,
     pub output: Rc<RefCell<Output>>,
 }

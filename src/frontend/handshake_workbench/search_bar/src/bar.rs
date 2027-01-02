@@ -251,6 +251,16 @@ impl Page for SearchBar {
         }
     }
 
+    fn person_left(&mut self) {
+        for source in &mut self.sources {
+            source.person_left();
+        }
+        self.wishes.clear();
+        if let Err(why) = self.results.set_typed(String::new()).and_then(|()| self.find(false)) {
+            self.say = Words::new(why, Look::Bad);
+        }
+    }
+
     fn runs(&self) -> &[&'static str] {
         &self.runs
     }

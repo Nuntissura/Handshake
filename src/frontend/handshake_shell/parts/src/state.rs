@@ -223,6 +223,12 @@ impl State {
     /// Put back the layout that the keeper has, and tell it of a change that was made here.
     pub(crate) fn keep(&mut self, control: &Control) {
         let layout = self.keeper.restore();
+        if self.keeper.person_left() {
+            for slot in &mut self.slots {
+                slot.part.person_left();
+            }
+            self.todo.redraw = true;
+        }
         self.follow_gate(control);
         if self.locked {
             return;

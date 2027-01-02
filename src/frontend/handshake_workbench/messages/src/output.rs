@@ -76,6 +76,11 @@ impl Output {
         &self.0
     }
 
+    /// What was written for a person who left.
+    pub fn forget_all(&mut self) {
+        self.0.clear();
+    }
+
     pub fn clear(&mut self, program: &str) {
         if let Some(channel) = self.0.iter_mut().find(|channel| channel.name == program) {
             channel.lines.clear();
