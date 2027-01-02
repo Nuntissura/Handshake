@@ -1,0 +1,19 @@
+[package]
+name = "handshake_note_server"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The notes at the backend: an append-only log with a chain of hashes, a journal in front of the database, derived rows, and the routes. The host gives logins and the database."
+
+[dependencies]
+async-trait = "0.1"
+axum = "0.7"
+handshake_note_interface = { path = "../interface" }
+handshake_note_parse = { path = "../parse" }
+handshake_note_sync = { path = "../sync" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+surrealdb-types = "=3.2.0"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1"

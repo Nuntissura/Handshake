@@ -155,3 +155,55 @@ pub trait Notes: Send + Sync {
     /// Reads the whole history of a note and compares it with what was seen before.
     fn check_history(&self, note: &NoteId) -> Result<Option<Tampered>, NoteError>;
 }
+
+/// A note in a list. Its name in a folder on disk is `folder/title.md`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteInfo {
+    pub id: NoteId,
+    pub title: String,
+    /// With `/` between the parts; empty for the top.
+    pub folder: String,
+}
+
+/// One action over many notes, which is saved for all of them or for none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Acted {
+    /// For [`AllNotes::take_back`].
+    pub action: String,
+    pub notes: usize,
+    pub places: usize,
+    /// What the action did not touch, and why.
+    pub left: Vec<Left>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Left {
+    /// A note, or the path of a file.
+    pub name: String,
+    pub reason: String,
+}
+
+/// What building the index again did.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rebuilt {
+    pub notes: usize,
+    /// Rows of search, links, tags and properties.
+    pub rows: usize,
+    /// Rows that were not as the text of their note says. Zero means that the lists were right.
+    pub repaired: usize,
+}
+
+/// What concerns several notes at once.
+pub trait AllNotes: Notes {
+    fn list(&self) -> Result<Vec<NoteInfo>, NoteError>;
+    /// Gives a note another title and changes every link to it.
+    fn rename(&self, note: &NoteId, title: &str) -> Result<Acted, NoteError>;
+    /// Takes back an action over many notes as one. A place that someone changed since stays, and is named.
+    fn take_back(&self, action: &str) -> Result<Acted, NoteError>;
+    /// Makes a note of every `.md` file under a folder, byte for byte.
+    fn take_in(&self, from: &std::path::Path) -> Result<Acted, NoteError>;
+    /// Writes every note as a file under an empty or new folder, byte for byte.
+    fn give_out(&self, to: &std::path::Path) -> Result<Acted, NoteError>;
+    /// Builds search, links, tags and properties again from the texts.
+    fn rebuild(&self) -> Result<Rebuilt, NoteError>;
+}

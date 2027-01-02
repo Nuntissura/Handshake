@@ -64,6 +64,119 @@ pub fn splice(text: &mut String, pieces: &[Piece]) -> Vec<Splice> {
     out
 }
 
+/// What takes these changes back, for the text right after them.
+pub fn inverse(splices: &[Splice]) -> Vec<Piece> {
+    let mut out = Vec::new();
+    for splice in splices.iter().rev() {
+        if !splice.inserted.is_empty() {
+            out.push(Piece::Delete(splice.pos, splice.inserted.len()));
+        }
+        if !splice.removed.is_empty() {
+            out.push(Piece::Insert(splice.pos, splice.removed.clone()));
+        }
+    }
+    out
+}
+
+/// The pieces that changes consist of.
+pub fn of_splices(splices: &[Splice]) -> Vec<Piece> {
+    let mut out = Vec::new();
+    for splice in splices {
+        if !splice.removed.is_empty() {
+            out.push(Piece::Delete(splice.pos, splice.removed.len()));
+        }
+        if !splice.inserted.is_empty() {
+            out.push(Piece::Insert(splice.pos, splice.inserted.clone()));
+        }
+    }
+    out
+}
+
+/// The same result with the fewest changes: what goes out and comes back at one place does not change. Text that stays
+/// is never touched, so changes of others to it keep their place. The pieces run from the end of the text to its begin.
+pub fn net(text: &str, pieces: &[Piece]) -> Vec<Piece> {
+    enum Span {
+        Kept(std::ops::Range<usize>),
+        New(String),
+    }
+    impl Span {
+        fn len(&self) -> usize {
+            match self {
+                Span::Kept(range) => range.len(),
+                Span::New(text) => text.len(),
+            }
+        }
+        fn cut(&mut self, at: usize) -> Span {
+            match self {
+                Span::Kept(range) => {
+                    let rest = range.start + at..range.end;
+                    range.end = rest.start;
+                    Span::Kept(rest)
+                }
+                Span::New(text) => Span::New(text.split_off(at)),
+            }
+        }
+    }
+    let mut spans = vec![Span::Kept(0..text.len())];
+    // The index of the span that begins at a place; cuts the one that holds it.
+    let split = |spans: &mut Vec<Span>, mut at: usize| {
+        let mut index = 0;
+        while index < spans.len() && at >= spans[index].len() {
+            at -= spans[index].len();
+            index += 1;
+        }
+        if at > 0 {
+            let rest = spans[index].cut(at);
+            index += 1;
+            spans.insert(index, rest);
+        }
+        index
+    };
+    for piece in pieces {
+        match piece {
+            Piece::Insert(at, new) => {
+                let index = split(&mut spans, *at);
+                spans.insert(index, Span::New(new.clone()));
+            }
+            Piece::Delete(at, length) => {
+                let from = split(&mut spans, *at);
+                let to = split(&mut spans, at + length);
+                spans.drain(from..to);
+            }
+        }
+    }
+    let (mut out, mut at, mut added) = (Vec::new(), 0, String::new());
+    let mut gap = |at: usize, to: usize, added: &str| {
+        let removed = &text[at..to];
+        let same = |pair: &(char, char)| pair.0 == pair.1;
+        let front: usize = removed.chars().zip(added.chars()).take_while(same).map(|pair| pair.0.len_utf8()).sum();
+        let (removed, added) = (&removed[front..], &added[front..]);
+        let back: usize =
+            removed.chars().rev().zip(added.chars().rev()).take_while(same).map(|pair| pair.0.len_utf8()).sum();
+        let (removed, added) = (removed.len() - back, &added[..added.len() - back]);
+        // Collected backwards, so first what comes in and then what goes out.
+        if !added.is_empty() {
+            out.push(Piece::Insert(at + front, added.to_owned()));
+        }
+        if removed > 0 {
+            out.push(Piece::Delete(at + front, removed));
+        }
+    };
+    for span in &spans {
+        match span {
+            Span::New(new) => added.push_str(new),
+            Span::Kept(range) => {
+                gap(at, range.start, &added);
+                added.clear();
+                at = range.end;
+            }
+        }
+    }
+    gap(at, text.len(), &added);
+    out.reverse();
+    out
+}
+
 /// `left` and `right` were made on the same text. Gives `left` for the text after `right`, and `right` for the text
 /// after `left`. What both insert at one place keeps the left one first.
 pub fn both(left: &[Piece], right: &[Piece]) -> (Vec<Piece>, Vec<Piece>) {

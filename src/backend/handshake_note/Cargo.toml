@@ -3,7 +3,7 @@
 # people come together; window: a note on the side of a window; server: log, journal, store and routes at the backend.
 [workspace]
 resolver = "2"
-members = ["interface", "parse", "sync"]
+members = ["interface", "parse", "sync", "window", "server"]
 
 [profile.dev]
 debug = "line-tables-only"

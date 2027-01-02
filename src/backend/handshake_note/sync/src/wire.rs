@@ -6,7 +6,7 @@
 //! - `.../windows/:window/close`.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use handshake_note_interface::By;
+use handshake_note_interface::{By, Left, NoteId};
 use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
 
 /// Bytes, in Base64.
@@ -97,4 +97,43 @@ pub struct Remote {
     pub number: u64,
     pub update: Bytes,
     pub by: By,
+}
+
+/// `POST /workspaces/:workspace/notes` with [`Make`] gives [`Made`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Make {
+    pub notes: Vec<NewNote>,
+    pub by: By,
+    /// In the words of the history, for example "Imported".
+    pub what: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewNote {
+    pub folder: String,
+    pub title: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Made {
+    pub notes: Vec<NoteId>,
+    pub left: Vec<Left>,
+}
+
+/// `POST .../notes/:note/history` gives entries, the newest first.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    pub before: Option<u64>,
+    pub limit: usize,
+}
+
+/// `POST .../notes/:note/rename` gives what the action did.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rename {
+    pub title: String,
 }

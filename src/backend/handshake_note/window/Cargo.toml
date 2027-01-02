@@ -1,0 +1,10 @@
+[package]
+name = "handshake_note_window"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A note as one window has it: typing waits for nothing, sending and saving follow. The host gives the connection to the backend."
+
+[dependencies]
+handshake_note_interface = { path = "../interface" }
+handshake_note_sync = { path = "../sync" }
