@@ -7,14 +7,20 @@ use handshake_page_view::{Page, PageView};
 use handshake_settings_registry::Place;
 use handshake_shell_part::kumihimo::controls::Key;
 use handshake_shell_part::kumihimo::geom::Rect;
+use handshake_shell_part::shortcuts::{Command, Context};
 use handshake_shell_part::{
     OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
 };
+
+use serde_json::Value;
 
 use crate::places::{Places, PlacesPage};
 
 /// The kind of [`OpenTarget::Record`] that this part opens.
 pub const KIND: &str = "settings";
+
+/// The command that shows the settings.
+const OPEN: &str = "open_settings";
 
 const PLACES_WIDTH: f32 = 240.0;
 
@@ -44,13 +50,18 @@ pub fn part(entries: Vec<Entry>) -> Box<dyn Part> {
         let view = format!("{}.view", entry.id);
         (entry.id, PageView::new(&view, entry.title, entry.page).beside_another())
     });
-    Box::new(SettingsPart { places, list, pages: pages.collect(), in_page: false, holds: None })
+    let pages: Vec<_> = pages.collect();
+    let mut runs = vec![OPEN];
+    runs.extend(pages.iter().flat_map(|(_, page)| page.runs()));
+    Box::new(SettingsPart { places, list, pages, runs, in_page: false, holds: None })
 }
 
 struct SettingsPart {
     places: Rc<RefCell<Places>>,
     list: PageView,
     pages: Vec<(&'static str, PageView)>,
+    /// The commands of the part and of its pages.
+    runs: Vec<&'static str>,
     /// The page has the keyboard, not the list.
     in_page: bool,
     /// Where a button of the pointer went down: until it is up, that one gets the pointer. True: the page.
@@ -64,6 +75,14 @@ impl SettingsPart {
             Some((_, view)) if page => view,
             _ => &mut self.list,
         }
+    }
+}
+
+impl SettingsPart {
+    /// The one with the keyboard.
+    fn shown(&self) -> &PageView {
+        let page = self.pages.get(self.places.borrow().chosen).filter(|_| self.in_page);
+        page.map_or(&self.list, |(_, page)| page)
     }
 }
 
@@ -95,6 +114,27 @@ impl Part for SettingsPart {
         }
     }
 
+    fn runs(&self) -> &[&'static str] {
+        &self.runs
+    }
+
+    fn run(&mut self, command: &'static Command, args: Option<&Value>, context: &mut PartContext<'_>) -> bool {
+        if command.name == OPEN {
+            context.show(self.id());
+            return true;
+        }
+        let in_page = self.in_page;
+        self.view(in_page).run(command, args, context)
+    }
+
+    fn key_context(&self) -> Context {
+        self.shown().key_context()
+    }
+
+    fn records(&self) -> bool {
+        self.shown().records()
+    }
+
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {
         let to_page = match input {
             PartInput::PointerDown { at, .. } => {
@@ -124,10 +164,7 @@ impl Part for SettingsPart {
     }
 
     fn text_focus(&self) -> Option<PartText> {
-        if !self.in_page {
-            return self.list.text_focus();
-        }
-        self.pages.get(self.places.borrow().chosen)?.1.text_focus()
+        self.shown().text_focus()
     }
 
     fn accessibility(&self, tree: &mut PartTree) {

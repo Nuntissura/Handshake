@@ -1,15 +1,18 @@
 //! Lists and tables: of any number of rows only those in view are asked for and drawn.
 
+use std::sync::Arc;
+
 use kumihimo_text::editor::TextEdit;
 use kumihimo_ui::controls::scroll::{scroll_bar, Scroll, ScrollDrag};
 use kumihimo_ui::controls::Key;
 use kumihimo_ui::design::{Design, MetricToken as M};
-use kumihimo_ui::geom::Rect;
+use kumihimo_ui::display::{DisplayList, Prim};
+use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::{ColorToken, StyleKind, TextToken};
 use kumihimo_ui::tree::{Action, Axis, Builder, LayoutSpec, Node, Paint, Role, Size};
 
-use crate::block::{List, Look, Row, Table};
+use crate::block::{Lanes, List, Look, Row, Table};
 use crate::draw::{self, style};
 
 /// A column does not become narrower; what does not fit beside it comes in view with the arrow keys.
@@ -214,6 +217,9 @@ pub(crate) fn draw_list(b: &mut Builder<'_>, part: &ListPart, grid: &Grid) {
         b.begin(Node::deco().at(Rect::xywh(0.0, line as f32 * height, wide, height)));
         b.begin(row_node(id, name.clone(), (*at, list.rows), grid.at == Some(*at), (wide, height)));
         b.leaf(Node::deco().size(Size::Fixed(gap + f32::from(row.level) * LEVEL), Size::Fixed(0.0)));
+        if let Some(lanes) = &row.lanes {
+            draw_lanes(b, lanes, height);
+        }
         if let Some(on) = row.tick {
             draw::tick(b, &format!("{}.tick-{at}", list.id), &name, on, false);
             b.leaf(Node::deco().size(Size::Fixed(gap), Size::Fixed(0.0)));
@@ -239,6 +245,37 @@ pub(crate) fn draw_list(b: &mut Builder<'_>, part: &ListPart, grid: &Grid) {
         b.end();
     }
     bar(b, &list.id, grid, wide, 0.0, lane);
+    b.end();
+}
+
+/// A piece of a graph, as high as the row, so that it goes on in the rows above and under it.
+fn draw_lanes(b: &mut Builder<'_>, lanes: &Lanes, height: f32) {
+    const LANE: f32 = 12.0;
+    const DOT: f32 = 8.0;
+    const COLORS: [ColorToken; 6] = [
+        ColorToken::AccentBase,
+        ColorToken::StatusSuccess,
+        ColorToken::StatusWarning,
+        ColorToken::StatusInfo,
+        ColorToken::StatusError,
+        ColorToken::TextSecondary,
+    ];
+    let d = b.design();
+    let color = |number: u8| COLORS[usize::from(number) % COLORS.len()];
+    let middle = |lane: u8| (f32::from(lane) + 0.5) * LANE;
+    let mut list = DisplayList::default();
+    for (lines, top) in [(&lanes.above, 0.0), (&lanes.below, height / 2.0)] {
+        for (from, to, number) in lines {
+            let (a, b) = (Point::new(middle(*from), top), Point::new(middle(*to), top + height / 2.0));
+            list.push(Prim::Line { a, b, width: 2.0, color: d.color(color(*number)) });
+        }
+    }
+    let width = f32::from(lanes.width) * LANE;
+    b.begin(Node::deco().size(Size::Fixed(width + d.metric(M::SpacingS3)), Size::Fixed(height)));
+    b.leaf(Node::deco().at(Rect::xywh(0.0, 0.0, width, height)).paint(Paint::Drawn(Arc::new(list))));
+    let (lane, number) = lanes.dot;
+    let dot = Rect::xywh(middle(lane) - DOT / 2.0, (height - DOT) / 2.0, DOT, DOT);
+    b.leaf(Node::deco().at(dot).paint(Paint::Round { fill: Some(color(number)), radius: DOT / 2.0, border: None }));
     b.end();
 }
 

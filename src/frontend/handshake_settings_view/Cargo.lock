@@ -646,6 +646,7 @@ dependencies = [
  "handshake_window_keys",
  "kumihimo-text",
  "kumihimo-ui",
+ "serde_json",
 ]
 
 [[package]]
@@ -674,6 +675,7 @@ dependencies = [
  "handshake_settings_dependencies_page",
  "handshake_settings_registry",
  "handshake_shell_part",
+ "serde_json",
  "tokio",
 ]
 

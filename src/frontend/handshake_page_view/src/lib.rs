@@ -7,6 +7,7 @@
 //!
 //! Ids are in lower case with digits, `-` and `.`, at least two parts, and each one only once on a page.
 
+mod area;
 mod block;
 mod choose;
 mod draw;
@@ -16,10 +17,10 @@ mod rows;
 mod view;
 
 pub use block::{
-    Act, Ask, Bar, Block, Button, Card, Choice, Field, Head, List, Look, Page, Row, Table, Wish, Words,
+    Act, Area, Ask, Bar, Block, Button, Card, Choice, Field, Head, Lanes, List, Look, Mark, Page, Row, Table, Wish, Words,
 };
 pub use document_state::Actor;
 pub use handshake_shell_part::{OpenTarget, PartWaker, Place};
-pub use handshake_shortcuts::Chord;
+pub use handshake_shortcuts::{Chord, Command, Context};
 pub use part::part;
 pub use view::PageView;

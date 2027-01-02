@@ -1,10 +1,12 @@
 //! What a page is made of.
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use document_state::Actor;
 use handshake_shell_part::{OpenTarget, PartWaker};
-use handshake_shortcuts::Chord;
+use handshake_shortcuts::{Chord, Command, Context};
+use serde_json::Value;
 
 /// A page as data. It knows nothing of drawing.
 pub trait Page {
@@ -23,6 +25,21 @@ pub trait Page {
     /// What it wants of the window. Asked after [`Page::act`] and [`Page::key`]; each wish is given once.
     fn wishes(&mut self) -> Vec<Wish> {
         Vec::new()
+    }
+
+    /// The commands of `handshake_shortcuts` that it carries out. Asked once.
+    fn runs(&self) -> &[&'static str] {
+        &[]
+    }
+
+    /// Where the person works on it, beside what the view knows itself: that the keyboard is in a field or a list.
+    fn key_context(&self) -> Context {
+        Context::default()
+    }
+
+    /// Carries out a command of [`Page::runs`]. False: not now.
+    fn run(&mut self, _command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
+        false
     }
 
     /// True while it records a shortcut: then every key goes to [`Page::key`], also Tab, Escape and Enter, and none runs
@@ -67,6 +84,10 @@ pub enum Act {
     Sort(String, usize),
     /// The row, the column and the new text of a cell.
     Edit(String, usize, usize, String),
+    /// The caret of an area moved to this byte of its text.
+    Caret(String, usize),
+    /// One of the completions of an area, by its number.
+    Take(String, usize),
 }
 
 #[derive(Clone)]
@@ -86,6 +107,7 @@ pub enum Block {
     /// For a password: drawn and read aloud as dots, not copied, not undone, without an input method. The page keeps what
     /// it got in [`Act::Type`] and gives the same as the value; an empty value empties the field.
     Secret(Field),
+    Area(Area),
     Switch { id: String, name: String, on: bool },
     Choice(Choice),
     List(List),
@@ -204,6 +226,8 @@ pub struct Row {
     pub words: Vec<Words>,
     /// For a row with a box to tick.
     pub tick: Option<bool>,
+    /// The lines of a graph in front of it.
+    pub lanes: Option<Lanes>,
     /// How far it is moved to the right, for a tree.
     pub level: u8,
     /// At the right end. Its id has to name the row.
@@ -230,4 +254,44 @@ pub struct Head {
     pub label: String,
     /// True: the rows are sorted by this column, from low to high. False: from high to low.
     pub sorted: Option<bool>,
+}
+
+/// More lines to type in. Enter makes a new line, Ctrl+Enter is [`Act::Enter`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Area {
+    pub id: String,
+    pub name: String,
+    pub value: String,
+    /// Shown while it is empty.
+    pub hint: String,
+    /// How many lines are in view.
+    pub shown: usize,
+    /// In letters of the same width.
+    pub mono: bool,
+    /// Underlined in the text. What is wrong there is said elsewhere on the page.
+    pub marks: Vec<Mark>,
+    /// Completions, shown at the caret. Enter or Tab gives [`Act::Take`], and the page then gives the new value.
+    pub offers: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mark {
+    /// Bytes of the value.
+    pub range: Range<usize>,
+    /// An error and not a warning.
+    pub bad: bool,
+}
+
+/// The part of a graph that stands in one row of a list. Lanes and colours are numbers from 0; the colours begin again
+/// after the last one.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Lanes {
+    /// How many lanes there is room for. The same in every row.
+    pub width: u8,
+    /// The lane and colour of the dot.
+    pub dot: (u8, u8),
+    /// Lines from the top of the row to its middle: from a lane, to a lane, with a colour.
+    pub above: Vec<(u8, u8, u8)>,
+    /// From the middle to the bottom.
+    pub below: Vec<(u8, u8, u8)>,
 }

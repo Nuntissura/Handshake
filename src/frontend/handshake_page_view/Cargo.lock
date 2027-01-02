@@ -388,6 +388,7 @@ dependencies = [
  "handshake_window_keys",
  "kumihimo-text",
  "kumihimo-ui",
+ "serde_json",
 ]
 
 [[package]]

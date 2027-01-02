@@ -10,7 +10,7 @@ use handshake_shell_part::{
     PartWaker,
 };
 use handshake_shell_window::{Origin, PointerButton};
-use handshake_shortcuts::Context;
+use handshake_shortcuts::{Command, Context, Value};
 use kumihimo_text::editor::{EditKind, Outcome, TextEdit};
 use kumihimo_ui::controls::scroll::{scroll_bar, Scroll, ScrollDrag};
 use kumihimo_ui::controls::{Key, Mods};
@@ -19,6 +19,7 @@ use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::tokens::{ColorToken, StyleKind, TextToken};
 use kumihimo_ui::tree::{Align, Axis, Builder, Interaction, LayoutSpec, Node, Paint, Panel, PanelInputs, Role, Size, Tree};
 
+use crate::area::{replace_text, token, Areas};
 use crate::block::{Act, Ask, Block, Button, Choice, Page, Wish};
 use crate::choose::Open;
 use crate::draw::{self, Held, Laid};
@@ -29,7 +30,7 @@ use crate::part::chord_of;
 const DESCRIBED: usize = 20_000;
 
 /// A question over the page.
-struct Question {
+pub(crate) struct Question {
     button: String,
     ask: Ask,
     edit: Option<TextEdit>,
@@ -44,9 +45,10 @@ pub struct PageView {
     panel: Panel,
     pub(crate) interaction: Interaction,
     pub(crate) held: Held,
+    pub(crate) areas: Areas,
     /// The value that the page gave a field last, so that typing is not overwritten.
     given: BTreeMap<String, String>,
-    question: Option<Question>,
+    pub(crate) question: Option<Question>,
     open: Option<Open>,
     /// Why the last thing was refused.
     pub(crate) refused: Option<String>,
@@ -62,7 +64,7 @@ pub struct PageView {
     selecting: Option<String>,
     /// Where is typed, as drawn last.
     typing: Option<PartText>,
-    area: Rect,
+    pub(crate) area: Rect,
     lane: f32,
     revision: u64,
 }
@@ -77,6 +79,7 @@ impl PageView {
             panel: Panel::default(),
             interaction: Interaction::default(),
             held: Held::default(),
+            areas: Areas::default(),
             given: BTreeMap::new(),
             question: None,
             open: None,
@@ -128,6 +131,7 @@ impl PageView {
         self.lane = frame.design.metric(M::SizeDockScrollLaneW);
         let blocks = self.page.blocks();
         self.take_fields(&blocks);
+        self.take_offers(&blocks);
         self.build(&blocks, focused, frame);
         let room = self.room_for_rows(&blocks, frame.design);
         if room != self.held.room {
@@ -185,6 +189,14 @@ impl PageView {
                                 self.held.edits.insert(field.id.clone(), edit);
                             }
                         }
+                    }
+                }
+                Block::Area(area) if self.given.get(&area.id) != Some(&area.value) => {
+                    self.given.insert(area.id.clone(), area.value.clone());
+                    if let Some(edit) = self.held.edits.get_mut(&area.id) {
+                        replace_text(edit, &area.value);
+                    } else if let Some(edit) = TextEdit::new(EditKind::Lines, &area.value, token(area)) {
+                        self.held.edits.insert(area.id.clone(), edit);
                     }
                 }
                 Block::Secret(field) => {
@@ -247,6 +259,8 @@ impl PageView {
         });
         let scroll = self.scroll();
         let chooser = self.open.as_ref().and_then(|open| Some((open, self.bounds(&open.choice.id)?)));
+        let offers = self.offers_place(design);
+        let chooser = chooser.or_else(|| Some((self.areas.offered.as_ref()?, offers?)));
         let (offset, held, question, area) = (self.offset, &self.held, &self.question, self.area);
         let (own, name) = (self.id.as_str(), self.name.as_str());
         let id = |name: &str| format!("{own}.{name}");
@@ -297,7 +311,33 @@ impl PageView {
 
     /// Where the person works on it, for the shortcuts of the window.
     pub fn key_context(&self) -> Context {
-        Context::of(if self.text_focus().is_some() { &["inputFocus", "textInputFocus"] } else { &[] })
+        let mut context = self.page.key_context();
+        let mut names = Vec::new();
+        if self.text_focus().is_some() {
+            names.extend(["inputFocus", "textInputFocus"]);
+        }
+        if self.interaction.focused.as_ref().is_some_and(|id| self.held.grids.contains_key(id)) {
+            names.push("listFocus");
+        }
+        if self.open.is_some() {
+            names.push("inQuickOpen");
+        }
+        for name in names {
+            context.set(name, Value::Yes);
+        }
+        context
+    }
+
+    /// The commands that the page carries out.
+    pub fn runs(&self) -> &[&'static str] {
+        self.page.runs()
+    }
+
+    /// Carries out one of them. False: not now. Under a question nothing else is done.
+    pub fn run(&mut self, command: &'static Command, args: Option<&serde_json::Value>, context: &mut PartContext<'_>) -> bool {
+        let done = self.question.is_none() && self.page.run(command, args, actor(context.origin));
+        self.carry_out_wishes(context);
+        done
     }
 
     /// A shortcut is being recorded: the page gets every key.
@@ -308,6 +348,7 @@ impl PageView {
     /// Takes the input of the part. True: it was for the page.
     pub fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) -> bool {
         let taken = self.take_input(input, context);
+        self.tell_caret(actor(context.origin));
         self.carry_out_wishes(context);
         taken
     }
@@ -368,6 +409,7 @@ impl PageView {
             PartInput::PointerUp { at, button: PointerButton::Primary, .. } => {
                 self.drag.end();
                 self.held.grids.values_mut().for_each(|grid| grid.drag.end());
+                self.release_area_bar();
                 if let Some(edit) = self.selecting.take().and_then(|id| self.edit(&id)) {
                     edit.release();
                 }
@@ -379,7 +421,9 @@ impl PageView {
             PartInput::Wheel { at, x, y, .. } => {
                 if let Some(open) = &mut self.open {
                     open.scroll(*y > 0.0);
-                } else if self.question.is_none() && !self.grid_at(*at).is_some_and(|(_, grid)| grid.wheel(*x, *y)) {
+                } else if self.question.is_none() && !self.grid_at(*at).is_some_and(|(_, grid)| grid.wheel(*x, *y))
+                    && !self.wheel_area(*at, *y, context.design)
+                {
                     self.offset = self.scroll().clamp(self.offset + f64::from(*y));
                 }
                 true
@@ -403,7 +447,7 @@ impl PageView {
             context.redraw();
             return;
         }
-        if self.drag_grid_bar(at, context.design) {
+        if self.drag_grid_bar(at, context.design) || self.drag_area_bar(at, context.design) {
             context.redraw();
             return;
         }
@@ -428,7 +472,7 @@ impl PageView {
             }
             return;
         }
-        if self.question.is_none() && self.open.is_none() && self.press_grid_bar(at, design) {
+        if self.question.is_none() && self.open.is_none() && (self.press_grid_bar(at, design) || self.press_area_bar(at, design)) {
             return;
         }
         self.interaction.pointer_down(self.panel.tree(), at);
@@ -441,6 +485,9 @@ impl PageView {
                 self.interaction.pressed = None;
             }
             self.interaction.focused = Some(choice);
+            return;
+        }
+        if self.hold_offers(pressed.as_deref()) {
             return;
         }
         self.leave_cell(pressed.as_deref(), by);
@@ -473,6 +520,9 @@ impl PageView {
                     open.key(key);
                 }
             }
+            return true;
+        }
+        if !(mods.command || mods.alt || mods.shift) && self.offers_key(key, by) {
             return true;
         }
         if let Some(table) = self.edited_table().filter(|_| matches!(key, Key::Tab | Key::Escape)) {
@@ -603,7 +653,7 @@ impl PageView {
                 return true;
             }
         }
-        if self.activate_in_grid(id, by) {
+        if self.press_offer(id, by) || self.activate_in_grid(id, by) {
             return true;
         }
         match find(&self.page.blocks(), id).or_else(|| self.row_button(id).map(Found::Button)) {
@@ -650,9 +700,13 @@ impl PageView {
     fn typed(&mut self, id: &str, mut outcome: Outcome, by: Actor, context: &mut PartContext<'_>) {
         if outcome.paste {
             if let (Ok(Some(text)), Some(edit)) = (context.paste(), self.edit(id)) {
-                // A field has one line: what stood on more lines is pasted as one.
-                let lines: Vec<_> = text.split(['\r', '\n']).filter(|line| !line.is_empty()).collect();
-                outcome = edit.insert(&lines.join(" "));
+                outcome = if edit.kind() == EditKind::Lines {
+                    edit.insert(&text)
+                } else {
+                    // A field has one line: what stood on more lines is pasted as one.
+                    let lines: Vec<_> = text.split(['\r', '\n']).filter(|line| !line.is_empty()).collect();
+                    edit.insert(&lines.join(" "))
+                };
             }
         }
         if outcome.copy.as_ref().is_some_and(|text| context.copy(text).is_err()) {
@@ -686,7 +740,7 @@ impl PageView {
         self.question.is_some() && id == self.part("question.text")
     }
 
-    fn focused_edit(&mut self) -> Option<(String, &mut TextEdit)> {
+    pub(crate) fn focused_edit(&mut self) -> Option<(String, &mut TextEdit)> {
         let id = self.interaction.focused.clone()?;
         let edit = self.edit(&id)?;
         Some((id, edit))

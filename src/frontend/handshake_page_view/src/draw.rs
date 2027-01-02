@@ -12,6 +12,7 @@ use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::{ColorToken, StyleKind, TextToken};
 use kumihimo_ui::tree::{Action, Align, Axis, Builder, LayoutSpec, Node, NodeAvailability, Numeric, Paint, Role, Size};
 
+use crate::area::{self, AreaPart};
 use crate::block::{Bar, Block, Button, Card, Choice, Field, Look, Words};
 use crate::grid::{self, Grid, ListPart, TablePart};
 
@@ -48,6 +49,7 @@ pub(crate) enum Part {
     Choice(Choice, f32),
     List(ListPart),
     Table(TablePart),
+    Area(AreaPart),
 }
 
 pub(crate) fn style(look: Look) -> (TextToken, ColorToken) {
@@ -128,6 +130,10 @@ pub(crate) fn lay_out(blocks: Vec<Block>, width: f32, design: &Design, text: &mu
             let error = field.error.as_ref().map(|error| lay_words(text, design, error, font, wide));
             Part::Field(field, field_width, error)
         }
+        Block::Area(data) => {
+            let edit = held.edits.get_mut(&data.id);
+            Part::Area(area::lay_area(data, wide, design, text, edit))
+        }
         Block::Switch { id, name, on } => Part::Switch(id, name, on),
         Block::Choice(choice) => Part::Choice(choice, field_width),
         Block::List(list) => {
@@ -205,9 +211,13 @@ pub(crate) fn button(b: &mut Builder<'_>, button: &Button, kind: StyleKind) {
 }
 
 pub(crate) fn field(b: &mut Builder<'_>, edit: &TextEdit, id: &str, name: &str, hint: &str, width: f32) {
+    let size = (width, b.design().metric(M::SizeFieldH));
+    text_field(b, edit, id, name, hint, size);
+}
+
+pub(crate) fn text_field(b: &mut Builder<'_>, edit: &TextEdit, id: &str, name: &str, hint: &str, size: (f32, f32)) {
     let focused = b.interaction().focused.as_deref() == Some(id);
     let face = Face { id, label: name, placeholder: hint, focused, caret_on: true, reason: None };
-    let size = (width, b.design().metric(M::SizeFieldH));
     edit.view(b, &face, size);
 }
 
@@ -263,6 +273,11 @@ fn draw(b: &mut Builder<'_>, part: &Part, held: &Held) {
             }
             if let Some(error) = error {
                 words(b, error);
+            }
+        }
+        Part::Area(part) => {
+            if let Some(edit) = held.edits.get(part.id()) {
+                area::draw_area(b, part, edit);
             }
         }
         Part::Switch(id, name, on) => tick(b, id, name, *on, true),
