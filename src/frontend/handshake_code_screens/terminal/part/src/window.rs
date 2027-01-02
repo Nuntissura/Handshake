@@ -7,7 +7,7 @@ use handshake_shell_input::{CaretPlace, LogicalRect};
 use handshake_shell_part::kumihimo::composition::CompositionEvent;
 use handshake_shell_part::shortcuts::{Command, Context};
 use handshake_shell_part::{
-    Closing, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker, node_key,
+    Closing, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker, node_key,
 };
 use handshake_shell_window::{Origin, PointerButton};
 use handshake_terminal_panel::TerminalId;
@@ -289,6 +289,17 @@ impl Part for TerminalPart {
             "terminal_suggestions",
             "open_outside_terminal",
         ]
+    }
+
+    /// A new terminal in this folder. Only for the person, as everything that starts a shell here.
+    fn open(&mut self, target: &OpenTarget, context: &mut PartContext<'_>) -> bool {
+        let OpenTarget::Terminal { folder } = target else { return false };
+        if !by_person(context.origin) {
+            return false;
+        }
+        self.said = None;
+        TerminalPart::open(self, None, Some(folder.clone()));
+        true
     }
 
     fn key_context(&self) -> Context {
