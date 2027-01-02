@@ -29,12 +29,13 @@ $line } } } catch {}";
 const CMD: &str = r"$E]633;D$E\$E]9;9;$P$E\$E]633;A$E\$P$G$E]633;B$E\";
 
 /// The end of the prompt is marked in PS1, as often as another script sets that anew. There it also notes the number
-/// that the next line gets in the history.
-const BASH: &str = r#"__hs_exit=$?; unset __hs_next; printf '\e]633;D;%s\a\e]7;file://localhost%s\a\e]633;A\a' "$__hs_exit" "${PWD//%/%25}"; case $PS1 in *'633;B'*) ;; *) PS1=$PS1'\[\e]633;B\a\]${BASH:$((__hs_next=\!,0)):0}' ;; esac"#;
+/// that the next line gets in the history. The first time it takes the secret of the backend, with which the lines are
+/// reported, out of the environment: the programs of this shell do not get it.
+const BASH: &str = r#"__hs_exit=$?; unset __hs_next; if [ -n "${HANDSHAKE_TERMINAL_MARK:-}" ]; then __hs_mark=$HANDSHAKE_TERMINAL_MARK; unset HANDSHAKE_TERMINAL_MARK; fi; printf '\e]633;D;%s\a\e]7;file://localhost%s\a\e]633;A\a' "$__hs_exit" "${PWD//%/%25}"; case $PS1 in *'633;B'*) ;; *) PS1=$PS1'\[\e]633;B\a\]${BASH:$((__hs_next=\!,0)):0}' ;; esac"#;
 
 /// Written between reading a line and running it. The line is reported from the history, if it was added there: a line
 /// that was loaded from the history file or kept out of the history has a lower number.
-const BASH_OUTPUT: &str = r#"$(__hs_last=$(HISTTIMEFORMAT= history 1); if [ -n "${__hs_next:-}" ] && [[ $__hs_last =~ ^\ *([0-9]+)[*\ ]\ (.*)$ ]] && [ "${BASH_REMATCH[1]}" -ge "$__hs_next" ]; then printf '\\033]633;E;%s\\007' "$(printf '%s' "${BASH_REMATCH[2]}" | base64 | tr -d '\\r\\n')"; fi)\e]633;C\a"#;
+const BASH_OUTPUT: &str = r#"$(__hs_last=$(HISTTIMEFORMAT= history 1); if [ -n "${__hs_next:-}" ] && [[ $__hs_last =~ ^\ *([0-9]+)[*\ ]\ (.*)$ ]] && [ "${BASH_REMATCH[1]}" -ge "$__hs_next" ]; then printf '\\033]633;E;%s;%s\\007' "$(printf '%s' "${BASH_REMATCH[2]}" | base64 | tr -d '\\r\\n')" "${__hs_mark:-}"; fi)\e]633;C\a"#;
 
 pub fn add(shell: Shell, launch: &mut Launch) {
     let mut set = |name: &str, value: &str| {
@@ -51,7 +52,7 @@ pub fn add(shell: Shell, launch: &mut Launch) {
             set("PS0", BASH_OUTPUT);
             if shell == Shell::Wsl {
                 let held = std::env::var("WSLENV").unwrap_or_default();
-                let names = ["PROMPT_COMMAND/u", "PS0/u"].join(":");
+                let names = ["PROMPT_COMMAND/u", "PS0/u", "HANDSHAKE_TERMINAL_MARK/u"].join(":");
                 set("WSLENV", &if held.is_empty() { names } else { format!("{held}:{names}") });
             }
         }
