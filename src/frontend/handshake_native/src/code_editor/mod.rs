@@ -209,11 +209,10 @@ pub use panel::{
 };
 pub use panel::{CODE_EDITOR_WRAP_TOGGLE_AUTHOR_ID, EDITOR_WRAP_TOGGLE_NODE_ID};
 pub use rename::{
-    apply_preview, apply_text_edits_to_buffer, apply_text_edits_to_string, begin_rename,
+    apply_text_edits_to_buffer, apply_text_edits_to_string, begin_rename,
     identifier_occurrences, identifier_range_at, is_identifier_kind,
     render_inline_input, render_no_lsp_banner, render_preview,
-    write_file_atomic, FileEditPreview, LspRange, PreviewAction, PreviewHunk, RenameApplyReport,
-    RenameError, RenameState, TextEdit as RenameTextEdit, WorkspaceEditPreview,
+    FileEditPreview, LspRange, PreviewAction, PreviewHunk, RenameState, TextEdit as RenameTextEdit, WorkspaceEditPreview,
     CODE_EDITOR_CTX_RENAME_SYMBOL_AUTHOR_ID, CODE_EDITOR_RENAME_APPLY_AUTHOR_ID,
     CODE_EDITOR_RENAME_CANCEL_AUTHOR_ID, CODE_EDITOR_RENAME_INPUT_AUTHOR_ID,
     CODE_EDITOR_RENAME_NO_LSP_BANNER_AUTHOR_ID, NO_LSP_BANNER_TEXT,

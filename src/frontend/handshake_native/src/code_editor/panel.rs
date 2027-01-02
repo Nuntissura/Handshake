@@ -139,6 +139,9 @@ pub struct CodeEditorHostCommand {
 /// The folds and symbols of a text above this size in bytes are made on another thread.
 const LARGE_TEXT: usize = 256 * 1024;
 
+const RENAME_IS_STALE: &str =
+    "The text changed after this rename was prepared. Nothing was renamed in it. Start the rename again.";
+
 static CODE_PANEL_INCARNATION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 fn composition_from_egui(event: &egui::ImeEvent) -> Composition {
@@ -186,7 +189,7 @@ use super::lsp_client::{LspClient, PublishedDiagnostics, MAX_LSP_CONTENT_BYTES};
 use super::minimap::Minimap;
 use handshake_text_mechanics::navigation::BufferPosition;
 use super::outline::{OutlineItem, OutlineProvider};
-use super::rename::{self, PreviewAction, RenameApplyReport, RenameState, WorkspaceEditPreview};
+use super::rename::{self, PreviewAction, RenameState, WorkspaceEditPreview};
 use super::signature_help::{render_signature_popup, SignatureHelpState};
 // MT-054 editor-chrome decorations: bracket match / pair-colorize + indent-guide geometry, and the
 // word-wrap VisualRow layout math. Pure over the buffer; the panel paint path consumes them.
@@ -831,16 +834,8 @@ pub struct CodeEditorPanel {
     quick_fix_request_generation: std::sync::atomic::AtomicU64,
     /// Last concrete request tuple `(line, buffer_version, open_menu)` captured at the handler boundary.
     last_quick_fix_request: Mutex<Option<(usize, u64, bool)>>,
-    /// MT-049 the LAST cross-file quick-fix apply outcome (RISK-005 / MC-005). When a chosen code action's
-    /// `WorkspaceEdit` touches files OTHER than the active buffer, [`apply_quickfix`](Self::apply_quickfix)
-    /// routes them through MT-048's [`rename::apply_preview`] (atomic to-disk write) and records the
-    /// `Result<RenameApplyReport, String>` here — `Ok` with the files/edits applied, or `Err` with the
-    /// `RenameError` message (e.g. a missing/locked target file). MC-005 requires the cross-file outcome be
-    /// SURFACED + logged, never silently dropped; this cell is the typed, queryable surface (a `tracing`
-    /// warn/info is emitted alongside) so the failure path is observable to a swarm agent + a unit test even
-    /// when the in-file edit already committed. `None` until the first cross-file apply. Behind a `Mutex`
-    /// for the same `Sync` reason as the buffer.
-    last_quickfix_cross_file: Mutex<Option<Result<RenameApplyReport, String>>>,
+    /// What the host still has to take with [`Self::take_wanted_edit`].
+    wanted_edit: Mutex<Option<WantedEdit>>,
 
     // ── MT-050 Format Document / Format Selection ─────────────────────────────────────────────────
     format_state: Arc<Mutex<FormatState>>,
@@ -1185,7 +1180,44 @@ enum ContextOutcome {
 /// LSP-`textDocument/rename`-then-fallback task and drained on the next frame into `rename_state`. The
 /// `Ok(WorkspaceEditPreview)` variant becomes `RenameState::Previewing`; the `Err(message)` variant
 /// becomes `RenameState::Error`. Aliased so the panel field type stays legible (clippy `type_complexity`).
-type RenameResultCell = Arc<Mutex<Option<Result<WorkspaceEditPreview, String>>>>;
+type RenameResultCell = Arc<Mutex<Option<Result<Renamed, String>>>>;
+
+/// An edit that reaches beyond this document. The host shows it, makes all of it or nothing, and undoes it as one.
+pub struct WantedEdit {
+    pub label: String,
+    pub edit: lsp_types::WorkspaceEdit,
+}
+
+enum Renamed {
+    /// Without a language server: only in this document.
+    Here(WorkspaceEditPreview),
+    ByServer(WantedEdit),
+    Nothing,
+}
+
+fn reaches_beyond(edit: &lsp_types::WorkspaceEdit, document: &str) -> bool {
+    use lsp_types::DocumentChanges;
+    let other = |uri: &lsp_types::Url| uri.as_str() != document;
+    edit.changes.iter().flatten().any(|(uri, _)| other(uri))
+        || match &edit.document_changes {
+            Some(DocumentChanges::Edits(edits)) => edits.iter().any(|edit| other(&edit.text_document.uri)),
+            Some(DocumentChanges::Operations(steps)) => steps.iter().any(|step| match step {
+                lsp_types::DocumentChangeOperation::Edit(edit) => other(&edit.text_document.uri),
+                lsp_types::DocumentChangeOperation::Op(_) => true,
+            }),
+            None => false,
+        }
+}
+
+fn is_empty_edit(edit: &lsp_types::WorkspaceEdit) -> bool {
+    use lsp_types::DocumentChanges;
+    edit.changes.iter().flatten().all(|(_, edits)| edits.is_empty())
+        && match &edit.document_changes {
+            Some(DocumentChanges::Edits(edits)) => edits.iter().all(|edit| edit.edits.is_empty()),
+            Some(DocumentChanges::Operations(steps)) => steps.is_empty(),
+            None => true,
+        }
+}
 
 const FORMAT_UNDO: &str = "Format Document";
 
@@ -1433,7 +1465,7 @@ impl CodeEditorPanel {
             last_quick_fix_request: Mutex::new(None),
             // MT-049 cross-file quick-fix outcome surface (RISK-005 / MC-005): empty until the first
             // cross-file apply records its Ok(report)/Err(message) here (never silently dropped).
-            last_quickfix_cross_file: Mutex::new(None),
+            wanted_edit: Mutex::new(None),
             // MT-050 format: the request arms + the result cell + the toast surface start empty.
             format_state: Arc::new(Mutex::new(FormatState::default())),
             format_result: Arc::new(Mutex::new(None)),
@@ -3803,8 +3835,6 @@ impl CodeEditorPanel {
             .unwrap_or_else(|| format!("file:///{}", self.file_path().trim_start_matches('/')));
         let is_open_buffer = true; // the current document is, by definition, an open buffer.
         let occurrence_ranges = self.identifier_occurrences_in_buffer(&original);
-        // The set of currently-open buffer URIs, so the preview marks each LSP-edited file open vs to-disk.
-        let self_uri = file_uri.clone();
         let cell = Arc::clone(&self.rename_result);
 
         runtime.spawn(async move {
@@ -3812,32 +3842,18 @@ impl CodeEditorPanel {
             if let Some(uri_str) = uri.as_deref() {
                 match lsp_client.rename(uri_str, position, &new_name).await {
                     Ok(edit) => {
-                        // An empty WorkspaceEdit = a no-op rename (the server declined / nothing to change)
-                        // OR no server attached (the disabled client returns an empty edit). Distinguish:
-                        // when the client is configured + running we trust the empty edit as "no changes";
-                        // otherwise fall through to the single-file fallback below.
-                        let has_lsp = lsp_client.is_running();
-                        let preview = WorkspaceEditPreview::from_lsp(&edit, |u| {
-                            if u == self_uri {
-                                Some(buffer_text.clone())
-                            } else {
-                                None // other files are to-disk (read for the preview hunks).
-                            }
-                        });
-                        if has_lsp && !preview.is_empty() {
-                            if let Ok(mut slot) = cell.lock() {
-                                *slot = Some(Ok(preview));
-                            }
+                        // Without a running server the edit is empty too, and the file is renamed in below.
+                        if lsp_client.is_running() {
+                            let renamed = match is_empty_edit(&edit) {
+                                true => Renamed::Nothing,
+                                false => Renamed::ByServer(WantedEdit {
+                                    label: format!("Rename {original} to {new_name}"),
+                                    edit,
+                                }),
+                            };
+                            *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(Ok(renamed));
                             return;
                         }
-                        if has_lsp && preview.is_empty() {
-                            // A running server returned no changes: surface "no changes" (empty preview).
-                            if let Ok(mut slot) = cell.lock() {
-                                *slot = Some(Ok(WorkspaceEditPreview::empty()));
-                            }
-                            return;
-                        }
-                        // No running server: fall through to the single-file fallback below.
                     }
                     Err(e) => {
                         if let Ok(mut slot) = cell.lock() {
@@ -3860,7 +3876,7 @@ impl CodeEditorPanel {
                 is_open_buffer,
             );
             if let Ok(mut slot) = cell.lock() {
-                *slot = Some(Ok(preview));
+                *slot = Some(Ok(Renamed::Here(preview)));
             }
         });
     }
@@ -3877,105 +3893,69 @@ impl CodeEditorPanel {
             None => Vec::new(),
         }
     }
-
-    /// MT-048: apply the current rename preview (the Apply button / the swarm Apply node). Applies the
-    /// edits to the open buffer (this document) in DESCENDING offset order (RISK-001) and writes any
-    /// to-disk file atomically (RISK-002). On success the buffer is updated, the document re-highlighted,
-    /// and the rename returns to Idle. On failure the state becomes `Error` with the message (and the
-    /// already-applied files stay applied — the truthful partial report). Returns the apply report on
-    /// success. The current document's URI is matched against the preview's open-buffer files so the
-    /// in-memory `TextBuffer` is the apply target for this file.
-    pub fn apply_rename_preview(&self) -> Option<rename::RenameApplyReport> {
-        let preview = self.rename_preview()?;
-        let self_uri = self
-            .lsp_uri()
-            .unwrap_or_else(|| format!("file:///{}", self.file_path().trim_start_matches('/')));
-        // Apply: open-buffer files for THIS document route to the in-memory TextBuffer; any other
-        // open-buffer URI is unknown to this panel (a multi-pane host would route it — out of this MT's
-        // single-panel scope), so it reads the panel's buffer only for the self uri.
+    /// Renames in this document as the preview shows. Returns whether the text changed.
+    pub fn apply_rename_preview(&self) -> bool {
+        let Some(preview) = self.rename_preview() else { return false };
         let edit = self.rename_edit.lock().unwrap_or_else(|e| e.into_inner()).take();
         let edit = edit.unwrap_or_else(|| self.document.begin_edit(self.actor()));
-        let stale = || {
-            *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()) = RenameState::Error {
-                message: "The text changed after this rename was prepared. Nothing was renamed in it. Start the rename again.".to_owned(),
-            };
+        let before = self.buffer();
+        let edits: Vec<_> = preview.files.into_iter().flat_map(|file| file.edits).collect();
+        let renamed = rename::apply_text_edits_to_string(&before.to_string(), &edits);
+        let result = renamed.map_err(|error| error.to_string()).and_then(|text| {
+            self.set_text_for(&edit, &text).map_err(|_| RENAME_IS_STALE.to_owned())
+        });
+        let (state, changed) = match result {
+            Ok(()) => (RenameState::Idle, true),
+            Err(message) => (RenameState::Error { message }, false),
         };
-        if self.document.revision() != edit.revision {
-            stale();
-            return None;
+        self.set_rename_state(state);
+        if changed {
+            self.record_discrete_text_edit_undo(before, self.buffer(), "Rename Symbol");
         }
-        let buffer_text = self.with_buffer(|b| b.to_string());
-        let mut new_self_text: Option<String> = None;
-        let result = rename::apply_preview(
-            &preview,
-            |uri| {
-                if uri == self_uri {
-                    Some(buffer_text.clone())
-                } else {
-                    // Another open buffer in a multi-pane host; this single-panel MT does not own it, so
-                    // read it from disk as a to-disk file would be — but the preview already marked it
-                    // open. Returning None makes apply treat it as to-disk (read from disk). For the
-                    // common single-file + cross-file-to-disk rename this is correct.
-                    None
-                }
-            },
-            |uri, text| {
-                if uri == self_uri {
-                    new_self_text = Some(text.to_owned());
-                }
-            },
-        );
-        match result {
-            Ok(report) => {
-                // Install the renamed text back into THIS document's buffer + re-highlight (AC-002).
-                if let Some(text) = new_self_text {
-                    if self.set_text_for(&edit, &text).is_err() {
-                        stale();
-                        return None;
-                    }
-                    self.record_discrete_text_edit_undo(TextBuffer::new(&buffer_text), self.buffer(), "Rename Symbol");
-                }
-                *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()) = RenameState::Idle;
-                Some(report)
-            }
-            Err(e) => {
-                *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()) = RenameState::Error {
-                    message: e.to_string(),
-                };
-                None
-            }
-        }
+        changed
     }
 
-    /// MT-048: drain a delivered off-thread rename result into the rename state (called each frame). An
-    /// `Ok(preview)` becomes `Previewing` (or stays Idle on an empty no-op preview with a trace); an
-    /// `Err(message)` becomes `Error`. A no-op when no result is pending.
-    fn drain_rename_result(&self) {
-        let pending = self
-            .rename_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
-        if let Some(result) = pending {
-            match result {
-                Ok(preview) if preview.is_empty() => {
-                    // No changes (the server declined / nothing to rename): return to Idle silently.
-                    *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()) =
-                        RenameState::Idle;
-                    tracing::debug!("code editor: rename produced no changes");
-                }
-                Ok(preview) => {
-                    *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()) =
-                        RenameState::Previewing {
-                            workspace_edit: preview,
-                        };
-                }
-                Err(message) => {
-                    *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()) =
-                        RenameState::Error { message };
-                }
-            }
+    /// The edit over several files that the host has to show and make.
+    pub fn take_wanted_edit(&self) -> Option<WantedEdit> {
+        self.wanted_edit.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    fn want_edit(&self, edit: WantedEdit) {
+        *self.wanted_edit.lock().unwrap_or_else(|e| e.into_inner()) = Some(edit);
+    }
+
+    /// Puts in the host's new text as one undo step, if the text is still `before`.
+    pub fn put_text_if(&self, before: &str, after: &str, label: &str) -> bool {
+        let edit = self.document.begin_edit(self.actor());
+        let held = self.buffer();
+        if held.to_string() != before || self.set_text_for(&edit, after).is_err() {
+            return false;
         }
+        self.record_discrete_text_edit_undo(held, self.buffer(), label.to_owned());
+        true
+    }
+
+    /// Takes what the rename request gave, unless the rename was cancelled meanwhile.
+    fn drain_rename_result(&self) {
+        let Some(result) = self.rename_result.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+        if !self.is_rename_input_open() {
+            return;
+        }
+        let prepared = self.rename_edit.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|edit| edit.revision);
+        let state = match result {
+            Ok(Renamed::Nothing) => RenameState::Idle,
+            Ok(_) if prepared.is_some_and(|revision| revision != self.document.revision()) => {
+                RenameState::Error { message: RENAME_IS_STALE.to_owned() }
+            }
+            Ok(Renamed::Here(workspace_edit)) if !workspace_edit.is_empty() => RenameState::Previewing { workspace_edit },
+            Ok(Renamed::Here(_)) => RenameState::Idle,
+            Ok(Renamed::ByServer(edit)) => {
+                self.want_edit(edit);
+                RenameState::Idle
+            }
+            Err(message) => RenameState::Error { message },
+        };
+        self.set_rename_state(state);
     }
 
     // ── MT-049 Code actions / quick fixes (the lightbulb) — public API + triggers ─────────────────
@@ -4223,13 +4203,9 @@ impl CodeEditorPanel {
         }
     }
 
-    /// MT-049: apply the SELECTED quick-fix action — the menu's Enter / a row click / the swarm Apply node.
-    /// DELEGATES the in-file WorkspaceEdit apply to the MT-048 path via the controller's `apply_selected`
-    /// (RISK-002 / MC-002 / AC-002 — no re-implementation). Cross-file edits are routed through MT-048's
-    /// [`rename::apply_preview`] multi-file/atomic path (RISK-005 / MC-005 — cross-file fixes apply, not
-    /// dropped). A command-only action is routed through `workspace/executeCommand` off-thread (RISK-003 /
-    /// MC-003 — graceful no-op if the server cannot execute it). On a stale buffer the apply is rejected and
-    /// re-requested (RISK-007 / MC-007). Returns the applied-action outcome (or `None` on a reject).
+    /// Applies the chosen quick fix. One that only touches this document is made here, as one undo step; one that
+    /// reaches other files waits for the host. A command runs on the language server. A fix for an older text is
+    /// asked for again instead. Returns what was applied here.
     pub fn apply_quickfix(&self) -> Option<AppliedAction> {
         let self_uri = self
             .lsp_uri()
@@ -4244,6 +4220,17 @@ impl CodeEditorPanel {
                 .code_action_controller
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
+            // All of an edit that reaches beyond this document goes to the host.
+            let chosen = controller.state().filter(|state| state.buffer_version == edit.revision);
+            let beyond = chosen.and_then(|state| state.selected()).and_then(|action| {
+                let edit = action.edit.clone().filter(|edit| reaches_beyond(edit, &self_uri))?;
+                Some(WantedEdit { label: action.title.clone(), edit })
+            });
+            if let Some(wanted) = beyond {
+                controller.close_menu();
+                self.want_edit(wanted);
+                return None;
+            }
             let mut buffer = self.document.snapshot();
             let mut cursors = self.lock_selections().cursors.clone();
             match controller.apply_selected(&mut buffer, &mut cursors, &self_uri, edit.revision) {
@@ -4267,55 +4254,11 @@ impl CodeEditorPanel {
 
         let (applied, new_text) = outcome?;
         match &applied {
-            AppliedAction::Edit { cross_file, .. } => {
+            AppliedAction::Edit { .. } => {
                 // Install the in-file result back into the panel buffer + re-highlight (AC-002).
                 let before = self.buffer();
                 self.set_text_for(&edit, &new_text).ok()?;
                 self.record_discrete_text_edit_undo(before, self.buffer(), "Quick Fix");
-                // Route any cross-file edits through MT-048's multi-file/atomic apply (RISK-005 / MC-005).
-                // The result MUST be surfaced, NEVER discarded: the in-file edit already committed via
-                // `set_text` above, so a cross-file to-disk write that fails (missing/locked file, a stale
-                // BadRange) would otherwise leave the workspace half-applied with NO operator-visible signal.
-                // Bind the Result, log it (warn on Err naming the cross-file URI + partial report; debug on
-                // Ok with the file/edit count), and record it on the typed cell so a swarm agent / a test can
-                // observe the cross-file outcome (MC-005 — surface/log, do not silently drop).
-                if !cross_file.files.is_empty() {
-                    let outcome = rename::apply_preview(
-                        cross_file,
-                        |_uri| None, // cross-file targets are to-disk (read inside apply_preview).
-                        |_uri, _text| {},
-                    );
-                    match &outcome {
-                        Ok(report) => {
-                            tracing::debug!(
-                                files_changed = report.files_changed.len(),
-                                edits_applied = report.edits_applied,
-                                "code editor: quick-fix cross-file edits applied"
-                            );
-                        }
-                        Err(e) => {
-                            // A partial cross-file failure: the active buffer already changed, so this is an
-                            // inconsistent on-disk vs in-buffer state the operator MUST be able to see.
-                            let partial = match e {
-                                rename::RenameError::Io { partial, .. }
-                                | rename::RenameError::BadRange { partial, .. } => partial,
-                            };
-                            tracing::warn!(
-                                error = %e,
-                                cross_file_files_applied = partial.files_changed.len(),
-                                in_file_already_applied = true,
-                                "code editor: quick-fix cross-file apply FAILED — workspace is partially \
-                                 applied (in-file edit committed, a cross-file write did not); not silently \
-                                 dropped (MC-005)"
-                            );
-                        }
-                    }
-                    *self
-                        .last_quickfix_cross_file
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) =
-                        Some(outcome.map_err(|e| e.to_string()));
-                }
             }
             AppliedAction::Command { command } => {
                 // Route a command-only action through workspace/executeCommand off-thread (RISK-003 /
@@ -4620,7 +4563,7 @@ impl CodeEditorPanel {
         &self,
         before: TextBuffer,
         after: TextBuffer,
-        description: &'static str,
+        description: impl Into<std::borrow::Cow<'static, str>>,
     ) {
         if self.record_code_edit_mutation(&before, &after) {
             self.undo_queue().record_alone(before, after, description);
@@ -6714,7 +6657,7 @@ impl CodeEditorPanel {
                 let action = rename::render_preview(ui.ctx(), &workspace_edit, &self.instance);
                 match action {
                     PreviewAction::Apply => {
-                        let _ = self.apply_rename_preview();
+                        self.apply_rename_preview();
                     }
                     PreviewAction::Cancel => self.cancel_rename(),
                     PreviewAction::None => {

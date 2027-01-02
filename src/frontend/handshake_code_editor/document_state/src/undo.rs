@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -35,7 +36,7 @@ impl EditKind {
 pub struct PendingUndo<B> {
     pub before: B,
     pub after: B,
-    pub description: &'static str,
+    pub description: Cow<'static, str>,
     /// This step takes the place of the last one in the history.
     pub replace_tail: bool,
 }
@@ -62,26 +63,38 @@ impl<B> Default for UndoQueue<B> {
 }
 
 impl<B: Clone> UndoQueue<B> {
-    pub fn record(&mut self, before: B, after: B, description: &'static str, now: Instant) {
+    pub fn record(
+        &mut self,
+        before: B,
+        after: B,
+        description: impl Into<Cow<'static, str>>,
+        now: Instant,
+    ) {
         let replace_tail = self
             .last_edit_at
             .is_some_and(|last| now.duration_since(last) <= BATCH_WINDOW);
-        self.push(before, after, description, replace_tail);
+        self.push(before, after, description.into(), replace_tail);
         self.last_edit_at = Some(now);
     }
 
     /// Records an edit by what it did instead of by the time. The host calls [`Self::break_batch`] when the
     /// cursors move without an edit.
-    pub fn record_kind(&mut self, before: B, after: B, description: &'static str, kind: EditKind) {
+    pub fn record_kind(
+        &mut self,
+        before: B,
+        after: B,
+        description: impl Into<Cow<'static, str>>,
+        kind: EditKind,
+    ) {
         let joins = self
             .last_kinds
             .is_some_and(|(last, before_last)| kind.joins(last, before_last));
-        self.push(before, after, description, joins);
+        self.push(before, after, description.into(), joins);
         let held = self.last_kinds.filter(|_| joins).map(|(last, _)| last);
         self.last_kinds = Some((kind, held));
     }
 
-    fn push(&mut self, before: B, after: B, description: &'static str, replace_tail: bool) {
+    fn push(&mut self, before: B, after: B, description: Cow<'static, str>, replace_tail: bool) {
         let before = match self.batch_before.take().filter(|_| replace_tail) {
             Some(batch_before) => batch_before,
             None => before,
@@ -101,7 +114,7 @@ impl<B: Clone> UndoQueue<B> {
     }
 
     /// One step of its own, whatever was typed just before or after it.
-    pub fn record_alone(&mut self, before: B, after: B, description: &'static str) {
+    pub fn record_alone(&mut self, before: B, after: B, description: impl Into<Cow<'static, str>>) {
         self.break_batch();
         self.record(before, after, description, Instant::now());
         self.break_batch();

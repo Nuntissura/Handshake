@@ -1,62 +1,7 @@
-//! Rename Symbol (F2) — the multi-file symbol-rename refactoring affordance for the native code editor
-//! (WP-KERNEL-012 MT-048 — E1 VS Code parity).
+//! Rename Symbol (F2): the field for the new name at the identifier, and the preview of a rename in this document.
 //!
-//! The operator places the cursor on an identifier, presses F2 (or chooses "Rename Symbol" from the
-//! editor body context menu), an inline rename input opens pre-filled with the identifier text and
-//! fully selected; on confirm the editor sends an LSP `textDocument/rename` request, receives a
-//! `WorkspaceEdit`, shows a multi-file preview of every change, and on accept applies the edits
-//! atomically across all open buffers and writes-to-disk for files that are not currently open. When no
-//! LSP server is attached, the path degrades gracefully to a single-file rename of the current file's
-//! occurrences with an explicit `LSP-required for cross-file rename` warning banner.
-//!
-//! ## Why this is data-integrity-critical (RISK-001 / RISK-002 — the highest severity class)
-//!
-//! This MT MUTATES the operator's SOURCE FILES. Two invariants are non-negotiable:
-//!
-//! 1. **Descending-offset apply** ([`apply_text_edits_to_buffer`]): within a single file the edits are
-//!    sorted DESCENDING by start byte offset and applied in that order, so an earlier edit's byte
-//!    offsets are NOT invalidated by a later edit that changed the document length before it. Applying
-//!    in ASCENDING order silently corrupts the buffer — the `rename_workspace_edit` test asserts the
-//!    descending result is correct AND that an ascending application would differ (the regression).
-//! 2. **Atomic disk write** ([`write_file_atomic`]): an unopened file is rewritten by writing the full
-//!    new content to a SIBLING temp file then `std::fs::rename`-ing it over the target (atomic on the
-//!    same volume). The target file is therefore always either the intact original or the fully
-//!    replaced new content — never a half-written file, even if the process is interrupted mid-write.
-//!
-//! ## Identifier resolution via tree-sitter (RISK-006 / MC-006 — no word-scan)
-//!
-//! [`begin_rename`] resolves the identifier under the cursor with the SAME tree-sitter parse tree the
-//! MT-001 highlighter built (`Tree::root_node().named_descendant_for_byte_range(..)` then a walk up to
-//! the nearest `identifier`/`type_identifier`/`field_identifier`/...-kind named node). It returns `None`
-//! on a non-identifier (keyword, string contents, whitespace) so a rename never fires on the wrong
-//! token. There is NO regex/word scan, which would rename the wrong symbol on shadowed/qualified names
-//! and is exactly why LSP is required for *cross-file* rename.
-//!
-//! ## WorkspaceEdit both forms (RISK-003 / MC-003 — AC-007)
-//!
-//! [`WorkspaceEditPreview::from_lsp`] handles BOTH `lsp_types::WorkspaceEdit` shapes: the `changes`
-//! map form (`{ [uri]: TextEdit[] }`) AND the `document_changes` array form
-//! (`[{ textDocument, edits }]`, including the `AnnotatedTextEdit` `OneOf` variant). A
-//! `documentChanges`-only server's rename is never silently dropped.
-//!
-//! ## No-LSP single-file fallback (RISK-004 / MC-004 — AC-003/AC-009)
-//!
-//! When no LSP server is attached the rename is SINGLE-FILE ONLY: the in-file occurrence ranges are
-//! computed LOCALLY from the current file's tree-sitter parse tree (every identifier-kind named node
-//! whose text equals the original name), and a visible `LSP-required for cross-file rename` banner is
-//! rendered so the operator is NEVER misled that a single-file rename was project-wide. The existing
-//! `GET /knowledge/code/symbols/{entity_id}/references` backend API is bound (consulted) by the panel to
-//! confirm the symbol is real, but — VERIFIED against the real backend (handshake_core
-//! `api/knowledge_code_nav.rs` `symbol_references`/`edge_span_refs`, and the frontend client model
-//! `backend/knowledge_code_nav.rs` `SymbolCallerCallee.evidence_spans`) — each caller/callee that
-//! endpoint returns carries `evidence_spans: [{ span_id, line_start, line_end }]`, i.e. LINE-LEVEL spans
-//! only. The backend `KnowledgeSpan` storage row DOES hold `range_start`/`range_end` (the precise
-//! char/byte range, `storage/knowledge.rs:761-762`), but `edge_span_refs` (`knowledge_code_nav.rs:782-786`)
-//! does NOT project those columns to the wire — so the references response has NO occurrence-precise
-//! char RANGE a rename needs to edit at column granularity. Cross-file occurrence-precise rename therefore needs either widening that
-//! projection to include `range_start`/`range_end` (a backend change = typed blocker, not patched here)
-//! or an LSP server. So the in-file ranges come from tree-sitter (a safe local source), and the
-//! cross-file occurrence ranges are the recorded typed blocker — never a backend edit (AC-009).
+//! With a language server the whole rename goes to the host, which shows the steps, makes all of them or none, and
+//! undoes them as one action. Without one only this document is renamed, from its syntax tree, and the preview says so.
 
 use egui::accesskit;
 
@@ -64,8 +9,7 @@ pub use handshake_code_editor_panels_model::rename::{
     begin_rename, identifier_occurrences, identifier_range_at, is_identifier_kind, RenameState,
 };
 pub use handshake_rename::{
-    apply_preview, apply_text_edits_to_buffer, apply_text_edits_to_string, write_file_atomic,
-    EditApplyError, FileEditPreview, LspRange, PreviewHunk, RenameApplyReport, RenameError,
+    apply_text_edits_to_buffer, apply_text_edits_to_string, EditApplyError, FileEditPreview, LspRange, PreviewHunk,
     TextEdit, WorkspaceEditPreview,
 };
 

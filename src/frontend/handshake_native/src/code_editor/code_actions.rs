@@ -9,18 +9,11 @@
 //! (RISK-002 / MC-002 / AC-002). When no language server is attached (or the server returns no actions)
 //! the feature degrades silently: empty action list, no lightbulb, no menu, no error (AC-006).
 //!
-//! ## Why reuse the MT-048 apply path, never re-implement (RISK-002 / MC-002)
+//! ## Where the edit is made
 //!
-//! MT-048's [`super::rename::apply_text_edits_to_buffer`] already encodes the two data-integrity
-//! invariants that mutate source files safely: DESCENDING-offset apply (so an earlier edit's byte
-//! offsets are not invalidated by a later edit on the same file) and — through
-//! [`super::rename::apply_preview`] — atomic temp+rename multi-file disk writes. A code action's
-//! `WorkspaceEdit` is the SAME shape a rename's is, so [`CodeActionController::apply_selected`] converts
-//! the chosen action's edit into MT-048's [`super::rename::WorkspaceEditPreview`] and delegates. A
-//! parallel apply would mean inconsistent edits, broken undo grouping, off-by-one ranges, and silently
-//! dropped cross-file fixes — exactly the regressions MT-048 was built to prevent. Because MT-048's apply
-//! already handles MULTI-FILE edits, a cross-file code-action fix DOES apply (it is not silently dropped —
-//! RISK-005 / MC-005).
+//! An edit of this document alone is applied by [`super::rename::apply_text_edits_to_buffer`], from the end to the
+//! start, so that no edit moves the place of another. An edit that reaches other files goes to the host as a whole
+//! ([`super::panel::WantedEdit`]).
 //!
 //! ## Stale-action data-integrity guard (RISK-007 / MC-007)
 //!
