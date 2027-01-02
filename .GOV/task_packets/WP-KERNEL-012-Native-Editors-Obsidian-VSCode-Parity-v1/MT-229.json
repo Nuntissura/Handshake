@@ -459,5 +459,16 @@
       "src/backend/handshake_core/src/kernel/sandbox/hard_isolation_container.rs"
     ],
     "open": "independent recheck of AC229-1"
+  },
+  "independent_check_20270102_b9a844282": {
+    "recorded_at_utc": "2027-01-02T02:17:20Z",
+    "by": "Independent agent that wrote none of the code; read the code and ran cargo deny once on a throw-away package",
+    "commit": "9594fff15",
+    "verdict": "FAIL on AC229-1 only",
+    "open": [
+      "DuplexTransport (mcp/transport/duplex.rs) has no caller left",
+      "the Operator's approval for the removal in b9a844282 is not recorded"
+    ],
+    "remedy": "One answer of the Operator for both"
   }
 }

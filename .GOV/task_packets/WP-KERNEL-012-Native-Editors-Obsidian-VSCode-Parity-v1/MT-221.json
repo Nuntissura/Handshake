@@ -653,8 +653,8 @@
     "pin": "WP-KERNEL-012 is pinned at 896f4e15 (packet.json#/governance_pin). V2 and the HBR-HOST rows postdate that pin; they bind this new MT through the 2026-11-25 dispatch and re-judge no settled verdict. Explicit Operator confirmation of that adoption is an open item (CX-GOV-PIN-002)."
   },
   "lifecycle": {
-    "phase": "ready",
-    "status": "READY",
+    "phase": "done",
+    "status": "PASS_V1",
     "blocked_on": null,
     "rounds_without_output": 0,
     "diagnosis_refs": [],
@@ -662,7 +662,7 @@
     "claim_ref": null,
     "last_submission_ref": null,
     "last_verdict_ref": null,
-    "updated_at_utc": "2026-11-25T19:06:54Z"
+    "updated_at_utc": "2027-01-02T02:17:20Z"
   },
   "submissions": [],
   "verdicts": [],
@@ -1267,5 +1267,19 @@
     "AC221-3": "PASS",
     "AC221-4": "FAIL until the palette decision is recorded and the comment is right",
     "limit": "A package with publish = false fetched from git is seen by neither licence check; with the guards agent"
+  },
+  "independent_check_final_20270102": {
+    "recorded_at_utc": "2027-01-02T02:17:20Z",
+    "by": "Independent agent that wrote none of the code; read the code and ran cargo deny once on a throw-away package",
+    "commit": "9594fff15",
+    "verdict": "PASS",
+    "basis": "AC221-4 and the guards judged here; AC221-1, 2 and 3 passed at 8a3a3f916 and are not touched since",
+    "limits": [
+      "CI itself was not run",
+      "the generated licence file was not judged"
+    ],
+    "text_corrections": [
+      "palette.rs:64-76 and handshake_shell/surface/src/clear.rs:20 still name App.css as origin of dark values; goes with MT-220"
+    ]
   }
 }
