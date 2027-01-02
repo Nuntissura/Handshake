@@ -174,7 +174,8 @@ impl Write for Summed {
     }
 }
 
-/// The path of an entry without its first `strip` folders. An error when it leaves the folder; nothing when it is above.
+/// The path of an entry without its first `strip` folders. An error when it leaves the folder; nothing when it is above
+/// or not needed.
 fn inside(name: &Path, strip: usize) -> Result<Option<PathBuf>, InstallError> {
     let mut path = PathBuf::new();
     for part in name.components() {
@@ -187,5 +188,7 @@ fn inside(name: &Path, strip: usize) -> Result<Option<PathBuf>, InstallError> {
         }
     }
     let path: PathBuf = path.iter().skip(strip).collect();
-    Ok((!path.as_os_str().is_empty()).then_some(path))
+    // Python makes the compiled form of its files itself and writes it again at will, so it would count as damaged.
+    let compiled = path.iter().any(|part| part == "__pycache__");
+    Ok((!path.as_os_str().is_empty() && !compiled).then_some(path))
 }

@@ -219,6 +219,10 @@ fn delete_placed(version: &Path) -> io::Result<()> {
             _ => {}
         }
         folders.extend(path.ancestors().skip(1).map(Path::to_owned));
+        // Python keeps the compiled form of our files there, and nothing else.
+        if path.extension().is_some_and(|extension| extension == "py") {
+            let _ = delete(&version.join(path).with_file_name("__pycache__"));
+        }
     }
     // The deepest first.
     for folder in folders.iter().rev() {
