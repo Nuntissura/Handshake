@@ -212,10 +212,7 @@ impl Page for SourcePage {
                 let line = state.line;
                 state.toggle_breakpoint(line)?;
             }
-            Act::Press(id) if id == RUN_TO => {
-                let file = state.file().ok_or("Open a file first.")?;
-                state.session()?.run_to(file, state.line);
-            }
+            Act::Press(id) if id == RUN_TO => state.run_to_line()?,
             _ => {}
         }
         Ok(())

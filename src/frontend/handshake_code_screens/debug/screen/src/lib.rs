@@ -5,9 +5,7 @@
 //!
 //! [`part`] makes it. What it does is in `handshake_code_programs`; here is only what is shown and pressed.
 //!
-//! Keys, as in VS Code: F5 starts or goes on, Ctrl+F5 runs without the debugger, Shift+F5 stops, Ctrl+Shift+F5 starts
-//! again, F9 sets a breakpoint, F10 and F11 step, Shift+F11 steps out, Ctrl+Shift+B builds. Ctrl+Page Down and Ctrl+Page
-//! Up go to the next and the previous area.
+//! Its keys are commands of `handshake_shortcuts`: F5, F9, F10, F11 and the others of VS Code at the start.
 
 mod area;
 mod results;

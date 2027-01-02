@@ -224,15 +224,10 @@ impl State {
         self.file().map(|file| What::File(file.to_path_buf())).ok_or_else(|| "Open a file first.".to_owned())
     }
 
-    /// F5: goes on when a program stands still, and starts otherwise.
-    pub fn start_or_go_on(&mut self) -> Result<(), String> {
-        if let Some(session) = self.session().ok().filter(|session| !session.has_ended()) {
-            if session.read(|state| state.is_stopped()) {
-                session.resume();
-                return Ok(());
-            }
-        }
-        self.start(true)
+    pub fn run_to_line(&self) -> Result<(), String> {
+        let file = self.file().ok_or("Open a file first.")?;
+        self.session()?.run_to(file, self.line);
+        Ok(())
     }
 
     pub fn start(&mut self, debug: bool) -> Result<(), String> {

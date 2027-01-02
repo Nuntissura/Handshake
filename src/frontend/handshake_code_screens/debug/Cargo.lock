@@ -1096,7 +1096,7 @@ dependencies = [
  "handshake_code_programs",
  "handshake_page_view",
  "handshake_shell_part",
- "handshake_shell_window",
+ "serde_json",
  "strip-ansi-escapes",
  "tokio",
 ]

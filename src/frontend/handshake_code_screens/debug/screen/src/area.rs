@@ -6,17 +6,37 @@ use std::rc::Rc;
 
 use handshake_code_programs::debug::Step;
 use handshake_page_view::PageView;
-use handshake_shell_part::kumihimo::controls::{Key, Mods};
+use handshake_shell_part::kumihimo::controls::Key;
 use handshake_shell_part::kumihimo::geom::{Point, Rect};
+use handshake_shell_part::shortcuts::{Command, Context, Value};
 use handshake_shell_part::{
     OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
 };
+use serde_json::Value as Json;
 
 use crate::results::ResultsPage;
 use crate::source::SourcePage;
-use crate::state::{Home, State};
+use crate::state::{Home, Results, State};
 use crate::steer::SteerPage;
 
+/// The commands of the shortcuts that this part carries out.
+const RUNS: &[&str] = &[
+    "start_debugging",
+    "run_without_debugging",
+    "continue_debugging",
+    "pause_debugging",
+    "stop_debugging",
+    "restart_debugging",
+    "step_over",
+    "step_into",
+    "step_out",
+    "run_to_cursor",
+    "toggle_breakpoint",
+    "run_build_task",
+    "show_debug",
+    "show_problems",
+    "show_output",
+];
 /// Narrower than this the pages stand below each other.
 const NARROW: f32 = 760.0;
 const PAGES: usize = 3;
@@ -28,7 +48,8 @@ pub fn part(home: Home) -> Box<dyn Part> {
         PageView::new("debug.steer", "Run and debug", Box::new(SteerPage::new(state.clone()))),
         PageView::new("debug.source", "Source", Box::new(SourcePage(state.clone()))),
         PageView::new("debug.results", "Console, problems and output", Box::new(ResultsPage::new(state.clone()))),
-    ];
+    ]
+    .map(PageView::beside_another);
     Box::new(DebugPart { state, pages, focus: 0, over: None, held: 0 })
 }
 
@@ -58,35 +79,14 @@ impl DebugPart {
         self.pages.iter().position(|page| page.contains(at))
     }
 
-    fn own_key(&mut self, key: Key, mods: Mods) -> bool {
-        let mut state = self.state.borrow_mut();
-        let done = match (key, mods.command, mods.shift, mods.alt) {
-            (Key::F(5), false, false, false) => state.start_or_go_on(),
-            (Key::F(5), true, false, false) => state.start(false),
-            (Key::F(5), false, true, false) => state.session().map(|session| session.stop()),
-            (Key::F(5), true, true, false) => state.session().map(|session| session.restart()),
-            (Key::F(9), false, false, false) => {
-                let line = state.line;
-                state.toggle_breakpoint(line)
-            }
-            (Key::F(10), false, false, false) => state.step(Step::Over),
-            (Key::F(11), false, false, false) => state.step(Step::Into),
-            (Key::F(11), false, true, false) => state.step(Step::Out),
-            (Key::Char('b' | 'B'), true, true, false) => state.build(),
-            (Key::PageDown, true, false, false) => {
-                self.focus = (self.focus + 1) % PAGES;
-                Ok(())
-            }
-            (Key::PageUp, true, false, false) => {
-                self.focus = (self.focus + PAGES - 1) % PAGES;
-                Ok(())
-            }
-            _ => return false,
-        };
-        if let Err(why) = done {
-            state.tell(why);
+    /// The state of the program in focus, by the names of the shortcuts.
+    fn debug_state(&self) -> &'static str {
+        match self.state.borrow().session() {
+            Ok(session) if session.has_ended() => "inactive",
+            Ok(session) if session.read(|state| state.is_stopped()) => "stopped",
+            Ok(_) => "running",
+            Err(_) => "inactive",
         }
-        true
     }
 
     fn files(&mut self, paths: &[std::path::PathBuf]) {
@@ -121,7 +121,6 @@ impl Part for DebugPart {
 
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {
         let page = match input {
-            PartInput::Key { key: Some(key), mods, .. } if self.own_key(*key, *mods) => return,
             PartInput::Files { paths, .. } => return self.files(paths),
             PartInput::PointerMoved { at, .. } | PartInput::PointerDown { at, .. } if self.held == 0 => {
                 let over = self.page_at(*at);
@@ -147,9 +146,65 @@ impl Part for DebugPart {
             PartInput::PointerUp { .. } => self.held = self.held.saturating_sub(1),
             _ => {}
         }
-        if let Some(page) = page {
-            self.pages[page].input(input, context);
+        let Some(page) = page else { return };
+        let taken = self.pages[page].input(input, context);
+        if let PartInput::Key { key: Some(Key::Tab), mods, .. } = input {
+            if !taken {
+                let step = if mods.shift { PAGES - 1 } else { 1 };
+                self.focus = (self.focus + step) % PAGES;
+                self.pages[self.focus].enter(mods.shift);
+            }
         }
+    }
+
+    fn runs(&self) -> &[&'static str] {
+        RUNS
+    }
+
+    fn key_context(&self) -> Context {
+        let mut context = self.pages[self.focus].key_context();
+        let state = self.debug_state();
+        context.set("debugState", Value::Text(state.to_owned()));
+        if state != "inactive" {
+            context.set("inDebugMode", Value::Yes);
+        }
+        context
+    }
+
+    fn run(&mut self, command: &'static Command, _args: Option<&Json>, context: &mut PartContext<'_>) -> bool {
+        let mut state = self.state.borrow_mut();
+        let done = match command.name {
+            "start_debugging" => state.start(true),
+            "run_without_debugging" => state.start(false),
+            "continue_debugging" => state.session().map(|session| session.resume()),
+            "pause_debugging" => state.session().map(|session| session.pause()),
+            "stop_debugging" => state.session().map(|session| session.stop()),
+            "restart_debugging" => state.session().map(|session| session.restart()),
+            "step_over" => state.step(Step::Over),
+            "step_into" => state.step(Step::Into),
+            "step_out" => state.step(Step::Out),
+            "run_to_cursor" => state.run_to_line(),
+            "toggle_breakpoint" => {
+                let line = state.line;
+                state.toggle_breakpoint(line)
+            }
+            "run_build_task" => state.build(),
+            "show_debug" => {
+                self.focus = 0;
+                Ok(())
+            }
+            "show_problems" | "show_output" => {
+                state.results = if command.name == "show_problems" { Results::Problems } else { Results::Tasks };
+                self.focus = 2;
+                Ok(())
+            }
+            _ => return false,
+        };
+        if let Err(why) = done {
+            state.tell(why);
+        }
+        context.show(self.id());
+        true
     }
 
     fn text_focus(&self) -> Option<PartText> {
