@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use handshake_program_environment::Reader;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
@@ -382,7 +383,7 @@ pub fn ensure_session_worktree_allocation(
     let worktree_path = session_worktree_path(repo_root, session_id);
 
     if worktree_path.exists() {
-        let _ = Command::new("git")
+        let _ = git()?
             .arg("-C")
             .arg(repo_root)
             .args(["-c", "core.longpaths=true"])
@@ -398,7 +399,7 @@ pub fn ensure_session_worktree_allocation(
         fs::create_dir_all(parent)?;
     }
 
-    let output = Command::new("git")
+    let output = git()?
         .arg("-C")
         .arg(repo_root)
         .args(["-c", "core.longpaths=true"])
@@ -424,7 +425,7 @@ pub fn cleanup_session_worktree(repo_root: &Path, worktree_path: &Path) -> io::R
     let _git_guard = SESSION_WORKTREE_GIT_LOCK
         .lock()
         .map_err(|_| io::Error::new(io::ErrorKind::Other, "session worktree git lock poisoned"))?;
-    let output = Command::new("git")
+    let output = git()?
         .arg("-C")
         .arg(repo_root)
         .args(["-c", "core.longpaths=true"])
@@ -444,8 +445,13 @@ pub fn cleanup_session_worktree(repo_root: &Path, worktree_path: &Path) -> io::R
     Ok(())
 }
 
+/// Git for a folder that a model works in: no credential of the person for the programs that a repository names.
+fn git() -> io::Result<Command> {
+    handshake_program_environment::command("git", Reader::Model, &[])
+}
+
 fn run_git_text_command(cwd: &str, args: &[&str]) -> io::Result<String> {
-    let output = Command::new("git")
+    let output = git()?
         .arg("-C")
         .arg(cwd)
         .args(["-c", "core.longpaths=true"])

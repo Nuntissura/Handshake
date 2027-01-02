@@ -1,9 +1,10 @@
 use std::{
     env,
     path::PathBuf,
-    process::{Command, ExitCode},
+    process::ExitCode,
 };
 
+use handshake_program_environment::Reader;
 use handshake_core::kernel::mechanical_contract_generation::{
     command_receipt_slug, write_current_candidate_command_receipt,
     CurrentCandidateCommandReceiptInputV1,
@@ -146,27 +147,27 @@ impl CommandReceiptOptions {
     }
 }
 
+/// The caller says with these where and how a build runs, and a receipt is most often about a build.
+const FOR_BUILDS: [&str; 6] = [
+    "CARGO_HOME", "CARGO_TARGET_DIR", "CARGO_BUILD_JOBS", "CARGO_INCREMENTAL", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN",
+];
+
 fn shell_command_output(
     command_line: &str,
     workdir: &PathBuf,
 ) -> Result<std::process::Output, String> {
-    let mut command = if cfg!(windows) {
-        let mut command = Command::new("cmd");
-        command.arg("/C").arg(command_line);
-        command
-    } else {
-        let mut command = Command::new("sh");
-        command.arg("-c").arg(command_line);
-        command
-    };
-    command
+    let (shell, option) = if cfg!(windows) { ("cmd", "/C") } else { ("sh", "-c") };
+    handshake_program_environment::command(shell, Reader::Person, &FOR_BUILDS)
+        .map_err(|error| format!("failed to execute command receipt command: {error}"))?
+        .args([option, command_line])
         .current_dir(workdir)
         .output()
         .map_err(|error| format!("failed to execute command receipt command: {error}"))
 }
 
 fn git_head_sha(workdir: &PathBuf) -> Option<String> {
-    let output = Command::new("git")
+    let output = handshake_program_environment::command("git", Reader::Model, &[])
+        .ok()?
         .arg("-C")
         .arg(workdir)
         .arg("rev-parse")

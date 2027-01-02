@@ -9,6 +9,7 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
+use handshake_program_environment::Reader;
 use tokio::process::Command as TokioCommand;
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -21,8 +22,6 @@ use crate::sandbox::{
     Signal, ThroughputClass,
 };
 
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -947,7 +946,15 @@ async fn run_host_command(
     use tokio::io::AsyncWriteExt;
 
     let start = Instant::now();
-    let mut command = TokioCommand::new(executable);
+    let not_started = |error: std::io::Error| SandboxAdapterError::AdapterUnavailable {
+        adapter_id: AdapterId::new(GVISOR_ADAPTER_ID),
+        reason: format!(
+            "failed to spawn `{}`: {error}",
+            executable.to_string_lossy()
+        ),
+    };
+    let command = handshake_program_environment::command(executable, Reader::Model, &[]);
+    let mut command = TokioCommand::from(command.map_err(not_started)?);
     command
         .args(args)
         .stdin(if stdin.is_some() {
@@ -960,15 +967,7 @@ async fn run_host_command(
         .kill_on_drop(true);
     hide_command_window(&mut command);
 
-    let mut child = command
-        .spawn()
-        .map_err(|error| SandboxAdapterError::AdapterUnavailable {
-            adapter_id: AdapterId::new(GVISOR_ADAPTER_ID),
-            reason: format!(
-                "failed to spawn `{}`: {error}",
-                executable.to_string_lossy()
-            ),
-        })?;
+    let mut child = command.spawn().map_err(not_started)?;
 
     if let Some(input) = stdin {
         if let Some(mut child_stdin) = child.stdin.take() {

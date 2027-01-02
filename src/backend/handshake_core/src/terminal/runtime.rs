@@ -14,6 +14,7 @@
 //! Invariants enforced here (TERM-INVARIANTS):
 //!   * AI interactive exec is capability-checked before stdin is wired.
 //!   * AI MUST NOT type into a HumanDev session by default.
+//!   * In the terminal of an AI types either the AI or the person who took it over, see [`hands`].
 //!   * Every AI-run command / session lifecycle appears in the Flight Recorder.
 //!   * Captured output is secret-redacted before it leaves the runtime.
 
@@ -23,6 +24,7 @@ use std::sync::{
     Arc, Mutex,
 };
 
+use handshake_program_environment::{environment, Reader};
 use serde::Serialize;
 use serde_json::json;
 use tokio::sync::broadcast;
@@ -36,6 +38,11 @@ use crate::terminal::pty::{PtyError, PtyOutput, PtySession, PtySpawnConfig};
 use crate::terminal::redaction::{PatternRedactor, SecretRedactor};
 use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
 use crate::terminal::session::TerminalSessionType;
+use crate::terminal::stream::{redact_new, Redacted};
+
+mod hands;
+mod lost;
+pub(crate) use hands::{Hands, HandsError, Held, Login, ModelSession, Returned};
 
 /// Capability id required before an AI session may write interactive stdin.
 pub const CAP_TERMINAL_INTERACT: &str = "terminal.interact";
@@ -55,6 +62,8 @@ pub enum RuntimeError {
     CaptureReadOnly,
     #[error("HSK-TRT-005: capture session close must be driven by its producer sink")]
     CaptureCloseDenied,
+    #[error("HSK-TRT-006: a person has taken over this terminal")]
+    HeldByPerson,
     #[error(transparent)]
     Pty(#[from] PtyError),
 }
@@ -123,10 +132,16 @@ struct SessionEntry {
     // Exactly one of these is populated depending on `kind`.
     pty: Option<Arc<PtySession>>,
     capture_tx: Option<broadcast::Sender<SessionOutput>>,
-    capture_scrollback: Option<Arc<Mutex<Vec<u8>>>>,
+    capture: Option<Arc<Mutex<Captured>>>,
     // Forwarder relay: interactive PTY output is re-broadcast through a
     // SessionOutput channel so the runtime exposes one uniform stream type.
     relay_tx: broadcast::Sender<SessionOutput>,
+    /// Who types in the terminal of an AI.
+    hands: Arc<Hands>,
+    /// Rows and columns.
+    size: (u16, u16),
+    /// What the AI typed last, to judge its next piece. May end with a few characters that are not recorded yet.
+    typed: Arc<Mutex<Redacted>>,
 }
 
 /// The shared runtime. Cheaply clonable (`Arc` inside) so it can be both the
@@ -203,6 +218,18 @@ impl TerminalRuntime {
             spawn.scrollback_bytes
         };
 
+        if !spawn.env_clear {
+            let reader = match session_type {
+                TerminalSessionType::HumanDev => Reader::Person,
+                _ => Reader::Model,
+            };
+            let mut env = environment(reader).map_err(|e| PtyError::Spawn(e.to_string()))?;
+            env.append(&mut spawn.env);
+            spawn.env = env;
+            spawn.env_clear = true;
+        }
+
+        let size = (spawn.rows, spawn.cols);
         let pty = Arc::new(PtySession::spawn(spawn)?);
         let session_id = Uuid::now_v7().to_string();
         let trace_id = Uuid::now_v7();
@@ -217,17 +244,18 @@ impl TerminalRuntime {
         let redactor = Arc::clone(&self.inner.redactor);
         let redaction_enabled = self.inner.redaction_enabled;
         tokio::spawn(async move {
+            let mut stream = Redacted::default();
             loop {
                 match pty_rx.recv().await {
                     Ok(PtyOutput::Chunk(bytes)) => {
-                        let out = redact_chunk(&*redactor, redaction_enabled, &bytes);
+                        let out = redact_next(&mut stream, &*redactor, redaction_enabled, &bytes);
                         let _ = relay.send(SessionOutput::Chunk(out));
                     }
                     Ok(PtyOutput::Exit(code)) => {
                         let _ = relay.send(SessionOutput::Exit(code));
                         break;
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Lagged(_)) => stream.skip(),
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
@@ -254,8 +282,11 @@ impl TerminalRuntime {
                     capability_scope,
                     pty: Some(pty),
                     capture_tx: None,
-                    capture_scrollback: None,
+                    capture: None,
                     relay_tx,
+                    hands: Arc::default(),
+                    size,
+                    typed: Arc::new(Mutex::new(Redacted::record())),
                 },
             );
         }
@@ -275,7 +306,7 @@ impl TerminalRuntime {
         let session_id = Uuid::now_v7().to_string();
         let trace_id = Uuid::now_v7();
         let (relay_tx, _r) = broadcast::channel(self.inner.broadcast_capacity.max(1));
-        let scrollback = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let captured = Arc::new(Mutex::new(Captured { kept: Vec::new(), record: Redacted::record(), live: Redacted::default() }));
 
         let info = SessionInfo {
             session_id: session_id.clone(),
@@ -300,8 +331,11 @@ impl TerminalRuntime {
                     capability_scope: Vec::new(),
                     pty: None,
                     capture_tx: Some(relay_tx.clone()),
-                    capture_scrollback: Some(Arc::clone(&scrollback)),
+                    capture: Some(Arc::clone(&captured)),
                     relay_tx,
+                    hands: Arc::default(),
+                    size: (0, 0),
+                    typed: Arc::default(),
                 },
             );
         }
@@ -313,7 +347,7 @@ impl TerminalRuntime {
             session_id,
             trace_id,
             tx: self.capture_tx_for(&info.session_id),
-            scrollback,
+            captured,
             binding,
             redactor: Arc::clone(&self.inner.redactor),
             redaction_enabled: self.inner.redaction_enabled,
@@ -390,7 +424,9 @@ impl TerminalRuntime {
     ///   * capture sessions are read-only (HSK-TRT-004),
     ///   * AI may not type into a HumanDev session unless explicitly attached
     ///     (HSK-TRT-003) — by default AI is BLOCKED,
-    ///   * AI interactive write requires prior [`authorize_interactive`].
+    ///   * AI interactive write requires prior [`authorize_interactive`],
+    ///   * nobody but the AI writes to its terminal here, and the AI only while no
+    ///     person has it (HSK-TRT-006).
     ///
     /// `as_ai` marks whether the caller acts on behalf of an AI job (vs. the
     /// human operator at the keyboard).
@@ -423,9 +459,23 @@ impl TerminalRuntime {
             )));
         }
 
-        let pty = entry.pty.as_ref().ok_or(RuntimeError::CaptureReadOnly)?;
-        pty.write_stdin(bytes)?;
-        Ok(())
+        let pty = entry.pty.clone().ok_or(RuntimeError::CaptureReadOnly)?;
+        if matches!(entry.info.session_type, TerminalSessionType::HumanDev) {
+            pty.write_stdin(bytes)?;
+            return Ok(());
+        }
+        if !as_ai {
+            return Err(RuntimeError::Isolation(
+                "a person types in the terminal of an AI only after taking it over".to_string(),
+            ));
+        }
+        let hands = Arc::clone(&entry.hands);
+        // The write can block; the other terminals go on.
+        drop(sessions);
+        hands.model_types(&pty, bytes).map_err(|error| match error {
+            HandsError::Pty(error) => RuntimeError::Pty(error),
+            _ => RuntimeError::HeldByPerson,
+        })
     }
 
     /// Write stdin AND, when the caller is an AI, record a per-command Flight
@@ -451,15 +501,26 @@ impl TerminalRuntime {
         // command is not recorded as executed).
         self.write_stdin(session_id, bytes, as_ai)?;
         if as_ai {
-            let (session_type, trace_id, binding) = {
+            let (session_type, trace_id, binding, typed) = {
                 let sessions = self.lock_sessions();
                 match sessions.get(session_id) {
                     Some(e) => (
                         e.info.session_type,
                         e.info.trace_id.clone(),
                         e.info.binding.clone(),
+                        Arc::clone(&e.typed),
                     ),
                     None => return Ok(()),
+                }
+            };
+            let command = {
+                let mut typed = typed.lock().unwrap_or_else(|p| p.into_inner());
+                let command = redact_next(&mut typed, &*self.inner.redactor, self.inner.redaction_enabled, bytes);
+                typed.end_line(&*self.inner.redactor);
+                match String::from_utf8_lossy(&command).into_owned() {
+                    command if !command.is_empty() || bytes.is_empty() => command,
+                    _ if typed.waiting(&*self.inner.redactor).is_empty() => "<rest of a secret>".to_owned(),
+                    _ => "<in the next event>".to_owned(),
                 }
             };
             self.record_interactive_command(
@@ -467,11 +528,11 @@ impl TerminalRuntime {
                 &trace_id,
                 session_type,
                 &binding,
-                bytes,
+                &command,
                 FlightRecorderActor::Agent,
                 "ai_interactive_stdin",
             )
-                .await;
+            .await;
         }
         Ok(())
     }
@@ -533,12 +594,13 @@ impl TerminalRuntime {
 
     /// Resize an interactive session. No-op for capture sessions.
     pub fn resize(&self, session_id: &str, rows: u16, cols: u16) -> Result<(), RuntimeError> {
-        let sessions = self.lock_sessions();
+        let mut sessions = self.lock_sessions();
         let entry = sessions
-            .get(session_id)
+            .get_mut(session_id)
             .ok_or_else(|| RuntimeError::UnknownSession(session_id.to_string()))?;
         if let Some(pty) = &entry.pty {
             pty.resize(rows, cols)?;
+            entry.size = (rows, cols);
         }
         Ok(())
     }
@@ -565,9 +627,8 @@ impl TerminalRuntime {
         }
     }
 
-    /// Scrollback snapshot for backfilling a freshly-attached xterm.js terminal.
-    /// A command line a person entered at their shell's prompt, secrets redacted (TERM-LOG-001
-    /// commands only; no output).
+    /// A command line that the shell says was entered at its prompt, secrets redacted (TERM-LOG-001 commands only; no
+    /// output). It tells what ran, not who typed it: a program in that shell can type and report too.
     pub(crate) async fn record_typed_command(&self, session_id: &str, line: &str) {
         let found = self
             .lock_sessions()
@@ -585,9 +646,9 @@ impl TerminalRuntime {
                 &trace_id,
                 session_type,
                 &binding,
-                line.as_bytes(),
-                FlightRecorderActor::Human,
-                "human_prompt",
+                &self.redact_line(line),
+                FlightRecorderActor::System,
+                "reported_by_shell",
             )
             .await;
         }
@@ -601,15 +662,23 @@ impl TerminalRuntime {
             .ok_or_else(|| RuntimeError::UnknownSession(session_id.to_string()))
     }
 
+    /// Scrollback snapshot for backfilling a freshly attached screen. That of an AI without its secrets.
     pub fn scrollback(&self, session_id: &str) -> Result<Vec<u8>, RuntimeError> {
         let sessions = self.lock_sessions();
         let entry = sessions
             .get(session_id)
             .ok_or_else(|| RuntimeError::UnknownSession(session_id.to_string()))?;
         if let Some(pty) = &entry.pty {
-            Ok(pty.scrollback())
-        } else if let Some(sb) = &entry.capture_scrollback {
-            Ok(sb.lock().map(|b| b.clone()).unwrap_or_default())
+            let (all, next, _) = pty.output_since(0, usize::MAX);
+            Ok(match entry.info.session_type {
+                TerminalSessionType::HumanDev => all,
+                _ if !self.inner.redaction_enabled => all,
+                _ => redact_new(&*self.inner.redactor, &all, 0, next == all.len() as u64),
+            })
+        } else if let Some(captured) = &entry.capture {
+            let captured = captured.lock().unwrap_or_else(|p| p.into_inner());
+            // The screen gets the next piece live, so it needs what the record still waits with.
+            Ok([&captured.kept[..], &captured.record.waiting(&*self.inner.redactor)].concat())
         } else {
             Ok(Vec::new())
         }
@@ -620,7 +689,7 @@ impl TerminalRuntime {
     /// must be finished by their [`CaptureSink`]; a public close would hide live
     /// background output while the producer can still emit bytes.
     pub async fn close_session(&self, session_id: &str) -> Result<(), RuntimeError> {
-        let info = {
+        let (info, hands, typed) = {
             let mut sessions = self.lock_sessions();
             let entry = sessions
                 .get(session_id)
@@ -639,10 +708,41 @@ impl TerminalRuntime {
                 }
                 pty.kill();
             }
-            info
+            (info, entry.hands, entry.typed)
         };
+        self.end_hands(&info, &hands).await;
+        let typed = typed.lock().unwrap_or_else(|p| p.into_inner()).rest(&*self.inner.redactor);
+        if !typed.is_empty() {
+            self.record_interactive_command(
+                session_id,
+                &info.trace_id,
+                info.session_type,
+                &info.binding,
+                &String::from_utf8_lossy(&typed),
+                FlightRecorderActor::Agent,
+                "ai_interactive_stdin",
+            )
+            .await;
+        }
         self.record_session_close(&info).await;
         Ok(())
+    }
+
+    /// Ends every shell, for a backend that stops. Background producers end their own output.
+    pub async fn close_all(&self) {
+        let shells: Vec<String> = self
+            .lock_sessions()
+            .values()
+            .filter(|entry| entry.info.kind == SessionKind::Interactive)
+            .map(|entry| entry.info.session_id.clone())
+            .collect();
+        // The only failure is that one has just ended by itself.
+        futures::future::join_all(shells.iter().map(|session_id| self.close_session(session_id))).await;
+        if let Some(store) = self.inner.flight_recorder.recorder_store() {
+            if let Err(error) = store.flush().await {
+                tracing::warn!(target: "handshake_core::terminal", %error, "the ends of the terminals");
+            }
+        }
     }
 
     async fn close_capture_session_from_producer(
@@ -757,25 +857,27 @@ impl TerminalRuntime {
             .await;
     }
 
-    /// FR-EVT-TERMINAL-COMMAND-EXEC for a single AI interactive stdin write. The
-    /// payload carries the redacted command so the Flight Recorder records what
-    /// the AI ran (secrets stripped), trace-linked to the session.
+    fn redact_line(&self, line: &str) -> String {
+        if self.inner.redaction_enabled {
+            self.inner.redactor.redact_chunk(line.as_bytes()).redacted
+        } else {
+            line.to_owned()
+        }
+    }
+
+    /// FR-EVT-TERMINAL-COMMAND-EXEC for one AI interactive stdin write or one reported command line. The caller has
+    /// taken the secrets out of it; the event is trace-linked to the session.
     async fn record_interactive_command(
         &self,
         session_id: &str,
         trace_id: &str,
         session_type: TerminalSessionType,
         binding: &SessionBinding,
-        bytes: &[u8],
+        redacted: &str,
         actor: FlightRecorderActor,
         origin: &str,
     ) {
         let trace = Uuid::parse_str(trace_id).unwrap_or_else(|_| Uuid::now_v7());
-        let redacted = if self.inner.redaction_enabled {
-            self.inner.redactor.redact_chunk(bytes).redacted
-        } else {
-            String::from_utf8_lossy(bytes).into_owned()
-        };
         let payload = json!({
             "type": "terminal_command",
             "fr_event": "FR-EVT-TERMINAL-COMMAND-EXEC",
@@ -835,27 +937,13 @@ impl TerminalRuntime {
             .await;
     }
 
-    /// The event gets the workspace and the person of `binding`, or else the workspace of the
-    /// request that records it. A capability action has a closed payload and gets only the workspace.
     async fn record_terminal_receipt_event(
         &self,
         binding: &SessionBinding,
-        mut event: FlightRecorderEvent,
+        event: FlightRecorderEvent,
         context: &'static str,
     ) {
-        if let Some(opened_for) = &binding.opened_for {
-            event = event.with_wsids(vec![opened_for.workspace_id.as_str().to_owned()]);
-            if matches!(event.event_type, FlightRecorderEventType::TerminalCommand) {
-                if let Err(error) = opened_for.stamp_json_object(&mut event.payload) {
-                    tracing::warn!(target: "handshake_core::terminal", context, %error,
-                        "terminal event without its person");
-                }
-            }
-        } else if let Some(workspace_id) = crate::storage::surreal::current_record_user_scope()
-            .and_then(|scope| scope.workspace_id)
-        {
-            event = event.with_wsids(vec![workspace_id]);
-        }
+        let event = with_opener(binding, event, context);
         if let Err(err) = self.inner.flight_recorder.record_event(event).await {
             self.inner
                 .terminal_receipt_failures
@@ -870,6 +958,29 @@ impl TerminalRuntime {
     }
 }
 
+/// The event gets the workspace and the person of `binding`, or else the workspace of the
+/// request that records it. A capability action has a closed payload and gets only the workspace.
+fn with_opener(
+    binding: &SessionBinding,
+    mut event: FlightRecorderEvent,
+    context: &'static str,
+) -> FlightRecorderEvent {
+    if let Some(opened_for) = &binding.opened_for {
+        event = event.with_wsids(vec![opened_for.workspace_id.as_str().to_owned()]);
+        if matches!(event.event_type, FlightRecorderEventType::TerminalCommand) {
+            if let Err(error) = opened_for.stamp_json_object(&mut event.payload) {
+                tracing::warn!(target: "handshake_core::terminal", context, %error,
+                    "terminal event without its person");
+            }
+        }
+    } else if let Some(workspace_id) = crate::storage::surreal::current_record_user_scope()
+        .and_then(|scope| scope.workspace_id)
+    {
+        event = event.with_wsids(vec![workspace_id]);
+    }
+    event
+}
+
 fn session_info_snapshot(entry: &SessionEntry) -> SessionInfo {
     let mut info = entry.info.clone();
     if let Some(pty) = &entry.pty {
@@ -881,19 +992,21 @@ fn session_info_snapshot(entry: &SessionEntry) -> SessionInfo {
     info
 }
 
-fn redact_chunk(redactor: &dyn SecretRedactor, enabled: bool, bytes: &[u8]) -> Vec<u8> {
-    if !enabled {
-        return bytes.to_vec();
-    }
-    // Chunk-oriented redaction: a single stream with no stdout/stderr join, so a
-    // redacted chunk stays byte-faithful (no spurious trailing newline). A
-    // non-matching chunk is returned unchanged.
-    let result = redactor.redact_chunk(bytes);
-    if result.matched {
-        result.redacted.into_bytes()
+/// The next piece of a stream, judged together with the ones before it.
+fn redact_next(stream: &mut Redacted, redactor: &dyn SecretRedactor, enabled: bool, piece: &[u8]) -> Vec<u8> {
+    if enabled {
+        stream.next(redactor, piece)
     } else {
-        bytes.to_vec()
+        piece.to_vec()
     }
+}
+
+/// Output of a background producer.
+struct Captured {
+    /// The last of it, without secrets.
+    kept: Vec<u8>,
+    record: Redacted,
+    live: Redacted,
 }
 
 /// A producer-facing handle for feeding a background stream into a read-only
@@ -908,7 +1021,7 @@ pub struct CaptureSink {
     session_id: String,
     trace_id: Uuid,
     tx: broadcast::Sender<SessionOutput>,
-    scrollback: Arc<Mutex<Vec<u8>>>,
+    captured: Arc<Mutex<Captured>>,
     binding: SessionBinding,
     redactor: Arc<dyn SecretRedactor>,
     redaction_enabled: bool,
@@ -926,17 +1039,14 @@ impl CaptureSink {
     /// Feed one chunk of a background producer's piped output into the capture
     /// session. Redacts, caps scrollback, fans out to broadcast + FR.
     pub async fn feed(&self, bytes: &[u8]) {
-        let redacted = redact_chunk(&*self.redactor, self.redaction_enabled, bytes);
         {
-            if let Ok(mut sb) = self.scrollback.lock() {
-                sb.extend_from_slice(&redacted);
-                if sb.len() > self.scrollback_cap {
-                    let overflow = sb.len() - self.scrollback_cap;
-                    sb.drain(0..overflow);
-                }
-            }
+            let mut captured = self.captured.lock().unwrap_or_else(|p| p.into_inner());
+            let Captured { kept, record, live } = &mut *captured;
+            kept.extend_from_slice(&redact_next(record, &*self.redactor, self.redaction_enabled, bytes));
+            let overflow = kept.len().saturating_sub(self.scrollback_cap);
+            kept.drain(..overflow);
+            let _ = self.tx.send(SessionOutput::Chunk(redact_next(live, &*self.redactor, self.redaction_enabled, bytes)));
         }
-        let _ = self.tx.send(SessionOutput::Chunk(redacted));
 
         // FR-EVT-TERMINAL-COMMAND-EXEC: every captured background stream chunk
         // is trace-linked so AI background work appears in the Flight Recorder.

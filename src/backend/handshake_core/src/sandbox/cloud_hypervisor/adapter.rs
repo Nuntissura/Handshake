@@ -10,6 +10,7 @@ use std::{
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use bytes::Bytes;
+use handshake_program_environment::Reader;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::{
@@ -44,8 +45,6 @@ use super::warm_agent_package::{
     WarmAgentPackageError,
 };
 
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -4986,7 +4985,15 @@ async fn build_idle_initramfs(
 /// process to exit). `kill_on_drop(true)` means dropping the returned child also
 /// terminates the CH process, so the adapter can tear the VM down deterministically.
 fn spawn_persistent_child(wsl_exe: &Path, args: &[String]) -> Result<Child, SandboxAdapterError> {
-    let mut command = TokioCommand::new(wsl_exe);
+    let not_started = |error: std::io::Error| SandboxAdapterError::AdapterUnavailable {
+        adapter_id: AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
+        reason: format!(
+            "failed to spawn persistent cloud-hypervisor via `{}`: {error}",
+            wsl_exe.to_string_lossy()
+        ),
+    };
+    let command = handshake_program_environment::command(wsl_exe, Reader::Model, &[]);
+    let mut command = TokioCommand::from(command.map_err(not_started)?);
     command
         .args(args)
         .stdin(Stdio::null())
@@ -4994,15 +5001,7 @@ fn spawn_persistent_child(wsl_exe: &Path, args: &[String]) -> Result<Child, Sand
         .stderr(Stdio::null())
         .kill_on_drop(true);
     hide_command_window(&mut command);
-    command
-        .spawn()
-        .map_err(|error| SandboxAdapterError::AdapterUnavailable {
-            adapter_id: AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
-            reason: format!(
-                "failed to spawn persistent cloud-hypervisor via `{}`: {error}",
-                wsl_exe.to_string_lossy()
-            ),
-        })
+    command.spawn().map_err(not_started)
 }
 
 async fn persistent_boot_failure_diagnostic(
@@ -5927,7 +5926,14 @@ async fn spawn_persistent_warm_serial_bridge(
         agent_socket.to_string(),
         WARM_AGENT_MAX_FRAME_BYTES.to_string(),
     ];
-    let mut command = TokioCommand::new(config.wsl_exe());
+    let not_started = |error: std::io::Error| {
+        WarmVmTransportError::Transport(format!(
+            "failed to spawn persistent warm-agent bridge for handle {handle_id} via `{}`: {error}",
+            config.wsl_exe().to_string_lossy()
+        ))
+    };
+    let command = handshake_program_environment::command(config.wsl_exe(), Reader::Model, &[]);
+    let mut command = TokioCommand::from(command.map_err(not_started)?);
     command
         .args(args)
         .stdin(Stdio::piped())
@@ -5935,12 +5941,7 @@ async fn spawn_persistent_warm_serial_bridge(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     hide_command_window(&mut command);
-    let mut child = command.spawn().map_err(|error| {
-        WarmVmTransportError::Transport(format!(
-            "failed to spawn persistent warm-agent bridge for handle {handle_id} via `{}`: {error}",
-            config.wsl_exe().to_string_lossy()
-        ))
-    })?;
+    let mut child = command.spawn().map_err(not_started)?;
     let stdin = child.stdin.take().ok_or_else(|| {
         WarmVmTransportError::Transport("persistent warm-agent bridge stdin missing".to_string())
     })?;
@@ -6121,7 +6122,15 @@ async fn run_host_command(
     handle_id: Uuid,
 ) -> Result<CliOutput, SandboxAdapterError> {
     let start = Instant::now();
-    let mut command = TokioCommand::new(executable);
+    let not_started = |error: std::io::Error| SandboxAdapterError::AdapterUnavailable {
+        adapter_id: AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
+        reason: format!(
+            "failed to spawn `{}`: {error}",
+            executable.to_string_lossy()
+        ),
+    };
+    let command = handshake_program_environment::command(executable, Reader::Model, &[]);
+    let mut command = TokioCommand::from(command.map_err(not_started)?);
     command
         .args(args)
         .stdin(if stdin.is_some() {
@@ -6134,15 +6143,7 @@ async fn run_host_command(
         .kill_on_drop(true);
     hide_command_window(&mut command);
 
-    let mut child = command
-        .spawn()
-        .map_err(|error| SandboxAdapterError::AdapterUnavailable {
-            adapter_id: AdapterId::new(CLOUD_HYPERVISOR_ADAPTER_ID),
-            reason: format!(
-                "failed to spawn `{}`: {error}",
-                executable.to_string_lossy()
-            ),
-        })?;
+    let mut child = command.spawn().map_err(not_started)?;
 
     if let Some(input) = stdin {
         if let Some(mut child_stdin) = child.stdin.take() {

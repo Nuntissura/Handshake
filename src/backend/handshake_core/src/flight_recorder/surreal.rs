@@ -7,7 +7,7 @@
 //! closed only after the queue is written or the rest is counted.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     str::FromStr,
     sync::{
         atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering},
@@ -1607,6 +1607,70 @@ impl SurrealFlightRecorder {
         Ok(instances.into_values().collect())
     }
 
+    /// The terminals of models that were opened before `start` and have no recorded end.
+    pub(crate) async fn model_terminals_without_end(
+        &self,
+        start: DateTime<Utc>,
+    ) -> Result<Vec<OpenModelTerminal>, RecorderError> {
+        self.settle().await;
+        let of_kind = |kind: &str| {
+            format!(
+                "SELECT {EVENT_COLUMNS} FROM {EVENTS} WHERE event_type = 'terminal_command' \
+                 AND timestamp < $start AND string::contains(payload, '{kind}')"
+            )
+        };
+        let named = |event: &FlightRecorderEvent, name: &str| event.payload["fr_event"].as_str() == Some(name);
+        let mut bindings = Object::new();
+        bind(&mut bindings, "start", start);
+        let statement = format!("{}{OLDEST_EVENTS_FIRST};", of_kind("FR-EVT-TERMINAL-SESSION-"));
+        let (opened, others): (Vec<_>, Vec<_>) = self
+            .events_from(RecorderSession::Writer, statement, bindings.clone(), 0)
+            .await?
+            .into_iter()
+            .partition(|event| named(event, "FR-EVT-TERMINAL-SESSION-OPEN"));
+        let ended: BTreeSet<_> = others
+            .into_iter()
+            .filter(|event| named(event, "FR-EVT-TERMINAL-SESSION-CLOSE"))
+            .filter_map(|event| event.session_span_id)
+            .collect();
+        let mut without_end = Vec::new();
+        for opened in opened {
+            let Some(session) = opened.session_span_id.clone().filter(|session| !ended.contains(session)) else {
+                continue;
+            };
+            if opened.payload["session_type"].as_str() != Some("AI_JOB") {
+                continue;
+            }
+            bind(&mut bindings, "terminal", session);
+            let last_seen: Vec<DateTime<Utc>> = self
+                .rows(
+                    RecorderSession::Writer,
+                    format!(
+                        "SELECT VALUE timestamp FROM (SELECT timestamp FROM {EVENTS} WHERE session_span_id = $terminal \
+                         AND timestamp < $start ORDER BY timestamp DESC LIMIT 1);"
+                    ),
+                    bindings.clone(),
+                    0,
+                )
+                .await?;
+            let statement =
+                format!("{} AND session_span_id = $terminal{OLDEST_EVENTS_FIRST};", of_kind("FR-EVT-TERMINAL-HANDS"));
+            let last_hands = self
+                .events_from(RecorderSession::Writer, statement, bindings.clone(), 0)
+                .await?
+                .into_iter()
+                .filter(|event| named(event, "FR-EVT-TERMINAL-HANDS"))
+                .next_back()
+                .map(|event| event.payload["hands"].clone());
+            without_end.push(OpenModelTerminal {
+                last_seen: last_seen.first().copied().unwrap_or(opened.timestamp),
+                last_hands,
+                opened,
+            });
+        }
+        Ok(without_end)
+    }
+
     /// Every event of a job or of a workflow run, newest first and without a result window.
     pub(crate) async fn event_ids_by_correlation(
         &self,
@@ -1985,6 +2049,16 @@ pub struct RecordedInstance {
     pub events: u64,
     pub model_id: Option<String>,
     pub worktree_id: Option<String>,
+}
+
+/// A terminal of a model without a recorded end.
+#[derive(Clone, Debug)]
+pub(crate) struct OpenModelTerminal {
+    pub opened: FlightRecorderEvent,
+    /// The time of the last event about it.
+    pub last_seen: DateTime<Utc>,
+    /// Who had it last, when it ever changed hands.
+    pub last_hands: Option<Value>,
 }
 
 /// The correlation that names a set of events.

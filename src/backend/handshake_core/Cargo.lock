@@ -3072,6 +3072,7 @@ dependencies = [
  "handshake_model_lane_routing",
  "handshake_openpose_render",
  "handshake_producer_association",
+ "handshake_program_environment",
  "handshake_prompt_feedback",
  "handshake_resource_scope",
  "handshake_role_authority",

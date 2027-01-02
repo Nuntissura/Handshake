@@ -46,6 +46,8 @@ const HTTP_CONNECTION_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(feature = "os-keychain")]
 const ENROLLMENT_DRAIN_TIMEOUT: Duration = Duration::from_secs(75);
 const COORDINATOR_DRAIN_TIMEOUT: Duration = Duration::from_secs(35);
+/// For a store that hangs. An end that is not recorded by then is noted at the next start.
+const TERMINALS_END_LIMIT: Duration = Duration::from_secs(10);
 /// For the end of the model runtime before a failed runtime is retained. The embedded runtimes stop their work within
 /// 5 seconds; the rest is for GenieX and the unload. An end that needs longer counts as not proven.
 const MODEL_RUNTIME_END_LIMIT: Duration = Duration::from_secs(20);
@@ -900,6 +902,7 @@ async fn run(
         let mount_closed = tokio::time::timeout(HTTP_CONNECTION_DRAIN_TIMEOUT, mounted.write()).await;
         let connection_drain_timed_out = connection_drain_timed_out || mount_closed.is_err();
         if let Ok(mut guard) = mount_closed { *guard = None; }
+        api_runtime.end_terminals(TERMINALS_END_LIMIT).await;
 
         // The one-shot recovery scan owns an AppState clone, and therefore an LLM
         // runtime owner. Cancel and join it after Axum returns or reaches its

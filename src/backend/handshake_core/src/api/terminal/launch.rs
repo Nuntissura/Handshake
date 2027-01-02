@@ -6,6 +6,9 @@
 use std::path::Path;
 
 use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::terminal::pty::MARK_VARIABLE;
 
 /// What an app asks for. `None` in the request leaves the shell to this computer.
 #[derive(Deserialize)]
@@ -15,7 +18,7 @@ pub struct Shell {
     program: String,
     #[serde(default)]
     args: Vec<String>,
-    /// Added to the environment of the backend.
+    /// Added to the environment of the person.
     #[serde(default)]
     env: Vec<(String, String)>,
     /// PowerShell only: what it runs before its first prompt.
@@ -41,11 +44,19 @@ const KEPT: [&str; 7] =
     ["SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "__COMPAT_LAYER", "DOTNET_STARTUP_HOOKS", "PSMODULEPATH"];
 const KEPT_STARTS: [&str; 5] = ["HANDSHAKE_", "COR_", "CORECLR_", "LD_", "DYLD_"];
 
+fn is_one_of(program: &str, names: &[&str]) -> bool {
+    let name = Path::new(program).file_stem().and_then(|name| name.to_str());
+    name.is_some_and(|name| names.iter().any(|one| name.eq_ignore_ascii_case(one)))
+}
+
 fn is_powershell(program: &str) -> bool {
-    Path::new(program)
-        .file_stem()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("pwsh") || name.eq_ignore_ascii_case("powershell"))
+    is_one_of(program, &["pwsh", "powershell"])
+}
+
+/// A new secret for the marks of a shell whose start script takes it out of the environment again.
+fn mark(program: &str) -> Option<(String, String)> {
+    let takes_it = is_powershell(program) || is_one_of(program, &["bash", "wsl"]);
+    takes_it.then(|| (MARK_VARIABLE.to_owned(), format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())))
 }
 
 /// Whether PowerShell takes everything behind this argument as a command or a file, so that nothing could follow it.
@@ -104,7 +115,9 @@ impl Shell {
         } else if !startup.is_empty() {
             return Err("only PowerShell takes a `startup`");
         }
-        Ok(Start { program: Some(self.program), args, env: self.env })
+        let mut env = self.env;
+        env.extend(mark(&self.program));
+        Ok(Start { program: Some(self.program), args, env })
     }
 }
 
@@ -112,9 +125,10 @@ impl Shell {
 pub fn default() -> Start {
     #[cfg(windows)]
     {
-        let program = crate::terminal::pty::resolve_windows_default_shell();
+        let program = crate::terminal::pty::default_shell();
         let args = if is_powershell(&program) { report_commands("").unwrap_or_default() } else { Vec::new() };
-        Start { program: Some(program), args, env: Vec::new() }
+        let env = mark(&program).into_iter().collect();
+        Start { program: Some(program), args, env }
     }
     #[cfg(not(windows))]
     {

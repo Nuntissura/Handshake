@@ -116,6 +116,7 @@ handshake_swarm_routing_policy = { path = "../handshake_swarm_routing_policy" }
 handshake_openpose_render = { path = "../handshake_openpose_render" }
 handshake_ckc_search_metrics = { path = "../handshake_ckc_search_metrics" }
 handshake_ckc_sheet_template = { path = "../handshake_ckc_sheet_template" }
+handshake_program_environment = { path = "../handshake_program_environment" }
 handshake_ckc_sheet_parser = { path = "../handshake_ckc_sheet_parser" }
 handshake_ckc_provenance = { git = "https://github.com/Nuntissura/assets.git", rev = "578f2c6ccdb2a35bab1edaf43b75eca732dc7a78" }
 handshake_role_authority = { path = "../handshake_role_authority" }

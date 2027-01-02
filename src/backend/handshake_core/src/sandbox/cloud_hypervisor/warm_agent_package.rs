@@ -15,6 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use handshake_program_environment::Reader;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -194,7 +195,7 @@ pub fn package_warm_agent_with_wsl(
         wsl_llama_server.as_deref(),
         Some((&wsl_git_dir, &wsl_git_work_tree)),
     );
-    let output = Command::new("wsl.exe")
+    let output = program("wsl.exe")?
         .arg("-d")
         .arg(&options.distro)
         .arg("--")
@@ -233,7 +234,7 @@ pub fn check_wsl_static_musl_prereqs(distro: &str) -> Result<(), WarmAgentPackag
         "rustup target list --installed | grep -qx x86_64-unknown-linux-musl",
     ]
     .join("; ");
-    let output = Command::new("wsl.exe")
+    let output = program("wsl.exe")?
         .arg("-d")
         .arg(distro)
         .arg("--")
@@ -544,7 +545,7 @@ fn build_wsl_static_musl_package_script_with_git_worktree(
 }
 
 fn git_absolute_dir(repo_root: &Path) -> Result<PathBuf, WarmAgentPackageError> {
-    let output = Command::new("git")
+    let output = program("git")?
         .arg("-C")
         .arg(repo_root)
         .args(["rev-parse", "--absolute-git-dir"])
@@ -606,7 +607,7 @@ pub fn run_warm_agent_package_runtime_probe(
         sh_quote(ping.trim_end()),
         sh_quote(&wsl_artifact)
     );
-    let mut command = Command::new(wsl_exe);
+    let mut command = program(wsl_exe)?;
     command
         .arg("-d")
         .arg(distro)
@@ -668,6 +669,10 @@ fn parse_runtime_probe_stdout(
     ))
 }
 
+fn program(name: impl AsRef<std::ffi::OsStr>) -> Result<Command, WarmAgentPackageError> {
+    Ok(handshake_program_environment::command(name, Reader::Model, &[])?)
+}
+
 fn command_output_with_timeout(
     mut command: Command,
     timeout: Duration,
@@ -705,7 +710,7 @@ pub fn windows_path_to_wsl_with_launcher(
     distro: &str,
     path: &Path,
 ) -> Result<String, WarmAgentPackageError> {
-    let output = Command::new(wsl_exe)
+    let output = program(wsl_exe)?
         .arg("-d")
         .arg(distro)
         .arg("--")

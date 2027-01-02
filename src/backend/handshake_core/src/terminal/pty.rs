@@ -19,8 +19,6 @@
 //!   * Broadcast backpressure -> bounded channel; lagged consumers resync.
 //!   * Session leak -> `kill_on_drop` + reader join + child reap on `Drop`.
 
-#[cfg(windows)]
-use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -67,6 +65,7 @@ impl ExitLatch {
     }
 }
 
+use handshake_program_environment::{environment, Reader};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use tokio::sync::broadcast;
 
@@ -107,6 +106,10 @@ const DSR_CURSOR_POSITION_QUERY: &[u8] = b"\x1b[6n";
 /// Minimal cursor-position response. This is enough to satisfy ConPTY's startup
 /// status query when no frontend terminal emulator is attached yet.
 const DSR_CURSOR_POSITION_RESPONSE: &[u8] = b"\x1b[1;1R";
+
+/// Holds the secret with which a shell marks the command lines it reports. The start script of the shell takes it out of
+/// the environment before the first prompt, so that the programs of that shell do not get it.
+pub(crate) const MARK_VARIABLE: &str = "HANDSHAKE_TERMINAL_MARK";
 
 /// A single fan-out item from a live PTY session.
 #[derive(Clone, Debug)]
@@ -201,16 +204,8 @@ pub struct PtySpawnConfig {
     pub args: Vec<String>,
     pub cwd: Option<std::path::PathBuf>,
     pub env: Vec<(String, String)>,
-    /// Drop the parent environment before applying [`Self::env`], so the child
-    /// sees ONLY the explicitly supplied variables.
-    ///
-    /// Defaults to `false`, which is the historical inherit-the-parent-env
-    /// behaviour every existing caller relies on. The official-CLI interactive
-    /// login sets it so the PTY child gets exactly the same scrubbed
-    /// environment the non-interactive CLI-bridge spawn path already builds
-    /// (`env_clear()` + the explicit allow-listed CLI data variables); without
-    /// it, routing that login through a PTY would silently widen the child's
-    /// environment compared with the console launch it replaces.
+    /// The child sees ONLY the variables in [`Self::env`]. Without this it also gets the variables that a model may
+    /// have, see [`handshake_program_environment`]. It never gets the environment of the backend.
     pub env_clear: bool,
     pub rows: u16,
     pub cols: u16,
@@ -256,6 +251,8 @@ pub struct PtySession {
     waiter_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// OS pid of the spawned child, captured at spawn time.
     child_pid: Option<u32>,
+    /// See [`MARK_VARIABLE`].
+    mark: Option<String>,
 }
 
 impl std::fmt::Debug for PtySession {
@@ -271,6 +268,7 @@ impl PtySession {
     /// after spawning the child so that when the child exits the reader on the
     /// master observes EOF (rather than blocking forever).
     pub fn spawn(cfg: PtySpawnConfig) -> Result<Self, PtyError> {
+        let mark = cfg.env.iter().find(|(name, _)| name == MARK_VARIABLE).map(|(_, mark)| mark.clone());
         let pty_system = native_pty_system();
         let size = PtySize {
             rows: cfg.rows.max(1),
@@ -292,10 +290,12 @@ impl PtySession {
         if let Some(cwd) = &cfg.cwd {
             builder.cwd(cwd);
         }
-        // Clear BEFORE applying the explicit variables, so `env_clear` never
-        // discards the caller's own allow-listed values.
-        if cfg.env_clear {
-            builder.env_clear();
+        // Clear BEFORE applying the explicit variables, so the caller's own values stay.
+        builder.env_clear();
+        if !cfg.env_clear {
+            for (name, value) in environment(Reader::Model).map_err(|e| PtyError::Spawn(e.to_string()))? {
+                builder.env(name, value);
+            }
         }
         for (k, v) in &cfg.env {
             builder.env(k, v);
@@ -462,6 +462,7 @@ impl PtySession {
             reader_handle: Mutex::new(Some(handle)),
             waiter_handle: Mutex::new(Some(waiter)),
             child_pid,
+            mark,
         })
     }
 
@@ -471,6 +472,11 @@ impl PtySession {
     /// child moves into the waiter thread.
     pub fn child_pid(&self) -> Option<u32> {
         self.child_pid
+    }
+
+    /// The secret that counts as the mark of this shell, see [`MARK_VARIABLE`].
+    pub(crate) fn mark(&self) -> Option<&str> {
+        self.mark.as_deref()
     }
 
     /// Block until the child exits (or `timeout` elapses), returning the exit
@@ -709,7 +715,7 @@ impl DeviceStatusResponder {
 fn default_shell_command_builder() -> CommandBuilder {
     #[cfg(windows)]
     {
-        CommandBuilder::new(resolve_windows_default_shell())
+        CommandBuilder::new(default_shell())
     }
 
     #[cfg(not(windows))]
@@ -718,43 +724,29 @@ fn default_shell_command_builder() -> CommandBuilder {
     }
 }
 
+/// The shell when nobody chose one, by the same rule as the profiles of the app: PowerShell 7, then the PowerShell of
+/// Windows, then cmd.
 #[cfg(windows)]
-pub(crate) fn resolve_windows_default_shell() -> String {
-    let path_var = std::env::var_os("PATH");
-    resolve_windows_default_shell_from_path(path_var.as_deref())
-}
+pub fn default_shell() -> String {
+    use std::path::PathBuf;
 
-#[cfg(windows)]
-fn resolve_windows_default_shell_from_path(path_var: Option<&OsStr>) -> String {
-    const CANDIDATES: [&str; 3] = ["pwsh.exe", "powershell.exe", "cmd.exe"];
-
-    if let Some(paths) = path_var {
-        for dir in std::env::split_paths(paths) {
-            for candidate in CANDIDATES {
-                let path = dir.join(candidate);
-                if !path.is_file() {
-                    continue;
-                }
-                // FAIL CLOSED on a path that cannot round-trip to UTF-8.
-                //
-                // `to_string_lossy()` would substitute U+FFFD for any non-UTF-8
-                // byte in the PATH entry and hand back a string that no longer
-                // names the file we just verified with `is_file()`. Spawning
-                // that is not a cosmetic defect: the resolved-and-checked
-                // executable and the executable actually launched would differ,
-                // which is exactly the identity guarantee the CLI-bridge spawn
-                // path exists to hold. Skip the candidate instead and keep
-                // searching; a corrupted path must never reach a spawn.
-                match path.to_str() {
-                    Some(valid) => return valid.to_string(),
-                    None => continue,
-                }
-            }
-        }
-    }
-
-    // Bare name, resolved by the OS at spawn time. Reached when PATH is unset or
-    // holds no UTF-8-representable shell, so it is a safe last resort rather
-    // than a guess at a specific location.
-    "cmd.exe".to_string()
+    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    // What the Store puts on the PATH is a link that does not start like a program.
+    let from_store = |folder: &PathBuf| folder.iter().any(|part| part.eq_ignore_ascii_case("WindowsApps"));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let installed = folder("ProgramFiles").map(|programs| programs.join("PowerShell").join("7"));
+    let newer = std::env::split_paths(&path)
+        .filter(|folder| folder.is_absolute() && !from_store(folder))
+        .chain(installed)
+        .map(|folder| folder.join("pwsh.exe"));
+    let system = folder("SystemRoot").map(|root| root.join("System32")).into_iter().flat_map(|system| {
+        [system.join("WindowsPowerShell").join("v1.0").join("powershell.exe"), system.join("cmd.exe")]
+    });
+    // A name that is no valid text would reach the shell as the name of another file, so it does not count.
+    newer
+        .chain(system)
+        .filter(|file| file.is_file())
+        .find_map(|file| file.to_str().map(str::to_owned))
+        // Found by Windows itself when the shell starts.
+        .unwrap_or_else(|| "cmd.exe".to_owned())
 }

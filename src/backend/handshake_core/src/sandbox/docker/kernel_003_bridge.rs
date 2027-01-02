@@ -5,6 +5,7 @@ use std::{
 };
 
 use bytes::Bytes;
+use handshake_program_environment::Reader;
 use tokio::{io::AsyncWriteExt, process::Command as TokioCommand};
 
 use crate::sandbox::{
@@ -14,8 +15,6 @@ use crate::sandbox::{
 
 use super::adapter::{DockerConfig, DOCKER_PROCESS_OWNER_LABEL};
 
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -179,6 +178,9 @@ pub async fn run_docker_command(
     run_host_command(config.docker_exe(), args, stdin, timeout_ms).await
 }
 
+/// They say which Docker the command talks to, and how.
+const FOR_DOCKER: [&str; 5] = ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY"];
+
 pub async fn run_host_command(
     executable: &Path,
     args: &[String],
@@ -186,7 +188,15 @@ pub async fn run_host_command(
     timeout_ms: Option<u64>,
 ) -> Result<DockerCliOutput, SandboxAdapterError> {
     let start = Instant::now();
-    let mut command = TokioCommand::new(executable);
+    let not_started = |error: std::io::Error| SandboxAdapterError::AdapterUnavailable {
+        adapter_id: AdapterId::new(DOCKER_ADAPTER_ID),
+        reason: format!(
+            "failed to spawn `{}`: {error}",
+            executable.to_string_lossy()
+        ),
+    };
+    let command = handshake_program_environment::command(executable, Reader::Model, &FOR_DOCKER);
+    let mut command = TokioCommand::from(command.map_err(not_started)?);
     command
         .args(args)
         .stdin(if stdin.is_some() {
@@ -199,15 +209,7 @@ pub async fn run_host_command(
         .kill_on_drop(true);
     hide_command_window(&mut command);
 
-    let mut child = command
-        .spawn()
-        .map_err(|error| SandboxAdapterError::AdapterUnavailable {
-            adapter_id: AdapterId::new(DOCKER_ADAPTER_ID),
-            reason: format!(
-                "failed to spawn `{}`: {error}",
-                executable.to_string_lossy()
-            ),
-        })?;
+    let mut child = command.spawn().map_err(not_started)?;
 
     if let Some(input) = stdin {
         if let Some(mut child_stdin) = child.stdin.take() {

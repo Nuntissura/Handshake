@@ -4,6 +4,7 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use handshake_program_environment::Reader;
 use once_cell::sync::Lazy;
 use serde::Serialize;
 use serde_json::{json, to_value, Value};
@@ -29,6 +30,7 @@ pub mod pty;
 pub mod redaction;
 pub mod runtime;
 pub mod session;
+mod stream;
 
 pub use pty::{PtyError, PtyOutput, PtySession, PtySpawnConfig};
 pub use runtime::{
@@ -408,13 +410,15 @@ impl TerminalService {
         let max_output_bytes = cfg.effective_max_output(req.max_output_bytes);
         let effective_timeout = cfg.effective_timeout(req.timeout_ms);
 
-        let mut command = Command::new(&req.command);
+        // Only a person's own command gets the person's own variables.
+        let reader = if is_human_dev_session && !is_ai_context { Reader::Person } else { Reader::Model };
+        let command = handshake_program_environment::command(&req.command, reader, &[]);
+        let mut command = Command::from(command.map_err(|e| TerminalError::SpawnIo(format!("HSK-TERM-007: {e}")))?);
         command.args(&req.args);
         command.current_dir(&cwd);
         command.kill_on_drop(true);
         command.stdout(Stdio::piped());
         command.stderr(Stdio::piped());
-
         for (k, v) in req.env_overrides.iter() {
             if let Some(value) = v {
                 command.env(k, value);

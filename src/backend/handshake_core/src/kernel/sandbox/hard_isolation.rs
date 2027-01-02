@@ -17,10 +17,11 @@
 //! integration lands.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use handshake_program_environment::Reader;
 use serde::{Deserialize, Serialize};
 
 #[cfg(windows)]
@@ -149,7 +150,8 @@ fn probe_runtime_candidate(candidate: &RuntimeProbeCandidate) -> Result<String, 
             candidate.command
         ));
     }
-    let mut command = Command::new(&candidate.command);
+    let mut command = handshake_program_environment::command(&candidate.command, Reader::Model, &[])
+        .map_err(|error| format!("spawn failed: {error}"))?;
     command
         .args(&candidate.args)
         .stdin(Stdio::null())

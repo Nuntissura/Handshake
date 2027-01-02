@@ -2,6 +2,7 @@
 //!
 //! Only the account session of a person opens, reads, types into or closes one, and only for the
 //! account session and workspace that opened it. Model sessions, jobs and tools have no way here.
+//! How a person watches the terminal of a model and takes it over is in [`model`].
 //! The shell runs outside the model jail, with the rights of the person's Windows user. Opening,
 //! closing and the command lines entered at a PowerShell prompt go to the Flight Recorder; other
 //! input and all output are not stored.
@@ -32,6 +33,7 @@ use crate::terminal::{
 use crate::AppState;
 
 mod launch;
+mod model;
 
 type Refusal = (StatusCode, Json<Value>);
 
@@ -46,11 +48,18 @@ const CHECK_EVERY: Duration = Duration::from_secs(5);
 /// A terminal whose window has not asked for output this long has no window any more.
 const IDLE_LIMIT: Duration = Duration::from_secs(60);
 
+/// The terminals of this backend: those of persons, and through `runtime` those of models.
+#[derive(Clone)]
+pub struct OpenTerminals {
+    runtime: TerminalRuntime,
+    /// Those of persons.
+    open: Arc<Mutex<HashMap<String, Arc<Open>>>>,
+}
+
 #[derive(Clone)]
 struct Terminals {
     state: AppState,
-    runtime: TerminalRuntime,
-    open: Arc<Mutex<HashMap<String, Arc<Open>>>>,
+    live: OpenTerminals,
 }
 
 struct Open {
@@ -63,15 +72,11 @@ struct Open {
     commands: Mutex<command_log::Scan>,
 }
 
-pub fn routes(state: AppState) -> Router {
-    let terminals = Terminals {
-        runtime: TerminalRuntime::new(
-            state.capability_registry.clone(),
-            state.flight_recorder.clone(),
-        ),
-        state,
-        open: Arc::default(),
-    };
+/// The terminals which models have in the runtime of `live` can be watched and taken over.
+pub fn routes(state: AppState, live: OpenTerminals) -> Router {
+    let models = model::routes(state.clone(), live.runtime.clone());
+    end_lost_terminals(&live.runtime);
+    let terminals = Terminals { state, live };
     Router::new()
         .route("/workspaces/:workspace_id/terminals", post(open))
         .route(
@@ -91,6 +96,24 @@ pub fn routes(state: AppState) -> Router {
             post(size),
         )
         .with_state(terminals)
+        .merge(models)
+}
+
+/// Notes the end of the terminals of models that an earlier backend left open. None of this backend is older than now.
+fn end_lost_terminals(runtime: &TerminalRuntime) {
+    let (runtime, start) = (runtime.clone(), chrono::Utc::now());
+    let ends = async move {
+        match runtime.end_lost_terminals(start).await {
+            Ok(0) => {}
+            Ok(ended) => tracing::info!(target: "handshake_core::terminal", ended, "terminals of an earlier backend"),
+            // They still have no end, so the next start tries again.
+            Err(error) => tracing::warn!(target: "handshake_core::terminal", %error, "terminals of an earlier backend"),
+        }
+    };
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => drop(handle.spawn(ends)),
+        Err(error) => tracing::warn!(target: "handshake_core::terminal", %error, "terminals of an earlier backend"),
+    }
 }
 
 /// The login of a person. Every other principal gets the constant denial.
@@ -136,7 +159,7 @@ impl Terminals {
         terminal_id: &str,
     ) -> Result<Arc<Open>, Refusal> {
         let context = person(&self.state, headers).await?;
-        let found = self.lock().get(terminal_id).cloned();
+        let found = self.live.lock().get(terminal_id).cloned();
         found
             .filter(|open| {
                 open.account_id == context.identity.account_id
@@ -144,6 +167,44 @@ impl Terminals {
                     && open.workspace_id == workspace_id
             })
             .ok_or_else(unknown)
+    }
+
+    /// Ends the terminal when its login is over or nobody reads it any more.
+    fn watch(&self, terminal_id: String, open: Arc<Open>, headers: HeaderMap) {
+        let terminals = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(CHECK_EVERY).await;
+                if !terminals.live.lock().contains_key(&terminal_id) {
+                    return;
+                }
+                terminals.live.record_commands(&terminal_id, &open).await;
+                let idle = open
+                    .last_seen
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .elapsed()
+                    > IDLE_LIMIT;
+                if idle || login_over(&terminals.state, &headers, &open.session_id).await {
+                    terminals.live.end(&terminal_id).await;
+                    return;
+                }
+            }
+        });
+    }
+}
+
+impl OpenTerminals {
+    pub fn on(runtime: TerminalRuntime) -> Self {
+        Self { runtime, open: Arc::default() }
+    }
+
+    /// Ends all of them, for a backend that stops. Each gets its normal end in the Flight Recorder; one without an end
+    /// was left by a backend that did not stop like this.
+    pub async fn end_all(&self) {
+        let persons: Vec<String> = self.lock().keys().cloned().collect();
+        futures::future::join_all(persons.iter().map(|terminal_id| self.end(terminal_id))).await;
+        self.runtime.close_all().await;
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Open>>> {
@@ -172,30 +233,6 @@ impl Terminals {
         if let Err(error) = self.runtime.close_session(terminal_id).await {
             tracing::warn!(target: "handshake_core::terminal", %error, "terminal close");
         }
-    }
-
-    /// Ends the terminal when its login is over or nobody reads it any more.
-    fn watch(&self, terminal_id: String, open: Arc<Open>, headers: HeaderMap) {
-        let terminals = self.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(CHECK_EVERY).await;
-                if !terminals.lock().contains_key(&terminal_id) {
-                    return;
-                }
-                terminals.record_commands(&terminal_id, &open).await;
-                let idle = open
-                    .last_seen
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .elapsed()
-                    > IDLE_LIMIT;
-                if idle || login_over(&terminals.state, &headers, &open.session_id).await {
-                    terminals.end(&terminal_id).await;
-                    return;
-                }
-            }
-        });
     }
 }
 
@@ -245,6 +282,7 @@ async fn open(
         ));
     }
     let held = terminals
+        .live
         .lock()
         .values()
         .filter(|open| open.session_id == context.session_id)
@@ -269,6 +307,7 @@ async fn open(
     };
     let program = start.program.clone();
     let info = terminals
+        .live
         .runtime
         .create_session(
             TerminalSessionType::HumanDev,
@@ -291,17 +330,18 @@ async fn open(
         )
         .await
         .map_err(failed)?;
-    let pty = terminals.runtime.pty(&info.session_id).map_err(failed)?;
+    let pty = terminals.live.runtime.pty(&info.session_id).map_err(failed)?;
     let tree = match pty.child_pid().map(tree::ProcessTree::hold) {
         Some(Ok(tree)) => tree,
         other => {
-            let _ = terminals.runtime.close_session(&info.session_id).await;
+            let _ = terminals.live.runtime.close_session(&info.session_id).await;
             return Err(failed(match other {
                 Some(Err(error)) => error.to_string(),
                 _ => "the shell reported no process id".to_owned(),
             }));
         }
     };
+    let commands = Mutex::new(command_log::Scan::new(&pty));
     let entry = Arc::new(Open {
         account_id: context.identity.account_id,
         session_id: context.session_id,
@@ -309,9 +349,10 @@ async fn open(
         pty,
         tree: Mutex::new(Some(tree)),
         last_seen: Mutex::new(Instant::now()),
-        commands: Mutex::default(),
+        commands,
     });
     terminals
+        .live
         .lock()
         .insert(info.session_id.clone(), entry.clone());
     terminals.watch(info.session_id.clone(), entry, headers);
@@ -444,13 +485,17 @@ async fn close(
     terminals
         .find(&headers, &workspace_id, &terminal_id)
         .await?;
-    terminals.end(&terminal_id).await;
+    terminals.live.end(&terminal_id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Command lines, as PowerShell itself reports them: what is typed at a password or other input
 /// prompt never reaches its history handler, and a line that handler keeps out of the history is
 /// not reported either. `cmd.exe` reports nothing.
+///
+/// Any program can write such a report into the output, so only one that carries the secret of this terminal counts. The
+/// shell takes the secret out of its environment before the first prompt. Code that runs inside the shell itself can
+/// still find it, and any program in the terminal can type a line, so a recorded line is no proof of who typed it.
 mod command_log {
     use base64::Engine as _;
 
@@ -462,7 +507,8 @@ mod command_log {
     /// of Windows PowerShell) also calls it for every line of the saved history and of other
     /// terminals. Reported is the line that the read at the prompt returns: the entered one.
     /// No double quote may appear here: the script is one quoted argument.
-    pub const REPORT: &str = "try { & { $read = $function:PSConsoleHostReadLine; if ($read) { \
+    pub const REPORT: &str = "try { & { $mark = $env:HANDSHAKE_TERMINAL_MARK; \
+        Remove-Item Env:HANDSHAKE_TERMINAL_MARK -ErrorAction SilentlyContinue; $read = $function:PSConsoleHostReadLine; if ($read) { \
         $kept = New-Object 'System.Collections.Generic.Dictionary[string,bool]'; \
         $o = (Get-PSReadLineOption).AddToHistoryHandler; \
         Set-PSReadLineOption -AddToHistoryHandler ({ param($line) \
@@ -472,17 +518,27 @@ mod command_log {
         $function:global:PSConsoleHostReadLine = { $line = & $read; \
         if ($line -is [string] -and $kept.ContainsKey($line) -and $kept[$line]) { \
         [Console]::Write([string][char]27 + ']633;E;' + \
-        [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($line)) + [char]7) }; \
+        [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($line)) + ';' + $mark + [char]7) }; \
         $kept.Clear(); $line }.GetNewClosure() } } } catch {}";
 
     /// How far the output has been searched.
-    #[derive(Default)]
     pub struct Scan {
         offset: u64,
         held: Vec<u8>,
+        /// Without one the shell of this terminal reports nothing.
+        mark: Option<String>,
     }
 
     impl Scan {
+        pub fn new(pty: &PtySession) -> Self {
+            Self { offset: 0, held: Vec::new(), mark: pty.mark().map(str::to_owned) }
+        }
+
+        /// Leaves out what the terminal has shown until now.
+        pub fn from_now(pty: &PtySession) -> Self {
+            Self { offset: pty.output_since(u64::MAX, 0).1, ..Self::new(pty) }
+        }
+
         pub fn read(&mut self, pty: &PtySession) -> Vec<String> {
             let mut lines = Vec::new();
             loop {
@@ -518,9 +574,10 @@ mod command_log {
                     }
                     return;
                 };
-                let line = base64::engine::general_purpose::STANDARD
-                    .decode(&self.held[from..from + length])
-                    .ok()
+                let report = std::str::from_utf8(&self.held[from..from + length]).ok().and_then(|text| text.split_once(';'));
+                let line = report
+                    .filter(|(_, mark)| Some(*mark) == self.mark.as_deref())
+                    .and_then(|(line, _)| base64::engine::general_purpose::STANDARD.decode(line).ok())
                     .and_then(|bytes| String::from_utf8(bytes).ok());
                 lines.extend(line.filter(|line| !line.trim().is_empty()));
                 self.held.drain(..from + length);

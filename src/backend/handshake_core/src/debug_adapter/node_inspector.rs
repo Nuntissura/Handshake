@@ -33,6 +33,7 @@ use async_trait::async_trait;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, BufReader};
+use handshake_program_environment::Reader;
 use tokio::process::{Child, Command};
 use tokio::sync::{broadcast, oneshot, Mutex};
 use tokio_tungstenite::tungstenite::Message;
@@ -176,7 +177,10 @@ pub async fn launch_node_session(
     }
     let node_bin = req.runtime_path.clone().unwrap_or_else(|| "node".into());
 
-    let mut command = Command::new(&node_bin);
+    // The person's own program; what else it needs is in `req.env`.
+    let command = handshake_program_environment::command(&node_bin, Reader::Person, &[])
+        .map_err(|e| DebugAdapterError::Launch(format!("spawn {node_bin}: {e}")))?;
+    let mut command = Command::from(command);
     command
         .arg("--inspect-brk=127.0.0.1:0")
         .arg(&program)

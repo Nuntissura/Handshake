@@ -16,6 +16,7 @@ pub struct ApiRouteRuntime {
     operator_chat_launch_service: Option<Arc<crate::swarm_orchestration::operator_chat::OperatorChatLaunchService>>,
     coordinator_shutdown: Arc<tokio::sync::OnceCell<Result<(), String>>>,
     streams_end: Arc<tokio::sync::watch::Sender<bool>>,
+    terminals: terminal::OpenTerminals,
     _standalone_runtime_lease: Option<Arc<crate::process_ledger::EmbeddedRuntimeInstanceLease>>,
 }
 
@@ -48,6 +49,13 @@ impl ApiRouteRuntime {
     /// connections has to call this first, because an open stream holds both.
     pub fn end_open_streams(&self) {
         self.streams_end.send_replace(true);
+    }
+
+    /// Ends the terminals of this mount, when no request can open another one.
+    pub async fn end_terminals(&self, limit: std::time::Duration) {
+        if tokio::time::timeout(limit, self.terminals.end_all()).await.is_err() {
+            tracing::warn!(target: "handshake_core::terminal", "terminals did not end in time; the next start notes their end");
+        }
     }
 
     pub async fn quiesce_swarm(&self, timeout: std::time::Duration) -> Result<(), String> {
@@ -166,7 +174,11 @@ pub fn routes_with_process_reclaim_runtime(
     let (streams_end, streams_ended) = tokio::sync::watch::channel(false);
     let mcp_host =
         crate::mcp::host::McpHost::production(&state, &process_runtime, product_scope.exact());
-    let mut mounted = routes(state.clone())
+    let terminals = terminal::OpenTerminals::on(crate::terminal::runtime::TerminalRuntime::new(
+        state.capability_registry.clone(),
+        state.flight_recorder.clone(),
+    ));
+    let mut mounted = routes(state.clone(), terminals.clone())
         .merge(model_access::authenticated_routes(model_access_state, state.clone()))
         .merge(palmistry::receipt_routes(palmistry_state));
     if let Some(host) = &mcp_host {
@@ -188,6 +200,7 @@ pub fn routes_with_process_reclaim_runtime(
             operator_chat_launch_service: None,
             coordinator_shutdown: Arc::new(tokio::sync::OnceCell::new()),
             streams_end: Arc::new(streams_end),
+            terminals,
             _standalone_runtime_lease: None,
         },
     }
@@ -267,7 +280,7 @@ pub mod user_manual;
 pub mod workspace_activation_readiness;
 pub mod workspaces;
 
-pub fn routes(state: AppState) -> Router {
+pub fn routes(state: AppState, terminals: terminal::OpenTerminals) -> Router {
     let authority_routes = authority::routes(state.clone());
     let navigation_routes = model_lane_navigation::routes(state.clone());
     let model_runtime_routes = model_runtime_registry::routes(
@@ -312,7 +325,7 @@ pub fn routes(state: AppState) -> Router {
     let opened_folders_routes = opened_folders::routes(state.clone());
     let source_control_routes = source_control::routes(state.clone());
     let stage_routes = stage::routes(state.clone());
-    let terminal_routes = terminal::routes(state.clone());
+    let terminal_routes = terminal::routes(state.clone(), terminals);
     let debug_adapter_routes = debug_adapter::routes(state.clone());
 
     authority_routes
