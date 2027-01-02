@@ -130,8 +130,8 @@ checksum = "8ae3f5d315924270530207e2a68396c3cc547f6dca3fbdca317cfb1a51edb593"
 
 [[package]]
 name = "cabinet"
-version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+version = "0.2.0"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=6b79063c1eca1dc91e8e409172e96a1a883f92bf#6b79063c1eca1dc91e8e409172e96a1a883f92bf"
 dependencies = [
  "cabinet-peak",
 ]
@@ -139,7 +139,7 @@ dependencies = [
 [[package]]
 name = "cabinet-peak"
 version = "0.1.0"
-source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=6b79063c1eca1dc91e8e409172e96a1a883f92bf#6b79063c1eca1dc91e8e409172e96a1a883f92bf"
 
 [[package]]
 name = "cabinet_host"
