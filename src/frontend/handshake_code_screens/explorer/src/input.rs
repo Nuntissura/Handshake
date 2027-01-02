@@ -376,10 +376,14 @@ impl ExplorerPart {
                 self.interaction.pressed = None;
             }
             if let Some(dragged) = self.dragged.take_if(|dragged| dragged.active && !(0.0..self.size.0).contains(&at.x)) {
-                // Another part can take the files, for example a note.
-                let files = self.explorer.meant(Some(&dragged.path)).into_iter();
-                let files = files.map(|path| OpenTarget::File { path, line: None, column: None });
-                context.carry(files.collect());
+                // Another part can take the files and notes, for example a note.
+                let target = |path: PathBuf| match self.explorer.record(&path) {
+                    Some((kind, id)) => Some(OpenTarget::Record { kind, id }),
+                    // A folder of a place is nothing for another part.
+                    None if self.explorer.is_in_place(&path) => None,
+                    None => Some(OpenTarget::File { path, line: None, column: None }),
+                };
+                context.carry(self.explorer.meant(Some(&dragged.path)).into_iter().filter_map(target).collect());
                 return context.redraw();
             }
             if self.dragged.as_ref().is_some_and(|dragged| dragged.active) {

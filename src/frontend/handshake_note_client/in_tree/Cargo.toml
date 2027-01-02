@@ -1,0 +1,20 @@
+# WP-KERNEL-012 MT-322: the notes of the open workspace beside the folders on disk, for the window.
+[workspace]
+
+[package]
+name = "handshake_notes_in_tree"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Gives the file tree the notes of whoever is signed in and of the workspace that is open."
+
+[dependencies]
+handshake_explorer_screen = { path = "../../handshake_code_screens/explorer" }
+handshake_note_client = { path = ".." }
+handshake_note_interface = { path = "../../../backend/handshake_note/interface" }
+handshake_note_places = { path = "../places" }
+handshake_shell_backend = { path = "../../handshake_shell/backend" }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

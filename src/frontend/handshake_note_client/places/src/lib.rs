@@ -23,6 +23,8 @@ pub struct NotePlace(Arc<Shared>);
 
 struct Shared {
     notes: Arc<dyn AllNotes>,
+    /// Stands first, also while there is nothing in it, and keeps its place and name.
+    first: &'static str,
     shown: Mutex<Shown>,
 }
 
@@ -40,10 +42,10 @@ struct Shown {
 }
 
 impl NotePlace {
-    /// `notes` are those of the open workspace, for one sign-in.
-    pub fn new(notes: Arc<dyn AllNotes>, order: Order) -> Self {
+    /// `notes` are those of the open workspace, for one sign-in. `first` is the folder of the quick notes.
+    pub fn new(notes: Arc<dyn AllNotes>, order: Order, first: &'static str) -> Self {
         let shown = Mutex::new(Shown { order, ..Shown::default() });
-        NotePlace(Arc::new(Shared { notes, shown }))
+        NotePlace(Arc::new(Shared { notes, first, shown }))
     }
 
     pub fn root() -> PathBuf {
@@ -94,6 +96,7 @@ impl NotePlace {
         let (infos, folders) = (notes.list()?, notes.folders()?);
         let mut now: BTreeMap<String, (String, Vec<NoteInfo>)> = BTreeMap::new();
         now.insert(String::new(), (String::new(), Vec::new()));
+        now.insert(self.0.first.to_lowercase(), (self.0.first.to_owned(), Vec::new()));
         for folder in folders {
             now.insert(folder.to_lowercase(), (folder, Vec::new()));
         }
@@ -140,8 +143,20 @@ impl NotePlace {
         }
     }
 
+    fn is_first(&self, path: &Path) -> bool {
+        inside(path).to_lowercase() == self.0.first.to_lowercase()
+    }
+
     fn done(&self, work: Work) -> Result<Done, String> {
         let mut done = Done::default();
+        let leaves = match &work {
+            Work::Rename { path, .. } => self.is_first(path),
+            Work::Move { from, .. } => from.iter().any(|path| self.is_first(path)),
+            _ => false,
+        };
+        if leaves {
+            return Err(format!("The folder “{}” keeps its name and its place.", self.0.first));
+        }
         let acted = match work {
             Work::NewFile { dir, name } => {
                 let title = name.strip_suffix(".md").unwrap_or(&name).to_owned();
@@ -195,7 +210,10 @@ impl NotePlace {
                 acted
             }
         };
-        done.undo.push(Back::InPlace { root: Self::root(), action: acted.action });
+        // Without an action nothing was changed.
+        if !acted.action.is_empty() {
+            done.undo.push(Back::InPlace { root: Self::root(), action: acted.action });
+        }
         done.failed.extend(acted.left.into_iter().map(|left| format!("{}: {}", left.name, left.reason)));
         Ok(done)
     }
@@ -255,6 +273,10 @@ impl Place for NotePlace {
         });
         let mut names: Vec<String> = below.collect();
         names.sort_by(|a, b| order::compare(a, b));
+        if folder.is_empty() {
+            // The sort keeps the others in their order.
+            names.sort_by_key(|name| name.to_lowercase() != self.0.first.to_lowercase());
+        }
         let folders = names.into_iter().map(|name| Entry { name, is_dir: true });
         let notes = notes.iter().map(|note| Entry { name: format!("{}.md", note.title), is_dir: false });
         Ok(folders.chain(notes).collect())

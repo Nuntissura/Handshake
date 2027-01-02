@@ -159,9 +159,14 @@ impl Explorer {
         self.place_of(path)?.record(path)
     }
 
+    /// The file of a place that is this record.
+    pub fn path_of_record(&self, kind: &str, id: &str) -> Option<PathBuf> {
+        self.places.values().find_map(|place| place.path_of(kind, id))
+    }
+
     /// Shows the file that is this record, as [`reveal`](Self::reveal) does.
     pub fn reveal_record(&mut self, kind: &str, id: &str) {
-        if let Some(path) = self.places.values().find_map(|place| place.path_of(kind, id)) {
+        if let Some(path) = self.path_of_record(kind, id) {
             self.reveal(&path);
         }
     }

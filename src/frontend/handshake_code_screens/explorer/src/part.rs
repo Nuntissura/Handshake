@@ -147,6 +147,16 @@ pub(crate) struct ExplorerPart {
 }
 
 impl ExplorerPart {
+    /// Their paths in the tree.
+    fn files_of(&self, what: &[OpenTarget]) -> Vec<PathBuf> {
+        let file = |target: &OpenTarget| match target {
+            OpenTarget::File { path, .. } => Some(path.clone()),
+            OpenTarget::Record { kind, id } => self.explorer.path_of_record(kind, id),
+            _ => None,
+        };
+        what.iter().filter_map(file).collect()
+    }
+
     /// Takes in what became different since the last drawing.
     fn take_around(&mut self) {
         if let Some(problem) = self.files.take_problem() {
@@ -413,13 +423,13 @@ impl Part for ExplorerPart {
             PartInput::Wheel { y, .. } => self.offset = self.scroll().clamp(self.offset + f64::from(*y)),
             // Files of this tree that were over another part came back.
             PartInput::Carried { at, what } => {
-                if !files_of(what).is_empty() && self.folder_at(*at).is_some() {
+                if !self.files_of(what).is_empty() && self.folder_at(*at).is_some() {
                     context.cursor(CursorShape::Move);
                 }
             }
             PartInput::Dropped { at, what } => {
                 if let Some(into) = self.folder_at(*at) {
-                    self.dropped(files_of(what), into, false, context.origin);
+                    self.dropped(self.files_of(what), into, false, context.origin);
                 }
             }
             PartInput::Files { at, paths } => self.files_dropped(*at, paths, context.origin),
@@ -530,12 +540,4 @@ impl Part for ExplorerPart {
             _ => {}
         }
     }
-}
-
-fn files_of(what: &[OpenTarget]) -> Vec<PathBuf> {
-    let file = |target: &OpenTarget| match target {
-        OpenTarget::File { path, .. } => Some(path.clone()),
-        _ => None,
-    };
-    what.iter().filter_map(file).collect()
 }
