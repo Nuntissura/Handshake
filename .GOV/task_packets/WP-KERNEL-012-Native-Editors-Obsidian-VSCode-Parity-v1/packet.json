@@ -19487,5 +19487,19 @@
       "MT-299",
       "MT-200"
     ]
+  },
+  "operator_confirmed_concept_notes_20270102": {
+    "recorded_at_utc": "2027-01-02T00:08:19Z",
+    "operator_words": "yes that is what i have in mind",
+    "confirmed": [
+      "One workspace, not two apps side by side: notes and code share windows, tabs, search, shortcuts and settings, and it looks a lot like VS Code.",
+      "From Obsidian the connecting: links, backlinks, graph, tags, properties, daily notes, canvas and tables made from notes.",
+      "From VS Code the building: code editor, language help, terminal, Git, debugging, search and replace in a folder.",
+      "A note can link to an exact place in code, and the code shows which notes are about it; the same for tasks and project work.",
+      "Notes live in the database and are exported on demand; every change records who made it. Models hand in results, Handshake manages project paperwork.",
+      "Code files stay normal files on the drive. Notes and code open, search and link the same way.",
+      "The same windows later show surfaces of other modules, such as 3D.",
+      "Rust throughout, with helper programs only where rewriting makes no sense, such as some programming languages."
+    ]
   }
 }
