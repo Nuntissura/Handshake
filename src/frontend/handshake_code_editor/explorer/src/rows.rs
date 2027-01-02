@@ -7,7 +7,7 @@ use cabinet::ChildrenState;
 use handshake_app_state_code_folder::{Directory, Entry, Tree};
 
 use crate::shown::{Line, Lines, What};
-use crate::View;
+use crate::{Choices, View};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -37,6 +37,7 @@ pub struct Row {
 /// Everything that was read of an opened folder, also below folders that are closed now.
 pub(crate) struct Build<'a> {
     pub view: &'a View,
+    pub choices: Choices,
     pub tree: &'a Tree,
     /// The rules for files on disk hold for it.
     pub on_disk: bool,
@@ -73,10 +74,10 @@ impl Build<'_> {
             Directory::Ready(entries) => self.shown(entries, ignored),
         };
         let (folders, files): (Vec<&Entry>, Vec<&Entry>) = entries.into_iter().partition(|entry| entry.is_dir);
-        for folder in folders {
-            self.folder(folder, under, ignored);
-        }
         if !self.on_disk {
+            for folder in folders {
+                self.folder(folder, under, ignored);
+            }
             for file in files {
                 self.file(file, under, false, false);
             }
@@ -84,10 +85,17 @@ impl Build<'_> {
         }
         let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
         let own = dir.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
-        for nest in self.view.nesting.nest(&own, &names) {
-            let over = self.file(files[nest.file], under, !nest.under.is_empty(), ignored);
-            for below in &nest.under {
-                self.file(files[*below], Some(over), false, ignored);
+        let mut all: Vec<(&Entry, Vec<usize>)> = folders.into_iter().map(|folder| (folder, Vec::new())).collect();
+        all.extend(self.view.nesting.nest(&own, &names).into_iter().map(|nest| (files[nest.file], nest.under)));
+        all.sort_by(|(one, _), (other, _)| self.choices.compare(one, other));
+        for (entry, nested) in all {
+            if entry.is_dir {
+                self.folder(entry, under, ignored);
+                continue;
+            }
+            let over = self.file(entry, under, !nested.is_empty(), ignored);
+            for below in nested {
+                self.file(files[below], Some(over), false, ignored);
             }
         }
     }

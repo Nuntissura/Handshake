@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use handshake_app_state_problems::Weight;
-use handshake_code_editor_explorer::{Explorer, Kind, Mark, Marks, Row};
+use handshake_code_editor_explorer::{Choices, Explorer, Kind, Mark, Marks, Row};
 use kumihimo_ui::design::{Design, MetricToken as M};
 use kumihimo_ui::display::IconId;
 use kumihimo_ui::geom::Rect;
@@ -67,7 +67,7 @@ pub(crate) fn lines(b: &mut Builder<'_>, shown: &Shown<'_>, ids: &mut Vec<(Strin
         let area = Rect::xywh(0.0, place as f32 * height - shown.above, shown.width, height);
         let around = shown.around;
         let field = shown.name.filter(|(line, _)| *line == at).map(|(_, field)| field);
-        let mut look = Look { area, field, key_at: shown.key_at == Some(at), ..Look::default() };
+        let mut look = Look { area, choices: shown.explorer.choices(), field, key_at: shown.key_at == Some(at), ..Look::default() };
         let id = match line {
             Line::OpenHead => {
                 look.name = "Open Editors".to_owned();
@@ -156,6 +156,7 @@ pub(crate) fn row_id(row: &Row) -> String {
 #[derive(Default)]
 struct Look<'a> {
     area: Rect,
+    choices: Choices,
     name: String,
     depth: usize,
     /// For a line that opens and closes.
@@ -175,6 +176,9 @@ struct Look<'a> {
 
 impl Look<'_> {
     fn color(&self) -> ColorToken {
+        if !self.choices.colors {
+            return if self.pale { ColorToken::TextDisabled } else { ColorToken::TextPrimary };
+        }
         match (self.mark.problem, self.mark.git) {
             (Some(Weight::Error), _) => ColorToken::StatusError,
             (Some(Weight::Warning), _) => ColorToken::StatusWarning,
@@ -232,10 +236,12 @@ impl Look<'_> {
         // At the right: the letter of Git or a dot for a folder, the number of problems, and a dot for unsaved text.
         let mut marks = Vec::new();
         marks.extend(self.mark.unsaved.then(|| "●".to_owned()));
-        marks.extend((self.mark.problems > 0 && !self.folder).then(|| self.mark.problems.min(99).to_string()));
-        marks.extend(self.mark.letter.map(str::to_owned));
-        if marks.is_empty() && self.folder && (self.mark.git.is_some() || self.mark.problem.is_some()) {
-            marks.push("•".to_owned());
+        if self.choices.letters {
+            marks.extend((self.mark.problems > 0 && !self.folder).then(|| self.mark.problems.min(99).to_string()));
+            marks.extend(self.mark.letter.map(str::to_owned));
+            if marks.is_empty() && self.folder && (self.mark.git.is_some() || self.mark.problem.is_some()) {
+                marks.push("•".to_owned());
+            }
         }
         let right = if marks.is_empty() { 4.0 } else { 8.0 + marks.len() as f32 * 16.0 };
         let token = if self.strong || self.mark.is_open { TextToken::BodyStrong } else { TextToken::Body };

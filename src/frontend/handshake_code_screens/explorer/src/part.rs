@@ -156,6 +156,7 @@ impl ExplorerPart {
         }
         if before.is_none_or(|(_, signs)| signs != now.1) {
             self.explorer.set_view(self.signs.view());
+            self.explorer.set_choices(self.signs.choices());
             self.take_places();
         }
         let around = Around {
@@ -172,7 +173,7 @@ impl ExplorerPart {
         let front = around.front.filter(|_| around.front != self.around.front);
         let front = around.open.iter().find(|file| Some(file.id) == front).and_then(|file| file.path.clone());
         self.around = around;
-        if let Some(front) = front {
+        if let Some(front) = front.filter(|_| self.signs.choices().follows_front) {
             self.explorer.reveal(&front);
         }
         if let Some((kind, id)) = self.signs.take_record() {

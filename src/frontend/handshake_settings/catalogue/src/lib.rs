@@ -23,6 +23,7 @@ pub mod tabs;
 pub mod tasks;
 pub mod terminal;
 pub mod todo;
+pub mod tree;
 pub mod typing;
 pub mod workbench;
 
@@ -38,6 +39,7 @@ pub fn registry() -> Result<Registry, String> {
         editor::settings(),
         typing::settings(),
         files::settings(),
+        tree::settings(),
         history::settings(),
         emmet::settings(),
         snippets::settings(),

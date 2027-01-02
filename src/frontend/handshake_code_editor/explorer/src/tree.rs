@@ -12,6 +12,7 @@ use handshake_code_editor_files::plain;
 use handshake_code_editor_folder_search::{Names, Scope};
 
 use crate::background::{Answer, Background};
+use crate::choices::Choices;
 use crate::picked::without_covered;
 use crate::place::{self, Place, Read};
 use crate::rows::{inside, root_name, Build};
@@ -62,6 +63,7 @@ pub struct Explorer {
     roots: Vec<Tree>,
     places: BTreeMap<PathBuf, Arc<dyn Place>>,
     view: View,
+    choices: Choices,
     wake: Arc<dyn Fn() + Send + Sync>,
     background: Background,
     ignored: HashSet<PathBuf>,
@@ -94,6 +96,7 @@ impl Explorer {
             roots: Vec::new(),
             places: BTreeMap::new(),
             view,
+            choices: Choices::default(),
             background: Background::new(Arc::clone(&wake)),
             wake,
             ignored: HashSet::new(),
@@ -182,6 +185,15 @@ impl Explorer {
 
     pub fn roots(&self) -> impl Iterator<Item = &Path> {
         self.roots.iter().map(Tree::root)
+    }
+
+    pub fn choices(&self) -> Choices {
+        self.choices
+    }
+
+    pub fn set_choices(&mut self, choices: Choices) {
+        self.choices = choices;
+        self.stale = true;
     }
 
     pub fn set_view(&mut self, view: View) {
@@ -308,7 +320,7 @@ impl Explorer {
             let on_disk = !self.places.contains_key(&path);
             let root = Line { what: What::Root, path: path.clone(), dirs: Vec::new(), ignored: false, found: Vec::new() };
             let under = several.then(|| lines.add(None, self.name_of(&path), root));
-            let mut build = Build { view: &self.view, tree, on_disk, ignored: &self.ignored, lines: &mut lines };
+            let mut build = Build { view: &self.view, choices: self.choices, tree, on_disk, ignored: &self.ignored, lines: &mut lines };
             build.directory(&path, under, false);
         }
         lines
@@ -575,8 +587,8 @@ impl Explorer {
     /// The paths as text, one on each line.
     pub fn paths_as_text(&self, at: Option<&Path>, relative: bool) -> String {
         let text = |path: PathBuf| match self.root_of(&path).filter(|_| relative) {
-            Some(root) => inside(root, &path),
-            None => plain(&path),
+            Some(root) => self.choices.relative_paths.write(&inside(root, &path)),
+            None => self.choices.full_paths.write(&plain(&path)),
         };
         self.meant(at).into_iter().map(text).collect::<Vec<_>>().join("\n")
     }

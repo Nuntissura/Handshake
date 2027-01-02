@@ -12,6 +12,7 @@ handshake_code_documents = { path = "../../handshake_code_screens/editor/documen
 handshake_code_editor_builtin_languages = { path = "../../handshake_code_editor/builtin_languages" }
 handshake_code_editor_editor_config = { path = "../../handshake_code_editor/editor_config" }
 handshake_code_editor_emmet = { path = "../../handshake_code_editor/emmet" }
+handshake_code_editor_explorer = { path = "../../handshake_code_editor/explorer" }
 handshake_code_editor_explorer_rules = { path = "../../handshake_code_editor/explorer_rules" }
 handshake_code_editor_file_history = { path = "../../handshake_code_editor/file_history" }
 handshake_code_editor_file_patterns = { path = "../../handshake_code_editor/file_patterns" }

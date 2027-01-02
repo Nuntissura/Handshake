@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use handshake_app_state_problems::File;
-use handshake_code_editor_explorer::{Place, View};
+use handshake_code_editor_explorer::{Choices, Place, View};
 use handshake_code_editor_explorer_rules::{Hidden, Nesting};
 use handshake_code_editor_folder_search::ALWAYS_HIDDEN;
 use handshake_shell_part::PartWaker;
@@ -18,6 +18,7 @@ struct Now {
     places: Places,
     record: Option<(String, String)>,
     view: View,
+    choices: Choices,
     changes: Vec<Arc<Changes>>,
     problems: Vec<File>,
     /// Goes up with every change.
@@ -65,6 +66,10 @@ impl Signs {
         self.change(|now| now.view = view);
     }
 
+    pub fn set_choices(&self, choices: Choices) {
+        self.change(|now| now.choices = choices);
+    }
+
     /// Of every repository among the opened folders.
     pub fn set_changes(&self, changes: Vec<Arc<Changes>>) {
         self.change(|now| now.changes = changes);
@@ -102,6 +107,10 @@ impl Signs {
 
     pub(crate) fn view(&self) -> View {
         self.lock().view.clone()
+    }
+
+    pub(crate) fn choices(&self) -> Choices {
+        self.lock().choices
     }
 
     pub(crate) fn changes_and_problems(&self) -> (Vec<Arc<Changes>>, Vec<File>) {

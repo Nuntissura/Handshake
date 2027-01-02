@@ -11,6 +11,7 @@
 //! Only a person changes files with this. The app refuses a model before it calls [`Explorer::start`].
 
 mod background;
+mod choices;
 mod filter;
 mod marks;
 mod picked;
@@ -20,6 +21,7 @@ mod shown;
 mod tree;
 mod work;
 
+pub use choices::{Choices, Order, Separator};
 pub use marks::{Mark, Marks};
 pub use picked::Keys;
 pub use place::{Entry, Place};
