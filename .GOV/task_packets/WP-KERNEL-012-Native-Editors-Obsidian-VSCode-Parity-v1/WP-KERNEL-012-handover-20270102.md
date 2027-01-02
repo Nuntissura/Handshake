@@ -65,7 +65,7 @@ Places, all under `Handshake Worktrees/`:
 - Temporary branches for small repairs in handshake_text_mechanics and handshake_diff_merge.
 - Cleanup of test data: `MT-225/probe`, `MT-120/probe`, `note-text-trial/db`, the MT-219 run databases, `C:/.temp/hsk-live1-la`, `C:/.temp/WP-KERNEL-012/git-trial`, `modules/mt216-tree`, `mt216-kt`, `p-keys`, `.codex_tmp_file` in the product root, and four Windows credential entries for member enrollment (aa7782c4, 650cd2b2, 4c3e83f4, 6d1bf18e).
 - A typing test of five minutes in the new window, once it opens.
-- Asked on 2 January, no answer yet: the new window uses neither Cabinet (file trees) nor Handpick (search bar), against the Operator's words of 25 November (packet.json operator_vulkan_gui_refactor_20261125, Q6 and Q7). Advice: use both, after the sign-in. Until the answer: build no further on an own tree or search bar, remove nothing.
+- Decided by the Operator on 2 January ("Yes, use both"): the new window uses Cabinet for file trees and Handpick for the search bar. MT-291 (Cabinet) and MT-290 with MT-201 (Handpick). Keep what the tree and the search bar can do today.
 - MT-299: four groups of settings are left out without the Operator's agreement: telemetry, "Override config folder", "Saved secrets", GitHub sign-in. They count as open, not as left out, until the Operator decides.
 
 </topic>

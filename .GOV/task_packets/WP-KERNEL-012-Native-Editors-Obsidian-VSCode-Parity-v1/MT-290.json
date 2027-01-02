@@ -240,5 +240,12 @@
     "program": "Handshake_Artifacts/WP-KERNEL-012/notes-window-1/handshake_shell.exe (debug build, commit fdcfd3d1b)",
     "seen": "The Operator edited a file in the new window, saved it, and found it in VS Code.",
     "not_a_pass": "No criterion is closed by this alone; the remaining criteria and the independent check stay open."
+  },
+  "operator_direction_cabinet_handpick_20270102": {
+    "recorded_at_utc": "2027-01-02T05:31:16Z",
+    "question": "Should the new window use Cabinet for file trees and Handpick for the search bar?",
+    "answer": "Yes, use both",
+    "meaning": "Handpick is the search bar of the new window: quick open, commands and the other prefixes; nothing it can do today gets lost. Belongs with MT-201.",
+    "earlier": "packet.json operator_vulkan_gui_refactor_20261125, Q6 and Q7"
   }
 }
