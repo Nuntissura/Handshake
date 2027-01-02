@@ -13,7 +13,7 @@ use tokio::sync::oneshot;
 use crate::house::House;
 use crate::log::{self, Made, Record};
 use crate::note::{said, Added, Held, Message};
-use crate::order::Order;
+use crate::order::{left, Order};
 use crate::store::{unavailable, Action, Batch, Head, Loaded, Move, NotDone, AT_ONCE};
 
 /// What the action does in one note.
@@ -238,7 +238,10 @@ pub(crate) async fn act(
     }
     done.left.extend(untouched.into_values().flatten());
     let fresh = plan.fresh.heads.iter().map(|head| head.note.clone());
-    house.catch_up(ready.into_keys().chain(fresh).collect()).await?;
+    if house.catch_up(ready.into_keys().chain(fresh).collect()).await.is_err() {
+        tracing::warn!(target: "handshake_note", "the note action was saved but the index could not be refreshed");
+        done.left.push(left("Notes index", "The note changes were saved. The index could not be refreshed."));
+    }
     Ok(done)
 }
 
