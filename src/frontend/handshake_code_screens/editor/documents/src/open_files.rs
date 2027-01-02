@@ -470,6 +470,12 @@ impl OpenFiles {
         self.bring(Some(id), false);
     }
 
+    /// Asks the editor to show an open file, at this line and column from 1. Also one that was never saved.
+    pub fn go_to(&self, id: FileId, line: Option<u32>, column: Option<u32>) {
+        self.inner().asked.push(Asked { id, line, column });
+        self.0.changed();
+    }
+
     /// Moves a tab by one place, to the left or to the right.
     pub fn move_tab(&self, id: FileId, right: bool) {
         {

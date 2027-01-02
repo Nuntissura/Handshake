@@ -35,10 +35,9 @@ use crate::{Given, MakeAssist, MakeInset, Terminal};
 mod saving;
 
 /// Commands beside those of the text.
-const OWN: [&str; 31] = [
+const OWN: [&str; 30] = [
     "save",
     "save_without_formatting",
-    "go_to_line",
     "save_all",
     "save_as",
     "new_file",
@@ -112,7 +111,6 @@ enum Closes {
 enum Picks {
     Indent,
     Language,
-    Line,
     /// A step beside one of the path above the text.
     Step,
     Eol,
@@ -486,7 +484,7 @@ impl TextPart {
     }
 
     /// Opens the list for what was pressed in the line under the text.
-    fn change(&mut self, about: About) {
+    fn change(&mut self, about: About, context: &mut PartContext<'_>) {
         let front = self.files.front();
         if let (About::View, Some(id)) = (about, front) {
             if !self.as_text.remove(&id) {
@@ -502,7 +500,8 @@ impl TextPart {
         };
         let (picks, title, options, now) = match about {
             About::View => return,
-            About::Place => return self.ask_line(),
+            // The search bar asks for it.
+            About::Place => return context.run("go_to_line"),
             About::Indent => {
                 let now = text.indent();
                 let now = INDENTS.iter().position(|(width, spaces)| (*width, *spaces) == (now.width, now.spaces));
@@ -535,7 +534,6 @@ impl TextPart {
     fn picked(&mut self) {
         let Some((picks, picker)) = &self.picker else { return };
         let Some((option, by)) = picker.take() else { return };
-        let place = place_of(&picker.typed());
         let picks = *picks;
         self.leave_picker();
         let Some(id) = self.files.front() else { return };
@@ -577,13 +575,6 @@ impl TextPart {
                 }
                 return;
             }
-            Picks::Line => {
-                if let (Some((line, column)), Some(pane)) = (place, self.pane()) {
-                    pane.view().go_to(line - 1, column - 1);
-                }
-                self.tell_cursors();
-                return;
-            }
             Picks::Language => {
                 if let Some(language) = Language::all().get(option) {
                     text.set_language(language);
@@ -608,16 +599,6 @@ impl TextPart {
         let options = steps.all.iter().map(words).collect();
         self.beside = steps.all;
         self.pick(Picks::Step, "Go to", options, Some(steps.chosen));
-    }
-
-    /// Asks for the line to go to.
-    fn ask_line(&mut self) {
-        let Some(pane) = self.pane() else { return };
-        let lines = pane.view().document().text().0.len_lines();
-        let title = format!("Line from 1 to {lines}, or line:column");
-        let words = |typed: &str| place_of(typed).map(|(line, column)| format!("Go to line {line}, column {column}"));
-        self.picker = Some((Picks::Line, Picker::reading(&title, Box::new(words))));
-        self.focus = Focus::Picker;
     }
 
     fn leave_picker(&mut self) {
@@ -742,14 +723,6 @@ impl TextPart {
             self.files.set_cursors(id, heads);
         }
     }
-}
-
-/// `12`, `12:5` or `12,5`, counted from 1.
-fn place_of(typed: &str) -> Option<(usize, usize)> {
-    let typed = typed.trim().trim_start_matches(':');
-    let (line, column) = typed.split_once([':', ',']).unwrap_or((typed, "1"));
-    let number = |text: &str| text.trim().parse::<usize>().ok().map(|number| number.max(1));
-    Some((number(line)?, number(column).unwrap_or(1)))
 }
 
 /// The widths of an indent that are offered, and whether it is made of spaces.
@@ -940,7 +913,7 @@ impl Part for TextPart {
             }
         } else if to == Focus::Status {
             if let Some(about) = self.status.input(input) {
-                self.change(about);
+                self.change(about, context);
             }
         } else if let (Focus::Picker, Some((_, picker))) = (to, &mut self.picker) {
             let used = picker.view.input(input, context);
@@ -1000,7 +973,7 @@ impl Part for TextPart {
         } else if let Some(step) = self.path.action(action) {
             self.open_step(step);
         } else if let Some(about) = self.status.action(action) {
-            self.change(about);
+            self.change(about, context);
         } else if self.picker.as_mut().is_some_and(|(_, picker)| picker.view.action(action, context)) {
             self.picked();
         } else if self.bar.action(action, context) {
@@ -1046,8 +1019,6 @@ impl Part for TextPart {
                     self.store(file.id, true, by);
                 }
             }
-            "go_to_line" if self.front().is_some() => self.ask_line(),
-            "go_to_line" => return false,
             "save_as" => match front {
                 Some(id) => self.save_as(id, by),
                 None => return false,
@@ -1084,7 +1055,7 @@ impl Part for TextPart {
                 Some(id) => self.files.move_tab(id, command.name == "move_tab_right"),
                 None => return false,
             },
-            "change_language" => self.change(About::Language),
+            "change_language" => self.change(About::Language, context),
             "copy_path" => {
                 let Some(path) = front.and_then(|id| self.files.file(id)?.path) else { return false };
                 let copied = context.copy(&path.display().to_string());

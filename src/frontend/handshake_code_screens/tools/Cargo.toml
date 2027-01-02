@@ -16,6 +16,7 @@ handshake_code_editor_folder_search = { path = "../../handshake_code_editor/fold
 handshake_code_editor_quick_open = { path = "../../handshake_code_editor/quick_open" }
 handshake_code_editor_snippets = { path = "../../handshake_code_editor/snippets" }
 handshake_page_view = { path = "../../handshake_page_view" }
+handshake_search_bar = { path = "../../handshake_workbench/search_bar" }
 handshake_shell_part = { path = "../../handshake_shell/part" }
 serde_json = "1"
 

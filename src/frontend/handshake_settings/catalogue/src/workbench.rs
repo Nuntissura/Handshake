@@ -51,7 +51,7 @@ pub fn settings() -> Vec<Setting> {
             json!(start.keep_typed),
             "Keep what was typed in the list of commands",
             "What you typed last stands there again when the list of commands opens.",
-            "handshake_workbench_pages: CommandsPage",
+            "handshake_workbench_pages: CommandSource",
         )
         .up_to(Level::Workspace)
         .other_words("command palette"),

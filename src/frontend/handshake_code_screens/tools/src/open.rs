@@ -1,72 +1,22 @@
-//! Opening a file by typing part of its name. Some first letters look for something else: [`PREFIXES`].
+//! Files by a part of their name, the open files, and a line of the file in front, for the search bar.
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 
 use handshake_code_documents::OpenFiles;
 use handshake_code_editor_folder_search::{split_place, Names, Scope, ALWAYS_HIDDEN};
-use handshake_page_view::{Act, Actor, Block, Button, Field, List, Look, Page, Row, Wish, Words};
-use handshake_shell_part::shortcuts::{Command, COMMANDS};
+use handshake_page_view::{Actor, Look, Row, Wish, Words};
+use handshake_search_bar::{button, DeliveryStatus, Found, Item, Query, ResultCategory, Source};
 use handshake_shell_part::{OpenTarget, PartWaker};
-use serde_json::Value;
 
 use crate::wake::Wake;
 
-pub const PART: &str = "open-file";
-const NAME: &str = "open-file.name";
-const FILES: &str = "open-file.files";
-const STATUS: &str = "open-file.status";
 /// More than a person looks at.
 const MOST: usize = 200;
-const BEHIND: &str = "open-file.behind-";
-
-/// What can be typed first, and what it does.
-const PREFIXES: &[(&str, &str, Looks)] = &[
-    (">", "Commands", Looks::Elsewhere("open_command_palette")),
-    ("@", "Symbols in the file", Looks::Elsewhere("go_to_symbol_in_file")),
-    ("#", "Symbols in the folder", Looks::Elsewhere("go_to_symbol_in_workspace")),
-    (":", "A line of the file", Looks::Elsewhere("go_to_line")),
-    ("%", "Text in files", Looks::Elsewhere("quick_search")),
-    ("edt ", "Open files", Looks::OpenFiles),
-    ("view ", "Parts of the window", Looks::Commands(VIEWS)),
-    ("term ", "Terminals", Looks::Commands(TERMINAL)),
-    ("debug ", "Running and debugging", Looks::Commands(DEBUG)),
-];
-
-const VIEWS: &[&str] = &[
-    "show_explorer",
-    "show_outline",
-    "show_search",
-    "show_note_search",
-    "show_todos",
-    "show_source_control",
-    "show_debug",
-    "show_problems",
-    "show_output",
-    "show_messages",
-    "show_remarks",
-];
-const TERMINAL: &[&str] =
-    &["new_terminal", "new_terminal_with_profile", "toggle_terminal", "split_terminal", "rename_terminal", "close_terminal"];
-const DEBUG: &[&str] = &["start_debugging", "run_without_debugging", "restart_debugging", "stop_debugging"];
-
-#[derive(Clone, Copy)]
-enum Looks {
-    /// Another part asks further.
-    Elsewhere(&'static str),
-    Commands(&'static [&'static str]),
-    OpenFiles,
-}
-
-/// What a row stands for.
-#[derive(Clone)]
-enum Choice {
-    File(PathBuf),
-    Command(&'static str),
-    Prefix(&'static str),
-}
+const EDITORS: &str = "editors";
+const LINE: &str = "line";
+const TEXT: &str = "text";
 
 struct Reading {
     stop: Arc<AtomicBool>,
@@ -79,17 +29,14 @@ impl Drop for Reading {
     }
 }
 
-pub struct OpenFile {
+pub struct FindFiles {
     files: OpenFiles,
     wake: Wake,
-    typed: String,
     names: Vec<(PathBuf, Names)>,
     reading: Option<Reading>,
     error: Option<String>,
-    choices: Vec<Choice>,
-    rows: Rc<Vec<Row>>,
-    selected: usize,
-    wishes: Vec<Wish>,
+    /// The names were read since the bar opened.
+    is_read: bool,
 }
 
 /// Part of a path from the byte `from`, with the typed letters marked.
@@ -127,33 +74,27 @@ fn has_words(text: &str, typed: &str) -> bool {
     typed.to_lowercase().split_whitespace().all(|word| text.contains(word))
 }
 
-/// A file that can also be opened without going to it.
-fn file_row(mut row: Row, number: usize, path: &Path) -> Row {
-    row.button = Some(Button {
-        id: format!("{BEHIND}{number}"),
-        label: "Open behind".to_owned(),
-        name: format!("Open {} without going to it", last_name(path)),
-        ask: None,
-        disabled: None,
-        on: None,
-    });
-    row
+/// `12`, `12:5` or `12,5`, counted from 1.
+fn place_of(typed: &str) -> Option<(u32, u32)> {
+    let typed = typed.trim();
+    let (line, column) = typed.split_once([':', ',']).unwrap_or((typed, "1"));
+    let number = |text: &str| text.trim().parse::<u32>().ok().map(|number| number.max(1));
+    Some((number(line)?, number(column).unwrap_or(1)))
 }
 
-impl OpenFile {
+/// A file that can also be opened without going to it.
+fn file(path: &Path, mut row: Row) -> Item {
+    row.button = Some(button("Open behind", format!("Open {} without going to it", last_name(path)), None));
+    Item { key: path.to_string_lossy().into_owned(), row }
+}
+
+fn shown(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+impl FindFiles {
     pub fn new(files: OpenFiles) -> Self {
-        Self {
-            files,
-            wake: Wake::default(),
-            typed: String::new(),
-            names: Vec::new(),
-            reading: None,
-            error: None,
-            choices: Vec::new(),
-            rows: Rc::default(),
-            selected: 0,
-            wishes: Vec::new(),
-        }
+        Self { files, wake: Wake::default(), names: Vec::new(), reading: None, error: None, is_read: false }
     }
 
     /// Reads the names of the files again. The earlier ones serve until then.
@@ -182,178 +123,100 @@ impl OpenFile {
         }
     }
 
-    /// The rows for what was typed, and what each stands for.
-    fn found(&self) -> Vec<(Row, Choice)> {
-        if let Some(typed) = self.typed.strip_prefix('?') {
-            let fits = |(prefix, does, _): &&(&'static str, &str, Looks)| has_words(&format!("{prefix} {does}"), typed);
-            let row = |(prefix, does, _): &(&'static str, &str, Looks)| {
-                let words = vec![Words::new(*prefix, Look::Normal), Words::new(format!("   {does}"), Look::Quiet)];
-                (Row { words, ..Row::default() }, Choice::Prefix(prefix))
-            };
-            return PREFIXES.iter().filter(fits).map(row).collect();
-        }
-        for (prefix, _, looks) in PREFIXES {
-            let Some(typed) = self.typed.strip_prefix(prefix) else { continue };
-            match looks {
-                Looks::Elsewhere(_) => return Vec::new(),
-                Looks::Commands(names) => {
-                    let commands = names.iter().filter_map(|name| COMMANDS.iter().find(|command| command.name == *name));
-                    let fitting = commands.filter(|command| has_words(command.title, typed));
-                    let row = |command: &'static Command| {
-                        let words = vec![Words::new(command.title, Look::Normal)];
-                        (Row { words, ..Row::default() }, Choice::Command(command.name))
-                    };
-                    return fitting.map(row).collect();
-                }
-                Looks::OpenFiles => {
-                    let open = self.files.files().into_iter().filter_map(|file| file.path);
-                    let named = open.map(|path| (path.to_string_lossy().replace('\\', "/"), path));
-                    let fitting = named.filter(|(name, _)| has_words(name, typed));
-                    return fitting.map(|(name, path)| (row(&name, &[], ""), Choice::File(path))).collect();
-                }
-            }
-        }
-        let (name, _) = split_place(&self.typed);
-        let mut all = Vec::new();
+    fn by_name(&mut self, typed: &str) -> Found {
+        let (name, _) = split_place(typed);
+        let mut items = Vec::new();
         if name.is_empty() {
             for path in self.files.recent_files().into_iter().take(MOST) {
-                all.push((row(&path.to_string_lossy().replace('\\', "/"), &[], ""), path));
+                items.push(file(&path, row(&shown(&path), &[], "")));
             }
         } else {
+            if !self.is_read {
+                self.is_read = true;
+                self.error = None;
+                self.read();
+            }
             let most = MOST / self.names.len().max(1);
             for (folder, names) in &self.names {
-                let shown = if self.names.len() > 1 { last_name(folder) } else { String::new() };
-                let found = names.find(name, most).into_iter();
-                all.extend(found.map(|found| (row(&found.name, &found.marks, &shown), folder.join(found.name))));
+                let inside = if self.names.len() > 1 { last_name(folder) } else { String::new() };
+                items.extend(names.find(name, most).into_iter().map(|found| {
+                    // With one kind of slashes.
+                    let path: PathBuf = folder.join(&found.name).components().collect();
+                    file(&path, row(&found.name, &found.marks, &inside))
+                }));
             }
         }
-        let with_button = |(at, (row, path)): (usize, (Row, PathBuf))| (file_row(row, at, &path), Choice::File(path));
-        all.into_iter().enumerate().map(with_button).collect()
+        let (status, say) = match &self.error {
+            Some(error) => (DeliveryStatus::Failed, error.as_str()),
+            None if self.reading.is_some() => (DeliveryStatus::Partial, "Reading the names of the files."),
+            None if name.is_empty() => (DeliveryStatus::Complete, "Type part of a name, or ? for more."),
+            None => (DeliveryStatus::Complete, "No file has this in its name."),
+        };
+        Found { items, category: ResultCategory::Files, status, say: say.to_owned() }
     }
 
-    fn find(&mut self) {
-        let (rows, choices) = self.found().into_iter().unzip();
-        self.rows = Rc::new(rows);
-        self.choices = choices;
-        self.selected = self.selected.min(self.rows.len().saturating_sub(1));
-    }
-
-    fn take_typed(&mut self, text: String) {
-        self.typed = text;
-        self.selected = 0;
-        let elsewhere = PREFIXES.iter().find_map(|(prefix, _, looks)| match looks {
-            Looks::Elsewhere(command) if self.typed.starts_with(prefix) => Some(*command),
-            _ => None,
+    fn open_ones(&self, typed: &str) -> Found {
+        let open = self.files.files().into_iter();
+        let fitting = open.filter_map(|open| {
+            let name = open.path.as_deref().map_or_else(|| open.name.clone(), shown);
+            has_words(&name, typed).then(|| Item { key: open.id.number().to_string(), row: row(&name, &[], "") })
         });
-        if let Some(command) = elsewhere {
-            self.typed.clear();
-            self.wishes.extend([Wish::Hide, Wish::Run(command)]);
+        Found {
+            items: fitting.collect(),
+            category: ResultCategory::Files,
+            status: DeliveryStatus::Complete,
+            say: "No open file has this in its name.".to_owned(),
         }
-        self.find();
     }
 
-    fn open(&mut self, row: usize) {
-        let Some(choice) = self.choices.get(row).cloned() else { return };
-        let wish = match choice {
-            Choice::Prefix(prefix) => {
-                self.take_typed(prefix.to_owned());
-                self.wishes.push(Wish::Focus(NAME.to_owned()));
-                return;
+    fn a_line(&self, typed: &str) -> Found {
+        let text = self.files.front().and_then(|id| self.files.text(id));
+        let (items, say) = match (text, place_of(typed)) {
+            (None, _) => (Vec::new(), "No text is open.".to_owned()),
+            (Some(_), Some((line, column))) => {
+                let words = vec![Words::new(format!("Go to line {line}, column {column}"), Look::Normal)];
+                (vec![Item { key: format!("{line}:{column}"), row: Row { words, ..Row::default() } }], String::new())
             }
-            Choice::Command(command) => Wish::Run(command),
-            Choice::File(path) => {
-                let number = |number: usize| u32::try_from(number).ok();
-                let place = split_place(&self.typed).1;
-                let (line, column) = place.map_or((None, None), |(line, column)| (number(line), number(column)));
-                Wish::Open(OpenTarget::File { path, line, column })
+            (Some(text), None) => {
+                (Vec::new(), format!("Type a line from 1 to {}, and a column after a colon.", text.text().0.len_lines()))
             }
         };
-        let is_file = matches!(wish, Wish::Open(_));
-        // A command finds the part where the person was before this one.
-        self.wishes.extend(if is_file { [wish, Wish::Hide] } else { [Wish::Hide, wish] });
-        self.take_typed(String::new());
-    }
-
-    /// Opens the file of this row and stays here, to open more.
-    fn open_behind(&self, row: usize) {
-        if let Some(Choice::File(path)) = self.choices.get(row) {
-            self.files.read_in(path);
-        }
+        Found { items, category: ResultCategory::Actions, status: DeliveryStatus::Complete, say }
     }
 }
 
-impl Page for OpenFile {
+impl Source for FindFiles {
+    fn lists(&self) -> &[&'static str] {
+        &["files", EDITORS, LINE, TEXT]
+    }
+
+    fn commands(&self) -> &[(&'static str, &'static str)] {
+        &[("quick_open", "files"), ("go_to_line", LINE)]
+    }
+
+    fn elsewhere(&self, list: &str) -> Option<&'static str> {
+        (list == TEXT).then_some("quick_search")
+    }
+
     fn started(&mut self, waker: PartWaker) {
         self.wake.set(waker);
-        self.find();
     }
 
-    fn blocks(&self) -> Vec<Block> {
-        let status = match &self.error {
-            Some(error) => Words::new(error.clone(), Look::Bad),
-            None if !self.rows.is_empty() => Words::new("", Look::Quiet),
-            None if self.reading.is_some() => Words::new("Reading the names of the files.", Look::Busy),
-            None if self.typed.is_empty() => Words::new("Type part of a name.", Look::Quiet),
-            None => Words::new("Nothing with this name.", Look::Quiet),
-        };
-        let rows = Rc::clone(&self.rows);
-        vec![
-            Block::Field(Field {
-                id: NAME.to_owned(),
-                name: "Name of the file".to_owned(),
-                value: self.typed.clone(),
-                hint: "Part of the name, :12 for a line, or ? for more".to_owned(),
-                error: None,
-            }),
-            Block::Message { id: STATUS.to_owned(), words: status },
-            Block::List(List {
-                id: FILES.to_owned(),
-                name: if self.typed.is_empty() { "Files that were open last" } else { "Files" }.to_owned(),
-                rows: rows.len(),
-                selected: (!rows.is_empty()).then_some(self.selected),
-                shown: 0,
-                field: Some(NAME.to_owned()),
-                row: Rc::new(move |row| rows.get(row).cloned().unwrap_or_default()),
-            }),
-        ]
+    fn opened(&mut self, _list: &str) -> String {
+        self.is_read = false;
+        String::new()
     }
 
-    fn act(&mut self, act: Act, _by: Actor) -> Result<(), String> {
-        match act {
-            Act::Type(id, text) if id == NAME => {
-                if self.typed.is_empty() && !text.is_empty() {
-                    self.error = None;
-                    self.read();
-                }
-                self.take_typed(text);
-            }
-            Act::Move(id, row) if id == FILES => self.selected = row,
-            Act::Pick(id, row) if id == FILES => self.open(row),
-            Act::Press(id) => {
-                if let Some(row) = id.strip_prefix(BEHIND).and_then(|row| row.parse().ok()) {
-                    self.open_behind(row);
-                }
-            }
-            _ => {}
+    fn find(&mut self, query: Query<'_>) -> Found {
+        match query.list {
+            EDITORS => self.open_ones(query.text),
+            LINE => self.a_line(query.text),
+            _ => self.by_name(query.text),
         }
-        Ok(())
     }
 
-    fn runs(&self) -> &[&'static str] {
-        &["quick_open"]
-    }
-
-    fn run(&mut self, command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
-        let is_own = command.name == "quick_open";
-        if is_own {
-            self.take_typed(String::new());
-            self.wishes.extend([Wish::Show(PART), Wish::Focus(NAME.to_owned())]);
-        }
-        is_own
-    }
-
-    fn update(&mut self) {
-        let Some(reading) = self.reading.take() else { return };
+    fn changed(&mut self, _list: &str) -> bool {
+        let Some(reading) = self.reading.take() else { return false };
         let mut changed = false;
         loop {
             match reading.done.try_recv() {
@@ -364,21 +227,38 @@ impl Page for OpenFile {
                 Ok(Err(error)) => self.error = Some(error),
                 Err(mpsc::TryRecvError::Empty) => {
                     self.reading = Some(reading);
-                    break;
+                    return changed;
                 }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    changed = true;
-                    break;
-                }
+                Err(mpsc::TryRecvError::Disconnected) => return true,
             }
             changed = true;
         }
-        if changed {
-            self.find();
-        }
     }
 
-    fn wishes(&mut self) -> Vec<Wish> {
-        std::mem::take(&mut self.wishes)
+    fn pick(&mut self, key: &str, query: Query<'_>, _by: Actor, wishes: &mut Vec<Wish>) -> Result<(), String> {
+        match query.list {
+            EDITORS => {
+                if let Some(open) = self.files.files().into_iter().find(|open| open.id.number().to_string() == key) {
+                    self.files.go_to(open.id, None, None);
+                }
+            }
+            LINE => {
+                if let (Some(id), Some((line, column))) = (self.files.front(), place_of(key)) {
+                    self.files.go_to(id, Some(line), Some(column));
+                }
+            }
+            _ => {
+                let number = |number: usize| u32::try_from(number).ok();
+                let place = split_place(query.text).1;
+                let (line, column) = place.map_or((None, None), |(line, column)| (number(line), number(column)));
+                wishes.push(Wish::Open(OpenTarget::File { path: PathBuf::from(key), line, column }));
+            }
+        }
+        Ok(())
+    }
+
+    fn press(&mut self, key: &str, _by: Actor) -> Result<(), String> {
+        self.files.read_in(Path::new(key));
+        Ok(())
     }
 }
