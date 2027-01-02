@@ -87,6 +87,7 @@ pub mod minimap;
 // clicking a row dispatches the shared open-document command on the MT-031 bus.
 pub mod note_refs_panel;
 pub use handshake_code_structure::outline;
+mod painted_rows;
 pub mod panel;
 // WP-KERNEL-012 MT-054 (E1 — VS Code parity): editor-chrome decoration math. Pure, egui-free functions
 // over the MT-001 TextBuffer: matching-bracket highlight (VS Code cursor adjacency, BOUNDED scan —

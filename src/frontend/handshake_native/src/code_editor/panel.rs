@@ -96,6 +96,7 @@ use handshake_code_editor_selection::{BoxBounds, ClickStreak, DragModifiers, Lin
 pub use handshake_code_editor_view_model::find::FindState;
 use handshake_code_editor_text_input::{Composition, Preedit};
 use handshake_code_editor_view_model::outline::OutlineState;
+use handshake_code_editor_view_model::caret_view::{scroll_to_show, CaretView};
 use handshake_code_editor_view_model::visual_rows::{RowInputs, RowWindow, VisualRowIndex};
 
 use crate::accessibility::editor_action_registry::{
@@ -117,7 +118,7 @@ use super::note_refs_panel::{render_note_refs_panel, OPEN_PENDING_AUTHOR_ID};
 use super::buffer::TextBuffer;
 use super::code_nav::{CodeNavClient, CodeRefNotes, CompletionItem};
 use super::cursor::{
-    byte_to_line_col, line_col_to_byte, word_at, Cursor, CursorSet, MAX_ACCESSKIT_CURSORS,
+    byte_to_line_col, word_at, Cursor, CursorSet, MAX_ACCESSKIT_CURSORS,
 };
 use super::editor_view::{
     completion_item_author_id, CompletionOutcome, CompletionPopup,
@@ -189,6 +190,7 @@ use super::lsp_client::{LspClient, PublishedDiagnostics, MAX_LSP_CONTENT_BYTES};
 use super::minimap::Minimap;
 use handshake_text_mechanics::navigation::BufferPosition;
 use super::outline::{OutlineItem, OutlineProvider};
+use super::painted_rows::{DrawnText, PaintedRow, PaintedRows};
 use super::rename::{self, PreviewAction, RenameState, WorkspaceEditPreview};
 use super::signature_help::{render_signature_popup, SignatureHelpState};
 // MT-054 editor-chrome decorations: bracket match / pair-colorize + indent-guide geometry, and the
@@ -571,16 +573,10 @@ pub struct CodeEditorPanel {
     /// The live vertical scroll offset in pixels from egui's own `ScrollArea` state, updated each
     /// render. This preserves fractional/partial-row scroll for overlays that must align to pixels.
     last_scroll_offset_px: Mutex<f32>,
-    /// A one-shot requested vertical scroll offset (px from content top). When set, the next `show`
-    /// forces the `ScrollArea` to that offset via `vertical_scroll_offset` and clears the request, so
-    /// a caller (a go-to-line action in a later MT, a swarm agent, or a deterministic test) can scroll
-    /// the editor to a known position without reaching into egui's persisted scroll state.
-    pending_scroll_offset: Mutex<Option<f32>>,
-    /// A line-target request made before the first render has measured the exact row height. The next
-    /// `show` converts it to pixels with the live measured metric, then consumes it through the same
-    /// one-shot `pending_scroll_offset` path. This is required for cross-file definition navigation:
-    /// newly mounted documents are navigated before their first frame.
-    pending_scroll_line: Mutex<Option<usize>>,
+    /// A scroll that was asked for. The next frame takes it.
+    pending_scroll: Mutex<Option<ScrollTo>>,
+    /// Keeps the caret on the screen.
+    caret_view: Mutex<CaretView>,
     /// One-shot focus request used by cross-surface navigation. The next mounted render transfers
     /// keyboard and AccessKit focus to the real code text node, then clears the request.
     editor_focus_pending: std::sync::atomic::AtomicBool,
@@ -596,14 +592,8 @@ pub struct CodeEditorPanel {
     /// column `c` lands exactly on column `c`'s glyph (MT-003 positioning requirement). `None` until
     /// measured on the first `show`.
     glyph_width_px: Mutex<Option<f32>>,
-    /// The screen-space geometry of the most recent painted row window, captured inside `render_rows`
-    /// so the caret/selection overlay and pointer hit-testing share egui's ACTUAL layout (no separate
-    /// recompute). `None` before the first render.
-    row_geometry: Mutex<Option<RowGeometry>>,
-    /// The exact gutter row model the body paint path produced this frame. This is distinct from
-    /// `last_visible_range`: under word wrap that range is VISUAL-row space, so reconstructing buffer
-    /// lines from it would put gutter line 1 beside a continuation fragment of line 0.
-    last_gutter_paint_rows: Mutex<Vec<GutterPaintRow>>,
+    /// The rows of the last frame. Empty before the first one.
+    painted_rows: Mutex<PaintedRows>,
     /// MT-004 in-file find/replace state. `None` when the find bar is closed (no highlights painted —
     /// AC-006); `Some` while it is open. The find bar UI reads + mutates it; `process_find_input`
     /// opens/closes it on Ctrl+F / Ctrl+H / Escape. Behind a `Mutex` for the same `Sync` reason as the
@@ -1258,22 +1248,13 @@ type MinimapRowCache = (
     Option<crate::workspace_settings::SyntaxPalette>,
 );
 
-/// Screen-space geometry of the painted row window for one frame (MT-003 overlay positioning). The
-/// overlay maps a `(line, col)` to a pixel rect using these: `x = left + col * glyph_width`,
-/// `y = top + painted_row_offset * line_height`, where the row offset comes from the FOLD-AWARE
-/// painted-lines map (`painted_row_offset` — MT-054 Wave-B fix; `line - first_line` is wrong across a
-/// fold). Captured from egui's own row layout so carets align with the glyphs egui actually painted;
-/// the rows scope pins its `interact_size.y` floor to `line_height` so the painted pitch IS this unit.
-#[derive(Debug, Clone, Copy)]
-struct RowGeometry {
-    /// Screen x of the left edge of the painted text rows (column 0).
-    left: f32,
-    /// Screen y of the TOP of the first painted row (`first_line`).
-    top: f32,
-    /// The line index of the first painted row (`row_range.start`).
-    first_line: usize,
-    /// Per-row height in px (the sans-spacing line height — same unit `show_rows` strides by).
-    line_height: f32,
+/// Where the next frame scrolls to.
+#[derive(Clone, Copy)]
+enum ScrollTo {
+    Offset(f32),
+    /// A line of the document, `below` the top of the view. Its row is known only when the frame has its width and
+    /// its folds.
+    Line { line: usize, below: f32 },
 }
 
 #[derive(Debug, Clone)]
@@ -1363,8 +1344,8 @@ impl CodeEditorPanel {
             }),
             last_visible_range: Mutex::new(0..0),
             last_scroll_offset_px: Mutex::new(0.0),
-            pending_scroll_offset: Mutex::new(None),
-            pending_scroll_line: Mutex::new(None),
+            pending_scroll: Mutex::new(None),
+            caret_view: Mutex::default(),
             editor_focus_pending: std::sync::atomic::AtomicBool::new(false),
             find_focus_pending: std::sync::atomic::AtomicBool::new(false),
             find_chosen: AtomicBool::new(false),
@@ -1376,8 +1357,7 @@ impl CodeEditorPanel {
             instance,
             selections: Mutex::new(Selections::new()),
             glyph_width_px: Mutex::new(None),
-            row_geometry: Mutex::new(None),
-            last_gutter_paint_rows: Mutex::new(Vec::new()),
+            painted_rows: Mutex::default(),
             find_state: Mutex::new(None),
             folds: Mutex::default(),
             fold_choices: AtomicU64::new(0),
@@ -1715,6 +1695,7 @@ impl CodeEditorPanel {
             }
         }
         self.refresh();
+        self.lock_caret_view().ask();
         self.record_code_edit_line_delta(old_lines, new_lines);
         let mut typed = self.typed_cursors.lock().unwrap_or_else(|e| e.into_inner());
         let mut undo = self.undo_queue();
@@ -2032,27 +2013,15 @@ impl CodeEditorPanel {
         }
     }
 
-    /// Scroll so `line` lands just BELOW the floating find bar instead of at the very top of the
-    /// viewport, where the pinned find widget would occlude it (MT-108 residual for MT-004 / RISK-004).
-    /// The inset is the find-bar height (taller in replace mode) plus its top margin and a reveal gap.
-    /// Clamped to 0 so a match near the top of the document still scrolls to the top (it cannot scroll
-    /// above it). Uses the cached measured line height; before the first measure the offset is 0 and the
-    /// following frame re-derives it once the height is known (same one-shot contract as
-    /// [`scroll_to_line`](Self::scroll_to_line)).
+    /// Scroll so that `line` is just below the find bar.
     fn scroll_to_match_line(&self, line: usize, show_replace: bool) {
-        let lh = self
-            .line_height_px
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .unwrap_or(0.0);
         let bar_height = if show_replace {
             FIND_BAR_HEIGHT_REPLACE_PX
         } else {
             FIND_BAR_HEIGHT_SINGLE_PX
         };
-        let inset = FIND_BAR_TOP_MARGIN_PX + bar_height + FIND_BAR_MATCH_REVEAL_GAP_PX;
-        let offset = (line as f32 * lh - inset).max(0.0);
-        self.scroll_to_offset_px(offset);
+        let below = FIND_BAR_TOP_MARGIN_PX + bar_height + FIND_BAR_MATCH_REVEAL_GAP_PX;
+        *self.lock_pending_scroll() = Some(ScrollTo::Line { line, below });
     }
 
     /// Set the query pattern (called by the find input each frame when the text changes) and re-search.
@@ -2447,11 +2416,7 @@ impl CodeEditorPanel {
         // Move the primary caret to the target line's start (a single caret there, like VS Code's
         // go-to-line). Done before the scroll so the caret overlay paints on the scrolled-to row.
         self.set_single_cursor(byte);
-        // Scroll so the target is visible. `scroll_to_line` works in VISIBLE-line space (the same units
-        // `show_rows` strides by), so map the buffer line to its visible-line index through the fold set
-        // first (MT-005 fold-aware mapping) — a folded region above the target shifts its visible row up.
-        let visible_line = self.buffer_line_to_visible_line(clamped);
-        self.scroll_to_line(visible_line);
+        self.scroll_to_line(clamped);
     }
 
     /// Navigate to an exact byte offset, preserving the requested column while reusing the same
@@ -2467,26 +2432,64 @@ impl CodeEditorPanel {
         self.set_single_cursor(byte_offset);
     }
 
-    /// Map a BUFFER line to its VISIBLE (post-fold) line index using the current fold set (MT-005). A
-    /// buffer line hidden inside a folded region maps to the visible row of the fold's start line (the
-    /// nearest visible line at/above it), so navigation lands on the collapsed summary row rather than a
-    /// hidden row. Linear over the (cheap) visible map; the fold set rebuilds the map lazily on a
-    /// fold-state change.
-    fn buffer_line_to_visible_line(&self, buffer_line: usize) -> usize {
+    /// The row that shows `line` without word wrap. A line in a folded region shows as the row of that region.
+    fn buffer_line_to_visible_line(&self, line: usize) -> usize {
         let total = self.with_buffer(|b| b.len_lines());
         let set = &mut self.lock_folds().set;
-        let visible = set.rebuild_visible_map_for(total);
-        // visible_line_to_buffer_line is monotonic non-decreasing; find the largest visible index whose
-        // buffer line is <= buffer_line (the nearest visible row at/above the target).
-        let mut result = 0usize;
-        for v in 0..visible {
-            if set.visible_line_to_buffer_line(v) <= buffer_line {
-                result = v;
+        let (mut low, mut high) = (0, set.rebuild_visible_map_for(total));
+        while low < high {
+            let middle = (low + high) / 2;
+            if set.visible_line_to_buffer_line(middle) <= line {
+                low = middle + 1;
             } else {
-                break;
+                high = middle;
             }
         }
-        result
+        low.saturating_sub(1)
+    }
+
+    /// The row that shows `byte`. With word wrap it reads the rows that this frame has laid out.
+    fn row_of_byte(&self, byte: usize) -> usize {
+        if !self.wrap_config().enabled {
+            return self.buffer_line_to_visible_line(
+                self.with_buffer(|b| b.byte_to_line(byte.min(b.len_bytes())).unwrap_or(0)),
+            );
+        }
+        let index = self.wrap_row_index.lock().unwrap_or_else(|e| e.into_inner());
+        index.as_ref().map_or(0, |index| index.row_of(byte, &self.document.lock_buffer()))
+    }
+
+    fn lock_pending_scroll(&self) -> std::sync::MutexGuard<'_, Option<ScrollTo>> {
+        self.pending_scroll.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn lock_caret_view(&self) -> std::sync::MutexGuard<'_, CaretView> {
+        self.caret_view.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn lock_painted_rows(&self) -> std::sync::MutexGuard<'_, PaintedRows> {
+        self.painted_rows.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Where this frame has to scroll to, if anywhere: to what was asked for, or else to a caret that has moved off the
+    /// screen. Nothing moves below a pressed mouse button.
+    fn scroll_of_this_frame(&self, ui: &egui::Ui, line_height: f32) -> Option<f32> {
+        let asked = self.lock_pending_scroll().take();
+        let head = self.primary_cursor_offset();
+        let follow = !ui.input(|input| input.pointer.primary_down()) && self.lock_caret_view().take(head);
+        match asked {
+            Some(ScrollTo::Offset(offset)) => Some(offset),
+            Some(ScrollTo::Line { line, below }) => {
+                let byte = self.with_buffer(|b| b.line_to_byte(line).unwrap_or_else(|| b.len_bytes()));
+                Some((self.row_of_byte(byte) as f32 * line_height - below).max(0.0))
+            }
+            None if follow => {
+                let top = self.row_of_byte(head) as f32 * line_height;
+                let (offset, height) = (self.last_scroll_offset_px(), ui.available_height());
+                scroll_to_show(offset, height, top, top + line_height, 0.0)
+            }
+            None => None,
+        }
     }
 
     // ── MT-006 go-to-line palette API (Ctrl+G) ────────────────────────────────────────────────────
@@ -2689,9 +2692,7 @@ impl CodeEditorPanel {
         } else {
             self.set_single_cursor(sel_start);
         }
-        // Scroll fold-aware: map the buffer line to its visible row (a fold above the target shifts it up).
-        let visible_line = self.buffer_line_to_visible_line(clamped);
-        self.scroll_to_line(visible_line);
+        self.scroll_to_line(clamped);
     }
 
     // ── MT-052 GO-menu navigation: diagnostic traversal (F8/Shift+F8) + jump history (Alt+Left/Right) ─
@@ -3710,20 +3711,10 @@ impl CodeEditorPanel {
         });
     }
 
-    /// The screen pixel of the primary cursor's head on the most recent frame, anchored below the
-    /// caret (for the completion popup / hover tooltip). `None` before the first render / off-screen.
+    /// The place of the primary cursor's head on the most recent frame, a touch below the caret so that a popup does not
+    /// cover the line. `None` before the first frame and off the screen.
     pub fn cursor_screen_pos(&self) -> Option<egui::Pos2> {
-        let glyph_width = (*self
-            .glyph_width_px
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()))?;
-        let (line, col) = {
-            let buffer = self.document.lock_buffer();
-            let head = self.lock_selections().cursors.primary().head;
-            byte_to_line_col(head, &buffer)
-        };
-        let pos = self.screen_pos_for_line_col(line, col, glyph_width)?;
-        // Anchor a touch below the caret so the popup does not cover the current line.
+        let pos = self.screen_pos_of_byte(self.primary_cursor_offset())?;
         Some(pos + egui::vec2(0.0, 14.0))
     }
 
@@ -5206,12 +5197,7 @@ impl CodeEditorPanel {
     /// line in the gutter strip's lightbulb column (next to the MT-007 diagnostic glyphs). `None` before
     /// the first frame / when the line is off-screen.
     fn quickfix_line_screen_pos(&self, line: usize) -> Option<egui::Pos2> {
-        let glyph_width = (*self
-            .glyph_width_px
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()))
-        .unwrap_or(8.0);
-        self.screen_pos_for_line_col(line, 0, glyph_width)
+        self.screen_pos_of_byte(self.with_buffer(|b| b.line_to_byte(line))?)
     }
 
     /// Marks every symbol whose index is not fresh in the gutter.
@@ -5445,14 +5431,9 @@ impl CodeEditorPanel {
         self.last_painted_buffer_range(self.buffer().len_lines())
     }
 
-    /// Whether this exact canonical buffer line was painted in the most recent frame. Unlike a
-    /// bounding range check, this remains false for lines hidden inside a fold and works under wrap.
+    /// Whether this line was painted in the most recent frame. False for a line hidden inside a fold.
     pub fn is_buffer_line_painted(&self, line: usize) -> bool {
-        self.last_gutter_paint_rows
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .any(|row| row.line == line)
+        self.lock_painted_rows().rows.iter().any(|painted| painted.row.logical_line == line)
     }
 
     /// The live vertical scroll offset in pixels from egui's own `ScrollArea` state, including
@@ -5464,41 +5445,16 @@ impl CodeEditorPanel {
             .unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Request that the next `show` scrolls the viewport to `offset_px` (pixels from the content top).
-    /// One-shot: the request is consumed (and cleared) on the next frame so the user can scroll freely
-    /// afterward. The seam later MTs' go-to-line / scroll-to-symbol actions build on.
+    /// Request that the next `show` scrolls the viewport to `offset_px` (pixels from the content top). The person can
+    /// scroll freely afterwards.
     pub fn scroll_to_offset_px(&self, offset_px: f32) {
-        *self
-            .pending_scroll_line
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-        *self
-            .pending_scroll_offset
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(offset_px.max(0.0));
+        *self.lock_pending_scroll() = Some(ScrollTo::Offset(offset_px.max(0.0)));
     }
 
-    /// Request that the next `show` scrolls so `line` is at the top of the viewport, using the cached
-    /// measured line height (or the document is rendered at least once so the height is known). If the
-    /// line height has not been measured yet (no frame rendered), the request still stores a best-effort
-    /// offset that is corrected on the following frame once the height is known.
+    /// Request that the next `show` scrolls `line` of the document to the top of the viewport, also below folds and
+    /// wrapped lines and before the first frame.
     pub fn scroll_to_line(&self, line: usize) {
-        let measured = *self
-            .line_height_px
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(line_height) = measured {
-            self.scroll_to_offset_px(line as f32 * line_height);
-        } else {
-            *self
-                .pending_scroll_line
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = Some(line);
-            *self
-                .pending_scroll_offset
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-        }
+        *self.lock_pending_scroll() = Some(ScrollTo::Line { line, below: 0.0 });
     }
 
     /// The stable AccessKit author_id for this panel's outer container, with the instance suffix when
@@ -5601,7 +5557,7 @@ impl CodeEditorPanel {
             .auto_shrink([false, false])
             .show_rows(ui, line_height, visible_lines, |ui, rows| {
                 *self.last_visible_range.lock().unwrap_or_else(|e| e.into_inner()) = rows.clone();
-                self.render_rows(ui, rows, &syntax, total_lines, visible_lines,
+                self.render_rows(ui, &self.unwrapped_rows(rows), &syntax, total_lines,
                     self.text_id(), &self.text_author_id(), line_height, glyph_width);
             });
         let popup = egui::Popup::is_any_open(ui.ctx());
@@ -5616,7 +5572,7 @@ impl CodeEditorPanel {
             }
         }
         if !popup && self.live_text_has_focus(ui.ctx()) {
-            self.process_cursor_input(ui, true, glyph_width, total_lines);
+            self.process_cursor_input(ui, true);
         }
         self.consume_swarm_text_actions(ui);
     }
@@ -5670,17 +5626,6 @@ impl CodeEditorPanel {
         // spacing itself), and we zero item-spacing inside the rows, so the measured glyph height is
         // the row height.
         let line_height = self.line_height(ui);
-        if let Some(line) = self
-            .pending_scroll_line
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            *self
-                .pending_scroll_offset
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = Some(line as f32 * line_height);
-        }
         // Measure + cache the monospace glyph width once, with the SAME FontId render_line paints with,
         // so the caret/selection overlay (MT-003) aligns column->x exactly (implementation note 4).
         let glyph_width = self.glyph_width(ui);
@@ -5999,20 +5944,6 @@ impl CodeEditorPanel {
                 // row-index math and the pixel layout on one consistent unit. (AC-007 unit fix.)
                 ui.style_mut().spacing.item_spacing.y = 0.0;
 
-                // Consume a one-shot requested scroll offset (go-to-line / agent / test), if any.
-                let pending = self
-                    .pending_scroll_offset
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .take();
-
-                let mut scroll_area = egui::ScrollArea::vertical()
-                    .id_salt(("code-editor-scroll", scroll_id))
-                    .scroll_source(scroll_source(ui))
-                    .auto_shrink([false, false]);
-                if let Some(offset) = pending {
-                    scroll_area = scroll_area.vertical_scroll_offset(offset);
-                }
                 // Capture the EXACT row range `show_rows` paints this frame (AC-007). egui computes it
                 // INSIDE `show_rows` from the live viewport using `row_height_with_spacing = line_height
                 // + item_spacing.y` and NO overscan (egui 0.33.3 scroll_area.rs:948-963), then hands it
@@ -6048,6 +5979,13 @@ impl CodeEditorPanel {
                 } else {
                     visible_lines
                 };
+                let mut scroll_area = egui::ScrollArea::vertical()
+                    .id_salt(("code-editor-scroll", scroll_id))
+                    .scroll_source(scroll_source(ui))
+                    .auto_shrink([false, false]);
+                if let Some(offset) = self.scroll_of_this_frame(ui, line_height) {
+                    scroll_area = scroll_area.vertical_scroll_offset(offset);
+                }
 
                 // MT-005: drive `show_rows` over the VISIBLE (post-fold) line count, so a folded region
                 // collapses the scroll content (the scrollbar reflects the folded document). The
@@ -6059,48 +5997,30 @@ impl CodeEditorPanel {
                     scroll_area.show_rows(ui, line_height, scroll_row_count, |ui, row_range| {
                         // Record egui's actual painted window before painting.
                         painted_range = row_range.clone();
-                        if wrap_enabled {
-                            // MT-054 PERF CAP: materialize ONLY the painted visual-row window's logical
-                            // lines (O(window)), translated from the cached index — not the whole doc.
-                            let window = self.wrap_rows_for_window(row_range.clone());
+                        let rows = if wrap_enabled {
+                            // Only the lines on the screen are laid out, not the whole document.
+                            let window = self.wrap_rows_for_window(row_range);
                             frame_lines_wrapped = window.lines_laid_out;
-                            self.render_wrapped_rows(
-                                ui,
-                                &window.rows,
-                                window.first_row,
-                                &syntax,
-                                total_lines,
-                                text_id,
-                                &text_author,
-                                line_height,
-                                glyph_width,
-                            );
+                            window.rows
                         } else {
-                            self.render_rows(
-                                ui,
-                                row_range,
-                                &syntax,
-                                total_lines,
-                                visible_lines,
-                                text_id,
-                                &text_author,
-                                line_height,
-                                glyph_width,
-                            );
-                        }
+                            self.unwrapped_rows(row_range)
+                        };
+                        self.render_rows(
+                            ui,
+                            &rows,
+                            &syntax,
+                            total_lines,
+                            text_id,
+                            &text_author,
+                            line_height,
+                            glyph_width,
+                        );
                     });
 
                 // Store egui's actual painted row range as BOTH the perf "lines painted this frame"
                 // count and the `last_visible_range` overlay seam (AC-007). The painted range is the
                 // ground truth MT-003+ reads to position the cursor/gutter/selection overlay, so the
                 // diagnostics must equal it exactly — not the overscan-padded calculator estimate.
-                //
-                // ORDER MATTERS (wave-2 remediation of the wave-1 MAJOR "one-frame-stale input
-                // mapping"): this store MUST happen BEFORE `process_cursor_input` below, because
-                // `pointer_to_byte` resolves the clicked row via `last_visible_range().start` while
-                // `row_geometry` is already CURRENT-frame — storing the range after input processing
-                // made a scroll+click-in-one-frame land the caret on the PREVIOUS frame's top row
-                // (off by exactly the rows scrolled that frame).
                 let stats = PerfStats {
                     frame_lines_rendered: painted_range.len(),
                     buffer_len_lines: total_lines,
@@ -6121,7 +6041,11 @@ impl CodeEditorPanel {
                 // (line, col) byte offset — and AFTER the painted range was stored above, so the
                 // pointer->row mapping uses THIS frame's window, never last frame's. Reads egui input
                 // events from this scroll scope's `ui`.
-                self.process_cursor_input(ui, false, glyph_width, total_lines);
+                self.process_cursor_input(ui, false);
+                let head = self.primary_cursor_offset();
+                if self.lock_caret_view().is_behind(head) && !ui.input(|input| input.pointer.primary_down()) {
+                    ui.ctx().request_repaint();
+                }
 
                 // Emit the ScrollView node onto THIS scroll scope's Ui id (AC-004). It is a child of
                 // the container scope and the parent of the text scope.
@@ -6139,7 +6063,7 @@ impl CodeEditorPanel {
             });
 
             // MT-007: paint the gutter strip content NOW — after the scroll area painted its rows, so
-            // the captured `RowGeometry` (origin/line_height) is current and the gutter aligns row-for-
+            // the painted rows are current and the gutter aligns row-for-
             // row with the editor body (including under MT-005 folds — the per-row buffer-line list is
             // taken from the SAME fold-mapped visible window). Applies any fold/breakpoint click to the
             // panel state and publishes a BreakpointEvent on a breakpoint toggle. Nested in the container
@@ -6620,14 +6544,8 @@ impl CodeEditorPanel {
             RenameState::Idle => {}
             RenameState::Editing { ident_range, .. } => {
                 // Anchor the input at the identifier's screen position (the start of the identifier).
-                let (line, col) = self.with_buffer(|b| byte_to_line_col(ident_range.start, b));
-                let glyph_width = (*self
-                    .glyph_width_px
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()))
-                .unwrap_or(8.0);
                 let anchor = self
-                    .screen_pos_for_line_col(line, col, glyph_width)
+                    .screen_pos_of_byte(ident_range.start)
                     .unwrap_or(egui::pos2(20.0, 20.0));
                 // Render against a mutable copy of the state so the input edits the draft, then write back.
                 let mut state = self.rename_state();
@@ -7265,8 +7183,7 @@ impl CodeEditorPanel {
                 // A minimap click is a scroll-to request, routed through the fold-aware mapping (MT
                 // positioning note) so a click lands on the correct row even with folds active.
                 if let Some(line) = response.clicked_buffer_line {
-                    let visible_line = self.buffer_line_to_visible_line(line);
-                    self.scroll_to_line(visible_line);
+                    self.scroll_to_line(line);
                 }
 
                 // Emit the minimap ScrollBar node onto the REAL click/drag response id (AC-004 /
@@ -7700,7 +7617,7 @@ impl CodeEditorPanel {
         // Apply a header click AFTER the panel closure (fold-aware scroll, the same path JumpTo uses).
         if let Some(line) = click_line {
             self.record_jump_origin();
-            self.scroll_to_line(self.buffer_line_to_visible_line(line));
+            self.scroll_to_line(line);
         }
         Some(band_response.response.rect)
     }
@@ -7725,21 +7642,16 @@ impl CodeEditorPanel {
         }
     }
 
-    /// The editor's most-recent painted row window expressed in BUFFER-line space (the minimap viewport
-    /// indicator). The panel captures `last_visible_range` in VISIBLE-line space (post-fold); map both
-    /// ends back to buffer lines through the fold set. Before the first render this is `0..0`.
+    /// The lines of the document on the screen of the most recent frame, `0..0` before the first one.
     fn last_painted_buffer_range(&self, total_lines: usize) -> std::ops::Range<usize> {
-        let visible = self.last_visible_range();
-        if visible.is_empty() {
-            return 0..0;
+        let painted = self.lock_painted_rows();
+        match (painted.rows.first(), painted.rows.last()) {
+            (Some(first), Some(last)) => {
+                let end = (last.row.logical_line + 1).min(total_lines);
+                first.row.logical_line.min(end)..end
+            }
+            _ => 0..0,
         }
-        // `show` rebuilt the fold visible-map against the live line count earlier THIS frame, so the map
-        // is already current — just look up the two ends (no extra O(total_lines) rebuild here, which
-        // would double the per-frame fold-map cost on a 100k-line file — MT-002 frame budget).
-        let set = &mut self.lock_folds().set;
-        let start = set.visible_line_to_buffer_line(visible.start);
-        let end = set.visible_line_to_buffer_line(visible.end.saturating_sub(1)) + 1;
-        start..end.min(total_lines)
     }
 
     /// Keeps track of whether the bar or something else was chosen last. While it is the bar, a field of it gets the
@@ -8091,7 +8003,7 @@ impl CodeEditorPanel {
         w
     }
 
-    /// Render the rows for `row_range` (the virtualized visible window `show_rows` selected) and emit
+    /// Render `rows`, the lines or wrapped parts of lines on the screen, and emit
     /// the inner `Role::TextInput` node. Split out so the text-area scope nests under the scroll-area
     /// scope (parent->child linkage for AC-005). The node is emitted onto this nested scope's own `Ui`
     /// id, which egui parents under the scroll scope's `Ui` node.
@@ -8099,10 +8011,9 @@ impl CodeEditorPanel {
     fn render_rows(
         &self,
         ui: &mut egui::Ui,
-        row_range: std::ops::Range<usize>,
+        rows: &[VisualRow],
         syntax: &HsSyntaxTokens,
         total_lines: usize,
-        visible_lines: usize,
         text_id: egui::Id,
         text_author: &str,
         line_height: f32,
@@ -8136,111 +8047,42 @@ impl CodeEditorPanel {
                 // egui's next-widget position, i.e. the top-left of the first row about to be painted.
                 let origin = ui.cursor().min;
 
-                // `row_range` is in VISIBLE (post-fold) line space (MT-005). Clamp the upper bound to the
-                // visible line count defensively (show_rows already clamps, but a stale range must never
-                // index past the visible document).
-                let visible_end = row_range.end.min(visible_lines);
-
-                // Map the visible window to a BUFFER line window so the highlight-span clip + rendering use
-                // real buffer coordinates. The first visible row maps to its buffer line; the last visible
-                // row maps to its buffer line (its end is that buffer line + 1, but a folded region between
-                // visible rows means the buffer window can be WIDER than the visible window — that is fine,
-                // the per-row loop skips the hidden lines).
-                let (first_buffer_line, last_buffer_line) = {
-                    let set = &mut self.lock_folds().set;
-                    let first = set.visible_line_to_buffer_line(row_range.start);
-                    // The buffer line of the last painted visible row (inclusive), for the span byte window.
-                    let last = if visible_end > row_range.start {
-                        set.visible_line_to_buffer_line(visible_end - 1)
-                    } else {
-                        first
-                    };
-                    (first, last)
+                let shown = match (rows.first(), rows.last()) {
+                    (Some(first), Some(last)) => first.byte_start..last.byte_end,
+                    _ => 0..0,
                 };
-                // Buffer-line exclusive end for the span byte window: one past the last folded region's end
-                // if the last visible row is a folded region start, else last+1.
-                let buffer_end = {
-                    let set = &self.lock_folds().set;
-                    match set.region_starting_at(last_buffer_line) {
-                        Some(r) if r.folded => r.end_line + 1,
-                        _ => last_buffer_line + 1,
-                    }
-                }
-                .min(total_lines);
+                let visible_spans = self.spans_in_byte_window(shown.start, shown.end);
 
-                // CLIP the highlight span list to the BUFFER byte window ONCE per frame (MT-002 step 3),
-                // rather than scanning the whole span list per line. The cache is sorted by start byte, so a
-                // binary search bounds the window to just the spans that can touch the painted rows.
-                let (win_start, win_end) = self.with_buffer(|b| {
-                    let ws = b.line_to_byte(first_buffer_line).unwrap_or(0);
-                    let we = b.line_to_byte(buffer_end).unwrap_or_else(|| b.len_bytes());
-                    (ws, we)
-                });
-                let visible_spans = self.spans_in_byte_window(win_start, win_end);
-
-                // Paint one row per VISIBLE line index, mapping each to its buffer line (MT step 4). When the
-                // buffer line is the start of a FOLDED region, render the collapsed summary label instead of
-                // the line text; the hidden lines are simply never visited (they are not in the visible map).
-                // MT-054/MT-005 FOLD-AWARE DECORATIONS: record the buffer line of EACH painted row, in row
-                // order, so every decoration/overlay painter below maps a buffer line to its PAINTED row
-                // offset through this list (a fold makes the buffer lines non-contiguous — `line -
-                // first_line` is NOT the row offset). The list is strictly ascending (the fold map is
-                // monotonic), so a binary search resolves a line to its row or `None` when hidden/off-window.
-                let mut painted_lines: Vec<usize> =
-                    Vec::with_capacity(visible_end - row_range.start);
-                for visible_idx in row_range.start..visible_end {
-                    let buffer_line = {
-                        let set = &mut self.lock_folds().set;
-                        set.visible_line_to_buffer_line(visible_idx)
-                    };
-                    painted_lines.push(buffer_line);
-                    let folded_label = {
-                        let set = &self.lock_folds().set;
-                        match set.region_starting_at(buffer_line) {
-                            Some(r) if r.folded => Some(r.label.clone()),
-                            _ => None,
-                        }
-                    };
-                    match folded_label {
-                        Some(label) => self.render_fold_label_line(ui, &label, syntax),
-                        None => self.render_line(ui, buffer_line, &visible_spans, syntax),
-                    }
-                }
-                *self
-                    .last_gutter_paint_rows
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = painted_lines
-                    .iter()
-                    .copied()
-                    .map(GutterPaintRow::first_fragment)
-                    .collect();
-
-                // Store the painted-row geometry so `process_cursor_input` (pointer hit-testing) and the
-                // overlay share egui's ACTUAL layout — no separate recompute (the MT-002 unit discipline:
-                // sans-spacing line_height, the SAME glyph FontId). `first_line` is the BUFFER line of the
-                // first painted row; the overlay maps a cursor's buffer (line,col) against it. NOTE: with a
-                // folded region inside the window the buffer lines are non-contiguous, so the cursor overlay
-                // (MT-003) positions correctly only for cursors on visible lines — a cursor on a hidden line
-                // is simply not drawn (it is off the visible window), which is the correct behavior.
-                let geometry = RowGeometry {
+                // A folded region shows its summary in place of its lines.
+                let painted = PaintedRows {
                     left: origin.x,
                     top: origin.y,
-                    first_line: first_buffer_line,
                     line_height,
+                    glyph_width,
+                    rows: rows
+                        .iter()
+                        .map(|row| {
+                            let folded_label = self
+                                .lock_folds()
+                                .set
+                                .region_starting_at(row.logical_line)
+                                .filter(|region| region.folded && row.is_first_fragment())
+                                .map(|region| region.label.clone());
+                            let drawn = match folded_label {
+                                Some(label) => Some(self.render_fold_label_line(ui, &label, syntax)),
+                                None => self.render_line(ui, row, &visible_spans, syntax),
+                            };
+                            PaintedRow { row: row.clone(), drawn }
+                        })
+                        .collect(),
                 };
-                *self.row_geometry.lock().unwrap_or_else(|e| e.into_inner()) = Some(geometry);
 
                 // MT-054: paint the editor-chrome decorations (indent guides, bracket-pair colorization,
                 // matching-bracket highlight) over the painted rows in the contract z-order: indent guides
                 // first (faint lines that sit in the whitespace columns, below the glyphs), then re-draw each
                 // bracket glyph in its depth color, then the matching-bracket highlight box. All theme-sourced
-                // (CONTROL-4 — colors come from the palette tokens, never a hex literal here). Each visible
-                // row in this non-wrap path is one logical line, so every row is a `wrap_index == 0` first
-                // fragment and carries its indent guides (RISK-007 trivially holds when wrap is off).
-                // FOLD-AWARE: `painted_lines` (the buffer line per painted row) is the ONLY line->row map —
-                // hidden folded lines are not in it, so their decorations are never painted, and rows after
-                // a fold land at their real painted offset (the Wave-B fold-mapping fix).
-                self.paint_chrome_decorations(ui, &geometry, glyph_width, &painted_lines, None);
+                // (CONTROL-4 — colors come from the palette tokens, never a hex literal here).
+                self.paint_chrome_decorations(ui, &painted);
 
                 // MT-071: when the render-whitespace toggle is ON, overlay middots for spaces + arrows for
                 // tabs in the painted row window (VS Code's "render whitespace" — read from the doc-model
@@ -8248,28 +8090,15 @@ impl CodeEditorPanel {
                 // visible window so it stays cheap on a large file. A no-op when the toggle is off (the
                 // baseline render is unchanged).
                 if self.render_whitespace() {
-                    self.paint_whitespace_glyphs(
-                        ui,
-                        &geometry,
-                        glyph_width,
-                        &painted_lines,
-                        syntax,
-                        None,
-                    );
+                    self.paint_whitespace_glyphs(ui, &painted, syntax);
                 }
 
                 // MT-004: paint the find-match highlights (below the carets) so a caret/selection stays
-                // visible on top of a match rect. Restricted to the painted row window (the same sans-spacing
-                // line_height + monospace glyph_width units as the cursor overlay), fold-aware via
-                // `painted_lines`.
-                self.paint_match_highlights(ui, &geometry, glyph_width, &painted_lines, None);
+                // visible on top of a match rect.
+                self.paint_match_highlights(ui, &painted);
 
-                // MT-003: paint every caret + selection as a painter overlay OVER the rows, restricted to
-                // the painted row window so carets align exactly with rendered glyphs (no draw for cursors
-                // scrolled off-screen, none for cursors on fold-hidden lines). Row y comes from the painted
-                // row offset in `painted_lines` (fold-aware — the MT-003-era `y_for` contiguity fix) + the
-                // same monospace glyph width.
-                self.paint_cursor_overlay(ui, &geometry, glyph_width, &painted_lines, syntax, None);
+                // MT-003: paint every caret + selection OVER the rows.
+                self.paint_cursor_overlay(ui, &painted, syntax);
 
                 // Emit the TextInput node onto this nested scope's Ui id (AC-005). Because this scope is a
                 // child of the scroll-area scope (itself a child of the container), the node is a
@@ -8316,7 +8145,9 @@ impl CodeEditorPanel {
                 // line is ACTUALLY PAINTED (capped at MAX_ACCESSKIT_FOLDS — RISK-001), with an
                 // Expand/Collapse action reflecting the fold state, so a swarm agent can fold/unfold each
                 // region by `code_editor_fold_{start_line}`. Nested under the text node like the cursors.
-                self.emit_fold_nodes(ui, &painted_lines);
+                let first_lines: Vec<usize> = painted.first_rows().map(|(_, line)| line).collect();
+                self.emit_fold_nodes(ui, &first_lines);
+                *self.lock_painted_rows() = painted;
             },
         );
     }
@@ -8361,295 +8192,25 @@ impl CodeEditorPanel {
         index.window(row_range, &self.document.lock_buffer())
     }
 
-    /// MT-054: paint the ALREADY-WINDOWED visual rows under word wrap. `window_rows` are exactly the
-    /// visual rows egui's `show_rows` asked for this frame (materialized lazily by
-    /// [`wrap_rows_for_window`](Self::wrap_rows_for_window) — O(window), NOT O(document)); `window_start`
-    /// is the GLOBAL visual-row index of `window_rows[0]` (for the scroll/geometry seam). Each visual row
-    /// is one fragment of a logical line; the fragment text is painted on its own row, decorations overlay
-    /// the painted window, and the AccessKit text node is emitted (the same nesting as `render_rows`).
-    /// Indent guides are drawn ONLY for `wrap_index == 0` rows (RISK-007 / MC-007 — a continuation row has
-    /// no real leading whitespace, so a guide there would be a ghost guide).
-    #[allow(clippy::too_many_arguments)]
-    fn render_wrapped_rows(
-        &self,
-        ui: &mut egui::Ui,
-        window_rows: &[VisualRow],
-        window_start: usize,
-        syntax: &HsSyntaxTokens,
-        total_lines: usize,
-        text_id: egui::Id,
-        text_author: &str,
-        line_height: f32,
-        glyph_width: f32,
-    ) {
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .id_salt(text_id)
-                .sense(egui::Sense::focusable_noninteractive()),
-            |ui| {
-                let text_node_id = ui.unique_id();
-                // WP-KERNEL-012 MT-080: record the LIVE text-node egui id so `consume_swarm_text_actions` reads
-                // swarm SetValue/ReplaceSelectedText requests at the EXACT node the tree emitted (AC-080-6).
-                *self
-                    .live_text_node_id
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = Some(text_node_id);
-                ui.style_mut().spacing.item_spacing.y = 0.0;
-                // MT-054 ROW-PITCH UNIT FIX (same as `render_rows`): pin the `ui.horizontal` frame floor to
-                // exactly `line_height` so each painted visual row advances exactly one `line_height` — the
-                // same unit the wrap-row index, `show_rows`, and the decoration y mapping stride by.
-                ui.style_mut().spacing.interact_size.y = line_height;
-                let origin = ui.cursor().min;
-
-                // The buffer-line span the painted visual rows cover, for the highlight-span byte window.
-                let (first_buffer_line, last_buffer_line) = if !window_rows.is_empty() {
-                    (
-                        window_rows[0].logical_line,
-                        window_rows[window_rows.len() - 1].logical_line,
-                    )
-                } else {
-                    (0, 0)
-                };
-                let buffer_end = (last_buffer_line + 1).min(total_lines);
-                let (win_start, win_end) = self.with_buffer(|b| {
-                    let ws = b.line_to_byte(first_buffer_line).unwrap_or(0);
-                    let we = b.line_to_byte(buffer_end).unwrap_or_else(|| b.len_bytes());
-                    (ws, we)
-                });
-                let visible_spans = self.spans_in_byte_window(win_start, win_end);
-
-                // Paint each visual-row fragment as its own row (the fragment's byte slice, syntax-colored).
-                for row in window_rows {
-                    let folded_label = {
-                        let set = &self.lock_folds().set;
-                        match set.region_starting_at(row.logical_line) {
-                            Some(r) if r.folded && row.wrap_index == 0 => Some(r.label.clone()),
-                            _ => None,
-                        }
-                    };
-                    match folded_label {
-                        Some(label) => self.render_fold_label_line(ui, &label, syntax),
-                        None => self.render_visual_row_fragment(ui, row, &visible_spans, syntax),
-                    }
-                }
-                *self
-                    .last_gutter_paint_rows
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = window_rows
-                    .iter()
-                    .map(|row| GutterPaintRow {
-                        line: row.logical_line,
-                        is_first_fragment: row.is_first_fragment(),
-                    })
-                    .collect();
-
-                // The painted window's RowGeometry: `first_line` is the GLOBAL visual-row index of the first
-                // painted row (NOT a buffer line) because under wrap the rows are in visual space. The
-                // decoration painters map a byte offset to a row by its position WITHIN `window_rows`, whose
-                // index 0 is at `geometry.top`, so the y mapping stays correct for the windowed slice.
-                let geometry = RowGeometry {
-                    left: origin.x,
-                    top: origin.y,
-                    first_line: window_start,
-                    line_height,
-                };
-                *self.row_geometry.lock().unwrap_or_else(|e| e.into_inner()) = Some(geometry);
-
-                // MT-054 decorations under wrap: indent guides only on first-fragment rows, bracket colors +
-                // match highlight mapped through the painted visual-row window (RISK-007 / MC-007). The
-                // `painted_lines` slice is empty because the wrap arm maps bytes through `window_rows`
-                // directly (each visual row carries its own byte range — already fold-filtered + bounded).
-                self.paint_chrome_decorations(ui, &geometry, glyph_width, &[], Some(window_rows));
-
-                // MT-054 Task-B: paint the SAME overlays the non-wrap `render_rows` paints, made wrap-aware
-                // (byte -> visual row via `window_rows`). Before this the wrap path painted none of them, so
-                // Alt+Z wrap ON showed NO caret, selection, find-match highlight, or render-whitespace glyphs.
-                // `painted_lines` is empty (`&[]`) — the overlays map through `Some(window_rows)`; the paint
-                // stays bounded to the on-screen visual-row window.
-                if self.render_whitespace() {
-                    self.paint_whitespace_glyphs(
-                        ui,
-                        &geometry,
-                        glyph_width,
-                        &[],
-                        syntax,
-                        Some(window_rows),
-                    );
-                }
-                self.paint_match_highlights(ui, &geometry, glyph_width, &[], Some(window_rows));
-                self.paint_cursor_overlay(
-                    ui,
-                    &geometry,
-                    glyph_width,
-                    &[],
-                    syntax,
-                    Some(window_rows),
-                );
-
-                let author = text_author.to_owned();
-                let painted_fold_lines: Vec<usize> = window_rows
-                    .iter()
-                    .filter(|row| row.is_first_fragment())
-                    .map(|row| row.logical_line)
-                    .collect();
-                self.emit_fold_nodes(ui, &painted_fold_lines);
-
-                ui.ctx().accesskit_node_builder(text_node_id, move |node| {
-                    node.set_role(accesskit::Role::TextInput);
-                    node.set_author_id(author.clone());
-                    node.set_label("Code editor text".to_owned());
-                    node.set_value(format!("{total_lines} lines (word wrap on)"));
-                    // Word wrap changes layout only; it must not remove the same model-facing authoring
-                    // contract exposed by the unwrapped TextInput.
-                    node.add_action(accesskit::Action::SetValue);
-                    node.add_action(accesskit::Action::ReplaceSelectedText);
-                    node.add_action(accesskit::Action::Focus);
-                    node.add_action(accesskit::Action::Click);
-                });
-
-                // MT-054 Task-B: emit one `Role::Caret` AccessKit node per cursor under wrap too (position-
-                // independent — a swarm agent can still address each caret by `code_editor_cursor_{n}`), the
-                // same node `render_rows` emits in the non-wrap path.
-                self.emit_cursor_nodes(ui);
-            },
-        );
-    }
-
-    /// MT-054: paint ONE wrapped visual-row fragment (`row.byte_start..row.byte_end`) as a single row,
-    /// syntax-colored from `visible_spans`. A continuation fragment (`wrap_index > 0`) is NOT re-indented
-    /// (Monaco's default wrap indent is 0); the trailing newline on the final fragment is stripped so the
-    /// row holds one visual line. Mirrors `render_line`'s run-splitting but over the fragment's byte
-    /// window instead of a whole logical line.
-    fn render_visual_row_fragment(
-        &self,
-        ui: &mut egui::Ui,
-        row: &VisualRow,
-        visible_spans: &SpanWindow,
-        syntax: &HsSyntaxTokens,
-    ) {
-        let frag_start = row.byte_start;
-        let frag_text_owned = self.with_buffer(|b| b.byte_slice_to_string(row.byte_range()));
-        let frag_text = frag_text_owned
-            .strip_suffix('\n')
-            .unwrap_or(&frag_text_owned);
-        let frag_end = frag_start + frag_text.len();
-
-        let mono = self.mono_font();
-        // MT-078: same RTL/limitation treatment as the non-wrap `render_line`, applied per VISIBLE wrap
-        // fragment (the bidi cost is bounded to the rows on screen). A pure-LTR fragment returns `false`
-        // and falls through to the EXACT existing per-run colored path (AC6 identity).
-        if self.render_rtl_or_limited_code_row(ui, frag_text, &mono, syntax) {
-            return;
-        }
-
-        let mut runs: Vec<(std::ops::Range<usize>, HighlightScope)> = Vec::new();
-        for span in visible_spans.overlapping(frag_start, frag_end) {
-            let s = span.byte_range.start.max(frag_start);
-            let e = span.byte_range.end.min(frag_end);
-            if s < e {
-                runs.push((s..e, span.scope));
-            }
-        }
-        runs.sort_by_key(|(r, _)| r.start);
-
-        let row = ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let default_color = syntax.punctuation;
-            let frag_slice = |start: usize, end: usize| -> String {
-                let rel_start = start.saturating_sub(frag_start);
-                let rel_end = end.saturating_sub(frag_start);
-                if rel_start >= rel_end || rel_end > frag_text.len() {
-                    return String::new();
-                }
-                let bytes = frag_text.as_bytes();
-                let mut a = rel_start;
-                while a < frag_text.len() && !frag_text.is_char_boundary(a) {
-                    a += 1;
-                }
-                let mut b = rel_end.min(frag_text.len());
-                while b < frag_text.len() && !frag_text.is_char_boundary(b) {
-                    b += 1;
-                }
-                if a >= b {
-                    return String::new();
-                }
-                std::str::from_utf8(&bytes[a..b]).unwrap_or("").to_owned()
-            };
-
-            let mut cursor = frag_start;
-            for (range, scope) in &runs {
-                if range.start > cursor {
-                    let gap = frag_slice(cursor, range.start);
-                    if !gap.is_empty() {
-                        Self::code_static_label(
-                            ui,
-                            egui::RichText::new(gap)
-                                .font(mono.clone())
-                                .color(default_color),
-                        );
-                    }
-                }
-                let run_text = frag_slice(range.start, range.end);
-                if !run_text.is_empty() {
-                    let color = self.resolve_highlight_color(*scope, syntax);
-                    Self::code_static_label(
-                        ui,
-                        egui::RichText::new(run_text)
-                            .font(mono.clone())
-                            .color(color),
-                    );
-                }
-                cursor = cursor.max(range.end);
-            }
-            if cursor < frag_end {
-                let tail = frag_slice(cursor, frag_end);
-                if !tail.is_empty() {
-                    Self::code_static_label(
-                        ui,
-                        egui::RichText::new(tail)
-                            .font(mono.clone())
-                            .color(default_color),
-                    );
-                }
-            }
-            if runs.is_empty() && frag_text.is_empty() {
-                Self::code_static_label(
-                    ui,
-                    egui::RichText::new(" ")
-                        .font(mono.clone())
-                        .color(default_color),
-                );
-            }
-        });
-        // Same duplicate-label fix as `render_line` (this is its word-wrap fragment variant): the row is a
-        // structural wrapper around the per-run text labels, not a second text label. A GenericContainer
-        // role avoids accesskit deriving the container name from the fragment text (which duplicated the
-        // inner label), so each wrapped fragment exposes exactly one text label.
-        ui.ctx().accesskit_node_builder(row.response.id, |node| {
-            node.set_role(accesskit::Role::GenericContainer);
-        });
+    /// The rows without word wrap: one for each line that no fold hides.
+    fn unwrapped_rows(&self, rows: std::ops::Range<usize>) -> Vec<VisualRow> {
+        let buffer = self.document.lock_buffer();
+        let set = &mut self.lock_folds().set;
+        rows.map(|row| set.visible_line_to_buffer_line(row))
+            .map(|line| VisualRow {
+                logical_line: line,
+                byte_start: buffer.line_to_byte(line).unwrap_or_else(|| buffer.len_bytes()),
+                byte_end: buffer.line_to_byte(line + 1).unwrap_or_else(|| buffer.len_bytes()),
+                wrap_index: 0,
+            })
+            .collect()
     }
 
     /// MT-054: paint the editor-chrome decorations over the painted row window — vertical indent guides,
     /// bracket-pair colorization, and the matching-bracket highlight box. Theme-sourced (the indent-guide
     /// tokens + bracket-pair palette come from `theme/palette.rs`; this fn holds NO color literal —
     /// CONTROL-4). Render-only (no buffer mutation — AC-007).
-    ///
-    /// `first_buffer_line..end_line` is the BUFFER-line window painted. `wrap_rows`:
-    ///   - `None` (non-wrap path): each painted row is one logical line at buffer-line
-    ///     `geometry.first_line + offset`; guides/brackets map a buffer (line,col) to y via the buffer
-    ///     line index.
-    ///   - `Some(rows)` (wrap path): the painted rows are the given visual rows (in visual order); a
-    ///     decoration's row y is the visual-row index. Indent guides are drawn ONLY for `wrap_index == 0`
-    ///     rows (RISK-007 / MC-007).
-    fn paint_chrome_decorations(
-        &self,
-        ui: &egui::Ui,
-        geometry: &RowGeometry,
-        glyph_width: f32,
-        painted_lines: &[usize],
-        wrap_rows: Option<&[VisualRow]>,
-    ) {
+    fn paint_chrome_decorations(&self, ui: &egui::Ui, painted: &PaintedRows) {
         // Resolve the theme tokens (dark/light) for the guides + bracket palette.
         let palette = if ui.visuals().dark_mode {
             crate::theme::HsTheme::Dark.palette()
@@ -8675,18 +8236,16 @@ impl CodeEditorPanel {
         let active_level = indent_level_of(&buffer, cursor_line, tab_width);
 
         // 1) INDENT GUIDES (drawn first — faint vertical lines in the whitespace columns).
-        //    Non-wrap: one row per buffer line in [first_buffer_line, end_line); the row y for a buffer
-        //    line is (line - first_buffer_line). Wrap: one row per visual row; only wrap_index==0 rows
-        //    carry guides, and the row y is the visual-row offset.
+        //    A wrapped continuation row has no indent and gets none.
         let paint_guides_for = |row_offset: usize, buffer_line: usize| {
             let level = indent_level_of(&buffer, buffer_line, tab_width);
             if level == 0 {
                 return;
             }
-            let y0 = geometry.top + row_offset as f32 * geometry.line_height;
-            let y1 = y0 + geometry.line_height;
+            let y0 = painted.y(row_offset);
+            let y1 = y0 + painted.line_height;
             for lvl in 1..=level {
-                let x = indent_guide_x(geometry.left, lvl, tab_width, glyph_width);
+                let x = indent_guide_x(painted.left, lvl, tab_width, painted.glyph_width);
                 // The guide at the cursor's indent level is the ACTIVE guide (VS Code highlights the
                 // guide of the block enclosing the cursor across that block). `active_level` is the
                 // cursor line's indent level; any painted line that is indented at least that deep draws
@@ -8702,24 +8261,8 @@ impl CodeEditorPanel {
         // MT-035 wave-7: the indent-guide pass is gated by the `editor_prefs.indent_guides` toggle the shell
         // threads in via `set_indent_guides_enabled`. When OFF, no guides are painted.
         if self.indent_guides_enabled() {
-            match wrap_rows {
-                None => {
-                    // FOLD-AWARE (Wave-B fix): the painted rows are exactly `painted_lines` — one buffer
-                    // line per row, in row order, with fold-hidden lines absent. Enumerating THIS list (not
-                    // a contiguous `first..end` line range, which the old code wrongly assumed mapped 1:1 to
-                    // row offsets) puts every guide on its real painted row and never draws a hidden line's
-                    // guide.
-                    for (row_offset, &line) in painted_lines.iter().enumerate() {
-                        paint_guides_for(row_offset, line);
-                    }
-                }
-                Some(rows) => {
-                    for (row_offset, row) in rows.iter().enumerate() {
-                        if row.is_first_fragment() {
-                            paint_guides_for(row_offset, row.logical_line);
-                        }
-                    }
-                }
+            for (index, line) in painted.first_rows() {
+                paint_guides_for(index, line);
             }
         }
 
@@ -8729,50 +8272,16 @@ impl CodeEditorPanel {
         //    hidden bracket is ever colored (and the per-frame cost is O(visible bytes) even when a
         //    huge folded region sits inside the window). Depth carries ACROSS the segments (as if the
         //    hidden text were absent), consistent with the documented window-relative depth.
-        let visible_segments: Vec<std::ops::Range<usize>> = match wrap_rows {
-            None => {
-                let mut segs: Vec<std::ops::Range<usize>> = Vec::new();
-                for &line in painted_lines {
-                    let s = buffer.line_to_byte(line).unwrap_or(0);
-                    let e = buffer
-                        .line_to_byte(line + 1)
-                        .unwrap_or_else(|| buffer.len_bytes());
-                    match segs.last_mut() {
-                        Some(last) if last.end == s => last.end = e,
-                        _ => segs.push(s..e),
-                    }
-                }
-                segs
-            }
-            Some(rows) => {
-                let mut segs: Vec<std::ops::Range<usize>> = Vec::new();
-                for row in rows {
-                    let (s, e) = (row.byte_start, row.byte_end);
-                    match segs.last_mut() {
-                        Some(last) if last.end == s => last.end = e,
-                        _ => segs.push(s..e),
-                    }
-                }
-                segs
-            }
-        };
         if !bracket_palette.is_empty() {
             let colors =
-                bracket_pair_colors_in_segments(&buffer, &visible_segments, &bracket_palette);
+                bracket_pair_colors_in_segments(&buffer, &painted.parts(), &bracket_palette);
             let mono = self.mono_font();
             for (range, color) in colors {
-                if let Some((x, y)) = self.decoration_xy(
-                    &buffer,
-                    range.start,
-                    geometry,
-                    glyph_width,
-                    painted_lines,
-                    wrap_rows,
-                ) {
+                if let Some((_, place)) = painted.place(range.start, &buffer) {
                     let ch = buffer.byte_slice_to_string(range.clone());
                     if !ch.is_empty() {
                         painter.text(
-                            egui::pos2(x, y),
+                            place,
                             egui::Align2::LEFT_TOP,
                             ch,
                             mono.clone(),
@@ -8795,12 +8304,10 @@ impl CodeEditorPanel {
         if let Some((open_byte, close_byte)) = self.matching_bracket_pair(&buffer, cursor_byte) {
             let stroke = egui::Stroke::new(1.0_f32, active_guide_color);
             for b in [open_byte, close_byte] {
-                if let Some((x, y)) =
-                    self.decoration_xy(&buffer, b, geometry, glyph_width, painted_lines, wrap_rows)
-                {
+                if let Some((_, place)) = painted.place(b, &buffer) {
                     let rect = egui::Rect::from_min_size(
-                        egui::pos2(x, y),
-                        egui::vec2(glyph_width, geometry.line_height),
+                        place,
+                        egui::vec2(painted.glyph_width, painted.line_height),
                     );
                     painter.rect_stroke(rect, 2.0, stroke, egui::StrokeKind::Inside);
                 }
@@ -8808,138 +8315,17 @@ impl CodeEditorPanel {
         }
     }
 
-    /// MT-054/MT-005 FOLD-AWARE ROW MAP: the PAINTED row offset of `buffer_line` in the current window,
-    /// or `None` when the line is fold-hidden or off-window. `painted_lines` is the strictly-ascending
-    /// buffer line per painted row `render_rows` recorded this frame — the ONE line->row map every
-    /// overlay/decoration painter shares (never `line - first_line`, which drifts across folds).
-    fn painted_row_offset(painted_lines: &[usize], buffer_line: usize) -> Option<usize> {
-        painted_lines.binary_search(&buffer_line).ok()
-    }
-
-    /// MT-054: map an absolute buffer byte offset to the (x, y) top-left of its glyph in the painted row
-    /// window, or `None` if the offset is not on a painted row. Non-wrap: the row y is the buffer line's
-    /// PAINTED row offset in `painted_lines` (fold-aware — a fold-hidden line is not in the list, so its
-    /// decoration is skipped, and the mapping is bounded above AND below by the painted window — the
-    /// Wave-B fix); the column is the char offset within the line. Wrap: find the visual row whose byte
-    /// fragment contains the offset and use its visual-row index for y + the offset within the fragment
-    /// for the column. Reuses the SAME `glyph_width` + `line_height` units the rows were painted with
-    /// (RISK-002 / MC-002 — no independent metric recompute).
-    fn decoration_xy(
-        &self,
-        buffer: &TextBuffer,
-        byte_offset: usize,
-        geometry: &RowGeometry,
-        glyph_width: f32,
-        painted_lines: &[usize],
-        wrap_rows: Option<&[VisualRow]>,
-    ) -> Option<(f32, f32)> {
-        match wrap_rows {
-            None => {
-                let (line, col) = byte_to_line_col(byte_offset, buffer);
-                let row_offset = Self::painted_row_offset(painted_lines, line)?;
-                let x = geometry.left + col as f32 * glyph_width;
-                let y = geometry.top + row_offset as f32 * geometry.line_height;
-                Some((x, y))
-            }
-            Some(rows) => {
-                // Find the visual row whose fragment covers byte_offset.
-                let idx = rows
-                    .iter()
-                    .position(|r| byte_offset >= r.byte_start && byte_offset < r.byte_end)?;
-                let row = &rows[idx];
-                // Column within the fragment = chars between the fragment start and the offset.
-                let frag = buffer.byte_slice_to_string(row.byte_start..byte_offset);
-                let col = frag.chars().count();
-                let x = geometry.left + col as f32 * glyph_width;
-                let y = geometry.top + idx as f32 * geometry.line_height;
-                Some((x, y))
-            }
-        }
-    }
-
-    /// MT-054 Task-B: the (x, y) top-left of `byte_offset`'s cell under WORD WRAP — the painted VISUAL-row
-    /// index (not the logical line) drives y and the column is the char count within the fragment. This is
-    /// the overlay analogue of `decoration_xy`'s `Some(rows)` arm, so the caret / preedit overlays land on
-    /// the same wrapped row the text fragment paints on. Returns `None` when the byte is off the painted
-    /// window. A byte exactly at a fragment end (a caret at the line/content edge) maps to that fragment's
-    /// last column; a trailing `\n` in the fragment is not counted as a column.
-    fn wrap_overlay_pos(
-        rows: &[VisualRow],
-        buffer: &TextBuffer,
-        byte_offset: usize,
-        geometry: &RowGeometry,
-        glyph_width: f32,
-    ) -> Option<(f32, f32)> {
-        let idx = rows
-            .iter()
-            .position(|r| byte_offset >= r.byte_start && byte_offset < r.byte_end)
-            .or_else(|| rows.iter().rposition(|r| byte_offset == r.byte_end))?;
-        let row = &rows[idx];
-        let seg = buffer.byte_slice_to_string(row.byte_start..byte_offset.min(row.byte_end));
-        let mut col = seg.chars().count();
-        if seg.ends_with('\n') {
-            col = col.saturating_sub(1);
-        }
-        let x = geometry.left + col as f32 * glyph_width;
-        let y = geometry.top + idx as f32 * geometry.line_height;
-        Some((x, y))
-    }
-
-    /// MT-054 Task-B: the overlay rects covering byte range `[start, end)` under WORD WRAP — one rect per
-    /// painted VISUAL row the range intersects (the wrapped analogue of the per-line selection / find-match
-    /// rects in the non-wrap overlays). A trailing `\n` inside a fragment is not counted as a column, so a
-    /// whole-line selection stops at the content edge. Bounded to the painted `rows` window.
-    fn wrap_overlay_rects(
-        rows: &[VisualRow],
-        buffer: &TextBuffer,
-        range: std::ops::Range<usize>,
-        geometry: &RowGeometry,
-        glyph_width: f32,
-    ) -> Vec<egui::Rect> {
-        let mut out: Vec<egui::Rect> = Vec::new();
-        for (idx, row) in rows.iter().enumerate() {
-            let s = range.start.max(row.byte_start);
-            let e = range.end.min(row.byte_end);
-            if s >= e {
-                continue;
-            }
-            let start_col = buffer
-                .byte_slice_to_string(row.byte_start..s)
-                .chars()
-                .count();
-            let end_seg = buffer.byte_slice_to_string(row.byte_start..e);
-            let mut end_col = end_seg.chars().count();
-            if end_seg.ends_with('\n') {
-                end_col = end_col.saturating_sub(1);
-            }
-            if end_col <= start_col {
-                continue;
-            }
-            let y = geometry.top + idx as f32 * geometry.line_height;
-            let x0 = geometry.left + start_col as f32 * glyph_width;
-            let x1 = geometry.left + end_col as f32 * glyph_width;
-            out.push(egui::Rect::from_min_max(
-                egui::pos2(x0, y),
-                egui::pos2(x1, y + geometry.line_height),
-            ));
-        }
-        out
-    }
-
     /// Render a folded region's collapsed SUMMARY line (the start-line text + ` …`) in place of the
     /// region's real lines (MT step 4). One row, monospace, in the editor foreground color — the same
     /// row height as a real line so the virtualized layout stays on one unit. A subtle background tint
     /// (the theme comment color at low alpha) marks it as a fold summary without a new theme token.
-    fn render_fold_label_line(&self, ui: &mut egui::Ui, label: &str, syntax: &HsSyntaxTokens) {
+    fn render_fold_label_line(&self, ui: &mut egui::Ui, label: &str, syntax: &HsSyntaxTokens) -> DrawnText {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let mono = self.mono_font();
             // The label text in the normal foreground; the trailing ellipsis already conveys "folded".
-            let resp = ui.label(
-                egui::RichText::new(label)
-                    .font(mono)
-                    .color(syntax.punctuation),
-            );
+            let job = egui::text::LayoutJob::simple(label.to_owned(), mono, syntax.punctuation, f32::INFINITY);
+            let text = Self::code_static_label_job(ui, job);
             // A faint highlight rect behind the summary so a folded line reads differently from a normal
             // line (UI affordance, like the find-match tint — not a syntax token).
             let tint = egui::Color32::from_rgba_unmultiplied(
@@ -8948,8 +8334,11 @@ impl CodeEditorPanel {
                 syntax.comment.b(),
                 28,
             );
-            ui.painter().rect_filled(resp.rect, 0.0, tint);
-        });
+            let place = egui::pos2(text.left, ui.min_rect().top());
+            ui.painter().rect_filled(egui::Rect::from_min_size(place, text.galley.size()), 0.0, tint);
+            text
+        })
+        .inner
     }
 
     /// Emit the per-fold-region `Role::TreeItem` AccessKit nodes for regions whose start line is in the
@@ -9049,7 +8438,7 @@ impl CodeEditorPanel {
 
     /// Paint the gutter strip content into `gutter_rect` after the editor rows painted this frame, then
     /// apply any fold/breakpoint click and emit the per-line breakpoint/diagnostic AccessKit nodes.
-    /// Reads the captured [`RowGeometry`] so the gutter aligns row-for-row with the code body (the SAME
+    /// Reads the painted rows so the gutter aligns row-for-row with the code body (the SAME
     /// `origin`/`line_height` the rows were painted at), and reads the painted VISIBLE window mapped to
     /// BUFFER lines through the fold set so a folded region shifts the gutter rows in lockstep with the
     /// editor (MT-005 fold-aware mapping). A no-op (clears the captured rows) when no frame geometry is
@@ -9062,33 +8451,24 @@ impl CodeEditorPanel {
         config: &GutterConfig,
         editor_container_clip: egui::Rect,
     ) {
-        // The painted-row geometry captured by `render_rows` this frame (origin = top-left of the first
-        // painted code row; line_height = sans-spacing row stride). Without it (no frame yet) there is
-        // nothing to align to.
-        let Some(row_geom) = *self.row_geometry.lock().unwrap_or_else(|e| e.into_inner()) else {
-            self.last_gutter_rows
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clear();
-            self.last_gutter_paint_rows
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clear();
-            *self
-                .last_gutter_geometry
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-            return;
+        // The rows that the code has on the screen in this frame.
+        let (paint_rows, top, line_height) = {
+            let painted = self.lock_painted_rows();
+            let rows: Vec<GutterPaintRow> = painted
+                .rows
+                .iter()
+                .map(|painted| GutterPaintRow {
+                    line: painted.row.logical_line,
+                    is_first_fragment: painted.row.is_first_fragment(),
+                })
+                .collect();
+            (rows, painted.top, painted.line_height)
         };
-
-        // The exact painted body rows for this frame. Rebuilding these from `last_visible_range` is only
-        // correct when wrap is off; under wrap that range is visual-row space and a long first logical
-        // line may occupy rows 0..N. The body paint path already knows the right row model, so consume it.
-        let paint_rows = self
-            .last_gutter_paint_rows
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        if paint_rows.is_empty() {
+            self.last_gutter_rows.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            *self.last_gutter_geometry.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            return;
+        }
         let first_fragment_lines: Vec<usize> = paint_rows
             .iter()
             .filter(|row| row.is_first_fragment)
@@ -9098,8 +8478,8 @@ impl CodeEditorPanel {
         // The gutter geometry: origin at the gutter strip's left edge + the code rows' top, with the
         // editor's measured line height + glyph width (so the line numbers use the SAME metrics).
         let geometry = GutterGeometry {
-            origin: egui::pos2(gutter_rect.left(), row_geom.top),
-            line_height: row_geom.line_height,
+            origin: egui::pos2(gutter_rect.left(), top),
+            line_height,
             char_width: glyph_width,
             font_size: self.font_size(),
         };
@@ -9509,27 +8889,21 @@ impl CodeEditorPanel {
         resp
     }
 
-    /// Emit ONE static text label for a whole code row from a pre-built multi-section [`LayoutJob`]
-    /// (per-run colors baked into the sections). PERF (MT-002 AC-002 frame budget): a code row was
-    /// previously painted as a SEPARATE `code_static_label` (a `ui.label` widget + an AccessKit Label
-    /// node) PER highlight run — up to ~8 widgets/AccessKit-nodes per row, times the ~45 rows painted per
-    /// frame on a 100k-line file, was the dominant per-frame cost that blew the release frame budget.
-    /// Collapsing the row into one galley (egui still caches the laid-out galley by the `LayoutJob`)
-    /// leaves exactly ONE widget + ONE AccessKit Label node per row, with identical monospace glyph
-    /// positions (contiguous, zero item-spacing) and identical per-run colors — the whole line's text is
-    /// the node's accessible value, so `by_label("line N")` still resolves to exactly this one node.
-    fn code_static_label_job(ui: &mut egui::Ui, job: egui::text::LayoutJob) -> egui::Response {
-        let resp = ui.label(job);
+    /// One label for a whole row of code, with the colours of its parts. Returns the text as it was drawn. One label per
+    /// row, and not one per colour, keeps a frame of a long file within its time.
+    fn code_static_label_job(ui: &mut egui::Ui, job: egui::text::LayoutJob) -> DrawnText {
+        let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+        let resp = ui.label(Arc::clone(&galley));
         ui.ctx().accesskit_node_builder(resp.id, |node| {
             node.set_role(accesskit::Role::Label);
         });
-        resp
+        DrawnText { left: resp.rect.left(), galley }
     }
 
     /// WP-KERNEL-012 MT-078 (E13 RTL/bidi): paint ONE code-editor row whose base direction is RTL
     /// (Hebrew/Arabic string literal or comment) OR which carries a Tier-3 shaping limitation, using the
     /// SHARED `text_intl::bidi` pass (NOT a parallel one) so the code editor and rich editor agree on bidi.
-    /// Returns `true` when it handled the row (RTL base or a limitation present), `false` when the line is
+    /// Returns `Some` when it handled the row (RTL base or a limitation present), `None` when the line is
     /// the pure-LTR IDENTITY and the caller should keep the existing byte-for-byte LTR run path (AC6 / MC-3
     /// / RISK-2 — no regression to ordinary source lines).
     ///
@@ -9545,14 +8919,14 @@ impl CodeEditorPanel {
     /// a VISIBLE typed-limitation marker (a `⚠` glyph in the subtle/comment theme color, hover text carrying
     /// the limitation note + future-MT pointer) on the row, so Arabic in the CODE editor is NEVER silently
     /// broken. The marker also fires for an Arabic literal inside an otherwise-LTR line (base LTR, limitation
-    /// present) — which is why this returns `true` on a limitation even when the base is LTR.
+    /// present) — which is why this returns `Some` on a limitation even when the base is LTR.
     fn render_rtl_or_limited_code_row(
         &self,
         ui: &mut egui::Ui,
         line_text: &str,
         mono: &egui::FontId,
         syntax: &HsSyntaxTokens,
-    ) -> bool {
+    ) -> Option<Option<DrawnText>> {
         // PERF FAST-PATH (MT-002 AC-002 frame budget): the bidi entry point below runs UAX#9
         // (`BidiInfo::new` twice — once for the base direction, once for `visual_runs`) AND allocates a
         // reordered `visual_text` String for EVERY visible line EVERY frame. That is pure waste for the
@@ -9563,7 +8937,7 @@ impl CodeEditorPanel {
         // code) still take the full, correct bidi path below — no behavioral change, only the redundant
         // per-frame allocation+analysis removed. This was the dominant per-row cost the release bench hit.
         if line_text.is_ascii() {
-            return false;
+            return None;
         }
         // The code-editor bidi entry point lives in `code_editor/virtual_lines.rs` (the MT-078 contract's
         // named code-editor deliverable); it reuses the SHARED `text_intl::bidi` pass internally.
@@ -9571,9 +8945,10 @@ impl CodeEditorPanel {
         // Pure-LTR identity (the overwhelmingly common source line): let the caller keep the existing
         // per-run colored LTR path unchanged. Only an RTL base OR a shaping limitation takes this path.
         if !bidi.base.is_rtl() && bidi.shaping_limitation.is_none() {
-            return false;
+            return None;
         }
 
+        let mut drawn = None;
         let row = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let default_color = syntax.punctuation;
@@ -9617,12 +8992,9 @@ impl CodeEditorPanel {
                 // line left-to-right (its base is LTR) but still surface the visible limitation marker so
                 // the Arabic content is not silently presented as shaped. The text is the logical line
                 // (the LTR base reads left-to-right); only the limitation marker is added.
-                Self::code_static_label(
-                    ui,
-                    egui::RichText::new(line_text)
-                        .font(mono.clone())
-                        .color(default_color),
-                );
+                let job = egui::text::LayoutJob::simple(
+                    line_text.to_owned(), mono.clone(), default_color, f32::INFINITY);
+                drawn = Some(Self::code_static_label_job(ui, job));
                 if let Some(note) = &limitation_note {
                     // A small gap then the bare `⚠` marker (its accessible text is exactly "⚠" so swarm
                     // queries / the integration test can find it; spacing is layout, not glyph text).
@@ -9646,10 +9018,10 @@ impl CodeEditorPanel {
         ui.ctx().accesskit_node_builder(row.response.id, |node| {
             node.set_role(accesskit::Role::GenericContainer);
         });
-        true
+        Some(drawn)
     }
 
-    /// Render one line as a sequence of theme-colored runs, splitting the line text at the highlight
+    /// Render one line, or one wrapped part of a line, as a sequence of theme-colored runs, splitting the line text at the highlight
     /// span boundaries that overlap it. `visible_spans` is the per-frame window-clipped span slice (so
     /// this is O(spans-in-window), not O(all-spans)). A line with no overlapping spans renders as plain
     /// foreground text. Byte->char conversions go through the buffer (RISK-002).
@@ -9660,16 +9032,12 @@ impl CodeEditorPanel {
     fn render_line(
         &self,
         ui: &mut egui::Ui,
-        line_idx: usize,
+        row: &VisualRow,
         visible_spans: &SpanWindow,
         syntax: &HsSyntaxTokens,
-    ) {
-        let (line_text_owned, line_start_byte) = self.with_buffer(|b| {
-            (
-                b.slice_to_string(line_idx..line_idx + 1),
-                b.line_to_byte(line_idx).unwrap_or(0),
-            )
-        });
+    ) -> Option<DrawnText> {
+        let line_start_byte = row.byte_start;
+        let line_text_owned = self.with_buffer(|b| b.byte_slice_to_string(row.byte_range()));
         // Strip the trailing newline so each visual line is one row (the layout adds the row break).
         let line_text = line_text_owned
             .strip_suffix('\n')
@@ -9680,8 +9048,8 @@ impl CodeEditorPanel {
         // MT-078: an RTL line (Hebrew/Arabic literal/comment) is reordered + right-aligned, and an
         // Arabic/Indic line surfaces the visible typed-limitation marker — via the shared bidi pass.
         // A pure-LTR line returns `false` and falls through to the EXACT existing per-run path (AC6).
-        if self.render_rtl_or_limited_code_row(ui, line_text, &mono, syntax) {
-            return;
+        if let Some(drawn) = self.render_rtl_or_limited_code_row(ui, line_text, &mono, syntax) {
+            return drawn;
         }
 
         // Spans overlapping THIS line, clipped to the line's byte window from the already
@@ -9771,7 +9139,7 @@ impl CodeEditorPanel {
         // gutter/overlay/decoration stride. Keeping the wrapper preserves the exact pitch.
         let row = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            Self::code_static_label_job(ui, job);
+            Self::code_static_label_job(ui, job)
         });
         // The row is a STRUCTURAL wrapper around the single text label, NOT a second text label. Marking
         // it `Role::Label` made accesskit derive its accessible name from the subtree text
@@ -9784,6 +9152,7 @@ impl CodeEditorPanel {
         ui.ctx().accesskit_node_builder(row.response.id, |node| {
             node.set_role(accesskit::Role::GenericContainer);
         });
+        Some(row.inner)
     }
 
     // ── MT-004 find-match highlight overlay ────────────────────────────────────────────────────────────
@@ -9791,20 +9160,8 @@ impl CodeEditorPanel {
     /// Paint a translucent rect over every find match in the painted row window (AC-005): yellow for an
     /// ordinary match, orange for the CURRENT match. A no-op when the find bar is closed (`find_state`
     /// is `None`) so AC-006 holds — closing the bar removes every highlight on the next frame. Only
-    /// matches whose line falls inside `geometry.first_line..end_line` are drawn (implementation note 2:
-    /// off-screen matches are skipped for performance on large files). A match that spans columns on one
-    /// line draws one rect from its start col to its end col; the rare multi-line regex match draws one
-    /// rect per covered line. Column->x / line->y reuse the SAME units as the cursor overlay (the
-    /// MT-002 sans-spacing line_height + monospace glyph_width — implementation note: positioning unit
-    /// dependency from MT-002 AC-007).
-    fn paint_match_highlights(
-        &self,
-        ui: &egui::Ui,
-        geometry: &RowGeometry,
-        glyph_width: f32,
-        painted_lines: &[usize],
-        wrap_rows: Option<&[VisualRow]>,
-    ) {
+    /// matches on the screen are drawn, one rect for each row that a match covers.
+    fn paint_match_highlights(&self, ui: &egui::Ui, painted: &PaintedRows) {
         self.refresh_stale_find_matches();
         let state = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
         let Some(state) = state.as_ref() else {
@@ -9815,62 +9172,13 @@ impl CodeEditorPanel {
         }
         let painter = ui.painter();
         let buffer = self.document.lock_buffer();
-        let x_for = |col: usize| geometry.left + col as f32 * glyph_width;
-        // FOLD-AWARE row y (Wave-B fix): a line's y is its PAINTED row offset — `None` for a
-        // fold-hidden or off-window line (no rect painted), never `line - first_line` arithmetic.
-        let y_for = |line: usize| -> Option<f32> {
-            Self::painted_row_offset(painted_lines, line)
-                .map(|row| geometry.top + row as f32 * geometry.line_height)
-        };
-
         for (idx, m) in state.matches.iter().enumerate() {
             let color = if idx == state.current_match {
                 CURRENT_MATCH_HIGHLIGHT_COLOR
             } else {
                 MATCH_HIGHLIGHT_COLOR
             };
-            // MT-054 Task-B: under WORD WRAP the match spans visual rows, so map the byte range through
-            // the painted visual rows (one rect per visual row it covers) instead of the non-wrap
-            // per-logical-line mapping below.
-            if let Some(rows) = wrap_rows {
-                for rect in Self::wrap_overlay_rects(
-                    rows,
-                    &buffer,
-                    m.byte_range.clone(),
-                    geometry,
-                    glyph_width,
-                ) {
-                    painter.rect_filled(rect, 0.0, color);
-                }
-                continue;
-            }
-            // The match's start/end (line, col). A match is usually single-line; a multi-line regex
-            // match is handled by drawing one rect per covered line (start col on the first line, end
-            // col on the last, whole content width between).
-            let (start_line, start_col) = byte_to_line_col(m.byte_range.start, &buffer);
-            let (end_match_line, end_col) = byte_to_line_col(m.byte_range.end, &buffer);
-            for line in start_line..=end_match_line {
-                let Some(y0) = y_for(line) else {
-                    continue; // off-screen or fold-hidden row (implementation note 2)
-                };
-                let line_start_col = if line == start_line { start_col } else { 0 };
-                let line_end_col = if line == end_match_line {
-                    end_col
-                } else {
-                    // A continuation row of a multi-line match extends to the line content end.
-                    let (_, content_end_col) =
-                        byte_to_line_col(line_col_to_byte(line, usize::MAX, &buffer), &buffer);
-                    content_end_col.max(line_start_col + 1)
-                };
-                // Never a zero-width rect: a single empty match would not show, but the engine never
-                // returns empty matches (the pattern is non-empty). Guard anyway so an oddity is visible.
-                let visual_end_col = line_end_col.max(line_start_col + 1);
-                let x0 = x_for(line_start_col);
-                let x1 = x_for(visual_end_col);
-                let rect = egui::Rect::from_min_max(
-                    egui::pos2(x0, y0),
-                    egui::pos2(x1, y0 + geometry.line_height),
-                );
+            for rect in painted.rects(&m.byte_range, &buffer) {
                 painter.rect_filled(rect, 0.0, color);
             }
         }
@@ -9878,27 +9186,15 @@ impl CodeEditorPanel {
 
     /// MT-071: paint the render-whitespace glyphs (a middot `·` for each space, an arrow `→` for each
     /// tab) over the painted rows when the doc-model `render_whitespace` flag is on. Restricted to the
-    /// on-screen buffer window `geometry.first_line..end_line` so it stays cheap on a large file (the
+    /// painted rows so it stays cheap on a large file (the
     /// same window discipline the find-match + cursor overlays use). The glyph color is the theme's
     /// subtle `punctuation` token (no hex literal — the theme guard), one tone below the code text so the
     /// markers read as faint guides, not content. Whitespace INSIDE the line (not just leading) is
     /// marked, matching VS Code's "all" render mode.
-    fn paint_whitespace_glyphs(
-        &self,
-        ui: &egui::Ui,
-        geometry: &RowGeometry,
-        glyph_width: f32,
-        painted_lines: &[usize],
-        syntax: &HsSyntaxTokens,
-        wrap_rows: Option<&[VisualRow]>,
-    ) {
+    fn paint_whitespace_glyphs(&self, ui: &egui::Ui, painted: &PaintedRows, syntax: &HsSyntaxTokens) {
         let painter = ui.painter();
         let color = syntax.punctuation;
         let font = self.mono_font();
-        let x_for = |col: usize| geometry.left + col as f32 * glyph_width;
-        // Read only the PAINTED rows (never the whole rope — RISK-003 window discipline). FOLD-AWARE
-        // (Wave-B fix): iterate the painted row list itself, so a fold-hidden line's whitespace is
-        // never marked and each row's y is its real painted offset.
         let buffer = self.document.lock_buffer();
         // MT-035: honor the 3-way render-whitespace MODE (fixing the old Boundary-vs-All lossiness). In
         // `Boundary` mode a SINGLE space between two visible characters is NOT marked (VS Code parity),
@@ -9908,9 +9204,14 @@ impl CodeEditorPanel {
             self.render_whitespace_mode(),
             crate::workspace_settings::RenderWhitespaceMode::Boundary
         );
-        // Mark one row of whitespace at `row_y` over the characters of `text` (a `\n`/`\r` is never
-        // marked). Shared by the non-wrap (whole logical line) and wrap (per-fragment) paths.
-        let mark_row = |row_y: f32, text: &str| {
+        // Marks the spaces and tabs of one row. A line break is never marked.
+        let mark_row = |index: usize, text: &str| {
+            let middle = |col: usize| {
+                egui::pos2(
+                    painted.x(index, col) + painted.glyph_width * 0.5,
+                    painted.y(index) + painted.line_height * 0.5,
+                )
+            };
             let chars: Vec<char> = text.chars().collect();
             let is_visible = |c: char| c != ' ' && c != '\t' && c != '\n' && c != '\r';
             let mut col = 0usize;
@@ -9923,10 +9224,7 @@ impl CodeEditorPanel {
                             && is_visible(chars[i - 1])
                             && chars.get(i + 1).copied().map(is_visible).unwrap_or(false);
                         if !skip {
-                            let center = egui::pos2(
-                                x_for(col) + glyph_width * 0.5,
-                                row_y + geometry.line_height * 0.5,
-                            );
+                            let center = middle(col);
                             painter.text(
                                 center,
                                 egui::Align2::CENTER_CENTER,
@@ -9938,10 +9236,7 @@ impl CodeEditorPanel {
                         col += 1;
                     }
                     '\t' => {
-                        let center = egui::pos2(
-                            x_for(col) + glyph_width * 0.5,
-                            row_y + geometry.line_height * 0.5,
-                        );
+                        let center = middle(col);
                         painter.text(
                             center,
                             egui::Align2::CENTER_CENTER,
@@ -9958,23 +9253,8 @@ impl CodeEditorPanel {
                 }
             }
         };
-        match wrap_rows {
-            None => {
-                for (row_offset, &line) in painted_lines.iter().enumerate() {
-                    let row_y = geometry.top + row_offset as f32 * geometry.line_height;
-                    let line_text = buffer.slice_to_string(line..line + 1);
-                    mark_row(row_y, &line_text);
-                }
-            }
-            // MT-054 Task-B: under WORD WRAP each painted row is one wrap fragment; mark whitespace per
-            // fragment so continuation rows carry their own middots/arrows at the correct visual row.
-            Some(rows) => {
-                for (idx, row) in rows.iter().enumerate() {
-                    let row_y = geometry.top + idx as f32 * geometry.line_height;
-                    let frag = buffer.byte_slice_to_string(row.byte_start..row.byte_end);
-                    mark_row(row_y, &frag);
-                }
-            }
+        for (index, row) in painted.rows.iter().enumerate() {
+            mark_row(index, &buffer.byte_slice_to_string(row.row.byte_range()));
         }
     }
 
@@ -9982,20 +9262,8 @@ impl CodeEditorPanel {
 
     /// Paint every caret (a 2px vertical bar) and every selection (a semi-transparent rect) over the
     /// painted rows, restricted to the PAINTED row window so a caret only draws where its glyph is
-    /// actually rendered (MT-003 step 6). A selection that spans multiple lines is drawn as one rect
-    /// per PAINTED line in the span (so a box/column selection naturally shows one rect per row, and a
-    /// fold-hidden line draws nothing). Column->x uses `glyph_width`; line->y is the line's painted row
-    /// offset in `painted_lines` times `line_height` (the MT-054 fold-aware unit — the MT-003-era
-    /// `line - first_line` contiguity bug is fixed here per the Wave-B audit).
-    fn paint_cursor_overlay(
-        &self,
-        ui: &egui::Ui,
-        geometry: &RowGeometry,
-        glyph_width: f32,
-        painted_lines: &[usize],
-        syntax: &HsSyntaxTokens,
-        wrap_rows: Option<&[VisualRow]>,
-    ) {
+    /// actually rendered (MT-003 step 6). A selection is one rect for each painted row that it covers.
+    fn paint_cursor_overlay(&self, ui: &egui::Ui, painted: &PaintedRows, syntax: &HsSyntaxTokens) {
         let painter = ui.painter();
         // Caret color: the editor foreground (theme-sourced, never a hex literal). Selection overlay is
         // the MT-named cornflower-blue at low alpha — a fixed selection-highlight tint that is NOT a
@@ -10007,78 +9275,16 @@ impl CodeEditorPanel {
         let cursors = self.lock_selections().cursors.clone();
         let buffer = self.document.lock_buffer();
 
-        let x_for = |col: usize| geometry.left + col as f32 * glyph_width;
-        // FOLD-AWARE row y (Wave-B fix): a line's y is its PAINTED row offset — `None` for a
-        // fold-hidden or off-window line (nothing drawn there).
-        let y_for = |line: usize| -> Option<f32> {
-            Self::painted_row_offset(painted_lines, line)
-                .map(|row| geometry.top + row as f32 * geometry.line_height)
-        };
-
         for cursor in cursors.cursors() {
             // Draw the SELECTION (if any) first, then the caret on top, so the caret stays visible.
             if cursor.is_selection() {
-                let range = cursor.range();
-                match wrap_rows {
-                    None => {
-                        let (start_line, start_col) = byte_to_line_col(range.start, &buffer);
-                        let (end_line_sel, end_col) = byte_to_line_col(range.end, &buffer);
-                        for line in start_line..=end_line_sel {
-                            let Some(y0) = y_for(line) else {
-                                continue; // off-screen or fold-hidden row
-                            };
-                            // Column span on THIS line: from the selection start col (or 0 if the line is
-                            // not the first) to the end col (or the line's content end if not the last).
-                            let line_start_col = if line == start_line { start_col } else { 0 };
-                            let line_end_col = if line == end_line_sel {
-                                end_col
-                            } else {
-                                // Whole-line selection rows extend to the line's char length.
-                                let (_, content_end_col) = byte_to_line_col(
-                                    line_col_to_byte(line, usize::MAX, &buffer),
-                                    &buffer,
-                                );
-                                content_end_col.max(line_start_col + 1) // at least 1 col wide
-                            };
-                            if line_end_col <= line_start_col {
-                                continue;
-                            }
-                            let x0 = x_for(line_start_col);
-                            let x1 = x_for(line_end_col);
-                            let rect = egui::Rect::from_min_max(
-                                egui::pos2(x0, y0),
-                                egui::pos2(x1, y0 + geometry.line_height),
-                            );
-                            painter.rect_filled(rect, 0.0, selection_color);
-                        }
-                    }
-                    // MT-054 Task-B: WORD WRAP selection — one rect per visual row the range covers.
-                    Some(rows) => {
-                        for rect in
-                            Self::wrap_overlay_rects(rows, &buffer, range, geometry, glyph_width)
-                        {
-                            painter.rect_filled(rect, 0.0, selection_color);
-                        }
-                    }
+                for rect in painted.rects(&cursor.range(), &buffer) {
+                    painter.rect_filled(rect, 0.0, selection_color);
                 }
             }
-            // Draw the caret (the moving head) as a 2px vertical bar. Non-wrap maps the head's (line,col)
-            // through the fold-aware painted rows; wrap maps the head byte through the painted visual rows
-            // (MT-054 Task-B) so the caret sits on the correct WRAPPED row.
-            let caret_xy = match wrap_rows {
-                None => {
-                    let (head_line, head_col) = byte_to_line_col(cursor.head, &buffer);
-                    y_for(head_line).map(|y| (x_for(head_col), y))
-                }
-                Some(rows) => {
-                    Self::wrap_overlay_pos(rows, &buffer, cursor.head, geometry, glyph_width)
-                }
-            };
-            if let Some((x, y)) = caret_xy {
-                let caret = egui::Rect::from_min_max(
-                    egui::pos2(x, y),
-                    egui::pos2(x + 2.0, y + geometry.line_height),
-                );
+            // Draw the caret (the moving head) as a 2px vertical bar.
+            if let Some((_, place)) = painted.place(cursor.head, &buffer) {
+                let caret = egui::Rect::from_min_size(place, egui::vec2(2.0, painted.line_height));
                 painter.rect_filled(caret, 0.0, caret_color);
             }
         }
@@ -10093,23 +9299,12 @@ impl CodeEditorPanel {
         let preedit = self.preedit();
         if !preedit.is_empty() {
             let primary = cursors.primary();
-            // MT-054 Task-B: anchor the IME preedit at the primary caret in BOTH modes (wrap maps the
-            // head byte through the painted visual rows, like the caret above).
-            let preedit_xy = match wrap_rows {
-                None => {
-                    let (head_line, head_col) = byte_to_line_col(primary.head, &buffer);
-                    y_for(head_line).map(|y| (x_for(head_col), y))
-                }
-                Some(rows) => {
-                    Self::wrap_overlay_pos(rows, &buffer, primary.head, geometry, glyph_width)
-                }
-            };
-            if let Some((x, y)) = preedit_xy {
+            if let Some((_, egui::Pos2 { x, y })) = painted.place(primary.head, &buffer) {
                 // Lay out the preedit in the editor's monospace font so it matches the code glyphs.
                 let font = self.mono_font();
                 let galley = painter.layout_no_wrap(preedit.clone(), font, caret_color);
-                let run_w = galley.rect.width().max(glyph_width);
-                let run_h = geometry.line_height;
+                let run_w = galley.rect.width().max(painted.glyph_width);
+                let run_h = painted.line_height;
                 let origin = egui::pos2(x, y);
                 let overall_rect = egui::Rect::from_min_size(origin, egui::vec2(run_w, run_h));
                 // Subtle in-progress background (the same low-alpha cornflower selection tint the overlay
@@ -10190,77 +9385,22 @@ impl CodeEditorPanel {
         }
     }
 
-    /// The SCREEN position of the top-left of `(line, col)` from the most recent painted frame, or
-    /// `None` if that line is outside the painted window (or no frame has rendered). The deterministic
-    /// inverse of [`pointer_to_byte`](Self::pointer_to_byte): a kittest test computes the exact pixel to
-    /// inject an Alt+Click at so the click lands on a known cell (AC-004). Adds half a glyph so the
-    /// click lands inside the cell, not on its left edge.
-    pub fn screen_pos_for_line_col(
-        &self,
-        line: usize,
-        col: usize,
-        glyph_width: f32,
-    ) -> Option<egui::Pos2> {
-        let g = (*self.row_geometry.lock().unwrap_or_else(|e| e.into_inner()))?;
-        // FOLD-AWARE painted row offset (MT-054 Wave-B fix — the same `line - first_line` contiguity
-        // bug the overlays had): find `line` among the painted window's buffer lines, so the returned
-        // pixel is the row egui ACTUALLY painted the line at, bounded above AND below (a fold-hidden
-        // or off-window line returns `None` — there is no on-screen pixel for it).
-        let visible_range = self.last_visible_range();
-        let row_offset = {
-            let set = &mut self.lock_folds().set;
-            (visible_range.start..visible_range.end)
-                .position(|v| set.visible_line_to_buffer_line(v) == line)?
-        };
-        let x = g.left + col as f32 * glyph_width + glyph_width * 0.25;
-        let y = g.top + row_offset as f32 * g.line_height + g.line_height * 0.5;
-        Some(egui::pos2(x, y))
+    /// The middle of the row at `byte`, just inside its character, or `None` when it is not on the screen.
+    fn screen_pos_of_byte(&self, byte: usize) -> Option<egui::Pos2> {
+        let painted = self.lock_painted_rows();
+        let (_, place) = painted.place(byte, &self.document.lock_buffer())?;
+        Some(place + egui::vec2(painted.glyph_width * 0.25, painted.line_height * 0.5))
     }
 
-    fn pointer_to_line_column(
-        &self,
-        pos: egui::Pos2,
-        glyph_width: f32,
-        total_lines: usize,
-    ) -> Option<LineColumn> {
-        let byte = self.pointer_to_byte(pos, glyph_width, total_lines)?;
+    fn pointer_to_line_column(&self, pos: egui::Pos2) -> Option<LineColumn> {
+        let byte = self.pointer_to_byte(pos)?;
         let (line, column) = self.with_buffer(|b| byte_to_line_col(byte, b));
         Some(LineColumn { line, column })
     }
 
-    /// Map a screen position to a buffer byte offset using the captured row geometry (MT-003 pointer
-    /// hit-testing). Returns `None` if no geometry is captured yet (no frame painted). Clamps the
-    /// column to the clicked line's length (RISK-002) so a click past the line end lands at the line
-    /// end, never past it.
-    fn pointer_to_byte(
-        &self,
-        pos: egui::Pos2,
-        glyph_width: f32,
-        total_lines: usize,
-    ) -> Option<usize> {
-        let geometry = (*self.row_geometry.lock().unwrap_or_else(|e| e.into_inner()))?;
-        if geometry.line_height <= 0.0 || glyph_width <= 0.0 {
-            return None;
-        }
-        // FOLD-AWARE (MT-054 Wave-B fix): the clicked ROW maps to a buffer line through the SAME
-        // fold-filtered visible map the painter used — `first_line + row` lands on a HIDDEN line when
-        // a fold is inside the window. The clicked row's visible index is the painted window's start
-        // plus the row offset; the fold map resolves it to the real buffer line (clamping past the
-        // visible document to its last line, then to the buffer).
-        let rel_y = (pos.y - geometry.top).max(0.0);
-        let row = (rel_y / geometry.line_height).floor() as usize;
-        let visible_idx = self.last_visible_range().start + row;
-        let line = {
-            let set = &mut self.lock_folds().set;
-            set.visible_line_to_buffer_line(visible_idx)
-        }
-        .min(total_lines.saturating_sub(1));
-        // Column = round((x - left) / glyph_width), clamped to >= 0; line_col_to_byte clamps to the
-        // line length.
-        let rel_x = (pos.x - geometry.left).max(0.0);
-        let col = (rel_x / glyph_width).round() as usize;
-        let buffer = self.document.lock_buffer();
-        Some(line_col_to_byte(line, col, &buffer))
+    /// The place in the text below the pointer, for every click and drag.
+    fn pointer_to_byte(&self, pos: egui::Pos2) -> Option<usize> {
+        self.lock_painted_rows().byte_at(pos, &self.document.lock_buffer())
     }
 
     // ── MT-010 Monaco-parity keymap: the SINGLE key dispatch authority ────────────────────────────
@@ -11311,10 +10451,12 @@ impl CodeEditorPanel {
         self.set_single_cursor(target);
     }
 
-    /// Select the whole document (one selection spanning the buffer — Ctrl+A).
+    /// Select the whole document (Ctrl+A). The view stays where it is.
     fn select_all(&self) {
         let buffer = self.document.lock_buffer();
         self.lock_selections().select_all(&buffer);
+        drop(buffer);
+        self.lock_caret_view().accept(self.primary_cursor_offset());
     }
 
     /// Collapse the cursor set to a single caret at the primary head (Escape with a multi-cursor —
@@ -11767,8 +10909,6 @@ impl CodeEditorPanel {
         &self,
         ui: &egui::Ui,
         local_only: bool,
-        glyph_width: f32,
-        total_lines: usize,
     ) {
         // `local_only` runs only while the code itself has the focus, and draws none of the boxes.
         let takes_keys = || local_only || self.keyboard_target(ui.ctx()) == KeyboardTarget::Code;
@@ -11782,18 +10922,15 @@ impl CodeEditorPanel {
         let popup_open = !local_only && egui::Popup::is_any_open(ui.ctx());
         // Collect the events we care about in one input read (egui clones cheaply).
         let events = ui.input(|i| i.events.clone());
-        let region_rect = self
-            .row_geometry
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .map(|g| {
-                // The painted region: from the top-left origin down over the painted rows, full width.
-                let height = (total_lines.saturating_sub(g.first_line)) as f32 * g.line_height;
+        let region_rect = {
+            let painted = self.lock_painted_rows();
+            (!painted.is_empty()).then(|| {
                 egui::Rect::from_min_size(
-                    egui::pos2(g.left, g.top),
-                    egui::vec2(ui.clip_rect().width().max(1.0), height.max(g.line_height)),
+                    egui::pos2(painted.left, painted.top),
+                    egui::vec2(ui.clip_rect().width().max(1.0), painted.height()),
                 )
-            });
+            })
+        };
 
         let surface = *self.click_surface.lock().unwrap_or_else(|e| e.into_inner());
         let hit = ui.ctx().viewport(|viewport| viewport.hits.click.map(|widget| widget.id));
@@ -11816,17 +10953,17 @@ impl CodeEditorPanel {
                     if on_code && region_rect.map(|r| r.contains(*pos)).unwrap_or(false) {
                         let drag = drag_modifiers(*modifiers);
                         if drag.selects_box() {
-                            let hit = self.pointer_to_line_column(*pos, glyph_width, total_lines);
+                            let hit = self.pointer_to_line_column(*pos);
                             self.lock_selections().box_drag.press(drag, hit);
                         } else if modifiers.alt {
-                            if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines)
+                            if let Some(byte) = self.pointer_to_byte(*pos)
                             {
                                 self.add_cursor_at(byte);
                             }
                         } else {
                             // A click, two for a word, three for a line, and with Shift up to here.
                             self.lock_selections().box_drag.press(drag, None);
-                            if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines)
+                            if let Some(byte) = self.pointer_to_byte(*pos)
                             {
                                 let time = ui.input(|input| input.time);
                                 let clicks = self.clicks.lock().unwrap_or_else(|e| e.into_inner())
@@ -11839,7 +10976,7 @@ impl CodeEditorPanel {
                     }
                 }
                 egui::Event::PointerMoved(pos) if selects && self.lock_selections().is_dragging() => {
-                    if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines) {
+                    if let Some(byte) = self.pointer_to_byte(*pos) {
                         self.select(|selections, buffer| _ = selections.pointer_drag(byte, buffer));
                     }
                 }
@@ -11857,7 +10994,7 @@ impl CodeEditorPanel {
                         .release(drag_modifiers(*modifiers));
                     if let Some(start) = start {
                         if let Some(end) =
-                            self.pointer_to_line_column(*pos, glyph_width, total_lines)
+                            self.pointer_to_line_column(*pos)
                         {
                             self.set_box_selection(start.line, start.column, end.line, end.column);
                         }
