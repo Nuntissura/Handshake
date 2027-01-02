@@ -155,6 +155,10 @@ pub fn prepare(found: &Found, mut configuration: Map<String, Value>, project: &P
             let folder = Value::from(project.to_string_lossy());
             configuration.entry("cwd").or_insert_with(|| folder.clone());
             configuration.insert("__workspaceFolder".to_owned(), folder);
+            // Its own limit for a browser is 10 s, and the first start of a new profile can take longer.
+            if ["chrome", "msedge"].contains(&kind.trim_start_matches("pwa-")) {
+                configuration.entry("timeout").or_insert(40_000.into());
+            }
         }
         _ => {}
     }

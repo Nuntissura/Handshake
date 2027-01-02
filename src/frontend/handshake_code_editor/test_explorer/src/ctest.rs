@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use handshake_code_editor_helper_process::{Program, Stream};
-use handshake_code_editor_run_tasks::Configuration;
+use handshake_code_editor_run_tasks::{needs_static, Configuration};
 use ignore::WalkBuilder;
 use regex::Regex;
 use serde::Deserialize;
@@ -19,6 +19,8 @@ use crate::Coverage;
 
 /// The build folder for coverage, inside the usual one.
 const COUNTING: &str = "handshake-coverage";
+
+const NO_BUILD: &str = "the build folder is gone: look for the tests again";
 
 /// A project of CMake with tests.
 pub(crate) struct CTest {
@@ -111,8 +113,30 @@ impl CTest {
         is_cmake && file.starts_with(&self.folder)
     }
 
+    /// As CMake Tools of VS Code does when a project has no build yet: in its folder `build`. Without a compiler of its own
+    /// choice, CMake takes the one of this computer.
+    async fn prepare(&self, context: &Context) -> Result<Build, String> {
+        if ["CMakePresets.json", "CMakeUserPresets.json"].iter().any(|name| self.folder.join(name).is_file()) {
+            return Err("this project has presets: run `cmake --preset <name>` once, with the one you want".to_owned());
+        }
+        let folder = self.folder.join("build");
+        let mut program = context.program(&context.tool("cmake")?, &self.folder).args(["-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Debug"]);
+        if let (Ok(ninja), Ok(c), Ok(cpp)) = (context.tool("ninja"), context.tool("clang"), context.tool("clang++")) {
+            let slashes = |file: &Path| file.to_string_lossy().replace('\\', "/");
+            program = program.args(["-G", "Ninja"]);
+            for (name, file) in [("CMAKE_MAKE_PROGRAM", &ninja.file), ("CMAKE_C_COMPILER", &c.file), ("CMAKE_CXX_COMPILER", &cpp.file)] {
+                program = program.args([format!("-D{name}={}", slashes(file))]);
+            }
+            if needs_static(&cpp) {
+                program = program.args(["-DCMAKE_EXE_LINKER_FLAGS=-static"]);
+            }
+        }
+        self.run_shown(context, &program, "CMake could not prepare the build").await?;
+        Build::read(&folder).ok_or_else(|| "CMake did not prepare the build".to_owned())
+    }
+
     /// The build folder that was used last. Git leaves such folders out, so look for the file itself.
-    fn build(&self) -> Result<Build, String> {
+    fn build(&self) -> Option<Build> {
         let walk = WalkBuilder::new(&self.folder)
             .standard_filters(false)
             .filter_entry(|entry| entry.file_name() != COUNTING)
@@ -125,8 +149,7 @@ impl CTest {
             .filter(|(_, build)| crate::state::same_file(Path::new(build.get("CMAKE_HOME_DIRECTORY")), &self.folder))
             .collect();
         builds.sort_by_key(|(time, _)| *time);
-        let missing = "the tests of CMake are not known yet: run `cmake -S . -B build` in the folder first";
-        builds.pop().map(|(_, build)| build).ok_or_else(|| missing.to_owned())
+        builds.pop().map(|(_, build)| build)
     }
 
     fn tool(&self, context: &Context, name: &str, build: &Build) -> Result<Program, String> {
@@ -168,7 +191,10 @@ impl CTest {
     }
 
     pub async fn discover(&mut self, context: &Context, tests: &mut Tests) -> Result<(), String> {
-        let build = self.build()?;
+        let build = match self.build() {
+            Some(build) => build,
+            None => self.prepare(context).await?,
+        };
         // Some projects ask their test programs which tests they have.
         self.compile(context, &build).await?;
         let shown = self.show(context, &build).await?;
@@ -188,7 +214,7 @@ impl CTest {
 
     pub async fn run(&self, context: &Context, wanted: &[Test], all: bool, coverage: bool) -> Result<Option<Coverage>, String> {
         let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
-        let build = self.build()?;
+        let build = self.build().ok_or(NO_BUILD)?;
         let build = if coverage { self.prepare_coverage(context, &build).await? } else { build };
         self.compile(context, &build).await?;
         let results = temporary.path().join("results.xml");
@@ -305,7 +331,7 @@ impl CTest {
 
     pub async fn debug(&self, context: &Context, wanted: &[Test]) -> Result<Configuration, String> {
         let [test] = wanted else { return Err("each test of CTest is a program of its own: debug one".to_owned()) };
-        let build = self.build()?;
+        let build = self.build().ok_or(NO_BUILD)?;
         self.compile(context, &build).await?;
         let shown = self.show(context, &build).await?;
         let found = shown.tests.iter().find(|found| found.name == test.key).ok_or("this test is gone")?;

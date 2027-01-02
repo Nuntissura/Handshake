@@ -165,6 +165,37 @@ impl Cargo {
         file.unwrap_or_else(|| self.root.join(text)).components().collect()
     }
 
+    /// The toolchain for `windows-gnu` comes without the library that writes the counters.
+    fn has_counters(&self) -> bool {
+        let mut files = fs::read_dir(&self.libraries).into_iter().flatten().flatten();
+        files.any(|file| file.file_name().to_string_lossy().starts_with("libprofiler_builtins"))
+    }
+
+    /// Takes the same library from Clang, and its linker: the one of the toolchain makes programs with counters that
+    /// Windows cannot start. That linker lacks only the two libraries of GCC, which the toolchain has. Returns the flags
+    /// for rustc, and the PATH where it finds the linker.
+    fn counters_of_clang(&self, context: &Context) -> Result<(Vec<String>, OsString), String> {
+        let missing = "coverage for this Rust toolchain needs llvm-mingw, or another toolchain with llvm-tools";
+        let clang = context.tool("clang").map_err(|_| missing.to_owned())?;
+        let tools = clang.file.parent().ok_or(missing)?;
+        let library = format!("lib/windows/libclang_rt.profile-{}.a", std::env::consts::ARCH);
+        let versions = fs::read_dir(tools.with_file_name("lib").join("clang")).map_err(|_| missing.to_owned())?.flatten();
+        let library = versions.map(|version| version.path().join(&library)).find(|file| file.is_file()).ok_or(missing)?;
+        let gcc = self.target.join("coverage").join("handshake-libgcc");
+        fs::create_dir_all(&gcc).map_err(|error| format!("{} cannot be made: {error}", gcc.display()))?;
+        for name in ["libgcc.a", "libgcc_eh.a"] {
+            fs::copy(self.libraries.join("self-contained").join(name), gcc.join(name)).map_err(|_| missing.to_owned())?;
+        }
+        let flags = vec![
+            "-Zno-profiler-runtime".to_owned(),
+            // Otherwise the linker leaves out the table that connects the counters with the lines.
+            "-Clink-dead-code".to_owned(),
+            format!("-Clink-arg=-L{}", gcc.display()),
+            format!("-Clink-arg={}", library.display()),
+        ];
+        Ok((flags, path_with(&[tools.to_path_buf()], context.tool("cargo")?.path(&context.places))?))
+    }
+
     /// Builds the test programs of these packages; none means all. With `coverage`, a folder for the counters, they are
     /// built apart, so that the next usual build does not have to start from nothing.
     async fn build(&self, context: &Context, packages: &[&str], coverage: Option<&Path>) -> Result<Vec<TestProgram>, String> {
@@ -176,8 +207,15 @@ impl Cargo {
             program = program.args(["-p", package]);
         }
         if let Some(profiles) = coverage {
+            let mut flags = vec!["-Cinstrument-coverage".to_owned()];
+            if !self.has_counters() {
+                let (more, path) = self.counters_of_clang(context)?;
+                flags.extend(more);
+                // Only this makes the released compiler accept `-Zno-profiler-runtime`.
+                program = program.env("RUSTC_BOOTSTRAP", "1").env("PATH", path);
+            }
             program = program
-                .args(["--config", "target.'cfg(all())'.rustflags=['-Cinstrument-coverage']", "--target-dir"])
+                .args(["--config".to_owned(), format!("target.'cfg(all())'.rustflags={}", json!(flags)), "--target-dir".to_owned()])
                 .args([self.target.join("coverage")])
                 // Programs that run during the build have counters too.
                 .env("LLVM_PROFILE_FILE", profiles.join("build-%p-%m.tmp"));
@@ -288,7 +326,9 @@ impl Cargo {
         let Some(profiles) = profiles.filter(|_| !ran.is_empty()) else { return Ok(None) };
         // The tools of LLVM stand beside the libraries of the compiler, when they are installed.
         let mut tools = vec![self.libraries.with_file_name("bin")];
-        tools.extend(["llvm-cov", "clang"].iter().filter_map(|name| Some(context.tool(name).ok()?.file.parent()?.to_path_buf())));
+        // Who wrote the counters can read them too.
+        let others = if self.has_counters() { ["llvm-cov", "clang"] } else { ["clang", "llvm-cov"] };
+        tools.extend(others.iter().filter_map(|name| Some(context.tool(name).ok()?.file.parent()?.to_path_buf())));
         of_llvm(context, &tools, profiles.path(), &ran).await.map(Some)
     }
 

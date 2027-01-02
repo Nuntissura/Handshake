@@ -103,8 +103,9 @@ fn compiler_names(extension: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-/// The compiler of Handshake has its libraries in its own folder, where a built program does not look.
-fn needs_static(compiler: &Located) -> bool {
+/// The compiler of Handshake has its libraries in its own folder, where a built program does not look. Programs that
+/// it makes need `-static`.
+pub fn needs_static(compiler: &Located) -> bool {
     cfg!(windows) && compiler.origin == Origin::Handshake
 }
 

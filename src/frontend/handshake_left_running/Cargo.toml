@@ -1,0 +1,16 @@
+# The programs that Handshake started and that still run after Handshake itself crashed. Draws nothing.
+[workspace]
+
+[package]
+name = "handshake_left_running"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Programs that still run from a session of Handshake that crashed, read from the record of the watcher Palmistry."
+
+[dependencies]
+dirs = "6"
+handshake_code_editor_helper_process = { path = "../handshake_code_editor/helper_process" }
+palmistry_launch = { path = "../handshake_host_ports/palmistry_launch" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-
 /// A process that runs. The id alone is not enough to know it again, because Windows uses ids again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningProcess {

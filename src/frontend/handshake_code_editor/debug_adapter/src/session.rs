@@ -715,9 +715,15 @@ impl Session {
         let can = self.read(|state| state.can.clone());
         for file in &changes.files {
             let (ids, points) = self.shared.with_breakpoints(|all| all.request_for_file(self.id, file, &can));
+            let counts = points.iter().any(|point| point.get("hitCondition").is_some());
             let lines: Vec<_> = points.iter().map(|point| point["line"].clone()).collect();
             let arguments = json!({ "source": file_source(file), "breakpoints": points, "lines": lines });
             self.send_points(&connection, "setBreakpoints", ids, arguments).await;
+            // Debuggers take all of a file as new ones after each change in it.
+            if counts && self.read(|state| state.phase == Phase::Active) {
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                self.write(EntryKind::Debugger, &format!("Breakpoints in {name} changed: hits are counted from zero again."), None, None);
+            }
         }
         if (changes.functions || changes.exceptions) && can.supports_function_breakpoints {
             let (ids, points) = self.shared.breakpoints(|all| all.request_for_functions(&self.request.adapter, &can));

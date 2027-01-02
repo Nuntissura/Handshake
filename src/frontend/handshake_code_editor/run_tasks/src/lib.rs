@@ -45,7 +45,7 @@ pub use detect_tools::detect_tool_tasks;
 pub use handshake_code_editor_helper_process::FolderTrust;
 pub use launch::{Compound, Configuration, LaunchFile};
 pub use matcher::{Matcher, Problem, ProblemReader, Severity, Work};
-pub use run_file::{build_file, debug_file, project_python, run_file, terminal_input};
+pub use run_file::{build_file, debug_file, needs_static, project_python, run_file, terminal_input};
 pub use runner::{OutputLine, Plan, TaskEnd, TaskPhase, TaskRun, TaskRunner, TaskState};
 pub use settings_file::{Choice, Input, InputKind};
 pub use shell::{Quoting, Shell, Word};
