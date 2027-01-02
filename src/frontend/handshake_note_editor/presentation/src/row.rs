@@ -170,7 +170,7 @@ impl Maker<'_, '_> {
     }
 
     fn done(mut self) -> Row {
-        self.row.instead.sort_by_key(|one| (one.range.start, std::cmp::Reverse(one.range.end)));
+        self.row.instead.sort_by_key(|one| (one.range.start, !one.range.is_empty(), std::cmp::Reverse(one.range.end)));
         let mut end = 0;
         // What lies in something hidden is hidden with it.
         self.row.instead.retain(|one| {
@@ -233,6 +233,11 @@ impl Maker<'_, '_> {
                     let same = footnotes.iter().find(|one| !one.label.is_empty() && one.label.eq_ignore_ascii_case(label));
                     let name = same.map_or_else(|| label.clone(), |one| one.number.to_string());
                     self.instead(range, format!("{name}. "));
+                }
+                // It takes the room before the text that it else stands in.
+                Signs::Bullet | Signs::Number => {
+                    self.row.depth = self.row.depth.saturating_sub(1);
+                    self.layer(range, shown);
                 }
                 // What stands for it comes with the title.
                 Signs::Callout if !self.touched => {}

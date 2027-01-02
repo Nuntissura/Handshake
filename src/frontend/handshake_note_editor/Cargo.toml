@@ -2,7 +2,7 @@
 # how each line looks in the three views; editing: what the commands do to the text; part: the note in the product window.
 [workspace]
 resolver = "2"
-members = ["structure", "presentation", "editing"]
+members = ["structure", "presentation", "editing", "pane"]
 
 [profile.dev]
 debug = "line-tables-only"

@@ -1,0 +1,100 @@
+//! The commands of `handshake_shortcuts` that a note carries out itself.
+
+use handshake_note_editing::{self as editing, Change, Mark, Prefix, Selection};
+use handshake_note_structure::{Colour, Structure};
+
+/// Those that change the text, and those of the view. The commands of every text come beside them.
+pub const COMMANDS: &[&str] = &[
+    "toggle_reading_view",
+    "toggle_source_view",
+    "toggle_bold",
+    "toggle_italic",
+    "toggle_underline",
+    "toggle_strike",
+    "toggle_code",
+    "toggle_highlight",
+    "toggle_note_comment",
+    "highlight_red",
+    "highlight_orange",
+    "highlight_yellow",
+    "highlight_green",
+    "highlight_blue",
+    "highlight_purple",
+    "insert_callout",
+    "change_callout_type",
+    "toggle_callout_fold",
+    "insert_footnote",
+    "insert_inline_footnote",
+    "renumber_footnotes",
+    "insert_link",
+    "set_paragraph",
+    "set_heading_1",
+    "set_heading_2",
+    "set_heading_3",
+    "set_heading_4",
+    "set_heading_5",
+    "set_heading_6",
+    "set_blockquote",
+    "set_code_block",
+    "insert_horizontal_rule",
+    "toggle_bullet_list",
+    "toggle_ordered_list",
+    "toggle_task_list",
+    "toggle_task_item_checked",
+    "sink_list_item",
+    "lift_list_item",
+    "insert_paragraph_break",
+    "delete_paragraph",
+    "copy",
+    "cut",
+    "paste",
+    "paste_plain",
+];
+
+/// What the command does to the text. The outer `None`: it is none of these; the inner one: it does nothing here.
+pub(crate) fn change(command: &str, note: &Structure, selections: &[Selection]) -> Option<Option<Change>> {
+    let primary = *selections.last()?;
+    let mark = |mark| editing::toggle_mark(note, selections, mark);
+    let colour = |colour| editing::highlight(note, selections, Some(colour));
+    let heading = |level| editing::set_heading(note, selections, level);
+    let prefix = |prefix| editing::toggle_lines(note, selections, prefix);
+    Some(match command {
+        "toggle_bold" => mark(Mark::Bold),
+        "toggle_italic" => mark(Mark::Italic),
+        "toggle_underline" => mark(Mark::Underline),
+        "toggle_strike" => mark(Mark::Strike),
+        "toggle_code" => mark(Mark::Code),
+        "toggle_highlight" => mark(Mark::Highlight),
+        "toggle_note_comment" => mark(Mark::Comment),
+        "highlight_red" => colour(Colour::Red),
+        "highlight_orange" => colour(Colour::Orange),
+        "highlight_yellow" => colour(Colour::Yellow),
+        "highlight_green" => colour(Colour::Green),
+        "highlight_blue" => colour(Colour::Blue),
+        "highlight_purple" => colour(Colour::Purple),
+        "insert_callout" => editing::insert_callout(note, primary, "note"),
+        "insert_footnote" => editing::insert_footnote(note, primary),
+        "insert_inline_footnote" => editing::insert_inline_footnote(note, primary),
+        "renumber_footnotes" => editing::renumber_footnotes(note, selections),
+        "insert_link" => editing::insert_link(note, primary),
+        "set_paragraph" => heading(0),
+        "set_heading_1" => heading(1),
+        "set_heading_2" => heading(2),
+        "set_heading_3" => heading(3),
+        "set_heading_4" => heading(4),
+        "set_heading_5" => heading(5),
+        "set_heading_6" => heading(6),
+        "set_blockquote" => prefix(Prefix::Quote),
+        "toggle_bullet_list" => prefix(Prefix::Bullet),
+        "toggle_ordered_list" => prefix(Prefix::Number),
+        "toggle_task_list" => prefix(Prefix::Task),
+        "toggle_task_item_checked" => editing::tick(note, selections),
+        "sink_list_item" => editing::shift_item(note, selections, true),
+        "lift_list_item" => editing::shift_item(note, selections, false),
+        "set_code_block" => editing::set_code_block(note, primary),
+        "insert_horizontal_rule" => editing::insert_rule(note, primary),
+        "delete_paragraph" => editing::delete_lines(note, selections),
+        "insert_paragraph_break" if selections.len() == 1 => editing::enter(note, primary),
+        _ => return None,
+    })
+}
