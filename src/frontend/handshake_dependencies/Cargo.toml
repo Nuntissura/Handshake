@@ -1,0 +1,27 @@
+# The programs of others that Handshake uses: the fixed list, where each one is, and fetching, updating and removing them.
+# The app uses the library, the Windows installer the small program. Neither draws anything.
+[workspace]
+
+[package]
+name = "handshake_dependencies"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The fixed list of programs that Handshake uses, where each one is, and their installation in a folder of Handshake."
+
+[dependencies]
+bzip2 = "0.6"
+flate2 = "1"
+handshake_code_editor_helper_process = { path = "../handshake_code_editor/helper_process" }
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "time"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[[bin]]
+name = "handshake-dependencies"
+path = "src/main.rs"

@@ -170,6 +170,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "bzip2"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3a53fac24f34a81bc9954b5d6cfce0c21e18ec6959f44f56e8e90e4bb7c346c"
+dependencies = [
+ "libbz2-rs-sys",
+]
+
+[[package]]
 name = "cc"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -201,6 +210,12 @@ dependencies = [
  "cpufeatures 0.3.2",
  "rand_core 0.10.1",
 ]
+
+[[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "constant_time_eq"
@@ -319,6 +334,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
  "block-buffer 0.12.2",
+ "const-oid",
  "crypto-common 0.2.2",
 ]
 
@@ -623,23 +639,8 @@ dependencies = [
 name = "handshake_code_editor_helper_catalogue"
 version = "0.1.0"
 dependencies = [
- "serde",
+ "handshake_dependencies",
  "serde_json",
-]
-
-[[package]]
-name = "handshake_code_editor_helper_install"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "handshake_code_editor_helper_catalogue",
- "handshake_code_editor_helper_process",
- "reqwest",
- "serde_json",
- "sha2 0.10.9",
- "tar",
- "tokio",
- "zip",
 ]
 
 [[package]]
@@ -656,11 +657,8 @@ name = "handshake_code_editor_helpers_checks"
 version = "0.1.0"
 dependencies = [
  "handshake_code_editor_builtin_languages",
- "handshake_code_editor_helper_catalogue",
- "handshake_code_editor_helper_install",
  "handshake_code_editor_helper_process",
  "handshake_code_editor_language_server",
- "sha2 0.10.9",
  "tempfile",
  "tokio",
  "windows-sys 0.61.2",
@@ -687,6 +685,7 @@ dependencies = [
  "handshake_code_editor_helper_process",
  "handshake_code_editor_intelligence",
  "handshake_code_editor_panels_model",
+ "handshake_dependencies",
  "handshake_lsp_wire",
  "lsp-types",
  "palmistry_launch",
@@ -704,6 +703,23 @@ dependencies = [
  "lsp-types",
  "serde_json",
  "tree-sitter",
+]
+
+[[package]]
+name = "handshake_dependencies"
+version = "0.1.0"
+dependencies = [
+ "bzip2",
+ "flate2",
+ "handshake_code_editor_helper_process",
+ "lzma-rust2",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "tokio",
+ "zip",
 ]
 
 [[package]]
@@ -1078,6 +1094,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "libbz2-rs-sys"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d7ec35daa100c021d93d843dffb47767f7a042751403fccb254424fb4ba9252"
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1141,6 +1163,15 @@ dependencies = [
  "serde_json",
  "serde_repr",
  "url",
+]
+
+[[package]]
+name = "lzma-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20067898f0c218545f6e00c366a15d9e266ef4214de13dd68923f4d57a62ce9f"
+dependencies = [
+ "sha2 0.11.3",
 ]
 
 [[package]]

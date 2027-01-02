@@ -6,5 +6,5 @@ publish = false
 description = "Which part of Handshake or which helper program serves each programming language, how a helper is started, and where an installed one is."
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
+handshake_dependencies = { path = "../../handshake_dependencies" }
 serde_json = "=1.0.151"

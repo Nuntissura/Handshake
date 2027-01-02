@@ -3,7 +3,7 @@
 pub enum Route {
     /// Handshake itself, without another program.
     Own,
-    /// Helper programs, by their id; the first installed one is used.
+    /// Programs of `handshake_dependencies`, by their name; the first one that is here is used.
     Helper(&'static [&'static str]),
     /// Nobody yet, and why.
     NotNow(&'static str),
@@ -91,12 +91,12 @@ pub static LANGUAGES: &[Language] = &[
     },
     Language {
         id: "python",
-        completion: Route::Helper(&["ty", "pyrefly"]),
-        errors: Route::Helper(&["ty", "pyrefly"]),
+        completion: Route::Helper(&["ty"]),
+        errors: Route::Helper(&["ty"]),
         formatting: Route::Helper(&["ruff"]),
         checking: Route::Helper(&["ruff"]),
-        debugging: Route::NotNow("debugpy comes with the Python of the project"),
-        servers: &[&["ty", "pyrefly"], &["ruff"]],
+        debugging: Route::Helper(&["debugpy"]),
+        servers: &[&["ty"], &["ruff"]],
     },
     Language { id: "javascript", ..SCRIPT },
     Language { id: "typescript", ..SCRIPT },

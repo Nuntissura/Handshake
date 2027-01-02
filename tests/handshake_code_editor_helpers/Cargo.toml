@@ -12,11 +12,8 @@ path = "src/helper_stub.rs"
 
 [dev-dependencies]
 handshake_code_editor_builtin_languages = { path = "../../src/frontend/handshake_code_editor/builtin_languages" }
-handshake_code_editor_helper_catalogue = { path = "../../src/frontend/handshake_code_editor/helper_catalogue" }
-handshake_code_editor_helper_install = { path = "../../src/frontend/handshake_code_editor/helper_install" }
 handshake_code_editor_helper_process = { path = "../../src/frontend/handshake_code_editor/helper_process" }
 handshake_code_editor_language_server = { path = "../../src/frontend/handshake_code_editor/language_server" }
-sha2 = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 

@@ -30,7 +30,7 @@ use std::time::Duration;
 
 pub use client::{LspClient, LspError, ServerStatus};
 pub use features::{Completion, Completions, PlaceKind};
-pub use handshake_code_editor_helper_catalogue::Places;
+pub use handshake_dependencies::Places;
 pub use handshake_code_editor_helper_process::{FolderTrust, NoFolderTrusted};
 pub use handshake_code_editor_panels_model::formatting::{FormattingOptions, LspPosition, LspRange, LspTextEdit};
 pub use handshake_lsp_wire::framing::MAX_LSP_CONTENT_BYTES;

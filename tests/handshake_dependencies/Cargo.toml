@@ -1,0 +1,21 @@
+[package]
+name = "handshake_dependencies_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "stub"
+path = "src/stub.rs"
+
+[dev-dependencies]
+bzip2 = "0.6"
+flate2 = "1"
+handshake_dependencies = { path = "../../src/frontend/handshake_dependencies" }
+lzma-rust2 = { version = "0.27", default-features = false, features = ["encoder", "std", "xz"] }
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

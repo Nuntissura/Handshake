@@ -4,7 +4,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use handshake_code_editor_builtin_languages::Builtin;
-use handshake_code_editor_helper_catalogue::{language, servers_for, Found, Places, RootMarker};
+use handshake_code_editor_helper_catalogue::{language, servers_for, Found, RootMarker};
+use handshake_dependencies::Places;
 use serde_json::Value;
 
 /// A language server to run.
@@ -29,7 +30,7 @@ impl ServerSpec {
             name: found.helper.name.to_owned(),
             program: found.program.clone(),
             args: found.args.clone(),
-            env: Vec::new(),
+            env: vec![("PATH".into(), found.path.clone())],
             root: found.helper.root,
             initialization_options: found.helper.initialization_options(),
             settings: found.helper.settings(),
@@ -81,9 +82,9 @@ impl LspServerDiscovery {
     }
 }
 
-/// Looks on the PATH only. With a folder of installed helpers use [`LspServerConfig::for_language`].
+/// Looks in the usual places. To leave out the open folders use [`LspServerConfig::for_language`].
 pub fn discover_lsp_server(language_id: &str) -> LspServerDiscovery {
-    let config = LspServerConfig::for_language(language_id, &Places::of_this_computer());
+    let config = LspServerConfig::for_language(language_id, &Places::of_this_computer(Vec::new()));
     if config.is_configured() {
         return LspServerDiscovery::Found(config);
     }
