@@ -2,15 +2,19 @@
 //! The host draws it, reads the keyboard and pointer, and answers where text stands on the page.
 
 mod caret;
+mod commands;
+mod completion;
+mod find;
 mod input;
 mod insert;
 mod links;
 mod menus;
 mod saving;
+mod stage_embed;
 mod undo;
 
 use handshake_rich_document_model::history::UndoManager;
-use handshake_rich_document_model::node::{BlockNode, Child};
+use handshake_rich_document_model::node::{BlockNode, Child, HsLinkNode};
 use handshake_rich_document_model::position::DocPosition;
 use handshake_rich_document_model::selection::Selection;
 use handshake_rich_editor_composition::PreeditState;
@@ -28,7 +32,8 @@ use handshake_rich_editor_slash_commands::SlashMenuState;
 
 use caret::CaretHint;
 pub use caret::{PaintedPage, Pick};
-pub use input::{caret_in_list, is_command_active, refused_command_message};
+pub use completion::NotesCompletionSnapshot;
+pub use input::{caret_in_list, is_command_active, refused_command_message, NoteInput};
 pub use insert::{
     block_at_path, build_doc_from_swarm_text, insert_inline_child_at_selection,
     insert_inline_child_at_selection_at, set_hs_link_ref_value,
@@ -37,6 +42,7 @@ pub use menus::{choice_link, MenuKey};
 pub use saving::{
     saved_content_contains_exact_hs_link, ConflictOutcome, DraftBannerOutcome, DraftStep, DrainedSave,
 };
+pub use stage_embed::StageEmbedSaveCompletion;
 pub use undo::{RichUndoBatcher, RICH_UNDO_BATCH_MS};
 
 /// The state of one open note: its document, caret, menus, and what is still to be saved. `V` is the host's
@@ -77,6 +83,8 @@ pub struct EditorSession<V> {
     /// The caret moved and has to be scrolled into sight.
     pub reveal_caret: bool,
     pub pointer_selecting: bool,
+    /// The text wants the keyboard in the next frame.
+    pub editor_focus_pending: bool,
     pub(crate) menus_seen_revision: Option<u64>,
     pub(crate) menus_may_open: bool,
     /// How often the whole document was written out for input.
@@ -92,6 +100,9 @@ pub struct EditorSession<V> {
     pub handpick_inline_open: bool,
     /// The template list of the writing assistant is open.
     pub handpick_template_open: bool,
+    /// A capture from Stage in this note that no save has confirmed yet.
+    pub pending_stage_embed_save: Option<HsLinkNode>,
+    pub pending_stage_embed_completion: Option<StageEmbedSaveCompletion>,
 }
 
 impl<V> EditorSession<V> {
@@ -123,6 +134,7 @@ impl<V> EditorSession<V> {
             caret_hint: None,
             reveal_caret: false,
             pointer_selecting: false,
+            editor_focus_pending: false,
             menus_seen_revision: None,
             menus_may_open: true,
             doc_snapshot_count: 0,
@@ -133,6 +145,8 @@ impl<V> EditorSession<V> {
             interop_error: None,
             handpick_inline_open: false,
             handpick_template_open: false,
+            pending_stage_embed_save: None,
+            pending_stage_embed_completion: None,
         }
     }
 
@@ -157,6 +171,8 @@ impl<V> EditorSession<V> {
         self.pending_tag_edge_intent = None;
         self.deferred_shared_save_request = false;
         self.first_save = FirstSave::default();
+        self.pending_stage_embed_save = None;
+        self.pending_stage_embed_completion = None;
     }
 
     pub fn document_owner(&self) -> handshake_rich_editor_document_state::DocumentEditOwner<V> {

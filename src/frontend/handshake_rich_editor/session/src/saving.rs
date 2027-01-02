@@ -195,6 +195,9 @@ impl<V> EditorSession<V> {
         if let Some(action) = draft_cleanup {
             DraftManager::launch_clear(action);
         }
+        if let Some(outcome) = &drained.outcome {
+            self.settle_stage_embed(outcome);
+        }
         drained
     }
 
@@ -274,6 +277,9 @@ impl<V> EditorSession<V> {
         });
         if let Some(attempt) = attempt {
             SaveManager::launch_admitted(attempt);
+        }
+        if server_taken {
+            self.discard_stage_embed();
         }
         server_taken
     }

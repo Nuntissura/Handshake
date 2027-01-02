@@ -7,7 +7,17 @@ use handshake_rich_editor_selection as rich_selection;
 use handshake_rich_formatting::{self as commands, CommandContext, EditAction, EditContext, FormattingCommand};
 
 use crate::insert::block_at_path;
-use crate::EditorSession;
+use crate::{EditorSession, PaintedPage};
+
+/// One key or typed text, read from the keyboard.
+#[derive(Clone, Debug)]
+pub enum NoteInput {
+    /// Move the caret, or the end of the selection.
+    Step(rich_selection::CaretStep, bool),
+    /// Select the word that the following deletion removes.
+    SelectWord(rich_selection::CaretStep),
+    Edit(EditAction),
+}
 
 /// What to tell the person when a command that would lose content did nothing.
 pub fn refused_command_message(
@@ -24,6 +34,44 @@ pub fn refused_command_message(
 }
 
 impl<V> EditorSession<V> {
+    /// Takes the input of one frame as one undo step: first composed text, then formatting commands, then
+    /// keys and text. `read` turns the keys into commands and input; it is told whether the caret is in a
+    /// list and whether it stands at the start of its text.
+    pub fn take_input(
+        &mut self,
+        page: &dyn PaintedPage,
+        compositions: &[Composition],
+        read: impl FnOnce(bool, bool) -> (Vec<FormattingCommand>, Vec<NoteInput>),
+    ) {
+        self.doc_snapshot_count = self.doc_snapshot_count.wrapping_add(1);
+        let before = self.current_content_json();
+        for event in compositions {
+            self.compose(event);
+        }
+        let (commands, inputs) = read(self.in_list(), self.at_text_start());
+        let edits = !commands.is_empty()
+            || inputs.iter().any(|input| matches!(input, NoteInput::Edit(edit) if *edit != EditAction::SelectAll));
+        for command in &commands {
+            self.type_formatting(command);
+        }
+        for input in inputs {
+            match input {
+                NoteInput::Step(step, extend) => self.step_caret(page, step, extend),
+                NoteInput::SelectWord(step) => self.select_word(page, step),
+                NoteInput::Edit(edit) => self.type_edit(edit),
+            }
+        }
+        let after = self.current_content_json();
+        if after != before {
+            self.reveal_caret = true;
+            self.pending_bus_undo.push((before, after));
+        }
+        self.refresh_menus();
+        if edits {
+            self.mark_document_dirty();
+        }
+    }
+
     /// True when the caret stands before the first character of its block. With a selection, Backspace
     /// removes that instead.
     pub fn at_text_start(&self) -> bool {

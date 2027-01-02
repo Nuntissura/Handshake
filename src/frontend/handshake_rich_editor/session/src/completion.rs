@@ -1,22 +1,31 @@
-//! Notes coordinates and transactions for the published Handpick completion adapter.
-use super::*;
-use crate::rich_editor::document_owner::{DocumentEditOwner, EditorSaveContext};
+//! What the writing assistant (Handpick) reads from the open note and puts into it.
+
+use handshake_rich_document_model::node::{BlockNode, Child, HsLinkNode, TransclusionNode};
+use handshake_rich_document_model::position::DocPosition;
+use handshake_rich_document_model::selection::Selection;
+use handshake_rich_document_model::{ActorKind, ReferenceTargetKind};
+use handshake_rich_editor_block_identity::{fragment::replace_template, references::Target};
+use handshake_rich_editor_document_state::{DocumentEditOwner, EditorSaveContext};
+use handshake_rich_editor_embed_model::note_embed;
 use handpick::{CompletionSnapshotId, NativeCompletionPlan, NativeCompletionRange,
     NativeCompletionSelection, NativeCompletionSnapshot, WritingFence, WritingSession};
 
-#[derive(Clone)]
-pub(crate) struct NotesCompletionSnapshot {
-    owner: DocumentEditOwner,
+use crate::insert::{block_at_path, insert_inline_child_at_selection_at};
+use crate::EditorSession;
+
+/// The note as the assistant saw it. What it offers goes in only while the note is still the same.
+pub struct NotesCompletionSnapshot<V> {
+    owner: DocumentEditOwner<V>,
     context: EditorSaveContext,
     selection: Selection,
     native: NativeCompletionSnapshot,
     boundaries: Vec<(usize, DocPosition)>,
 }
 
-impl NotesCompletionSnapshot {
-    pub(crate) fn native(&self) -> &NativeCompletionSnapshot { &self.native }
+impl<V> NotesCompletionSnapshot<V> {
+    pub fn native(&self) -> &NativeCompletionSnapshot { &self.native }
 
-    pub(crate) fn current(&self, state: &RichEditorState, fence: WritingFence)
+    pub fn current(&self, state: &EditorSession<V>, fence: WritingFence)
         -> Result<NativeCompletionSnapshot, String> {
         if !state.document_owner.same_owner(&self.owner)
             || state.document_owner.current_context().ok() != Some(self.context)
@@ -41,8 +50,8 @@ impl NotesCompletionSnapshot {
     }
 }
 
-impl RichEditorState {
-    pub(crate) fn begin_handpick_template(&mut self) -> Result<(), String> {
+impl<V> EditorSession<V> {
+    pub fn begin_handpick_template(&mut self) -> Result<(), String> {
         if self.handpick_template_open || self.handpick_inline_open || self.preedit.anchor.is_some()
             || self.slash_menu_opened_explicitly
             || self.slash_menu.as_ref().is_some_and(|menu| menu.prompt_active()) {
@@ -53,14 +62,14 @@ impl RichEditorState {
         Ok(())
     }
 
-    pub(crate) fn end_handpick_template(&mut self) {
+    pub fn end_handpick_template(&mut self) {
         self.handpick_template_open = false;
         if self.preedit.anchor.is_none()
             && self.wikilink_autocomplete.is_none() && self.tag_autocomplete.is_none() {
             self.reopen_slash_menu();
         }
     }
-    pub(crate) fn begin_handpick_inline(&mut self) -> Result<(), String> {
+    pub fn begin_handpick_inline(&mut self) -> Result<(), String> {
         if self.handpick_inline_open || self.handpick_template_open || self.preedit.anchor.is_some()
             || self.slash_menu_opened_explicitly
             || self.slash_menu.as_ref().is_some_and(|menu| menu.prompt_active()) {
@@ -70,7 +79,7 @@ impl RichEditorState {
         Ok(())
     }
 
-    pub(crate) fn end_handpick_inline(&mut self) {
+    pub fn end_handpick_inline(&mut self) {
         self.handpick_inline_open = false;
         if self.document_snapshot().is_err() {
             self.wikilink_autocomplete = None;
@@ -83,8 +92,8 @@ impl RichEditorState {
         self.reopen_menus();
     }
 
-    pub(crate) fn capture_handpick_completion(&self, fence: WritingFence, id: CompletionSnapshotId)
-        -> Result<NotesCompletionSnapshot, String> {
+    pub fn capture_handpick_completion(&self, fence: WritingFence, id: CompletionSnapshotId)
+        -> Result<NotesCompletionSnapshot<V>, String> {
         if self.preedit.anchor.is_some() { return Err("Finish text composition first".into()); }
         let context = self.document_owner.current_context().map_err(|error| error.to_string())?;
         if fence.revision != context.edit_revision { return Err("Notes revision changed".into()); }
@@ -108,7 +117,7 @@ impl RichEditorState {
         Ok(NotesCompletionSnapshot { owner: self.document_owner.clone(), context, selection, native, boundaries })
     }
 
-    pub(crate) fn apply_handpick_template(&mut self, snapshot: &NotesCompletionSnapshot,
+    pub fn apply_handpick_template(&mut self, snapshot: &NotesCompletionSnapshot<V>,
         session: &WritingSession, plan: &NativeCompletionPlan, template: BlockNode) -> Result<(), String> {
         let current = snapshot.current(self, session.fence().map_err(|error| error.to_string())?)?;
         plan.validate(session, &current).map_err(|error| error.to_string())?;
@@ -119,9 +128,9 @@ impl RichEditorState {
         self.replace_handpick_blocks(snapshot, plan, template)
     }
 
-    pub(crate) fn apply_handpick_block_embed(&mut self, snapshot: &NotesCompletionSnapshot,
+    pub fn apply_handpick_block_embed(&mut self, snapshot: &NotesCompletionSnapshot<V>,
         session: &WritingSession, plan: &NativeCompletionPlan, note_id: &str,
-        target: &crate::rich_editor::block_identity::references::Target, label: &str) -> Result<(), String> {
+        target: &Target, label: &str) -> Result<(), String> {
         let current = snapshot.current(self, session.fence().map_err(|error| error.to_string())?)?;
         plan.validate(session, &current).map_err(|error| error.to_string())?;
         let matches = match &plan.choice().value {
@@ -130,21 +139,21 @@ impl RichEditorState {
                 match address {
                     handpick::NoteAddress::Heading { note, block } => note.as_str() == note_id
                         && block.as_str() == target.block_id
-                        && target.kind == crate::rich_editor::document_model::ReferenceTargetKind::Heading,
+                        && target.kind == ReferenceTargetKind::Heading,
                     handpick::NoteAddress::Block { note, block } => note.as_str() == note_id
                         && block.as_str() == target.block_id
-                        && target.kind == crate::rich_editor::document_model::ReferenceTargetKind::Block,
+                        && target.kind == ReferenceTargetKind::Block,
                     _ => false,
                 }
             }
             _ => false,
         };
         if !matches { return Err("Resolved block embed no longer matches the completion action".into()); }
-        let embed = crate::rich_editor::hs_embeds::new_block(note_id, target, label)?;
+        let embed = note_embed::new_block(note_id, target, label)?;
         self.replace_handpick_blocks(snapshot, plan, BlockNode::doc(vec![embed]))
     }
 
-    fn replace_handpick_blocks(&mut self, snapshot: &NotesCompletionSnapshot,
+    fn replace_handpick_blocks(&mut self, snapshot: &NotesCompletionSnapshot<V>,
         plan: &NativeCompletionPlan, template: BlockNode) -> Result<(), String> {
         let replacement = snapshot.replacement(plan.replacement_range())?;
         let owner = self.document_owner();
@@ -153,14 +162,14 @@ impl RichEditorState {
             return Err("Notes changed before template insertion; writing retained".into());
         }
         let (document, history) = candidate.parts_mut();
-        let before = crate::rich_editor::document_model::to_content_json_value(document);
-        let applied = crate::rich_editor::block_identity::fragment::replace_template(
+        let before = handshake_rich_document_model::to_content_json_value(document);
+        let applied = replace_template(
             document, &replacement, &template,
-            crate::rich_editor::document_model::ActorKind::Operator, self.actor_id.as_str().to_owned(),
+            ActorKind::Operator, self.actor_id.as_str().to_owned(),
         ).map_err(|error| error.to_string())?;
         let selection = applied.selection;
         if !applied.receipt.forward.is_empty() { history.push(applied.receipt); }
-        let after = crate::rich_editor::document_model::to_content_json_value(document);
+        let after = handshake_rich_document_model::to_content_json_value(document);
         let commit = owner.commit_edit(candidate).map_err(|error| error.to_string())?;
         if commit.content_changed {
             self.pending_bus_undo.push((before, after));
@@ -170,11 +179,11 @@ impl RichEditorState {
         self.wikilink_autocomplete = None;
         self.tag_autocomplete = None;
         self.slash_menu = None;
-        self.request_editor_focus();
+        self.editor_focus_pending = true;
         Ok(())
     }
 
-    pub(crate) fn apply_handpick_inline(&mut self, snapshot: &NotesCompletionSnapshot,
+    pub fn apply_handpick_inline(&mut self, snapshot: &NotesCompletionSnapshot<V>,
         session: &WritingSession, plan: &NativeCompletionPlan, child: Child) -> Result<(), String> {
         let current = snapshot.current(self, session.fence().map_err(|error| error.to_string())?)?;
         plan.validate(session, &current).map_err(|error| error.to_string())?;
@@ -182,21 +191,21 @@ impl RichEditorState {
             (handpick::NativeCompletionValue::Text { text, .. }, Child::Text(leaf)) => leaf.text.to_string() == *text && leaf.marks.is_empty(),
             (handpick::NativeCompletionValue::Tag { label, .. }, Child::HsLink(link)) => {
                 plan.choice().key.provider.as_str() == "native.loom.tags"
-                    && *link == crate::rich_editor::document_model::node::HsLinkNode::tag_hub_id(
+                    && *link == HsLinkNode::tag_hub_id(
                         plan.choice().key.result.as_str(), label)
             }
             (handpick::NativeCompletionValue::Reference { target: handpick::NoteAddress::Note { note }, label, embed: false }, Child::HsLink(link)) => {
-                *link == crate::rich_editor::document_model::node::HsLinkNode::new("note", note.as_str(), label)
+                *link == HsLinkNode::new("note", note.as_str(), label)
             }
             (handpick::NativeCompletionValue::Reference { target, label, embed: false }, Child::HsLink(link)) => {
                 let (note, block_id, kind) = match target {
                     handpick::NoteAddress::Heading { note, block } => (note, block,
-                        crate::rich_editor::document_model::ReferenceTargetKind::Heading),
+                        ReferenceTargetKind::Heading),
                     handpick::NoteAddress::Block { note, block } => (note, block,
-                        crate::rich_editor::document_model::ReferenceTargetKind::Block),
+                        ReferenceTargetKind::Block),
                     handpick::NoteAddress::Note { .. } => return Err("Reference target changed".into()),
                 };
-                let target = crate::rich_editor::block_identity::references::Target {
+                let target = Target {
                     block_id: block_id.as_str().into(), kind,
                 };
                 plan.choice().key.provider.as_str() == "native.notes"
@@ -208,7 +217,7 @@ impl RichEditorState {
         self.replace_handpick_child(snapshot, plan, child)
     }
 
-    pub(crate) fn apply_handpick_note_embed(&mut self, snapshot: &NotesCompletionSnapshot,
+    pub fn apply_handpick_note_embed(&mut self, snapshot: &NotesCompletionSnapshot<V>,
         session: &WritingSession, plan: &NativeCompletionPlan, note_id: &str, block_id: &str) -> Result<(), String> {
         let current = snapshot.current(self, session.fence().map_err(|error| error.to_string())?)?;
         plan.validate(session, &current).map_err(|error| error.to_string())?;
@@ -220,15 +229,15 @@ impl RichEditorState {
             return Err("Resolved note embed no longer matches the completion action".into());
         }
         self.replace_handpick_child(snapshot, plan, Child::Transclusion(
-            crate::rich_editor::document_model::node::TransclusionNode::new(block_id)))
+            TransclusionNode::new(block_id)))
     }
 
-    fn replace_handpick_child(&mut self, snapshot: &NotesCompletionSnapshot,
+    fn replace_handpick_child(&mut self, snapshot: &NotesCompletionSnapshot<V>,
         plan: &NativeCompletionPlan, child: Child) -> Result<(), String> {
         let replacement = snapshot.replacement(plan.replacement_range())?;
         let previous = self.selection.clone();
         self.selection = replacement;
-        let applied = note_session::insert_inline_child_at_selection_at(
+        let applied = insert_inline_child_at_selection_at(
             self, child, snapshot.context);
         if !applied {
             self.selection = previous;
@@ -237,14 +246,14 @@ impl RichEditorState {
         self.wikilink_autocomplete = None;
         self.tag_autocomplete = None;
         self.slash_menu = None;
-        self.request_editor_focus();
+        self.editor_focus_pending = true;
         Ok(())
     }
 }
 
 fn prefix(document: &BlockNode, caret: &DocPosition) -> Result<(String, Vec<(usize, DocPosition)>), String> {
     let (index, parent_path) = caret.path.split_last().ok_or("Notes caret has no text path")?;
-    let block = note_session::block_at_path(document, parent_path).ok_or("Notes block changed")?;
+    let block = block_at_path(document, parent_path).ok_or("Notes block changed")?;
     if block.kind.holds_inline_content() && block.children.is_empty() && *index == 0 && caret.char_offset == 0 {
         return Ok((String::new(), vec![(0, caret.clone())]));
     }

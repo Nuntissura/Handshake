@@ -606,9 +606,7 @@ impl RichEditorDocumentStore {
             .ok_or_else(|| "Stage embed target has no canonical document authority".to_owned())?;
         {
             let canonical = canonical.lock().unwrap_or_else(|e| e.into_inner());
-            crate::rich_editor::renderer::rich_editor_widget::RichEditorWidget::ensure_stage_embed_save_available(
-                &canonical,
-            )?;
+            canonical.stage_embed_can_be_saved()?;
         }
 
         self.synchronize_view_from_canonical(document_id, pane_id);
@@ -631,10 +629,7 @@ impl RichEditorDocumentStore {
             .canonical_state_for_document(document_id)
             .ok_or_else(|| "Stage embed canonical authority disappeared before save".to_owned())?;
         let mut canonical = canonical.lock().unwrap_or_else(|e| e.into_inner());
-        crate::rich_editor::renderer::rich_editor_widget::RichEditorWidget::request_existing_stage_embed_save(
-            &mut canonical,
-            link,
-        )
+        canonical.save_stage_embed(link)
     }
 
     pub fn canonical_view_key(&self, document_id: &str) -> Option<(String, String)> {

@@ -203,11 +203,6 @@ impl<V> EditorSession<V> {
         execute_slash_selection(self, filtered_index)
     }
 
-    /// Records a command that was asked for by name, or says that it changed nothing.
-    pub fn finish_direct_slash_payload(&mut self, before: serde_json::Value, changed: bool) {
-        finish_direct_slash_payload(self, before, changed)
-    }
-
     /// WP-KERNEL-012 MT-058: commit the currently-selected inline-tag menu row (or, when the menu has no
     /// rows but the query is a valid tag, the free-typed tag) as a `Child::HsLink(ref_kind="tag")` atom
     /// at the `#` trigger span, then close the menu. Reuses the EXISTING `confirm_wikilink` insert (the
@@ -512,28 +507,4 @@ fn refresh_slash_trigger<V>(state: &mut EditorSession<V>) {
         // No open trigger -> close the menu.
         None => state.slash_menu = None,
     }
-}
-
-/// Complete a direct slash payload mutation on the same save/draft/unified-undo surfaces as an
-/// operator-selected slash command. A rejected model insertion is surfaced, never reported dirty.
-fn finish_direct_slash_payload<V>(
-    state: &mut EditorSession<V>,
-    before: serde_json::Value,
-    changed: bool,
-) {
-    let after = handshake_rich_document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-    if !changed || after == before {
-        state.interop_error = Some(
-            "insert-slash-command could not insert at the current rich-editor selection"
-                .to_owned(),
-        );
-        return;
-    }
-    state.pending_bus_undo.push((before, after));
-    state.mark_document_dirty();
-    let document = state.document_snapshot().expect("live rich document");
-    if let Some(find_replace) = state.find_replace.as_mut() {
-        find_replace.rescan(&document);
-    }
-    state.interop_error = None;
 }

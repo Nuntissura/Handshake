@@ -3399,7 +3399,9 @@ dependencies = [
 name = "handshake_rich_editor_session"
 version = "0.1.0"
 dependencies = [
+ "handpick",
  "handshake_rich_document_model",
+ "handshake_rich_editor_block_identity",
  "handshake_rich_editor_composition",
  "handshake_rich_editor_document_state",
  "handshake_rich_editor_drafts",
@@ -3414,6 +3416,7 @@ dependencies = [
  "handshake_rich_formatting",
  "handshake_text_mechanics",
  "handshake_wikilink_semantics",
+ "serde",
  "serde_json",
  "tokio",
 ]

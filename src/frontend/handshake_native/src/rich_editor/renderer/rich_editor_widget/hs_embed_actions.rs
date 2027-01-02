@@ -42,20 +42,7 @@ impl RichEditorState {
             }
             Action::Remove(reference) => {
                 if read_only { return Err("This note is read only".into()); }
-                let mut candidate = owner.prepare_edit().map_err(|error| error.to_string())?;
-                if candidate.context() != context { return Err("The embed changed before removal".into()); }
-                let (document, history) = candidate.parts_mut();
-                let before = crate::rich_editor::document_model::to_content_json_value(document);
-                let (receipt, selection) = crate::rich_editor::hs_embeds::remove(document, &reference, &self.actor_id)?;
-                history.push(receipt);
-                let after = crate::rich_editor::document_model::to_content_json_value(document);
-                let committed = owner.commit_edit(candidate).map_err(|error| error.to_string())?;
-                if committed.content_changed {
-                    self.pending_bus_undo.push((before, after));
-                    self.mark_document_dirty();
-                }
-                self.selection = selection;
-                self.request_editor_focus();
+                self.remove_note_embed(&reference, context)?;
             }
         }
         Ok(())

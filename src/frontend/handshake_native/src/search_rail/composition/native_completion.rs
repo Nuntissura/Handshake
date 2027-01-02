@@ -1,8 +1,9 @@
 //! Completion rendering and event wiring over the Notes owner and Handpick plans.
 use super::*;
 use super::completion_provider::{Material, Page, Provider, Row};
-use crate::rich_editor::renderer::rich_editor_widget::handpick_completion::NotesCompletionSnapshot;
 use handpick::{CompletionInvocation, NativeCompletionPlan, NativeCompletionTrigger};
+
+type NotesCompletionSnapshot = handshake_rich_editor_session::NotesCompletionSnapshot<Mutex<RichEditorState>>;
 
 enum Delivery { Lookup(Result<Page, String>), Resolved(Result<Material, String>) }
 type Location = (handpick::EditorId, crate::rich_editor::document_owner::EditorSaveContext,

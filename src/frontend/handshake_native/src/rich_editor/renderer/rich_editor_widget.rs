@@ -17,7 +17,6 @@
 //! editor mounts through the EXISTING `pane_registry` / `split_layout` host
 //! (`PaneHostWidget`) — the same seam the code editor uses, no shell fork.
 
-pub(crate) mod handpick_completion;
 mod reference_scroll;
 mod hs_embed_actions;
 mod paragraph_layout;
@@ -34,8 +33,6 @@ use crate::accessibility::editor_action_registry::{
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
 use crate::rich_editor::wikilinks::autocomplete::ChoiceTarget;
 use crate::rich_editor::document_model::node::{BlockNode, Child, NodeKind};
-use crate::rich_editor::document_model::position::DocPosition;
-use crate::rich_editor::document_model::selection::Selection;
 use crate::rich_editor::selection::CaretStep;
 use crate::theme::{HsPalette, HsTheme};
 
@@ -43,7 +40,7 @@ use super::block_renderer::block_media_embed;
 use super::caret::{blink_visible, request_blink_repaint, DocCaret};
 use super::ime_handler::composition_event;
 use super::input_handler;
-use handshake_rich_editor_session::{self as note_session, DraftBannerOutcome, EditorSession, MenuKey, Pick};
+use handshake_rich_editor_session::{self as note_session, DraftBannerOutcome, EditorSession, MenuKey, NoteInput, Pick};
 use super::{
     block_author_id, block_node_id, root_egui_id, BLOCK_ROLE, RICH_EDITOR_ROOT_AUTHOR_ID, ROOT_ROLE,
 };
@@ -52,34 +49,6 @@ use crate::rich_editor::embeds::embed_block_renderer::{self, EmbedRuntime};
 
 /// Canonical AccessKit author id for the live rich-text input surface.
 pub const RICH_EDITOR_TEXT_AUTHOR_ID: &str = "editor.rich.text";
-
-/// Closed payload vocabulary for `editor.rich.insert-slash-command` ClickWithPayload dispatch.
-/// These variants address durable model entities directly, so an agent never has to activate a
-/// frame-transient slash row or wikilink autocomplete candidate.
-#[derive(serde::Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum SlashActionPayload {
-    /// Execute one exact durable slash-command id through the real registry/executor. The closed
-    /// payload currently admits only `code-ref`, whose terminal effect is a visible symbol dialog.
-    SlashCommand {
-        command_id: String,
-    },
-    Note {
-        title: String,
-    },
-    Wikilink {
-        ref_kind: String,
-        ref_value: String,
-        #[serde(default)]
-        label: String,
-    },
-    CodeBlock {
-        #[serde(default)]
-        language: String,
-        #[serde(default)]
-        code: String,
-    },
-}
 
 /// Stable AccessKit author id for the rich-editor context-menu Route-to-Stage action.
 pub const ROUTE_TO_STAGE_AUTHOR_ID: &str = "rich-editor.route-to-stage";
@@ -94,11 +63,7 @@ pub fn rich_code_block_open_author_id(block_path: &[usize]) -> String {
     )
 }
 
-/// What became of saving the note with a capture from Stage in it.
-pub enum StageEmbedSaveCompletion {
-    Persisted,
-    Failed(String),
-}
+pub use handshake_rich_editor_session::StageEmbedSaveCompletion;
 
 /// Actual block height from one fully laid-out render pass.
 #[derive(Clone, Copy, Debug)]
@@ -181,6 +146,47 @@ struct BlockFrameInput {
     wikilink_reveal: Option<(u64, u64, ChoiceTarget)>,
 }
 
+/// Turns the keys of a frame into formatting commands and input. A key that is a command is not typed too,
+/// and while the completion list is open Up and Down belong to it.
+fn read_keys(
+    events: &[egui::Event],
+    in_list: bool,
+    at_text_start: bool,
+    keymap: &crate::rich_editor::formatting::RichKeymap,
+    list_open: bool,
+) -> (Vec<crate::rich_editor::formatting::commands::FormattingCommand>, Vec<NoteInput>) {
+    use input_handler::EditAction;
+    let commands =
+        input_handler::decode_formatting_commands_with_keymap(events, in_list, at_text_start, keymap);
+    let mut inputs = Vec::new();
+    for event in events {
+        let edits = input_handler::decode_events_excluding_formatting_with_keymap(
+            std::slice::from_ref(event), in_list, at_text_start, keymap);
+        let claimed = matches!(event, egui::Event::Key { key, modifiers, .. }
+            if keymap.resolve(modifiers, *key).is_some());
+        match input_handler::decode_caret_step(event) {
+            Some((step, extend)) if !claimed => {
+                if !(list_open && matches!(step, CaretStep::Up | CaretStep::Down)) {
+                    inputs.push(NoteInput::Step(step, extend));
+                }
+            }
+            _ => {
+                let by_word = matches!(event, egui::Event::Key { modifiers, .. }
+                    if (modifiers.ctrl || modifiers.command) && !modifiers.alt);
+                match edits.first() {
+                    Some(EditAction::DeleteBackward | EditAction::DeleteBackwardWithoutMerge) if by_word =>
+                        inputs.push(NoteInput::SelectWord(CaretStep::WordLeft)),
+                    Some(EditAction::DeleteForward) if by_word =>
+                        inputs.push(NoteInput::SelectWord(CaretStep::WordRight)),
+                    _ => {}
+                }
+                inputs.extend(edits.into_iter().map(NoteInput::Edit));
+            }
+        }
+    }
+    (commands, inputs)
+}
+
 /// The toolkit-free state behind this editor, seen by the view it belongs to.
 pub type NoteSession = EditorSession<Mutex<RichEditorState>>;
 
@@ -211,9 +217,6 @@ pub struct RichEditorState {
     owner_backend_url: String,
     /// Active theme (resolved to a palette each frame).
     pub theme: HsTheme,
-    /// One-shot focus request from shell navigation. The editable surface consumes this on its next
-    /// mounted frame so logical pane focus and AccessKit/keyboard focus advance together.
-    pub editor_focus_pending: bool,
     /// The note was last shown in Reading mode, so nothing the host does may change it.
     pub(crate) shown_read_only: bool,
     /// Live body font size for rich document content, synchronized from editor settings.
@@ -312,10 +315,6 @@ pub struct RichEditorState {
     /// dispatch that mutated the doc, so a test can assert the swarm edit was routed through the same
     /// undoable path a typed edit uses.
     pub swarm_undo_fired_count: u64,
-    /// Stage embed inserted locally but not yet proven in a successful canonical save.
-    pub pending_stage_embed_save: Option<crate::rich_editor::document_model::node::HsLinkNode>,
-    /// One-shot completion drained by the shell even when this tab is hidden.
-    pub(crate) pending_stage_embed_completion: Option<StageEmbedSaveCompletion>,
     /// Exact Route-to-Stage payload retained when the shared bus is contended, so the visible Retry
     /// control can execute the same action without losing or recomputing the operator's selection.
     pub pending_stage_route_retry: Option<crate::interop::PendingStageRoute>,
@@ -398,7 +397,6 @@ impl RichEditorState {
             authenticated_context: None,
             owner_backend_url: base.to_owned(),
             theme: HsTheme::Dark,
-            editor_focus_pending: false,
             shown_read_only: false,
             editor_font_size: super::line_layout::BASE_FONT_SIZE,
             rich_keymap: crate::rich_editor::formatting::RichKeymap::default(),
@@ -423,8 +421,6 @@ impl RichEditorState {
             live_root_node_id: None,
             live_wikilink_chip_nodes: Vec::new(),
             swarm_undo_fired_count: 0,
-            pending_stage_embed_save: None,
-            pending_stage_embed_completion: None,
             pending_stage_route_retry: None,
         }
     }
@@ -503,13 +499,7 @@ impl RichEditorState {
     /// Shows another document here and drops what this view still held for the previous one.
     pub fn open_document_owner(&mut self, document: BlockNode) {
         self.session.open_document_owner(document);
-        self.pending_stage_embed_save = None;
-        self.pending_stage_embed_completion = None;
         self.pending_stage_route_retry = None;
-    }
-
-    fn step_caret(&mut self, step: CaretStep, extend: bool) {
-        self.session.step_caret(&self.painted_texts, step, extend);
     }
 
     /// Sets the caret or the selection where the pointer points, and scrolls while it drags past the edge.
@@ -550,12 +540,6 @@ impl RichEditorState {
                 egui::style::ScrollAnimation::none());
         }
         ui.ctx().request_repaint();
-    }
-
-    /// Drain the one-shot Stage embed save completion. The shell calls this across every stored rich
-    /// state, including hidden tabs.
-    pub fn take_stage_embed_save_completion(&mut self) -> Option<StageEmbedSaveCompletion> {
-        self.pending_stage_embed_completion.take()
     }
 
     /// Install the live wikilink context: the workspace + document the transclusion/backlinks/
@@ -737,6 +721,30 @@ impl RichEditorState {
     ) {
         self.code_ref_workspace_id = workspace_id.into();
         self.code_ref_runtime = Some(runtime);
+    }
+
+    /// The document and the pane an event of this editor is reported for.
+    fn event_source(&self) -> (String, String) {
+        let pane = self
+            .undo_pane_id
+            .as_ref()
+            .map_or_else(|| "pane-rich".to_owned(), |pane| pane.as_ref().to_owned());
+        let document =
+            self.save.as_ref().map_or_else(|| pane.clone(), |save| save.document_id().to_owned());
+        (document, pane)
+    }
+
+    fn report_embed(&self, ctx: &egui::Context, kind: &str, value: String) {
+        let (document_id, pane_id) = self.event_source();
+        let event = crate::event_emitter::NativeEditorEvent::embed_created(
+            kind,
+            value,
+            document_id,
+            pane_id,
+            self.actor_id.clone(),
+            self.code_ref_workspace_id.clone(),
+        );
+        crate::event_emitter::dispatch_event_from_frame(ctx, event);
     }
 
     /// Open the `/code-ref` search for this workspace, asking the backend as the signed-in account.
@@ -1154,11 +1162,10 @@ impl RichEditorWidget {
                         ui,
                         &mut state,
                         has_focus,
-                        &bus,
-                        &state_arc,
                         &mut pending_undo_chord,
                         &mut wikilink_reveal,
                     );
+                    Self::drain_pending_bus_undo(&mut state, &bus, &state_arc);
 
                     // Without this the shell moves the focus to another control on every arrow key, and
                     // the next typed text is lost. Tab and F6 stay the keyboard ways out of the editor.
@@ -1199,25 +1206,7 @@ impl RichEditorWidget {
                                 let item_id = link.ref_value.clone();
                                 if Self::insert_atelier_embed_at_caret(&mut state, link) {
                                     state.interop_error = None;
-                                    let pane_id = state
-                                        .undo_pane_id
-                                        .as_ref()
-                                        .map(|pane| pane.as_ref().to_owned())
-                                        .unwrap_or_else(|| "pane-rich".to_owned());
-                                    let target_document_id = state
-                                        .save
-                                        .as_ref()
-                                        .map(|save| save.document_id().to_owned())
-                                        .unwrap_or_else(|| pane_id.clone());
-                                    let event = crate::event_emitter::NativeEditorEvent::embed_created(
-                                        embed_kind,
-                                        item_id,
-                                        target_document_id,
-                                        pane_id,
-                                        state.actor_id.clone(),
-                                        state.code_ref_workspace_id.clone(),
-                                    );
-                                    crate::event_emitter::dispatch_event_from_frame(ui.ctx(), event);
+                                    state.report_embed(ui.ctx(), &embed_kind, item_id);
                                 } else {
                                     state.interop_error = Some(
                                         "CastKit embed insertion failed: no editable caret or inline block."
@@ -1466,8 +1455,6 @@ impl RichEditorWidget {
         ui: &egui::Ui,
         state: &mut RichEditorState,
         has_focus: bool,
-        bus: &Arc<Mutex<crate::interop::interaction_bus::InteractionBus>>,
-        state_arc: &Arc<Mutex<RichEditorState>>,
         pending_undo_chord: &mut Option<UndoChord>,
         wikilink_reveal: &mut Option<(u64, u64, ChoiceTarget)>,
     ) {
@@ -1557,133 +1544,22 @@ impl RichEditorWidget {
             return;
         }
 
-        // MT-035: snapshot the doc BEFORE this frame's edits so a recorded undo entry can restore the
-        // pre-edit content_json (the batcher coalesces a burst into ONE entry).
-        //
-        // WP-KERNEL-012 MT-035 FIX B (perf): this content_json serialization is O(n) in the doc size and
-        // was previously computed on EVERY focused frame — including focused-idle caret-blink repaints that
-        // carry ZERO input events and therefore cannot mutate the doc. Guard it (and the matching
-        // `doc_after` below) on `!events.is_empty()`: an empty-events frame skips BOTH O(n) passes and
-        // records nothing, so a focused-idle large doc pays no per-frame snapshot. `events` here is already
-        // post-popup-claim + post-undo-chord-strip, so "empty" means there is nothing left to apply. Undo
-        // behavior on frames that DO carry events is unchanged (`Some(before)` -> full decode/apply/record).
-        let doc_before = if events.is_empty() {
-            None
-        } else {
-            state.doc_snapshot_count = state.doc_snapshot_count.wrapping_add(1);
-            Some(crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document")))
-        };
-
-        // Split events into IME vs key/text in ARRIVAL order so a Preedit->Commit sequence
-        // interleaved with typing applies in the right order. We process each event in
-        // order: IME events through the IME handler, everything else accumulates into the
-        // input decoder applied at its position.
-        for ev in &events {
-            if let egui::Event::Ime(ime) = ev {
-                state.compose(&composition_event(ime));
-            }
+        if events.is_empty() {
+            state.refresh_menus();
+            return; // nothing can change, so the document is not written out for an undo step.
         }
-        // MT-013: decode the formatting/structural CHORDS first (Ctrl+B, Ctrl+Z, Enter,
-        // Ctrl+Alt+1, …) so they take precedence over plain text/nav handling — a chord
-        // toggles a mark / splits a block instead of inserting a character (MT impl note
-        // 3). Tab/Shift+Tab indent only when the caret is in a list (else Tab traverses
-        // focus — RISK-4 / MC-004).
-        let in_list = state.in_list();
-        let at_text_start = state.at_text_start();
-        let fmt_cmds = input_handler::decode_formatting_commands_with_keymap(
-            &events,
-            in_list,
-            at_text_start,
-            &state.rich_keymap,
-        );
-        for cmd in &fmt_cmds {
-            state.type_formatting(cmd);
-        }
-
-        // Decode + apply the non-IME editing/nav events. A key event already consumed by a
-        // formatting chord (e.g. Ctrl+Z -> Undo, which BOTH the formatting keymap and the
-        // plain decode recognize) is filtered out here so it does not double-fire; Enter is
-        // never a plain-decode action (it has no `EditAction`), so the split fires once.
-        enum Input {
-            Step(CaretStep, bool),
-            Edit(input_handler::EditAction),
-            /// Ctrl with Backspace or Delete: select the word that the following deletion removes.
-            SelectWord(CaretStep),
-        }
-        let mut actions = Vec::new();
-        for event in &events {
-            let decoded = input_handler::decode_events_excluding_formatting_with_keymap(
-                std::slice::from_ref(event),
-                in_list,
-                at_text_start,
-                &state.rich_keymap,
-            );
-            let claimed = matches!(event, egui::Event::Key { key, modifiers, .. }
-                if state.rich_keymap.resolve(modifiers, *key).is_some());
-            match input_handler::decode_caret_step(event) {
-                // The arrows of an open completion list belong to that list.
-                Some((step, extend)) if !claimed => {
-                    let vertical = matches!(step, CaretStep::Up | CaretStep::Down);
-                    if !(vertical && state.handpick_inline_open) {
-                        actions.push(Input::Step(step, extend));
-                    }
-                }
-                _ => {
-                    if let egui::Event::Key { modifiers, .. } = event {
-                        let by_word = (modifiers.ctrl || modifiers.command) && !modifiers.alt;
-                        match decoded.first() {
-                            Some(input_handler::EditAction::DeleteBackward
-                                | input_handler::EditAction::DeleteBackwardWithoutMerge) if by_word =>
-                                actions.push(Input::SelectWord(CaretStep::WordLeft)),
-                            Some(input_handler::EditAction::DeleteForward) if by_word =>
-                                actions.push(Input::SelectWord(CaretStep::WordRight)),
-                            _ => {}
-                        }
-                    }
-                    actions.extend(decoded.into_iter().map(Input::Edit));
-                }
-            }
-        }
-        // Capture whether this frame produced any edit BEFORE the loop consumes `actions`, so the
-        // MT-020 dirty-mark below can read it (the loop moves `actions` into `into_iter`).
-        let any_edit = actions.iter()
-            .any(|action| matches!(action, Input::Edit(action) if *action != input_handler::EditAction::SelectAll)) || !fmt_cmds.is_empty();
-        for action in actions {
-            match action {
-                Input::Step(step, extend) => state.step_caret(step, extend),
-                Input::SelectWord(step) => state.session.select_word(&state.painted_texts, step),
-                Input::Edit(action) => state.type_edit(action),
-            }
-        }
-
-        // WP-KERNEL-012 MT-035 (E5 — unified undo): if ANY input this frame (a typed/structural edit, a
-        // formatting chord, OR an IME commit) actually mutated the doc, record the edit on the SHARED bus
-        // scope (POLICY-1 local-first), coalesced by the 500ms batcher (RISK-1 / MC-1). This is the LIVE
-        // rich-pane bus-undo recording — the entry the Ctrl+Z routed above pops + restores. The
-        // `doc_after != doc_before` content_json diff is the real mutation signal (so an IME-only commit,
-        // which is not in `actions`/`fmt_cmds`, is still captured). A no-op without a mounted pane id.
-        // (`any_edit` is still used below for the MT-020 dirty-mark; here we use the snapshot diff.)
-        // FIX B (perf): only take the second O(n) `doc_after` serialization + diff when a `doc_before` was
-        // captured this frame (i.e. the frame carried input events). An empty-events frame skips both passes.
-        if let Some(doc_before) = doc_before {
-            let doc_after =
-                crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-            if doc_after != doc_before {
-                state.reveal_caret = true;
-                Self::record_rich_edit_undo(state, bus, state_arc, doc_before, doc_after);
-            }
-        }
-
-        // The lists behind "[[", "#" and "/" follow the text before the caret.
-        state.refresh_menus();
-
-        // MT-020: any edit decoded above (text/structural action, IME commit, undo/redo, find-replace
-        // replacement) may have mutated the doc. Mark the save manager dirty + start the draft
-        // debounce window so the 5s auto-draft persists in-progress edits (crash recovery). The dirty
-        // mark is idempotent; the draft debounce only starts on the first dirty change in the window.
-        if any_edit {
-            state.mark_document_dirty();
-        }
+        let compositions: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                egui::Event::Ime(event) => Some(composition_event(event)),
+                _ => None,
+            })
+            .collect();
+        let list_open = state.handpick_inline_open;
+        let RichEditorState { session, painted_texts, rich_keymap, .. } = state;
+        session.take_input(&*painted_texts, &compositions, |in_list, at_text_start| {
+            read_keys(&events, in_list, at_text_start, rich_keymap, list_open)
+        });
     }
 
     /// WP-KERNEL-012 MT-035 (E5 — unified undo): detect the FIRST Ctrl+Z (undo) / Ctrl+Y (redo) chord in
@@ -1851,8 +1727,6 @@ impl RichEditorWidget {
         bus: &Arc<Mutex<crate::interop::interaction_bus::InteractionBus>>,
         state_arc: &Arc<Mutex<RichEditorState>>,
     ) {
-        use crate::rich_editor::document_model::doc_json::to_content_json_value;
-
         // Collect the (target, value) pairs FIRST so the input borrow is released before mutating the doc
         // (the undo recording takes its own bus lock). SetValue is applied before ReplaceSelectedText so a
         // whole-doc set followed by a selection-insert in the same frame composes deterministically.
@@ -1898,64 +1772,24 @@ impl RichEditorWidget {
             }
         });
 
-        let mut changed = false;
-
         if activate_root {
             state.editor_focus_pending = true;
             ui.ctx().request_repaint();
         }
 
-        // (1) Root SetValue — replace the whole document body with the agent text as paragraph content.
-        if let Some(value) = set_value {
-            let before = to_content_json_value(&state.document_snapshot().expect("live rich document"));
-            let replacement = note_session::build_doc_from_swarm_text(&value);
-            if state.edit_document(|doc, _| { *doc = replacement; Ok::<_, std::convert::Infallible>(()) }).is_err() { return; }
-            // The old selection may point into a removed block; reset it to the new doc start so a later
-            // render never indexes a stale path.
-            state.selection = Selection::caret(DocPosition::new(vec![0, 0], 0));
-            let after = to_content_json_value(&state.document_snapshot().expect("live rich document"));
-            if after != before {
-                Self::record_rich_edit_undo(state, bus, state_arc, before, after);
-                state.swarm_undo_fired_count += 1;
-                changed = true;
-            }
+        let mut edits = 0;
+        if let Some(text) = set_value {
+            edits += u64::from(state.set_whole_text(&text));
         }
-
-        // (2) Root ReplaceSelectedText — insert the agent text at the caret/selection.
-        for value in replace_values {
-            if value.is_empty() {
-                continue;
-            }
-            let before = to_content_json_value(&state.document_snapshot().expect("live rich document"));
-            let applied = state.apply(input_handler::EditAction::Insert(value));
-            if applied {
-                let after = to_content_json_value(&state.document_snapshot().expect("live rich document"));
-                if after != before {
-                    Self::record_rich_edit_undo(state, bus, state_arc, before, after);
-                    state.swarm_undo_fired_count += 1;
-                    changed = true;
-                }
-            }
+        for text in replace_values {
+            edits += u64::from(state.replace_selected_text(text));
         }
-
-        // (3) Wikilink chip SetValue — the headless wikilink-target-by-id pick (no live backend search).
-        for (path, value) in wikilink_targets {
-            let before = to_content_json_value(&state.document_snapshot().expect("live rich document"));
-            if state.edit_document(|doc, _| Ok::<_, std::convert::Infallible>(note_session::set_hs_link_ref_value(doc, &path, &value)))
-                .map(|commit| commit.output).unwrap_or(false) {
-                let after = to_content_json_value(&state.document_snapshot().expect("live rich document"));
-                if after != before {
-                    Self::record_rich_edit_undo(state, bus, state_arc, before, after);
-                    state.swarm_undo_fired_count += 1;
-                    changed = true;
-                }
-            }
+        for (path, target) in wikilink_targets {
+            edits += u64::from(state.set_link_target(&path, &target));
         }
-
-        if changed {
-            // The swarm authored content: mark the save/draft coordinators dirty (silent-data-loss guard,
-            // same as the typed-edit path) and repaint so the new content paints this frame.
-            state.mark_document_dirty();
+        if edits > 0 {
+            state.swarm_undo_fired_count += edits;
+            Self::drain_pending_bus_undo(state, bus, state_arc);
             ui.ctx().request_repaint();
         }
     }
@@ -2200,7 +2034,6 @@ impl RichEditorWidget {
         payload: Option<&str>,
         ctx: &egui::Context,
     ) {
-        use crate::rich_editor::find_replace::{self, FindReplaceState};
         match target {
             RichDispatch::Format(cmd) => {
                 // h4..6 are disabled nodes; a dispatch should never reach here (MCP rejects disabled),
@@ -2209,80 +2042,29 @@ impl RichEditorWidget {
                     tracing::debug!(action_id, "rich heading >3 unsupported by the model; no-op");
                     return;
                 }
-                state.run_formatting_command(cmd);
+                state.press_formatting(cmd);
             }
             RichDispatch::FindOpen => {
-                let document = state.document_snapshot().expect("live rich document");
                 if state.find_replace.is_none() {
-                    state.find_replace = Some(FindReplaceState::open(false));
-                    if let Some(f) = state.find_replace.as_mut() {
-                        f.rescan(&document);
-                    }
+                    state.open_find_replace_for_host(false);
                 }
             }
-            RichDispatch::FindNext => {
-                let document = state.document_snapshot().expect("live rich document");
-                if let Some(f) = state.find_replace.as_mut() {
-                    f.rescan(&document);
-                    f.select_next();
-                }
+            RichDispatch::FindNext => state.find_next(),
+            RichDispatch::FindPrev => state.find_previous(),
+            RichDispatch::ReplaceOne => {
+                state.replace_current_match();
             }
-            RichDispatch::FindPrev => {
-                let document = state.document_snapshot().expect("live rich document");
-                if let Some(f) = state.find_replace.as_mut() {
-                    f.rescan(&document);
-                    f.select_prev();
-                }
+            RichDispatch::ReplaceAll => {
+                state.replace_every_match();
             }
-            RichDispatch::ReplaceOne => { state.edit_with_state(|doc, undo, state| {
-                let EditorSession {
-                    selection,
-                    find_replace,
-                    ..
-                } = state;
-                if let Some(f) = find_replace.as_mut() {
-                    f.rescan(doc);
-                    if let Some(active) = f.active.and_then(|i| f.scan.matches.get(i).cloned()) {
-                        let repl = f.replacement.clone();
-                        find_replace::replace_one(doc, undo, selection, &active, &repl);
-                        f.rescan(doc);
-                    }
-                }
-            }).unwrap_or_default() }
-            RichDispatch::ReplaceAll => { state.edit_with_state(|doc, undo, state| {
-                let EditorSession {
-                    selection,
-                    find_replace,
-                    ..
-                } = state;
-                if let Some(f) = find_replace.as_mut() {
-                    f.rescan(doc);
-                    let matches = f.scan.matches.clone();
-                    let repl = f.replacement.clone();
-                    find_replace::replace_all(doc, undo, selection, &matches, &repl);
-                    f.rescan(doc);
-                }
-            }).unwrap_or_default() }
             RichDispatch::FindToggleCase => {
-                let document = state.document_snapshot().expect("live rich document");
-                if let Some(f) = state.find_replace.as_mut() {
-                    f.query.case_sensitive = !f.query.case_sensitive;
-                    f.rescan(&document);
-                }
+                state.change_find_query(|query| query.case_sensitive = !query.case_sensitive);
             }
             RichDispatch::FindToggleWord => {
-                let document = state.document_snapshot().expect("live rich document");
-                if let Some(f) = state.find_replace.as_mut() {
-                    f.query.whole_word = !f.query.whole_word;
-                    f.rescan(&document);
-                }
+                state.change_find_query(|query| query.whole_word = !query.whole_word);
             }
             RichDispatch::FindToggleRegex => {
-                let document = state.document_snapshot().expect("live rich document");
-                if let Some(f) = state.find_replace.as_mut() {
-                    f.query.is_regex = !f.query.is_regex;
-                    f.rescan(&document);
-                }
+                state.change_find_query(|query| query.is_regex = !query.is_regex);
             }
             RichDispatch::Save => {
                 // CTRL-041-06: route through the MT-020 SaveManager (the E6/MT-037 knowledge_documents
@@ -2291,174 +2073,12 @@ impl RichEditorWidget {
             }
             RichDispatch::InsertSlashCommand => {
                 if let Some(payload) = payload {
-                    match serde_json::from_str::<SlashActionPayload>(payload) {
-                        Ok(SlashActionPayload::SlashCommand { command_id })
-                            if command_id == "code-ref" =>
-                        {
-                            use crate::rich_editor::slash_commands::executor::{
-                                execute_slash_command_without_trigger, SlashExecContext,
-                                SlashExecOutcome,
-                            };
-                            use crate::rich_editor::slash_commands::registry::SLASH_COMMANDS;
-
-                            let Some(command) = SLASH_COMMANDS
-                                .iter()
-                                .find(|command| command.id == command_id)
-                            else {
-                                state.interop_error = Some(format!(
-                                    "insert-slash-command registry has no command '{command_id}'"
-                                ));
-                                ctx.request_repaint();
-                                return;
-                            };
-                            let Selection::Text { head, .. } = &state.selection else {
-                                state.interop_error =
-                                    Some("insert-slash-command requires a text caret".to_owned());
-                                ctx.request_repaint();
-                                return;
-                            };
-                            let menu = crate::rich_editor::slash_commands::SlashMenuState::open(
-                                head.path.clone(),
-                                head.char_offset,
-                            );
-                            let outcome = { state.edit_with_state(|doc, undo, state| {
-                                let EditorSession {
-                                    selection,
-                                    actor_id,
-                                    ..
-                                } = state;
-                                let mut slash_ctx = SlashExecContext {
-                                    doc,
-                                    history: undo,
-                                    selection,
-                                    actor_id: actor_id.as_str(),
-                                };
-                                execute_slash_command_without_trigger(
-                                    &mut slash_ctx,
-                                    &menu,
-                                    command,
-                                )
-                            }).unwrap_or(SlashExecOutcome::Done { changed: false }) };
-                            match outcome {
-                                SlashExecOutcome::OpenCodeSymbolSearch => {
-                                    state.slash_menu = None;
-                                    state.slash_menu_opened_explicitly = false;
-                                    state.open_code_symbol_search();
-                                    state.interop_error = None;
-                                }
-                                _ => {
-                                    state.interop_error = Some(format!(
-                                        "insert-slash-command '{command_id}' produced an unexpected outcome"
-                                    ));
-                                }
-                            }
-                            ctx.request_repaint();
-                            return;
-                        }
-                        Ok(SlashActionPayload::Note { title }) if !title.trim().is_empty() => {
-                            if state.wikilinks.dispatch_create_note(title.trim()) {
-                                state.interop_error = None;
-                            } else {
-                                state.interop_error = Some(format!(
-                                    "Create note '{}': already in flight or no workspace/runtime bound",
-                                    title.trim()
-                                ));
-                            }
-                            ctx.request_repaint();
-                            return;
-                        }
-                        Ok(SlashActionPayload::Wikilink {
-                            ref_kind,
-                            ref_value,
-                            label,
-                        }) if !ref_kind.trim().is_empty() && !ref_value.trim().is_empty() => {
-                            let before =
-                                crate::rich_editor::document_model::doc_json::to_content_json_value(
-                                    &state.document_snapshot().expect("live rich document"),
-                                );
-                            let changed = { state.edit_with_state(|doc, undo, state| {
-                                let EditorSession {
-                                    selection,
-                                    actor_id,
-                                    ..
-                                } = state;
-                                let mut slash_ctx =
-                                    crate::rich_editor::slash_commands::executor::SlashExecContext {
-                                        doc,
-                                        history: undo,
-                                        selection,
-                                        actor_id: actor_id.as_str(),
-                                    };
-                                crate::rich_editor::slash_commands::executor::insert_exact_wikilink(
-                                    &mut slash_ctx,
-                                    &ref_kind,
-                                    &ref_value,
-                                    &label,
-                                )
-                            }).unwrap_or_default() };
-                            state.finish_direct_slash_payload(before, changed);
-                            ctx.request_repaint();
-                            return;
-                        }
-                        Ok(SlashActionPayload::CodeBlock { language, code }) => {
-                            let before =
-                                crate::rich_editor::document_model::doc_json::to_content_json_value(
-                                    &state.document_snapshot().expect("live rich document"),
-                                );
-                            let changed = { state.edit_with_state(|doc, undo, state| {
-                                let EditorSession {
-                                    selection,
-                                    actor_id,
-                                    ..
-                                } = state;
-                                let mut slash_ctx =
-                                    crate::rich_editor::slash_commands::executor::SlashExecContext {
-                                        doc,
-                                        history: undo,
-                                        selection,
-                                        actor_id: actor_id.as_str(),
-                                    };
-                                crate::rich_editor::slash_commands::executor::insert_exact_code_block(
-                                    &mut slash_ctx,
-                                    &language,
-                                    &code,
-                                )
-                            }).unwrap_or_default() };
-                            state.finish_direct_slash_payload(before, changed);
-                            ctx.request_repaint();
-                            return;
-                        }
-                        _ => {
-                            state.interop_error = Some(
-                                "insert-slash-command payload must be one of {\"kind\":\"slash_command\",\"command_id\":\"code-ref\"}, {\"kind\":\"note\",\"title\":\"...\"}, {\"kind\":\"wikilink\",\"ref_kind\":\"note\",\"ref_value\":\"...\",\"label\":\"...\"}, or {\"kind\":\"code_block\",\"language\":\"rust\",\"code\":\"...\"}"
-                                    .to_owned(),
-                            );
-                            ctx.request_repaint();
-                            return;
-                        }
+                    if state.run_slash_payload(payload) {
+                        state.open_code_symbol_search();
                     }
-                }
-                // Open the slash-command block-insert picker at the caret (the same `SlashMenuState`
-                // surface the `/` trigger opens). The caret's leaf path + char offset anchor it.
-                if state.slash_menu.is_none() {
-                    if let crate::rich_editor::document_model::selection::Selection::Text {
-                        head,
-                        ..
-                    } = &state.selection
-                    {
-                        state.slash_menu =
-                            Some(crate::rich_editor::slash_commands::SlashMenuState::open(
-                                head.path.clone(),
-                                head.char_offset,
-                            ));
-                        state.slash_menu_opened_explicitly = true;
-                        // The toolbar/AccessKit command is dispatched after this frame's surface-focus
-                        // decision. Request focus for the next frame so the menu's normal focus-loss
-                        // dismissal does not immediately close the picker before an operator or agent
-                        // can activate a row.
-                        state.editor_focus_pending = true;
-                        ctx.request_repaint();
-                    }
+                    ctx.request_repaint();
+                } else if state.open_slash_menu() {
+                    ctx.request_repaint();
                 }
             }
             RichDispatch::CommandPaletteOpen => {
@@ -2529,17 +2149,6 @@ impl RichEditorWidget {
                 attribution,
                 ..
             } => {
-                if let Some(pending) = state.pending_stage_embed_save.take() {
-                    if note_session::saved_content_contains_exact_hs_link(&saved_content, &pending) {
-                        state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Persisted);
-                    } else {
-                        state.pending_stage_embed_save = Some(pending);
-                        let message = "Document save completed without the exact pending Stage embed tuple; success was withheld"
-                            .to_owned();
-                        state.interop_error = Some(message.clone());
-                        state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Failed(message));
-                    }
-                }
                 let document_id = state.save.as_ref().map(|save| save.document_id().to_owned()).unwrap_or_default();
                 // Without a pane (never mounted) there is no one to attribute the event to.
                 if let (Some(pane_id), false) = (state.undo_pane_id.clone(), document_id.is_empty()) {
@@ -2575,21 +2184,7 @@ impl RichEditorWidget {
                     backlinks_warning,
                 );
             }
-            SaveOutcome::Conflict { .. } => {
-                if state.pending_stage_embed_save.is_some() {
-                    state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Failed(
-                        "Stage embed save conflicted; choose Keep Yours to retry or Keep Server to discard".to_owned(),
-                    ));
-                }
-            }
-            SaveOutcome::Failed { error, .. } => {
-                if state.pending_stage_embed_save.is_some() {
-                    state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Failed(format!(
-                        "Stage embed save failed and remains pending for retry: {error}"
-                    )));
-                }
-            }
-            SaveOutcome::Stale { .. } => {}
+            SaveOutcome::Conflict { .. } | SaveOutcome::Failed { .. } | SaveOutcome::Stale { .. } => {}
         }
     }
 
@@ -2651,10 +2246,7 @@ impl RichEditorWidget {
         }
         let Some(save) = state.save.as_ref().filter(|save| save.has_conflict()) else { return };
         let outcome = show_conflict(ui, save, palette);
-        if state.answer_conflict(outcome) && state.pending_stage_embed_save.take().is_some() {
-            state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Failed(
-                "Stage embed was discarded by Keep Server conflict resolution".to_owned()));
-        }
+        state.answer_conflict(outcome);
     }
 
     /// MT-020: render the draft-recovery banner (only when a recoverable draft is available) and
@@ -2749,42 +2341,6 @@ impl RichEditorWidget {
     /// `(before, after)` content_json pair is queued on `pending_bus_undo` so the MT-035 unified undo bus
     /// records it — a real Ctrl+Z removes the dropped embed exactly (the drop ran inside the render
     /// closure, invisible to the frame-input diff). No direct children mutation bypasses the undo system.
-    pub(crate) fn ensure_stage_embed_save_available(state: &RichEditorState) -> Result<(), String> {
-        if state.pending_stage_embed_save.is_some() {
-            return Err("another Stage embed is still awaiting document persistence".to_owned());
-        }
-        let Some(save) = state.save.as_ref() else {
-            return Err("Stage embed target has no canonical save context".to_owned());
-        };
-        if save.is_saving() {
-            return Err("Stage embed target document already has a save in flight".to_owned());
-        }
-        Ok(())
-    }
-
-    /// Attach durability identity to an hsLink that was already inserted in a retained split view and
-    /// published into the stable canonical document authority. This never inserts a second atom.
-    pub(crate) fn request_existing_stage_embed_save(
-        state: &mut RichEditorState,
-        link: crate::rich_editor::document_model::node::HsLinkNode,
-    ) -> Result<(), String> {
-        Self::ensure_stage_embed_save_available(state)?;
-        let current =
-            crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-        if !note_session::saved_content_contains_exact_hs_link(&current, &link) {
-            return Err(
-                "canonical Stage embed save requested before the exact hsLink was published"
-                    .to_owned(),
-            );
-        }
-        state.pending_stage_embed_save = Some(link);
-        if !state.request_save_for_host() {
-            state.pending_stage_embed_save = None;
-            return Err("the embed is in the note, but the note could not be saved".to_owned());
-        }
-        Ok(())
-    }
-
     pub fn insert_atelier_embed_at_caret(
         state: &mut RichEditorState,
         link: crate::rich_editor::document_model::node::HsLinkNode,
@@ -3170,67 +2726,23 @@ impl RichEditorWidget {
     /// (`find_replace::replace_one` / `replace_all`), so the doc-mutating logic lives in one place.
     fn render_find_panel(ctx: &egui::Context, state: &mut RichEditorState, palette: &HsPalette) {
         use crate::rich_editor::find_replace::panel::{show_find_panel, PanelOutcome};
-        use crate::rich_editor::find_replace::{replace_all, replace_one};
 
-        if state.find_replace.is_none() {
-            return;
-        }
 
-        // Render the panel against its own state (a temporary take avoids a double borrow of `state`
-        // while the panel edits its query/replacement; we put it back unless it asked to close).
-        let mut panel = state.find_replace.take().expect("checked is_some");
-        let (outcome, query_changed) = show_find_panel(ctx, &mut panel, palette);
-
-        // A query / option change re-runs the scan immediately so the count + highlights update this
-        // frame (the panel edited the query in place; the scan is the host's responsibility).
+        let Some(panel) = state.find_replace.as_mut() else { return };
+        let (outcome, query_changed) = show_find_panel(ctx, panel, palette);
         if query_changed {
-            panel.rescan(&state.document_snapshot().expect("live rich document"));
+            state.change_find_query(|_| {});
         }
-
         match outcome {
-            PanelOutcome::None => {
-                state.find_replace = Some(panel);
-            }
+            PanelOutcome::None => {}
             PanelOutcome::ReplaceOne => {
-                let panel_before_replace = panel.clone();
-                let committed = state.edit_with_state(|doc, undo, state| {
-                    // The prepared owner candidate is the document this effect can commit.
-                    panel.rescan(doc);
-                    let index = panel.active.unwrap_or(0);
-                    if let Some(m) = panel.scan.matches.get(index).cloned() {
-                        let replaced = replace_one(doc, undo, &mut state.selection, &m, &panel.replacement);
-                        if replaced {
-                            panel.rescan(doc);
-                            panel.active = if panel.scan.is_empty() {
-                                None
-                            } else {
-                                Some(index.min(panel.scan.len() - 1))
-                            };
-                        }
-                    }
-                });
-                if committed.is_none() {
-                    panel = panel_before_replace;
-                }
-                state.find_replace = Some(panel);
+                state.replace_current_match();
             }
             PanelOutcome::ReplaceAll => {
-                let panel_before_replace = panel.clone();
-                let committed = state.edit_with_state(|doc, undo, state| {
-                    panel.rescan(doc);
-                    let matches = panel.scan.matches.clone();
-                    replace_all(doc, undo, &mut state.selection, &matches, &panel.replacement);
-                    panel.rescan(doc);
-                    panel.active = None;
-                });
-                if committed.is_none() {
-                    panel = panel_before_replace;
-                }
-                state.find_replace = Some(panel);
+                state.replace_every_match();
             }
             PanelOutcome::Close => {
-                // Drop the panel state -> the highlights stop painting next frame (cleared) and the
-                // editor keeps focus. We deliberately do NOT put `panel` back.
+                state.find_replace = None;
                 ctx.request_repaint();
             }
         }
@@ -3247,12 +2759,11 @@ impl RichEditorWidget {
     /// Export button arms the export format picker ([`Self::render_export_picker`]); without it the
     /// picker + the export-to-bytes path are unreachable (the must-fix #2 dead-code gap).
     fn render_toolbar(ui: &mut egui::Ui, state: &mut RichEditorState) {
-        use crate::rich_editor::formatting::commands::{self, CommandContext};
+        use crate::rich_editor::formatting::commands::CommandContext;
         ui.horizontal_wrapped(|ui| {
             let owner = state.document_owner();
             match owner.prepare_edit() {
                 Ok(mut read_snapshot) => {
-                    let mut expected = read_snapshot.context();
                     let mut display_selection = state.selection.clone();
                     let actor_id = state.actor_id.clone();
                     let mut intents = Vec::new();
@@ -3264,26 +2775,8 @@ impl RichEditorWidget {
                         .with_command_sink(&mut intents)
                         .show(ui);
                     for command in intents {
-                        let mut selection = state.selection.clone();
-                        let result = owner.edit(expected, |document, history| {
-                            let mut context = CommandContext::new(
-                                document, history, &mut selection, actor_id.as_str(),
-                            );
-                            commands::dispatch(&mut context, &command)
-                        });
-                        match result {
-                            Ok(commit) => {
-                                expected.edit_revision = commit.edit_revision;
-                                state.selection = selection;
-                                if commit.content_changed { state.mark_document_dirty(); }
-                            }
-                            Err(error) => {
-                                state.interop_error = Some(note_session::refused_command_message(&command)
-                                    .map_or_else(|| format!(
-                                        "Toolbar command {} was rejected: {error:?}", command.command_id(),
-                                    ), str::to_owned));
-                                break;
-                            }
+                        if !state.press_formatting(&command) {
+                            break;
                         }
                     }
                 }
@@ -3567,47 +3060,7 @@ impl RichEditorWidget {
                         // could not restore a removed embed. This runs in the render phase (invisible to
                         // the frame-input diff), exactly like the prompt-confirm insert paths.
                         if removed {
-                            let t_idx = state.document_snapshot().expect("live rich document")
-                                .children
-                                .get(idx)
-                                .and_then(Child::as_block)
-                                .and_then(|b| {
-                                    b.children.iter().position(|c| c.as_transclusion().is_some())
-                                });
-                            if let Some(t_idx) = t_idx {
-                                use crate::rich_editor::document_model::transform::{
-                                    apply_transaction, ActorKind, Step, Transaction,
-                                };
-                                let before =
-                                    crate::rich_editor::document_model::doc_json::to_content_json_value(
-                                        &state.document_snapshot().expect("live rich document"),
-                                    );
-                                let tx = Transaction::new(
-                                    vec![Step::DeleteInlineChild {
-                                        parent_path: vec![idx],
-                                        index: t_idx,
-                                    }],
-                                    ActorKind::Operator,
-                                    state.actor_id.as_str(),
-                                );
-                                if state.edit_document(|doc, history| {
-                                    let receipt = apply_transaction(doc, tx)?;
-                                    history.push(receipt);
-                                    Ok::<_, crate::rich_editor::document_model::transform::TransformError>(())
-                                }).is_ok() {
-                                    let after =
-                                        crate::rich_editor::document_model::doc_json::to_content_json_value(
-                                            &state.document_snapshot().expect("live rich document"),
-                                        );
-                                    state.pending_bus_undo.push((before, after));
-                                    // The removal changed the persisted document: mark the save/draft
-                                    // coordinators dirty so Ctrl+S / the 5s auto-draft persist it
-                                    // (silent-data-loss guard, same as the transactional inserts).
-                                    state.mark_document_dirty();
-                                }
-                                // On failure, the transaction rolled back: the doc is untouched and
-                                // neither undo surface receives a phantom entry.
-                            }
+                            state.remove_transclusion(idx);
                             ui.ctx().request_repaint();
                         }
                         let used = child.min_rect().height().max(base_font_size);
@@ -4009,9 +3462,6 @@ impl RichEditorWidget {
         state: &mut RichEditorState,
         palette: &HsPalette,
     ) {
-        use crate::rich_editor::slash_commands::executor::{
-            insert_code_ref_atom, SlashExecContext,
-        };
         use crate::rich_editor::slash_commands::{
             render_code_symbol_search_dialog, CodeSymbolSearchOutcome,
         };
@@ -4036,43 +3486,12 @@ impl RichEditorWidget {
                 symbol_entity_id,
                 display_name,
             } => {
-                // MT-020: snapshot around the code-ref insert so it lands on the MT-035 unified
-                // undo bus (this runs in the render phase, after the frame-input diff).
-                let before =
-                    crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-                let inserted = { state.edit_with_state(|doc, undo, state| {
-                    let EditorSession {
-                        selection,
-                        actor_id,
-                        ..
-                    } = state;
-                    let mut ctx = SlashExecContext {
-                        doc,
-                        history: undo,
-                        selection,
-                        actor_id: actor_id.as_str(),
-                    };
-                    insert_code_ref_atom(&mut ctx, &symbol_entity_id, &display_name)
-                }).unwrap_or_default() };
-                if inserted {
-                    let after = crate::rich_editor::document_model::doc_json::to_content_json_value(
-                        &state.document_snapshot().expect("live rich document"),
-                    );
-                    state.pending_bus_undo.push((before, after));
-                    let pane_id = state
-                        .undo_pane_id
-                        .as_ref()
-                        .map(|pane| pane.as_ref().to_owned())
-                        .unwrap_or_else(|| "pane-rich".to_owned());
-                    let target_document_id = state
-                        .save
-                        .as_ref()
-                        .map(|save| save.document_id().to_owned())
-                        .unwrap_or_else(|| pane_id.clone());
+                if state.insert_code_ref(&symbol_entity_id, &display_name) {
+                    let (document_id, pane_id) = state.event_source();
                     let event = crate::event_emitter::NativeEditorEvent::cross_ref_inserted(
                         "code",
                         symbol_entity_id,
-                        target_document_id,
+                        document_id,
                         pane_id,
                         state.actor_id.clone(),
                         state.code_ref_workspace_id.clone(),
@@ -4301,7 +3720,6 @@ impl RichEditorWidget {
         caret_pixel: Option<egui::Pos2>,
         editor_has_focus: bool,
     ) {
-        use crate::rich_editor::slash_commands::executor::{confirm_prompt, SlashExecContext};
         use crate::rich_editor::slash_commands::menu::{
             render_slash_menu, render_slash_prompt, SlashMenuOutcome, SlashPromptOutcome,
         };
@@ -4317,75 +3735,18 @@ impl RichEditorWidget {
             // Persist the typed input back into the live menu state so it survives across frames.
             if let Some(m) = state.slash_menu.as_mut() {
                 if let Some(p) = m.prompt.as_mut() {
-                    p.input = input.clone();
+                    p.input = input;
                 }
             }
             match outcome {
                 SlashPromptOutcome::Confirm => {
-                    let mut confirm_state = prompt.clone();
-                    confirm_state.input = input;
-                    // MT-020: snapshot around the prompt confirm so an embed/transclusion/manual
-                    // insert lands on the MT-035 unified undo bus (this runs in the render phase,
-                    // after the frame-input diff — the diff cannot see it).
-                    let before =
-                        crate::rich_editor::document_model::doc_json::to_content_json_value(
-                            &state.document_snapshot().expect("live rich document"),
-                        );
-                    let inserted = { state.edit_with_state(|doc, undo, state| {
-                        let EditorSession {
-                            selection,
-                            actor_id,
-                            ..
-                        } = state;
-                        let mut ctx = SlashExecContext {
-                            doc,
-                            history: undo,
-                            selection,
-                            actor_id: actor_id.as_str(),
-                        };
-                        confirm_prompt(&mut ctx, &confirm_state)
-                    }).unwrap_or_default() };
-                    if inserted {
-                        let after =
-                            crate::rich_editor::document_model::doc_json::to_content_json_value(
-                                &state.document_snapshot().expect("live rich document"),
-                            );
-                        state.pending_bus_undo.push((before, after));
-                        if let crate::rich_editor::slash_commands::SlashPromptKind::Embed(kind) =
-                            &confirm_state.kind
-                        {
-                            let pane_id = state
-                                .undo_pane_id
-                                .as_ref()
-                                .map(|pane| pane.as_ref().to_owned())
-                                .unwrap_or_else(|| "pane-rich".to_owned());
-                            let target_document_id = state
-                                .save
-                                .as_ref()
-                                .map(|save| save.document_id().to_owned())
-                                .unwrap_or_else(|| pane_id.clone());
-                            let event = crate::event_emitter::NativeEditorEvent::embed_created(
-                                kind.ref_kind(),
-                                // `confirm_prompt` inserts the trimmed value. Event identity must be
-                                // byte-for-byte identical to the atom persisted in the document.
-                                confirm_state.input.trim().to_owned(),
-                                target_document_id,
-                                pane_id,
-                                state.actor_id.clone(),
-                                state.code_ref_workspace_id.clone(),
-                            );
-                            crate::event_emitter::dispatch_event_from_frame(ui.ctx(), event);
-                        }
+                    if let Some((kind, value)) = state.confirm_slash_prompt() {
+                        state.report_embed(ui.ctx(), kind, value);
                     }
-                    // Whether or not the insert happened (blank input is a no-op), close the surface on
-                    // confirm so a blank confirm dismisses cleanly.
-                    state.slash_menu = None;
-                    state.slash_menu_opened_explicitly = false;
                     ui.ctx().request_repaint();
                 }
                 SlashPromptOutcome::Cancel => {
-                    state.slash_menu = None;
-                    state.slash_menu_opened_explicitly = false;
+                    state.close_slash_menu();
                     ui.ctx().request_repaint();
                 }
                 SlashPromptOutcome::None => {}
@@ -4404,16 +3765,14 @@ impl RichEditorWidget {
                 ui.ctx().request_repaint();
             }
             SlashMenuOutcome::Cancel => {
-                state.slash_menu = None;
-                state.slash_menu_opened_explicitly = false;
+                state.close_slash_menu();
             }
             // MT-016 (RISK-4 / MC-004): evaluate focus loss only AFTER the popup processed this
             // frame. A pointer/AccessKit click on a slash row legitimately transfers focus away from
             // the editor surface; eagerly clearing the menu before render swallowed that operator
             // action. A non-executing focus loss still dismisses the menu so it cannot strand input.
             SlashMenuOutcome::None if !editor_has_focus && !state.slash_menu_opened_explicitly => {
-                state.slash_menu = None;
-                state.slash_menu_opened_explicitly = false;
+                state.close_slash_menu();
             }
             SlashMenuOutcome::None => {}
         }
