@@ -251,6 +251,11 @@ impl House {
     }
 
     pub(crate) async fn history(&self, note: &str, before: Option<u64>, limit: usize) -> Result<Vec<Entry>, NoteError> {
+        // What was only just typed belongs to it too, unless the database does not answer.
+        let open = self.opened().get(note).cloned();
+        if let (None, Some(open)) = (before, open) {
+            let _ = tokio::time::timeout(Duration::from_secs(3), self.settle(&open, false)).await;
+        }
         let before = before.map_or(i64::MAX >> 11, |before| before as i64);
         let before = before.min(self.store.head(note).await?.number + 1);
         let page = self.store.page(note, before, limit).await?;

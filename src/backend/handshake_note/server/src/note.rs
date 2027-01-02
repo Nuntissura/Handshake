@@ -517,7 +517,10 @@ async fn save_all(house: House, head: Head, mut queue: mpsc::UnboundedReceiver<T
             tokio::time::sleep(Duration::from_secs(round.min(10))).await;
         }
         saved.send_replace(last.number);
-        house.journal().reached(in_journal.into_iter());
+        // What comes from the journal at the start is not written there again, and there is no journal yet.
+        if !in_journal.is_empty() {
+            house.journal().reached(in_journal.into_iter());
+        }
         house.anchors.put(vec![(note.clone(), last.number, last.hash)]);
     }
 }
