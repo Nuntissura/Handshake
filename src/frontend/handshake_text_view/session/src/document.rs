@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use document_state::file_meta::{detect_indent, Eol, IndentKind};
 use document_state::{Actor, DocumentState, EditKind};
-use handshake_code_editor_highlight::{Edit, HighlightSpan, Highlighting, Language, Poll};
+use handshake_code_editor_highlight::{Edit, HighlightSpan, Highlighting, Language, Poll, Quiet};
 use handshake_code_editor_selection::Selections;
 use handshake_code_editor_typing::{Applied, Indent, Place, Typing};
 use handshake_text_mechanics::buffer::TextBuffer;
@@ -287,6 +287,18 @@ impl TextDocument {
         let window = colours.window(range.start, range.end);
         let spans = window.overlapping(range.start, range.end).cloned().collect();
         (spans, pending)
+    }
+
+    /// The comments and strings that reach into `range`, in order.
+    pub fn quiet_parts(&self, range: Range<usize>) -> Vec<Quiet> {
+        let (text, revision) = self.text();
+        let (language, tree) = {
+            let inner = self.lock();
+            (inner.language, inner.colours.tree_at(revision))
+        };
+        let end = range.end.min(text.len_bytes());
+        let start = range.start.min(end);
+        language.quiet_parts(&text.byte_slice_to_string(start..end), start, tree.as_ref())
     }
 
     /// What a view types or does. First its cursors follow what others changed after `seen`. Gives the number of places

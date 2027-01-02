@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use document_state::Actor;
-use handshake_shortcuts::Chord;
 
 use crate::document::{Change, TextDocument};
 use crate::view::TextView;
@@ -43,9 +42,15 @@ pub trait Assist {
     /// Before each frame: the moment to take what a thread of yours made, such as new marks.
     fn frame(&mut self, view: &mut TextView) {}
 
-    /// A key, before the shortcuts and the view get it. Whether it is taken; then nobody else gets it, and the
-    /// character that it types is left out too.
-    fn key(&mut self, chord: Chord, view: &mut TextView, actor: Actor) -> bool {
+    /// What holds now for the conditions of shortcuts, by the names of `handshake_shortcuts`: `suggestWidgetVisible`
+    /// while there is a list, `inSnippetMode` in a snippet. With these the keys come as the commands for it.
+    fn context(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+
+    /// A command of `handshake_shortcuts`, before the view gets it: one of its own, such as `accept_completion`, or one
+    /// of the view. Whether it is taken.
+    fn run(&mut self, command: &str, view: &mut TextView, actor: Actor) -> bool {
         false
     }
 

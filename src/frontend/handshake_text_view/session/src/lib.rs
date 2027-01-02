@@ -20,9 +20,8 @@ pub use view::TextView;
 
 pub use document_state::file_meta::Eol;
 pub use document_state::Actor;
-pub use handshake_code_editor_highlight::{Edit, HighlightScope, HighlightSpan, Language};
+pub use handshake_code_editor_highlight::{Edit, HighlightScope, HighlightSpan, Language, Quiet};
 pub use handshake_code_editor_text_input::Composition;
 pub use handshake_code_editor_typing::{Indent, Rules};
-pub use handshake_shortcuts::{Chord, Key};
 pub use handshake_text_mechanics::buffer::TextBuffer;
 pub use handshake_text_mechanics::cursor::{Cursor, CursorSet};

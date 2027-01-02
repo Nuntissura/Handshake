@@ -92,17 +92,23 @@ impl TextView {
     // What is shown.
 
     /// The size of the area for the text, and of a letter and a row in it. Before each frame; it also scrolls to a
-    /// cursor that moved.
-    pub fn lay_out(&mut self, size: (f32, f32), glyph: f32, row: f32) {
+    /// cursor that moved, and then says so: the pane scrolls sideways itself.
+    pub fn lay_out(&mut self, size: (f32, f32), glyph: f32, row: f32) -> bool {
         (self.size, self.glyph, self.line) = (size, glyph.max(1.0), row.max(1.0));
         let buffer = self.sync();
-        if self.caret_view.take(self.caret()) {
+        let shows = self.caret_view.take(self.caret());
+        if shows {
             let top = self.row_of(self.caret(), &buffer) as f32 * self.line;
             if let Some(to) = scroll_to_show(self.scroll_y, self.size.1, top, top + self.line, 0.0) {
                 self.scroll_y = to;
             }
         }
         self.scroll(0.0);
+        shows
+    }
+
+    pub fn total_rows(&self) -> usize {
+        self.rows.total_rows()
     }
 
     /// The rows in sight, with one more at the end, and where the first one begins: 0 or a little above the area.
@@ -231,6 +237,16 @@ impl TextView {
         let cursors = self.selections.cursors.cursors().iter().zip(heads);
         let moved = cursors.map(|(cursor, head)| Cursor::selection(if extend { cursor.anchor } else { *head }, *head));
         self.set_selections(moved.collect());
+    }
+
+    /// Goes to a line and column, both counted from 0. A place beyond the text becomes the nearest one.
+    pub fn go_to(&mut self, line: usize, column: usize) {
+        let buffer = self.sync();
+        let line = line.min(buffer.len_lines().saturating_sub(1));
+        let (start, end) = (line_start(line, &buffer), line_end(line, &buffer));
+        let text = buffer.byte_slice_to_string(start..end);
+        let inside = text.char_indices().nth(column).map_or(text.len(), |(at, _)| at);
+        self.set_selections(vec![Cursor::caret(start + inside)]);
     }
 
     /// The line of the primary cursor up to it, and where that begins.

@@ -16,7 +16,6 @@ handshake_code_editor_text_input = { path = "../../handshake_code_editor/text_in
 handshake_code_editor_typing = { path = "../../handshake_code_editor/typing" }
 handshake_code_editor_view_model = { path = "../../handshake_code_editor/view_model" }
 handshake_code_structure = { git = "https://github.com/Nuntissura/assets.git", rev = "a7938150463bf4d62e2830fb3c2fa08eb63a4875" }
-handshake_shortcuts = { path = "../../handshake_shortcuts" }
 handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28", default-features = false }
 
 [profile.dev]

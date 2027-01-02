@@ -305,7 +305,6 @@ dependencies = [
  "handshake_code_editor_typing",
  "handshake_code_editor_view_model",
  "handshake_code_structure",
- "handshake_shortcuts",
  "handshake_text_mechanics",
 ]
 
