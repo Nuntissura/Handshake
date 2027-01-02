@@ -20,7 +20,10 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use surrealdb::types::{Object, RecordId, SurrealValue, Value as StoreValue};
-use tokio::sync::{mpsc, oneshot};
+use tokio::{
+    sync::{mpsc, oneshot, Notify},
+    task::JoinHandle,
+};
 use uuid::Uuid;
 
 use crate::ace::ArtifactHandle;
@@ -41,6 +44,8 @@ use super::{
     FlightRecorderEvent, FlightRecorderEventType, FrEvt003Diagnostic, RecorderError,
 };
 
+/// The owner workspace of an event that was recorded inside a request, but belongs to no workspace.
+const NO_WORKSPACE: &str = "";
 const EVENTS: &str = "flight_recorder_events";
 const DIAGNOSTICS: &str = "flight_recorder_diagnostics";
 const FR_EVENTS: &str = "flight_recorder_fr_events";
@@ -68,6 +73,8 @@ const EVENT_WINDOW: &str = " LIMIT 200";
 const DELETE_BATCH: usize = 500;
 /// At most one stored notice of lost rows in this time.
 const LOSS_NOTICE_PAUSE: Duration = Duration::from_secs(60);
+/// The most time that a close waits for the task beside the recorder.
+const BESIDE_END_LIMIT: Duration = Duration::from_secs(1);
 
 const EVENT_COLUMNS: &str = "event_id, trace_id, timestamp, ingest_sequence, actor, actor_id, \
     event_type, job_id, workflow_id, model_id, model_session_id, wsids, activity_span_id, \
@@ -293,6 +300,8 @@ struct RecorderInner {
     /// One id is admitted at a time, so two records of one id cannot both pass the check.
     admission: [tokio::sync::Mutex<()>; 32],
     last_sequence: AtomicI64,
+    beside: Mutex<Option<JoinHandle<()>>>,
+    beside_wake: Arc<Notify>,
 }
 
 #[derive(Clone)]
@@ -342,8 +351,14 @@ fn request_owner(event: &FlightRecorderEvent) -> Option<(String, String)> {
     {
         return None;
     }
-    let [workspace_id] = event.wsids.as_slice() else {
-        return None;
+    let workspace_id = match event.wsids.as_slice() {
+        [workspace_id] => workspace_id,
+        // It belongs to no workspace, but to the person of this request.
+        [] if event.payload.get("workspace_id").is_none() => {
+            let scope = crate::storage::surreal::current_record_user_scope()?;
+            return Some((scope.session_id, NO_WORKSPACE.to_owned()));
+        }
+        _ => return None,
     };
     if event
         .payload
@@ -698,6 +713,7 @@ fn decode_event(row: StoredEventRow) -> FlightRecorderEvent {
         capability_id: row.capability_id,
         policy_decision_id: row.policy_decision_id,
         payload,
+        ingest_sequence: Some(row.ingest_sequence),
     }
 }
 
@@ -768,13 +784,22 @@ fn filter_conditions(filter: &EventFilter, bindings: &mut Object) -> Vec<String>
         conditions.push("trace_id = $trace_id".to_string());
         bind(bindings, "trace_id", trace_id);
     }
+    // The store takes only the first bound on the time as the start of a read from the newest event
+    // on, so the upper bound comes first.
+    if let Some(latest) = latest_time(filter) {
+        conditions.push("timestamp <= $latest".to_string());
+        bind(bindings, "latest", latest);
+    }
     if let Some(from) = filter.from {
         conditions.push("timestamp >= $from".to_string());
         bind(bindings, "from", from);
     }
-    if let Some(to) = filter.to {
-        conditions.push("timestamp <= $to".to_string());
-        bind(bindings, "to", to);
+    if let Some((timestamp, sequence)) = filter.before {
+        conditions.push(
+            "(timestamp < $before_time OR ingest_sequence < $before_sequence)".to_string(),
+        );
+        bind(bindings, "before_time", timestamp);
+        bind(bindings, "before_sequence", sequence);
     }
     if let Some(wsid) = &filter.wsid {
         conditions.push("wsids CONTAINS $wsid".to_string());
@@ -797,19 +822,121 @@ fn filter_conditions(filter: &EventFilter, bindings: &mut Object) -> Vec<String>
     conditions
 }
 
-/// The events as a source that is read over the index of the narrowest condition of `filter`, or
-/// else from the newest event on.
-fn indexed_events(filter: &EventFilter) -> String {
-    let index = if filter.trace_id.is_some() {
-        "trace_id"
-    } else if filter.job_id.is_some() {
-        "job_id"
-    } else if filter.model_session_id.is_some() {
-        "model_session_id"
-    } else {
-        "timestamp"
+/// The latest time that `filter` allows.
+fn latest_time(filter: &EventFilter) -> Option<DateTime<Utc>> {
+    let before = filter.before.map(|(timestamp, _)| timestamp);
+    match (filter.to, before) {
+        (Some(to), Some(before)) => Some(to.min(before)),
+        (to, before) => to.or(before),
+    }
+}
+
+/// The columns at the start of an index that a caller binds to one value.
+#[derive(Clone, Copy)]
+enum IndexBase {
+    /// Account and workspace of the recorded scope.
+    Owner,
+    /// The workspace of the request.
+    Workspace,
+    /// Nothing: a read over the events of everybody.
+    All,
+}
+
+/// One read over one index of the events, with the condition that belongs to it alone.
+struct EventRead {
+    source: String,
+    condition: Option<&'static str>,
+}
+
+/// The reads that together find all events of `filter`, each from the newest event on over the
+/// index that binds the narrowest column. Only the events that match are walked through, so the
+/// cost does not grow with the other events.
+fn event_reads(filter: &EventFilter, base: IndexBase) -> Vec<EventRead> {
+    let read = |index: &str, condition| EventRead {
+        source: format!("{EVENTS} WITH INDEX idx_flight_recorder_events_{index}"),
+        condition,
     };
-    format!("{EVENTS} WITH INDEX idx_flight_recorder_events_{index}")
+    let short_window = matches!(
+        (filter.from, latest_time(filter)),
+        (Some(from), Some(latest)) if latest - from <= chrono::Duration::days(1)
+    );
+    let general = if filter.trace_id.is_some() {
+        Some("trace_id")
+    } else if filter.job_id.is_some() {
+        Some("job_id")
+    } else if filter.model_session_id.is_some() {
+        Some("model_session_id")
+    } else if short_window {
+        // The only index without a column before the time, so the only one that takes both bounds.
+        Some("timestamp")
+    } else {
+        None
+    };
+    if let Some(index) = general {
+        return vec![read(index, None)];
+    }
+    let base = match base {
+        IndexBase::Owner => "owner",
+        IndexBase::Workspace => "workspace",
+        IndexBase::All => return vec![read("timestamp", None)],
+    };
+    let of = |column: &str, condition| read(&format!("{base}_{column}"), condition);
+    if filter.event_type.is_some() {
+        return vec![of("event_type", None)];
+    }
+    if let Some(surface) = filter.surface.as_deref().filter(|surface| *surface != "system") {
+        let mut reads = vec![
+            of("editor_surface", Some("editor_surface = $surface")),
+            of("event_type", Some("event_type = 'diagnostic'")),
+        ];
+        if surface == "terminal" {
+            reads.push(of("event_type", Some("event_type = 'terminal_command'")));
+        }
+        return reads;
+    }
+    vec![if filter.actor_id.is_some() {
+        of("actor_id", None)
+    } else if filter.actor.is_some() {
+        of("actor", None)
+    } else {
+        of("time", None)
+    }]
+}
+
+/// The newest events of `reads` that meet `conditions`, at most one result window, as a source.
+/// `columns` must name the columns of the order.
+fn newest_events(columns: &str, reads: &[EventRead], conditions: &[String]) -> String {
+    let parts: Vec<String> = reads
+        .iter()
+        .map(|EventRead { source, condition }| {
+            let conditions: Vec<String> = condition
+                .iter()
+                .map(|condition| condition.to_string())
+                .chain(conditions.iter().cloned())
+                .collect();
+            format!(
+                "(SELECT {columns} FROM {source}{}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW})",
+                where_clause(&conditions)
+            )
+        })
+        .collect();
+    match parts.as_slice() {
+        [one] => one.clone(),
+        several => format!(
+            "(SELECT {columns} FROM array::distinct(array::flatten([{}]))\
+             {NEWEST_EVENTS_FIRST}{EVENT_WINDOW})",
+            several.join(", ")
+        ),
+    }
+}
+
+/// The record of one event as the only read.
+fn one_event(bindings: &mut Object, event_id: Uuid) -> Vec<EventRead> {
+    bind(bindings, "event_row", event_record(EVENTS, event_id));
+    vec![EventRead {
+        source: "$event_row".to_string(),
+        condition: None,
+    }]
 }
 
 fn surface_diagnostics() -> String {
@@ -841,13 +968,8 @@ fn where_clause(conditions: &[String]) -> String {
     }
 }
 
-/// The ids of the newest events of `source`, at most one result window.
-fn newest_event_ids(source: &str, condition: &str) -> String {
-    format!(
-        "SELECT VALUE event_id FROM (SELECT event_id, timestamp, ingest_sequence FROM {source}\
-         {condition}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW});"
-    )
-}
+/// The columns that find an event and its place in the order.
+const EVENT_ORDER_COLUMNS: &str = "event_id, timestamp, ingest_sequence";
 
 /// The second privacy layer: exact authorization of a decoded event. A malformed or partly
 /// attributed payload fails closed.
@@ -872,10 +994,33 @@ impl SurrealFlightRecorder {
             state,
             admission: std::array::from_fn(|_| tokio::sync::Mutex::new(())),
             last_sequence: AtomicI64::new(0),
+            beside: Mutex::new(None),
+            beside_wake: Arc::new(Notify::new()),
         });
         let drain: Arc<dyn RecorderDrain> = inner.clone();
         storage.drain_recorder_on_shutdown(Arc::downgrade(&drain) as Weak<dyn RecorderDrain>);
         Ok(Self { inner })
+    }
+
+    /// Runs `task` beside the recorder, in place of the task that ran there before. It ends before
+    /// the store closes, at its next wait, so what it does must be safe to cut off. Its signal comes
+    /// from [`Self::wake_beside`].
+    pub(crate) fn run_beside<F>(&self, task: impl FnOnce(Arc<Notify>) -> F)
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let mut beside = locked(&self.inner.beside);
+        if let Some(previous) = beside.take() {
+            previous.abort();
+        }
+        *beside = Some(runtime.spawn(task(Arc::clone(&self.inner.beside_wake))));
+    }
+
+    pub(crate) fn wake_beside(&self) {
+        self.inner.beside_wake.notify_one();
     }
 
     /// The days that this recorder keeps its rows.
@@ -1213,28 +1358,34 @@ impl SurrealFlightRecorder {
             conditions.push("wsids != []".to_string());
         }
 
-        let source = match filter.event_id {
-            Some(event_id) => {
-                bind(&mut bindings, "event_row", event_record(EVENTS, event_id));
-                "$event_row".to_string()
-            }
-            None if by_owner => format!("{EVENTS} WITH INDEX idx_flight_recorder_events_owner_time"),
-            None => indexed_events(&filter),
+        let reads = match filter.event_id {
+            Some(event_id) => one_event(&mut bindings, event_id),
+            None if by_owner => event_reads(&filter, IndexBase::Owner),
+            None => event_reads(&filter, IndexBase::All),
         };
-        let condition = where_clause(&conditions);
         let mut events = if resource_scope.is_some() {
             if by_owner && !proven.is_empty() {
                 let records: Vec<_> = proven.iter().map(|id| event_record(EVENTS, *id)).collect();
                 bind(&mut bindings, "proven", records);
                 statement.push_str(&format!(
-                    "LET $own = (SELECT VALUE id FROM (SELECT id, timestamp, ingest_sequence \
-                     FROM {source}{condition}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW})); \
-                     LET $candidates = array::distinct(array::concat($own, $proven)); "
+                    "LET $own = (SELECT VALUE id FROM {}); \
+                     LET $candidates = array::distinct(array::concat($own, $proven)); ",
+                    newest_events("id, timestamp, ingest_sequence", &reads, &conditions)
                 ));
                 index += 2;
-                statement.push_str(&newest_event_ids("$candidates", &where_clause(&common)));
+                let candidates = [EventRead {
+                    source: "$candidates".to_string(),
+                    condition: None,
+                }];
+                statement.push_str(&format!(
+                    "SELECT VALUE event_id FROM {};",
+                    newest_events(EVENT_ORDER_COLUMNS, &candidates, &common)
+                ));
             } else {
-                statement.push_str(&newest_event_ids(&source, &condition));
+                statement.push_str(&format!(
+                    "SELECT VALUE event_id FROM {};",
+                    newest_events(EVENT_ORDER_COLUMNS, &reads, &conditions)
+                ));
             }
             let found = self
                 .rows::<Uuid>(RecorderSession::Writer, statement, bindings, index)
@@ -1246,7 +1397,8 @@ impl SurrealFlightRecorder {
             .await?
         } else {
             statement.push_str(&format!(
-                "SELECT {EVENT_COLUMNS} FROM {source}{condition}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW};"
+                "SELECT * FROM {};",
+                newest_events(EVENT_COLUMNS, &reads, &conditions)
             ));
             self.rows::<StoredEventRow>(RecorderSession::Writer, statement, bindings, index)
                 .await?
@@ -1360,22 +1512,55 @@ impl SurrealFlightRecorder {
         bind(&mut bindings, "owner_workspace", workspace_id);
         bind(&mut bindings, "owner_sessions", sessions.to_vec());
         conditions.push("wsids != []".to_string());
-        let source = if let Some(event_id) = filter.event_id {
-            bind(&mut bindings, "event_row", event_record(EVENTS, event_id));
-            "$event_row".to_string()
-        } else if filter.trace_id.is_some()
-            || filter.job_id.is_some()
-            || filter.model_session_id.is_some()
-        {
-            indexed_events(&filter)
-        } else {
-            format!("{EVENTS} WITH INDEX idx_flight_recorder_events_workspace_time")
+        let reads = match filter.event_id {
+            Some(event_id) => one_event(&mut bindings, event_id),
+            None => event_reads(&filter, IndexBase::Workspace),
         };
-        statement.push_str(&newest_event_ids(&source, &where_clause(&conditions)));
+        statement.push_str(&format!(
+            "SELECT VALUE event_id FROM {};",
+            newest_events(EVENT_ORDER_COLUMNS, &reads, &conditions)
+        ));
         let found = self
             .rows::<Uuid>(RecorderSession::Writer, statement, bindings, index)
             .await?;
         self.readable("SELECT VALUE event_id FROM $found;".to_string(), &found)
+            .await
+    }
+
+    /// The newest events that match `filter` and belong to no workspace: those that were recorded
+    /// inside a request of one of `sessions`, or all with `None`. The caller must take the sessions
+    /// from the login of the request, and must have checked the right to read all.
+    pub(crate) async fn events_without_workspace(
+        &self,
+        filter: EventFilter,
+        sessions: Option<&[String]>,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        self.settle().await;
+        let mut bindings = Object::new();
+        let mut statement = String::new();
+        let mut index = 0;
+        if filter.surface.is_some() {
+            statement.push_str(&surface_diagnostics());
+            index = 1;
+        }
+        let mut conditions = filter_conditions(&filter, &mut bindings);
+        conditions.push("wsids = []".to_string());
+        if let Some(sessions) = sessions {
+            conditions.push("owner_workspace_id = $owner_workspace".to_string());
+            conditions.push("owner_session_id IN $owner_sessions".to_string());
+            bind(&mut bindings, "owner_workspace", NO_WORKSPACE.to_owned());
+            bind(&mut bindings, "owner_sessions", sessions.to_vec());
+        }
+        let reads = match filter.event_id {
+            Some(event_id) => one_event(&mut bindings, event_id),
+            None if sessions.is_some() => event_reads(&filter, IndexBase::Workspace),
+            None => event_reads(&filter, IndexBase::All),
+        };
+        statement.push_str(&format!(
+            "SELECT * FROM {};",
+            newest_events(EVENT_COLUMNS, &reads, &conditions)
+        ));
+        self.events_from(RecorderSession::Writer, statement, bindings, index)
             .await
     }
 
@@ -1831,6 +2016,11 @@ impl RecorderInner {
 #[async_trait]
 impl RecorderDrain for RecorderInner {
     async fn drain_before_close(&self, limit: Duration) {
+        let beside = locked(&self.beside).take();
+        if let Some(beside) = beside {
+            beside.abort();
+            let _ = tokio::time::timeout(BESIDE_END_LIMIT, beside).await;
+        }
         if self.state.queued.load(Ordering::Acquire) == 0 {
             return;
         }

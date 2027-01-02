@@ -482,6 +482,9 @@ pub struct FlightRecorderEvent {
     pub capability_id: Option<String>,
     pub policy_decision_id: Option<String>,
     pub payload: Value,
+    /// The order of admission, on an event that was read from the store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ingest_sequence: Option<i64>,
 }
 
 impl FlightRecorderEvent {
@@ -509,6 +512,7 @@ impl FlightRecorderEvent {
             capability_id: None,
             policy_decision_id: None,
             payload,
+            ingest_sequence: None,
         }
     }
 
@@ -6245,6 +6249,9 @@ pub struct EventFilter {
     pub trace_id: Option<Uuid>,
     pub from: Option<DateTime<Utc>>,
     pub to: Option<DateTime<Utc>>,
+    /// Only what comes after this position, timestamp and order of admission, in a list that
+    /// starts with the newest event.
+    pub before: Option<(DateTime<Utc>, i64)>,
     /// Storage-level filters. These must be applied before the recorder's bounded result window;
     /// filtering a globally truncated page in an API adapter can hide matching authoritative rows.
     pub actor: Option<String>,

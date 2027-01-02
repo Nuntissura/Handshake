@@ -8141,6 +8141,38 @@ DEFINE FUNCTION OVERWRITE fn::mt225_recorder_read($wsids: array<string>) {
     RETURN false;
 };
 
+-- MT-225: the native-editor mirrors that are not finished, one row each, kept by the ledger write itself in the same
+-- transaction. The backend reads its work here, so the cost does not depend on the number of finished events.
+DEFINE TABLE OVERWRITE native_editor_open_mirrors SCHEMAFULL PERMISSIONS NONE;
+
+DEFINE FIELD OVERWRITE event_sequence ON TABLE native_editor_open_mirrors TYPE int;
+
+DEFINE FIELD OVERWRITE aggregate_id ON TABLE native_editor_open_mirrors TYPE string;
+
+DEFINE FIELD OVERWRITE workspace_id ON TABLE native_editor_open_mirrors TYPE option<string>;
+
+DEFINE FIELD OVERWRITE completion_hash ON TABLE native_editor_open_mirrors TYPE option<string>;
+
+DEFINE FIELD OVERWRITE created_at ON TABLE native_editor_open_mirrors TYPE datetime;
+
+DEFINE INDEX OVERWRITE idx_native_editor_open_mirrors_sequence ON TABLE native_editor_open_mirrors FIELDS event_sequence UNIQUE;
+
+DEFINE EVENT OVERWRITE mt225_native_editor_open_mirrors ON TABLE kernel_event_ledger
+    WHEN $event = 'CREATE' AND $after.aggregate_type = 'native_editor_event'
+      AND $after.event_type IN ['FLIGHT_RECORDER_MIRROR_PENDING', 'FLIGHT_RECORDER_MIRROR_RECORDED']
+    THEN {
+        IF $after.event_type = 'FLIGHT_RECORDER_MIRROR_PENDING' {
+            CREATE type::record('native_editor_open_mirrors', $after.event_id) CONTENT {
+                event_sequence: $after.event_sequence, aggregate_id: $after.aggregate_id,
+                workspace_id: $after.payload.envelope.workspace_id,
+                completion_hash: $after.payload.expected_completion_payload_hash,
+                created_at: $after.created_at } RETURN NONE;
+        } ELSE IF $after.causation_id != NONE {
+            DELETE type::record('native_editor_open_mirrors', $after.causation_id)
+                WHERE aggregate_id = $after.aggregate_id AND completion_hash = $after.payload_hash RETURN NONE;
+        };
+    };
+
 DEFINE TABLE OVERWRITE flight_recorder_events SCHEMAFULL
     PERMISSIONS FOR select WHERE $access IN ['flight_recorder_writer', 'flight_recorder_purge']
         OR fn::mt225_recorder_read(wsids)
@@ -8207,21 +8239,17 @@ DEFINE FIELD OVERWRITE memory_receipt_key ON TABLE flight_recorder_events TYPE o
 
 DEFINE INDEX OVERWRITE idx_flight_recorder_events_timestamp ON TABLE flight_recorder_events FIELDS timestamp, ingest_sequence;
 
-DEFINE INDEX OVERWRITE idx_flight_recorder_events_trace_id ON TABLE flight_recorder_events FIELDS trace_id;
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_trace_id ON TABLE flight_recorder_events FIELDS trace_id, timestamp, ingest_sequence;
 
-DEFINE INDEX OVERWRITE idx_flight_recorder_events_job_id ON TABLE flight_recorder_events FIELDS job_id;
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_job_id ON TABLE flight_recorder_events FIELDS job_id, timestamp, ingest_sequence;
 
 DEFINE INDEX OVERWRITE idx_flight_recorder_events_workflow_id ON TABLE flight_recorder_events FIELDS workflow_id;
 
-DEFINE INDEX OVERWRITE idx_flight_recorder_events_model_session_id ON TABLE flight_recorder_events FIELDS model_session_id;
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_model_session_id ON TABLE flight_recorder_events FIELDS model_session_id, timestamp, ingest_sequence;
 
 DEFINE INDEX OVERWRITE idx_flight_recorder_events_session_span_id ON TABLE flight_recorder_events FIELDS session_span_id;
 
 DEFINE INDEX OVERWRITE idx_flight_recorder_events_event_type ON TABLE flight_recorder_events FIELDS event_type;
-
-DEFINE INDEX OVERWRITE idx_flight_recorder_events_actor ON TABLE flight_recorder_events FIELDS actor;
-
-DEFINE INDEX OVERWRITE idx_flight_recorder_events_actor_id ON TABLE flight_recorder_events FIELDS actor_id;
 
 DEFINE INDEX OVERWRITE idx_flight_recorder_events_wsids ON TABLE flight_recorder_events FIELDS wsids.*;
 
@@ -8233,9 +8261,23 @@ DEFINE INDEX OVERWRITE idx_flight_recorder_events_owner_time ON TABLE flight_rec
 
 DEFINE INDEX OVERWRITE idx_flight_recorder_events_workspace_time ON TABLE flight_recorder_events FIELDS owner_workspace_id, timestamp, ingest_sequence;
 
-DEFINE INDEX OVERWRITE idx_flight_recorder_events_instance_id ON TABLE flight_recorder_events FIELDS instance_id;
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_owner_event_type ON TABLE flight_recorder_events FIELDS owner_account_id, scope_workspace_id, event_type, timestamp, ingest_sequence;
 
-DEFINE INDEX OVERWRITE idx_flight_recorder_events_editor_surface ON TABLE flight_recorder_events FIELDS editor_surface;
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_owner_actor ON TABLE flight_recorder_events FIELDS owner_account_id, scope_workspace_id, actor, timestamp, ingest_sequence;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_owner_actor_id ON TABLE flight_recorder_events FIELDS owner_account_id, scope_workspace_id, actor_id, timestamp, ingest_sequence;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_owner_editor_surface ON TABLE flight_recorder_events FIELDS owner_account_id, scope_workspace_id, editor_surface, timestamp, ingest_sequence;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_workspace_event_type ON TABLE flight_recorder_events FIELDS owner_workspace_id, event_type, timestamp, ingest_sequence;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_workspace_actor ON TABLE flight_recorder_events FIELDS owner_workspace_id, actor, timestamp, ingest_sequence;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_workspace_actor_id ON TABLE flight_recorder_events FIELDS owner_workspace_id, actor_id, timestamp, ingest_sequence;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_workspace_editor_surface ON TABLE flight_recorder_events FIELDS owner_workspace_id, editor_surface, timestamp, ingest_sequence;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_instance_id ON TABLE flight_recorder_events FIELDS instance_id;
 
 DEFINE TABLE OVERWRITE flight_recorder_diagnostics SCHEMAFULL
     PERMISSIONS FOR select WHERE $access IN ['flight_recorder_writer', 'flight_recorder_purge']

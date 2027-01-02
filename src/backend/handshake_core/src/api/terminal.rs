@@ -219,7 +219,7 @@ async fn open(
     Json(request): Json<OpenRequest>,
 ) -> Result<(StatusCode, Json<Value>), Refusal> {
     let context = person(&terminals.state, &headers).await?;
-    crate::api::authority::authorize_request(
+    let authority = crate::api::authority::authorize_request(
         &terminals.state,
         &headers,
         "fs.write",
@@ -228,6 +228,14 @@ async fn open(
         ResourceAction::Create,
     )
     .await?;
+    let opened_for = serde_json::from_value(json!({
+        "owner_account_id": authority.account_id,
+        "actor_principal_id": authority.principal_id,
+        "authenticated_session_id": authority.session_id,
+        "access_space_id": authority.access_space_id,
+        "workspace_id": workspace_id,
+    }))
+    .map_err(failed)?;
     // Never another folder than the one asked for.
     let cwd = std::path::PathBuf::from(&request.cwd);
     if !cwd.is_absolute() || !cwd.is_dir() {
@@ -266,6 +274,7 @@ async fn open(
             TerminalSessionType::HumanDev,
             SessionBinding {
                 worktree_id: Some(workspace_id.clone()),
+                opened_for: Some(opened_for),
                 ..SessionBinding::default()
             },
             Vec::new(),

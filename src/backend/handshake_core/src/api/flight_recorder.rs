@@ -13,8 +13,9 @@
 //! * The route class maps to exactly one capability, resolved through
 //!   `capability_registry.profile_can("Operator", ..)`. A denied capability is
 //!   `403 HSK-403-FR-CAPABILITY` with no mutation.
-//!   - `GET /flight_recorder` / `GET /events` require `fr.read`, and additionally
-//!     `fr.read.global` when the caller omits `?wsid=` (unscoped cross-workspace enumeration).
+//!   - `GET /flight_recorder` / `GET /events` require `fr.read` on the workspace `?wsid=`. Without
+//!     it only `?without_workspace=true` is answered: the own events that belong to no workspace,
+//!     or all of those with `fr.read.global`.
 //!   - `POST /workspaces/:workspace_id/flight_recorder/runtime_chat_event` requires
 //!     `fr.ingest.runtime_chat`.
 //!   - `POST /workspaces/:workspace_id/flight_recorder/native_editor_event` requires
@@ -56,6 +57,7 @@
 use crate::flight_recorder::RecorderError;
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use crate::models::ErrorResponse;
+use crate::storage::surreal::event_ledger::{events_by_id, open_native_editor_mirrors};
 use crate::storage::surreal::resource_authority::ResourceAuthorityError;
 use crate::storage::StorageError;
 use crate::AppState;
@@ -73,8 +75,10 @@ use serde_json::json;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use surrealdb::types::{RecordId, RecordIdKey, SurrealValue};
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 type ApiError = (StatusCode, Json<ErrorResponse>);
@@ -210,6 +214,32 @@ pub struct FlightEvent {
     pub capability_id: Option<String>,
     pub policy_decision_id: Option<String>,
     pub payload: Value,
+    /// For the next page: `?before=` with the position of the last event of this one.
+    #[serde(default)]
+    pub position: Option<String>,
+}
+
+/// `<timestamp in microseconds>-<order of admission>`.
+fn position_of(event: &crate::flight_recorder::FlightRecorderEvent) -> Option<String> {
+    let sequence = event.ingest_sequence?;
+    Some(format!("{}-{sequence}", event.timestamp.timestamp_micros()))
+}
+
+fn position_from(text: Option<&str>) -> ApiResult<Option<(DateTime<Utc>, i64)>> {
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    text.split_once('-')
+        .and_then(|(time, sequence)| {
+            let time = DateTime::from_timestamp_micros(time.parse().ok()?)?;
+            Some(Some((time, sequence.parse().ok()?)))
+        })
+        .ok_or((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "HSK-400-INVALID-POSITION",
+            }),
+        ))
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -225,6 +255,11 @@ pub struct EventFilter {
     pub surface: Option<String>,
     pub event_type: Option<String>,
     pub wsid: Option<String>,
+    /// The `position` of the last event that the caller has: the list goes on after it.
+    pub before: Option<String>,
+    /// Asks for the events that belong to no workspace, see [`list_events_without_workspace`].
+    #[serde(default)]
+    pub without_workspace: bool,
 }
 
 pub fn routes(state: AppState) -> Router {
@@ -476,10 +511,9 @@ async fn authorize_flight_recorder_request(
     // a missing, malformed, forged, revoked, expired, or disabled session is one uniform 401 that
     // cannot disclose whether the selected recorder resource exists (Master Spec §2.3.13.12.3(7)).
     // The gate is unchanged: an authenticated caller still passes the full ResourceBroker check.
-    if crate::api::authority::authenticated_session_credentials(&state, request.headers())
-        .await
-        .is_err()
-    {
+    let Ok(session) =
+        crate::api::authority::authenticated_session_credentials(&state, request.headers()).await
+    else {
         if record_flight_recorder_capability_decision(
             &state,
             None,
@@ -493,6 +527,13 @@ async fn authorize_flight_recorder_request(
             return audit_failed_closed().into_response();
         }
         return unauthenticated_recorder().into_response();
+    };
+    if request.method() == Method::GET {
+        if let Ok(Query(filter)) = Query::<EventFilter>::try_from_uri(request.uri()) {
+            if filter.without_workspace && filter.wsid.is_none() {
+                return list_events_without_workspace(&state, &session.context, filter).await;
+            }
+        }
     }
     let authority = match crate::api::authority::authorize_request(
         &state,
@@ -1412,7 +1453,9 @@ const NATIVE_EDITOR_RECONCILE_MAX_PAUSE: Duration = Duration::from_secs(600);
 const NATIVE_EDITOR_RECONCILE_MAX_FAULT_PAUSE: Duration = Duration::from_secs(30);
 /// The login of the reconciler is valid for one hour; it is replaced before that.
 const NATIVE_EDITOR_RECONCILE_LOGIN_AGE: Duration = Duration::from_secs(50 * 60);
-const NATIVE_EDITOR_RECONCILE_PAGE: i64 = 1_000;
+const NATIVE_EDITOR_RECONCILE_BATCH: i64 = 200;
+/// A younger receipt still belongs to the request that wrote it.
+const NATIVE_EDITOR_RECONCILE_MIN_AGE: Duration = Duration::from_secs(5);
 const NATIVE_EDITOR_RECONCILE_NO_WORKSPACE: &str = "the receipt names no workspace";
 
 /// 2 seconds doubled for every earlier attempt, at most ten minutes.
@@ -1426,31 +1469,62 @@ fn native_editor_reconcile_fault_pause(faults: u32) -> Duration {
     native_editor_reconcile_pause(faults).min(NATIVE_EDITOR_RECONCILE_MAX_FAULT_PAUSE)
 }
 
+/// Starts the one reconciler of this backend. Every workspace activation builds these routes again;
+/// the recorder, which there is once, then replaces the loop, so that the newest state is used. The
+/// loop ends with the store.
 fn spawn_native_editor_reconciler(state: AppState) {
-    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-        return;
-    };
-    runtime.spawn(async move {
-        let mut reconciler = NativeEditorReconciler::default();
-        let mut failures = 0_u32;
-        let mut logged: Option<String> = None;
-        loop {
-            match reconciler.pass(&state, Instant::now()).await {
-                Ok(()) => {
-                    failures = 0;
-                    logged = None;
-                }
-                Err(error) => {
-                    failures = failures.saturating_add(1);
-                    if logged.as_ref() != Some(&error) {
-                        tracing::warn!(error = %error, "native-editor Flight Recorder reconciliation pass failed");
-                        logged = Some(error);
-                    }
-                }
+    if let Some(recorder) = state.flight_recorder.recorder_store() {
+        recorder.run_beside(move |wake| run_native_editor_reconciler(state, wake));
+    }
+}
+
+/// Repairs what an earlier run left, then sleeps until a request ends without its completion
+/// receipt or until a receipt may be tried again.
+async fn run_native_editor_reconciler(state: AppState, wake: Arc<Notify>) {
+    let mut reconciler = NativeEditorReconciler::default();
+    let mut failures = 0_u32;
+    let mut logged: Option<String> = None;
+    loop {
+        let next = match reconciler.pass(&state).await {
+            Ok(next) => {
+                failures = 0;
+                logged = None;
+                next
             }
-            tokio::time::sleep(native_editor_reconcile_fault_pause(failures)).await;
+            Err(error) => {
+                failures = failures.saturating_add(1);
+                if logged.as_ref() != Some(&error) {
+                    tracing::warn!(error = %error, "native-editor Flight Recorder reconciliation pass failed");
+                    logged = Some(error);
+                }
+                Some(Instant::now() + native_editor_reconcile_fault_pause(failures))
+            }
+        };
+        // Also the pause between two passes when many requests end early.
+        tokio::time::sleep(NATIVE_EDITOR_RECONCILE_INTERVAL).await;
+        match next {
+            Some(next) => {
+                let _ = tokio::time::timeout_at(next.into(), wake.notified()).await;
+            }
+            None => wake.notified().await,
         }
-    });
+    }
+}
+
+/// Wakes the reconciler when a request ends, also by being cut off, before its completion receipt.
+struct NativeEditorCompletionWatch<'a> {
+    state: &'a AppState,
+    completed: bool,
+}
+
+impl Drop for NativeEditorCompletionWatch<'_> {
+    fn drop(&mut self) {
+        if !self.completed {
+            if let Some(recorder) = self.state.flight_recorder.recorder_store() {
+                recorder.wake_beside();
+            }
+        }
+    }
 }
 
 /// When a row, or the login itself, may be tried again.
@@ -1511,38 +1585,68 @@ struct NativeEditorReconciler {
 }
 
 impl NativeEditorReconciler {
-    /// An error is a fault of the store that stopped the whole pass, never a refusal.
-    async fn pass(&mut self, state: &AppState, now: Instant) -> Result<(), String> {
-        // The backend itself reads which rows are pending. This only decides whether there is
-        // work: no login and no audit row without it. Every row that is repaired is read again
-        // below by the login of the reconciler, with its permissions.
-        let pending: HashMap<String, Option<String>> = pending_native_editor_receipts(state)
-            .await?
-            .into_iter()
-            .map(|row| {
-                let workspace_id = native_editor_pending_workspace(&row);
-                (row.event_id, workspace_id)
-            })
-            .collect();
-        self.rows
-            .retain(|event_id, _| pending.contains_key(event_id));
-        let mut due = HashSet::new();
-        for (event_id, workspace_id) in pending {
-            if self.rows.get(&event_id).is_some_and(|row| row.next > now) {
-                continue;
+    /// One pass over the unfinished receipts, in batches, and when the next one is due; `None`
+    /// waits for new work. An error is a fault of the store that stopped the whole pass, never a
+    /// refusal.
+    async fn pass(&mut self, state: &AppState) -> Result<Option<Instant>, String> {
+        let mut open = HashSet::new();
+        let mut next: Option<Instant> = None;
+        let mut sooner = |at: Instant| next = Some(next.map_or(at, |known| known.min(at)));
+        let mut after_event_sequence = 0_i64;
+        loop {
+            // The backend itself reads which rows are pending. This only decides whether there is
+            // work: no login and no audit row without it. Every row that is repaired is read again
+            // by the login of the reconciler, with its permissions.
+            let batch = open_native_editor_mirrors(
+                &state.surreal,
+                after_event_sequence,
+                NATIVE_EDITOR_RECONCILE_BATCH,
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+            let last_batch = (batch.len() as i64) < NATIVE_EDITOR_RECONCILE_BATCH;
+            let now = Instant::now();
+            let mut due = HashSet::new();
+            for row in batch {
+                after_event_sequence = after_event_sequence.max(row.event_sequence);
+                open.insert(row.event_id.clone());
+                let age = (Utc::now() - DateTime::<Utc>::from(row.created_at))
+                    .to_std()
+                    .unwrap_or_default();
+                if age < NATIVE_EDITOR_RECONCILE_MIN_AGE {
+                    sooner(now + (NATIVE_EDITOR_RECONCILE_MIN_AGE - age));
+                } else if self.rows.get(&row.event_id).is_some_and(|known| known.next > now) {
+                    continue;
+                } else if row.workspace_id.is_some_and(|id| !id.trim().is_empty()) {
+                    due.insert(row.event_id);
+                } else {
+                    // No login may read such a receipt, and there is no workspace to authorize.
+                    self.refuse(&row.event_id, now, NATIVE_EDITOR_RECONCILE_NO_WORKSPACE);
+                }
             }
-            if workspace_id.is_some() {
-                due.insert(event_id);
-            } else {
-                // No login may read such a receipt, and there is no workspace to authorize.
-                self.refuse(&event_id, now, NATIVE_EDITOR_RECONCILE_NO_WORKSPACE);
+            if !due.is_empty() && !self.repair(state, now, due).await? {
+                return Ok(Some(now + NATIVE_EDITOR_RECONCILE_MAX_FAULT_PAUSE));
+            }
+            if last_batch {
+                self.rows.retain(|event_id, _| open.contains(event_id));
+                break;
             }
         }
-        if due.is_empty() {
-            return Ok(());
+        for row in self.rows.values() {
+            sooner(row.next);
         }
+        Ok(next)
+    }
+
+    /// Repairs the receipts `due`. `false` when there is no login for it now.
+    async fn repair(
+        &mut self,
+        state: &AppState,
+        now: Instant,
+        mut due: HashSet<String>,
+    ) -> Result<bool, String> {
         let Some((authority, since)) = self.current_login(state, now).await? else {
-            return Ok(());
+            return Ok(false);
         };
         // A login can be older than a grant or a policy version. Such a refusal belongs to the
         // login, not to the row, so the row is tried once more with a new one before it waits.
@@ -1555,7 +1659,7 @@ impl NativeEditorReconciler {
             .surreal
             .with_record_user_scope(
                 authority.record_user_scope.clone(),
-                pending_native_editor_receipts(state),
+                events_by_id(&state.surreal, &due.iter().cloned().collect::<Vec<_>>()),
             )
             .await
         {
@@ -1564,7 +1668,7 @@ impl NativeEditorReconciler {
                 // The check of the login does not cover everything its scope needs, so a login that
                 // cannot read is not kept.
                 self.login = None;
-                return Err(error);
+                return Err(error.to_string());
             }
         };
         for row in readable {
@@ -1587,6 +1691,7 @@ impl NativeEditorReconciler {
                 Ok(scope) => scope,
                 Err(ResourceAuthorityError::Denied { .. }) if may_replace => {
                     replace = true;
+                    self.retry_soon(&event_id, now);
                     continue;
                 }
                 Err(ResourceAuthorityError::Denied { .. }) => {
@@ -1605,8 +1710,7 @@ impl NativeEditorReconciler {
                 .with_record_user_scope(scope, reconcile_native_editor_pending_receipt(state, row))
                 .await;
             match repaired {
-                // A receipt from before the completion hash stays in the backlog although it is
-                // complete, so it waits like every other row.
+                // It has left the backlog; if it has not, it waits like every other row.
                 Ok(()) => self
                     .rows
                     .entry(event_id)
@@ -1619,23 +1723,18 @@ impl NativeEditorReconciler {
             }
         }
 
-        // What is left was not visible to the login. A row that its own request has completed in
-        // the meantime is no longer pending and needs nothing.
-        if !due.is_empty() {
-            for row in pending_native_editor_receipts(state).await? {
-                if !due.contains(&row.event_id) {
-                    continue;
-                }
-                if may_replace {
-                    replace = true;
-                } else {
-                    refused = true;
-                    self.refuse(
-                        &row.event_id,
-                        now,
-                        "the reconciliation login may not read the receipt",
-                    );
-                }
+        // What is left was not visible to the login.
+        for event_id in due {
+            if may_replace {
+                replace = true;
+                self.retry_soon(&event_id, now);
+            } else {
+                refused = true;
+                self.refuse(
+                    &event_id,
+                    now,
+                    "the reconciliation login may not read the receipt",
+                );
             }
         }
         if replace {
@@ -1644,7 +1743,14 @@ impl NativeEditorReconciler {
         } else if !refused {
             self.replaced = 0;
         }
-        Ok(())
+        Ok(true)
+    }
+
+    /// The row is tried again in the next pass, with a new login.
+    fn retry_soon(&mut self, event_id: &str, now: Instant) {
+        self.rows
+            .entry(event_id.to_owned())
+            .or_insert_with(|| ReconcileRetry::first(now));
     }
 
     /// The kept login, checked against the stored session and grant, or a new one. `None` while
@@ -1743,30 +1849,6 @@ impl NativeEditorReconciler {
                 "native-editor pending mirror was stopped by a storage fault; it is tried again within 30 seconds"
             );
         }
-    }
-}
-
-/// Every pending native-editor receipt that the current storage scope may read, in ledger order.
-async fn pending_native_editor_receipts(
-    state: &AppState,
-) -> Result<Vec<crate::kernel::KernelEvent>, String> {
-    let mut rows = Vec::new();
-    let mut after_event_sequence = 0_i64;
-    loop {
-        let page = state
-            .storage
-            .list_pending_native_editor_mirrors(after_event_sequence, NATIVE_EDITOR_RECONCILE_PAGE)
-            .await
-            .map_err(|error| error.to_string())?;
-        let last_page = (page.len() as i64) < NATIVE_EDITOR_RECONCILE_PAGE;
-        for row in &page {
-            after_event_sequence = after_event_sequence.max(row.event_sequence);
-        }
-        rows.extend(page);
-        if last_page {
-            return Ok(rows);
-        }
-        tokio::task::yield_now().await;
     }
 }
 
@@ -2206,6 +2288,10 @@ async fn record_native_editor_event(
     // ordering could strand an FR row forever without its required EventLedger mirror.
     let pending_receipt = build_native_editor_pending(&event, &fr_event).map_err(db_error)?;
 
+    let mut watch = NativeEditorCompletionWatch {
+        state: &state,
+        completed: false,
+    };
     let pending_receipt = if let Some(pending) = prior_pending.into_iter().next() {
         pending
     } else {
@@ -2313,6 +2399,7 @@ async fn record_native_editor_event(
         .append_kernel_event(completion)
         .await
         .map_err(map_native_editor_ledger_error)?;
+    watch.completed = true;
 
     Ok(Json(json!({
         "ok": true,
@@ -2375,6 +2462,7 @@ async fn list_events(
         .filter(|actor| !matches!(actor.as_str(), "human" | "agent" | "system"))
         .cloned();
     let internal_filter = crate::flight_recorder::EventFilter {
+        before: position_from(filter.before.as_deref())?,
         event_id: filter.event_id,
         job_id: filter.job_id,
         trace_id: filter.trace_id,
@@ -2501,27 +2589,103 @@ async fn list_events(
             .any(|candidate| candidate == &workspace_scope)
     });
 
-    let api_events = events
-        .into_iter()
-        .map(|e| FlightEvent {
-            event_id: e.event_id.to_string(),
-            trace_id: e.trace_id.to_string(),
-            timestamp: e.timestamp.to_rfc3339(),
-            actor: e.actor.to_string(),
-            actor_id: e.actor_id,
-            event_type: e.event_type.to_string(),
-            job_id: e.job_id,
-            workflow_id: e.workflow_id,
-            model_id: e.model_id,
-            model_session_id: e.model_session_id,
-            wsids: e.wsids,
-            activity_span_id: e.activity_span_id,
-            session_span_id: e.session_span_id,
-            capability_id: e.capability_id,
-            policy_decision_id: e.policy_decision_id,
-            payload: e.payload,
-        })
-        .collect();
+    Ok(Json(events.into_iter().map(flight_event).collect()))
+}
 
-    Ok(Json(api_events))
+fn flight_event(e: crate::flight_recorder::FlightRecorderEvent) -> FlightEvent {
+    FlightEvent {
+        position: position_of(&e),
+        event_id: e.event_id.to_string(),
+        trace_id: e.trace_id.to_string(),
+        timestamp: e.timestamp.to_rfc3339(),
+        actor: e.actor.to_string(),
+        actor_id: e.actor_id,
+        event_type: e.event_type.to_string(),
+        job_id: e.job_id,
+        workflow_id: e.workflow_id,
+        model_id: e.model_id,
+        model_session_id: e.model_session_id,
+        wsids: e.wsids,
+        activity_span_id: e.activity_span_id,
+        session_span_id: e.session_span_id,
+        capability_id: e.capability_id,
+        policy_decision_id: e.policy_decision_id,
+        payload: e.payload,
+    }
+}
+
+/// `GET /flight_recorder?without_workspace=true`: the events that belong to no workspace. A person
+/// with `fr.read` gets those that the own logins in this access space recorded; `fr.read.global`,
+/// which no shipped profile holds, gets all. Leaving `wsid` out without asking for this stays denied.
+async fn list_events_without_workspace(
+    state: &AppState,
+    session: &crate::storage::surreal::local_accounts::LocalSessionContext,
+    filter: EventFilter,
+) -> Response {
+    let holds =
+        |capability| crate::api::authority::session_holds_capability(session, capability);
+    let all = holds(FR_READ_GLOBAL_CAPABILITY);
+    let allowed = all || holds(FR_READ_CAPABILITY);
+    let ctx = crate::api::stage::CaptureContext {
+        actor_kind: session.actor_kind.clone(),
+        actor_id: session.actor_id.clone(),
+        limiter_principal: session.identity.principal_id.clone(),
+        actor: KernelActor::Operator(session.actor_id.clone()),
+        kernel_task_run_id: format!("authority-task:{}", Uuid::now_v7()),
+        session_run_id: session.session_id.clone(),
+        binding_token: String::new(),
+    };
+    if let Err(error) = audit_recorder_decision(
+        state,
+        Some(&ctx),
+        if all { FR_READ_GLOBAL_CAPABILITY } else { FR_READ_CAPABILITY },
+        if allowed { "allow" } else { "deny" },
+        None,
+    )
+    .await
+    {
+        return error.into_response();
+    }
+    if !allowed {
+        return capability_denied().into_response();
+    }
+    let read = async {
+        let store = state
+            .flight_recorder
+            .recorder_store()
+            .ok_or_else(|| db_error("the recorder has no store"))?;
+        let sessions = own_login_sessions(
+            state,
+            &session.identity.account_id,
+            &session.identity.principal_id,
+            &session.identity.access_space_id,
+        )
+        .await
+        .map_err(|error| db_error(format!("login sessions of the reader: {error}")))?;
+        let sessions = session_keys(&sessions);
+        let lane = |actor: &String| matches!(actor.as_str(), "human" | "agent" | "system");
+        let filter = crate::flight_recorder::EventFilter {
+            before: position_from(filter.before.as_deref())?,
+            event_id: filter.event_id,
+            job_id: filter.job_id,
+            trace_id: filter.trace_id,
+            model_session_id: filter.model_session_id,
+            from: filter.from,
+            to: filter.to,
+            actor: filter.actor.clone().filter(lane),
+            actor_id: filter.actor_id.or(filter.actor.filter(|actor| !lane(actor))),
+            surface: filter.surface,
+            event_type: filter.event_type,
+            wsid: None,
+            resource_scope: None,
+        };
+        store
+            .events_without_workspace(filter, (!all).then_some(sessions.as_slice()))
+            .await
+            .map_err(|error| db_error(format!("events without workspace: {error}")))
+    };
+    match read.await {
+        Ok(events) => Json(events.into_iter().map(flight_event).collect::<Vec<_>>()).into_response(),
+        Err(error) => error.into_response(),
+    }
 }

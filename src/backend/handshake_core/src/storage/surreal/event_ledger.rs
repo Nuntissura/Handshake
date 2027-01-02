@@ -192,13 +192,6 @@ struct EventLookupBindings {
     value: String,
 }
 
-#[derive(SurrealValue)]
-struct PendingMirrorBindings {
-    pending_type: String,
-    completed_type: String,
-    after_sequence: i64,
-}
-
 #[derive(Clone, SurrealValue)]
 struct LedgerRow {
     event_id: String,
@@ -1064,19 +1057,62 @@ pub(crate) async fn list_for_aggregate(
     rows.into_iter().map(row_to_event).collect()
 }
 
-pub(crate) async fn list_pending_native_editor_mirrors(
+/// One native-editor mirror without its completion receipt, as the ledger write keeps it.
+#[derive(Clone, Debug, SurrealValue)]
+pub(crate) struct OpenNativeEditorMirror {
+    pub(crate) event_id: String,
+    pub(crate) event_sequence: i64,
+    pub(crate) workspace_id: Option<String>,
+    pub(crate) created_at: Datetime,
+}
+
+/// The unfinished native-editor mirrors after `after_event_sequence` in ledger order, at most
+/// `limit`. Only the backend itself may read them, so not inside the scope of a login.
+pub(crate) async fn open_native_editor_mirrors(
     storage: &SurrealStorage,
     after_event_sequence: i64,
     limit: i64,
-) -> StorageResult<Vec<KernelEvent>> {
-    let bindings = PendingMirrorBindings {
-        pending_type: KernelEventType::FlightRecorderMirrorPending
-            .as_str()
-            .to_owned(),
-        completed_type: KernelEventType::FlightRecorderMirrorRecorded
-            .as_str()
-            .to_owned(),
+) -> StorageResult<Vec<OpenNativeEditorMirror>> {
+    #[derive(Clone, SurrealValue)]
+    struct Page {
+        after_sequence: i64,
+        page_rows: i64,
+    }
+    let page = Page {
         after_sequence: after_event_sequence.max(0),
+        page_rows: limit.clamp(1, 1_000),
+    };
+    storage
+        .with_data_operation(move |database| {
+            Box::pin(async move {
+                database
+                    .query_values(
+                        "SELECT record::id(id) AS event_id, event_sequence, workspace_id, created_at \
+                         FROM native_editor_open_mirrors WHERE event_sequence > $after_sequence \
+                         ORDER BY event_sequence ASC LIMIT $page_rows;",
+                        page,
+                    )
+                    .await
+            })
+        })
+        .await
+        .map_err(StorageError::from)
+}
+
+/// Those of the ledger events `event_ids` that the current storage scope may read.
+pub(crate) async fn events_by_id(
+    storage: &SurrealStorage,
+    event_ids: &[String],
+) -> StorageResult<Vec<KernelEvent>> {
+    #[derive(Clone, SurrealValue)]
+    struct Wanted {
+        events: Vec<RecordId>,
+    }
+    let wanted = Wanted {
+        events: event_ids
+            .iter()
+            .map(|event_id| RecordId::new(EVENT_TABLE, event_id.clone()))
+            .collect(),
     };
     let rows: Vec<LedgerRow> = storage
         .with_data_operation(move |database| {
@@ -1086,106 +1122,15 @@ pub(crate) async fn list_pending_native_editor_mirrors(
                         "SELECT event_id, event_sequence, event_version, kernel_task_run_id, session_run_id, \
                          aggregate_type, aggregate_id, idempotency_key, event_type, actor_kind, actor_id, \
                          causation_id, correlation_id, payload_hash, source_component, payload, created_at \
-                         FROM kernel_event_ledger WHERE \
-                           (event_type = $pending_type AND aggregate_type = 'native_editor_event' \
-                            AND event_sequence > $after_sequence) \
-                           OR event_type = $completed_type \
-                         ORDER BY event_sequence ASC;",
-                        bindings,
+                         FROM $events ORDER BY event_sequence ASC;",
+                        wanted,
                     )
                     .await
             })
         })
         .await
         .map_err(StorageError::from)?;
-
-    let mut pending = Vec::new();
-    let mut completed = Vec::new();
-    for row in rows {
-        let event = row_to_event(row)?;
-        if event.event_type == KernelEventType::FlightRecorderMirrorPending {
-            pending.push(event);
-        } else if event.event_type == KernelEventType::FlightRecorderMirrorRecorded {
-            completed.push(event);
-        }
-    }
-
-    let limit = usize::try_from(limit.clamp(1, 1_000)).unwrap_or(1_000);
-    pending.retain(|candidate| {
-        !completed
-            .iter()
-            .any(|receipt| native_editor_completion_matches(candidate, receipt))
-    });
-    pending.truncate(limit);
-    Ok(pending)
-}
-
-fn native_editor_completion_matches(pending: &KernelEvent, completed: &KernelEvent) -> bool {
-    let Some(expected_hash) = pending
-        .payload
-        .get("expected_completion_payload_hash")
-        .and_then(serde_json::Value::as_str)
-    else {
-        // Legacy pending receipts deliberately remain visible so the reconciler
-        // can revalidate them without rewriting append-only EventLedger rows.
-        return false;
-    };
-    let Some(envelope) = pending.payload.get("envelope") else {
-        return false;
-    };
-    let Some(client_event_id) = envelope.get("event_id").and_then(serde_json::Value::as_str) else {
-        return false;
-    };
-    let Some(workspace_id) = envelope
-        .get("workspace_id")
-        .and_then(serde_json::Value::as_str)
-    else {
-        return false;
-    };
-    let mut expected_payload = serde_json::json!({
-        "receipt_kind": "native_editor_flight_recorder_recorded",
-        "fr_event_id": pending.aggregate_id,
-        "client_event_id": client_event_id,
-        "fr_event_type": "system",
-        "envelope": envelope,
-    });
-    if pending.payload.get("owner_account_id").is_some() {
-        let Ok(attribution) = serde_json::from_value::<
-            crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
-        >(pending.payload.clone()) else {
-            return false;
-        };
-        if attribution.workspace_id.as_str() != workspace_id {
-            return false;
-        }
-        if attribution
-            .stamp_json_object(&mut expected_payload)
-            .is_err()
-        {
-            return false;
-        }
-    }
-    let computed_hash = crate::kernel::context_bundle::sha256_hex(
-        &crate::kernel::context_bundle::canonical_json_bytes(&expected_payload),
-    );
-    if computed_hash != expected_hash {
-        return false;
-    }
-    completed.event_type == KernelEventType::FlightRecorderMirrorRecorded
-        && completed.aggregate_type == pending.aggregate_type
-        && completed.aggregate_id == pending.aggregate_id
-        && completed.event_version == pending.event_version
-        && completed.kernel_task_run_id == pending.kernel_task_run_id
-        && completed.session_run_id == pending.session_run_id
-        && completed.idempotency_key
-            == format!("native-editor-fr-complete:{workspace_id}:{client_event_id}")
-        && completed.source_component == "native_editor_fr_ingestion"
-        && completed.actor == pending.actor
-        && completed.causation_id.as_deref() == Some(pending.event_id.as_str())
-        && completed.correlation_id.as_deref()
-            == Some(pending.correlation_id.as_deref().unwrap_or(client_event_id))
-        && completed.payload_hash == expected_hash
-        && completed.payload == expected_payload
+    rows.into_iter().map(row_to_event).collect()
 }
 
 pub(crate) async fn get_by_idempotency(

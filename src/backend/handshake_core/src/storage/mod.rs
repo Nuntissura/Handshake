@@ -2697,14 +2697,6 @@ pub trait Database: Send + Sync {
         aggregate_type: &str,
         aggregate_id: &str,
     ) -> StorageResult<Vec<KernelEvent>>;
-    /// Return the bounded durable native-editor mirror backlog in ledger order. A pending row is
-    /// excluded once the same aggregate has a completion receipt, so the periodic reconciler never
-    /// rescans all historical native-editor events after every backend restart.
-    async fn list_pending_native_editor_mirrors(
-        &self,
-        after_event_sequence: i64,
-        limit: i64,
-    ) -> StorageResult<Vec<KernelEvent>>;
     async fn append_kernel_crdt_update(
         &self,
         record: CrdtUpdateRecordV1,

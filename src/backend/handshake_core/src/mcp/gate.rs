@@ -458,6 +458,14 @@ fn default_actor_payload() -> Value {
     })
 }
 
+/// A tool call belongs to the workspace of the signed-in request that runs its job.
+fn in_request_workspace(event: FlightRecorderEvent) -> FlightRecorderEvent {
+    match crate::storage::surreal::current_record_user_scope().and_then(|scope| scope.workspace_id) {
+        Some(workspace_id) => event.with_wsids(vec![workspace_id]),
+        None => event,
+    }
+}
+
 fn tool_call_event_with_context(
     ctx: &McpContext,
     tool_call_id: Uuid,
@@ -1106,7 +1114,7 @@ impl GatedMcpClient {
                 event = event.with_workflow_id(workflow_run_id.to_string());
             }
             self.flight_recorder
-                .record_event(event)
+                .record_event(in_request_workspace(event))
                 .await
                 .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -1170,7 +1178,7 @@ impl GatedMcpClient {
                     event = event.with_workflow_id(workflow_run_id.to_string());
                 }
                 self.flight_recorder
-                    .record_event(event)
+                    .record_event(in_request_workspace(event))
                     .await
                     .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -1233,7 +1241,7 @@ impl GatedMcpClient {
                     event = event.with_workflow_id(workflow_run_id.to_string());
                 }
                 self.flight_recorder
-                    .record_event(event)
+                    .record_event(in_request_workspace(event))
                     .await
                     .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -1291,7 +1299,7 @@ impl GatedMcpClient {
                 event = event.with_workflow_id(workflow_run_id.to_string());
             }
             self.flight_recorder
-                .record_event(event)
+                .record_event(in_request_workspace(event))
                 .await
                 .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -1345,7 +1353,7 @@ impl GatedMcpClient {
                 event = event.with_workflow_id(workflow_run_id.to_string());
             }
             self.flight_recorder
-                .record_event(event)
+                .record_event(in_request_workspace(event))
                 .await
                 .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -1418,7 +1426,7 @@ impl GatedMcpClient {
                             event = event.with_workflow_id(workflow_run_id.to_string());
                         }
                         self.flight_recorder
-                            .record_event(event)
+                            .record_event(in_request_workspace(event))
                             .await
                             .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -1467,7 +1475,7 @@ impl GatedMcpClient {
                 });
                 let event = tool_call_event_with_context(&ctx, tool_call_id, payload);
                 self.flight_recorder
-                    .record_event(event)
+                    .record_event(in_request_workspace(event))
                     .await
                     .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -1528,7 +1536,7 @@ impl GatedMcpClient {
                         event = event.with_workflow_id(workflow_run_id.to_string());
                     }
                     self.flight_recorder
-                        .record_event(event)
+                        .record_event(in_request_workspace(event))
                         .await
                         .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
                     return Err(err);
@@ -1588,7 +1596,7 @@ impl GatedMcpClient {
                             event = event.with_workflow_id(workflow_run_id.to_string());
                         }
                         self.flight_recorder
-                            .record_event(event)
+                            .record_event(in_request_workspace(event))
                             .await
                             .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
                         return Err(err);
@@ -1652,7 +1660,7 @@ impl GatedMcpClient {
                 event = event.with_workflow_id(workflow_run_id.to_string());
             }
             self.flight_recorder
-                .record_event(event)
+                .record_event(in_request_workspace(event))
                 .await
                 .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -1706,7 +1714,7 @@ impl GatedMcpClient {
                 event = event.with_workflow_id(workflow_run_id.to_string());
             }
             self.flight_recorder
-                .record_event(event)
+                .record_event(in_request_workspace(event))
                 .await
                 .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -1911,7 +1919,7 @@ impl GatedMcpClient {
                     event = event.with_workflow_id(workflow_run_id.to_string());
                 }
                 self.flight_recorder
-                    .record_event(event)
+                    .record_event(in_request_workspace(event))
                     .await
                     .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -2010,7 +2018,7 @@ impl GatedMcpClient {
                 });
                 let event = tool_call_event_with_context(&ctx, tool_call_id, payload);
                 self.flight_recorder
-                    .record_event(event)
+                    .record_event(in_request_workspace(event))
                     .await
                     .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 
@@ -2076,7 +2084,7 @@ impl GatedMcpClient {
                 });
                 let event = tool_call_event_with_context(&ctx, tool_call_id, payload);
                 self.flight_recorder
-                    .record_event(event)
+                    .record_event(in_request_workspace(event))
                     .await
                     .map_err(|e| McpError::FlightRecorder(e.to_string()))?;
 

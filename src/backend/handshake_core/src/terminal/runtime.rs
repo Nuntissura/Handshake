@@ -34,6 +34,7 @@ use crate::flight_recorder::{
 };
 use crate::terminal::pty::{PtyError, PtyOutput, PtySession, PtySpawnConfig};
 use crate::terminal::redaction::{PatternRedactor, SecretRedactor};
+use crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution;
 use crate::terminal::session::TerminalSessionType;
 
 /// Capability id required before an AI session may write interactive stdin.
@@ -74,6 +75,10 @@ pub struct SessionBinding {
     pub swarm_id: Option<String>,
     pub worktree_id: Option<String>,
     pub instance_id: Option<String>,
+    /// The signed-in person and the workspace that the session was opened for. Its events carry
+    /// them, also those that are recorded after the request.
+    #[serde(skip)]
+    pub opened_for: Option<ExactResourceScopeAttribution>,
 }
 
 /// Public, serializable descriptor of a live session (for `list`).
@@ -331,7 +336,7 @@ impl TerminalRuntime {
     /// any stdin is accepted (TERM-INVARIANTS: AI command exec is
     /// capability-checked + trace-linked).
     pub async fn authorize_interactive(&self, session_id: &str) -> Result<(), RuntimeError> {
-        let (kind, session_type, scope, trace_id) = {
+        let (kind, session_type, scope, trace_id, binding) = {
             let sessions = self.lock_sessions();
             let entry = sessions
                 .get(session_id)
@@ -341,6 +346,7 @@ impl TerminalRuntime {
                 entry.info.session_type,
                 entry.capability_scope.clone(),
                 entry.info.trace_id.clone(),
+                entry.info.binding.clone(),
             )
         };
 
@@ -359,8 +365,14 @@ impl TerminalRuntime {
             .enforce_can_perform(CAP_TERMINAL_INTERACT, &scope)
             .map_err(|e| RuntimeError::CapabilityDenied(e.to_string()))?;
         let outcome = if allowed { "allow" } else { "deny" };
-        self.record_capability_action(CAP_TERMINAL_INTERACT, session_id, &trace_id, outcome)
-            .await;
+        self.record_capability_action(
+            CAP_TERMINAL_INTERACT,
+            session_id,
+            &trace_id,
+            &binding,
+            outcome,
+        )
+        .await;
         if !allowed {
             return Err(RuntimeError::CapabilityDenied(format!(
                 "{CAP_TERMINAL_INTERACT} not granted for AI session {session_id}"
@@ -439,10 +451,14 @@ impl TerminalRuntime {
         // command is not recorded as executed).
         self.write_stdin(session_id, bytes, as_ai)?;
         if as_ai {
-            let (session_type, trace_id) = {
+            let (session_type, trace_id, binding) = {
                 let sessions = self.lock_sessions();
                 match sessions.get(session_id) {
-                    Some(e) => (e.info.session_type, e.info.trace_id.clone()),
+                    Some(e) => (
+                        e.info.session_type,
+                        e.info.trace_id.clone(),
+                        e.info.binding.clone(),
+                    ),
                     None => return Ok(()),
                 }
             };
@@ -450,6 +466,7 @@ impl TerminalRuntime {
                 session_id,
                 &trace_id,
                 session_type,
+                &binding,
                 bytes,
                 FlightRecorderActor::Agent,
                 "ai_interactive_stdin",
@@ -510,7 +527,7 @@ impl TerminalRuntime {
         if let Some(swarm) = &info.binding.swarm_id {
             event = event.with_job_id(swarm.clone());
         }
-        self.record_terminal_receipt_event(event, "terminal_one_shot_command")
+        self.record_terminal_receipt_event(&info.binding, event, "terminal_one_shot_command")
             .await;
     }
 
@@ -555,12 +572,19 @@ impl TerminalRuntime {
         let found = self
             .lock_sessions()
             .get(session_id)
-            .map(|entry| (entry.info.trace_id.clone(), entry.info.session_type));
-        if let Some((trace_id, session_type)) = found {
+            .map(|entry| {
+                (
+                    entry.info.trace_id.clone(),
+                    entry.info.session_type,
+                    entry.info.binding.clone(),
+                )
+            });
+        if let Some((trace_id, session_type, binding)) = found {
             self.record_interactive_command(
                 session_id,
                 &trace_id,
                 session_type,
+                &binding,
                 line.as_bytes(),
                 FlightRecorderActor::Human,
                 "human_prompt",
@@ -729,7 +753,7 @@ impl TerminalRuntime {
         if let Some(swarm) = &info.binding.swarm_id {
             event = event.with_job_id(swarm.clone());
         }
-        self.record_terminal_receipt_event(event, "terminal_session_lifecycle")
+        self.record_terminal_receipt_event(&info.binding, event, "terminal_session_lifecycle")
             .await;
     }
 
@@ -741,6 +765,7 @@ impl TerminalRuntime {
         session_id: &str,
         trace_id: &str,
         session_type: TerminalSessionType,
+        binding: &SessionBinding,
         bytes: &[u8],
         actor: FlightRecorderActor,
         origin: &str,
@@ -775,7 +800,7 @@ impl TerminalRuntime {
         )
         .with_actor_id("terminal_runtime")
         .with_session_span(session_id.to_string());
-        self.record_terminal_receipt_event(event, "terminal_interactive_command")
+        self.record_terminal_receipt_event(binding, event, "terminal_interactive_command")
             .await;
     }
 
@@ -784,6 +809,7 @@ impl TerminalRuntime {
         capability_id: &str,
         session_id: &str,
         trace_id: &str,
+        binding: &SessionBinding,
         outcome: &str,
     ) {
         let trace = Uuid::parse_str(trace_id).unwrap_or_else(|_| Uuid::now_v7());
@@ -805,15 +831,31 @@ impl TerminalRuntime {
         .with_actor_id("terminal_runtime")
         .with_capability(capability_id.to_string())
         .with_session_span(session_id.to_string());
-        self.record_terminal_receipt_event(event, "terminal_capability_action")
+        self.record_terminal_receipt_event(binding, event, "terminal_capability_action")
             .await;
     }
 
+    /// The event gets the workspace and the person of `binding`, or else the workspace of the
+    /// request that records it. A capability action has a closed payload and gets only the workspace.
     async fn record_terminal_receipt_event(
         &self,
-        event: FlightRecorderEvent,
+        binding: &SessionBinding,
+        mut event: FlightRecorderEvent,
         context: &'static str,
     ) {
+        if let Some(opened_for) = &binding.opened_for {
+            event = event.with_wsids(vec![opened_for.workspace_id.as_str().to_owned()]);
+            if matches!(event.event_type, FlightRecorderEventType::TerminalCommand) {
+                if let Err(error) = opened_for.stamp_json_object(&mut event.payload) {
+                    tracing::warn!(target: "handshake_core::terminal", context, %error,
+                        "terminal event without its person");
+                }
+            }
+        } else if let Some(workspace_id) = crate::storage::surreal::current_record_user_scope()
+            .and_then(|scope| scope.workspace_id)
+        {
+            event = event.with_wsids(vec![workspace_id]);
+        }
         if let Err(err) = self.inner.flight_recorder.record_event(event).await {
             self.inner
                 .terminal_receipt_failures
@@ -924,7 +966,7 @@ impl CaptureSink {
         .with_actor_id("terminal_capture")
         .with_session_span(self.session_id.clone());
         self.runtime
-            .record_terminal_receipt_event(event, "terminal_capture_feed")
+            .record_terminal_receipt_event(&self.binding, event, "terminal_capture_feed")
             .await;
     }
 

@@ -2936,19 +2936,6 @@ impl Database for SurrealDatabase {
         super::event_ledger::list_for_aggregate(&self.storage, aggregate_type, aggregate_id).await
     }
 
-    async fn list_pending_native_editor_mirrors(
-        &self,
-        after_event_sequence: i64,
-        limit: i64,
-    ) -> StorageResult<Vec<KernelEvent>> {
-        super::event_ledger::list_pending_native_editor_mirrors(
-            &self.storage,
-            after_event_sequence,
-            limit,
-        )
-        .await
-    }
-
     async fn append_kernel_crdt_update(
         &self,
         record: CrdtUpdateRecordV1,
