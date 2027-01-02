@@ -125,6 +125,11 @@ fn copy_name(name: &str, is_dir: bool, try_number: usize) -> String {
 /// A copy in `dir` that replaces nothing. Links are not followed; those that were left out are in the answer.
 pub fn copy_into(path: &Path, dir: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
     let name = path.file_name().and_then(|name| name.to_str()).ok_or("This cannot be copied.")?;
+    copy_as(path, dir, name)
+}
+
+/// The same with this name, or one made from it when that is taken.
+pub fn copy_as(path: &Path, dir: &Path, name: &str) -> Result<(PathBuf, Vec<PathBuf>), String> {
     let fault = |error: std::io::Error| format!("Cannot copy {name}: {error}");
     let kind = path.symlink_metadata().map_err(fault)?;
     if kind.is_symlink() {

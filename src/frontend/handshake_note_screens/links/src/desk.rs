@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::ops::Range;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 
@@ -8,7 +9,7 @@ use handshake_note_interface::{Actor, NoteError, NoteId};
 use handshake_note_link_finding::Finder;
 use handshake_note_link_typing::{Choices, Source};
 use handshake_note_links::{find_heading, Heading, Spot};
-use handshake_note_part::{InFront, Links};
+use handshake_note_part::{InFront, Links, Media};
 use handshake_shell_backend::Backend;
 use handshake_shell_part::OpenTarget;
 
@@ -45,6 +46,9 @@ pub(crate) type Led = Result<OpenTarget, String>;
 
 struct Inner {
     given: Given,
+    media: Media,
+    /// Gives the folder of Notes Media as the settings have it now.
+    media_folder: RefCell<Option<Box<dyn Fn() -> Option<PathBuf>>>>,
     open: RefCell<Option<(Owner, Notes)>>,
     /// The headings of the note in the outline, for those that are dragged out of it.
     headings: RefCell<Option<(NoteId, Rc<Vec<Heading>>)>>,
@@ -81,7 +85,7 @@ fn names_of(all: &[Heading], index: usize) -> Vec<String> {
 
 impl Desk {
     pub fn new(given: Given) -> Self {
-        Self(Rc::new(Inner { given, open: RefCell::default(), headings: RefCell::default(), led: mpsc::channel() }))
+        Self(Rc::new(Inner { given, media: Media::default(), media_folder: RefCell::default(), open: RefCell::default(), headings: RefCell::default(), led: mpsc::channel() }))
     }
 
     /// For the lists while typing, in any editor of a note.
@@ -97,6 +101,20 @@ impl Desk {
     /// For the part with the notes.
     pub fn links(&self) -> Box<dyn Links> {
         Box::new(Following::new(self.clone()))
+    }
+
+    /// Where the settings say that Notes Media is.
+    pub fn keeps_media_in(&self, folder: Box<dyn Fn() -> Option<PathBuf>>) {
+        *self.0.media_folder.borrow_mut() = Some(folder);
+        self.media();
+    }
+
+    /// Notes Media at the place that counts now, also for those who asked earlier.
+    pub fn media(&self) -> Media {
+        if let Some(folder) = &*self.0.media_folder.borrow() {
+            self.0.media.set_folder(folder());
+        }
+        self.0.media.clone()
     }
 
     pub(crate) fn given(&self) -> &Given {

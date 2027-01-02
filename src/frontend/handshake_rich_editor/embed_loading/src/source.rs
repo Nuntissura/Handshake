@@ -100,6 +100,11 @@ impl Target {
     }
 }
 
+/// Whether a file with this name is shown in a note that embeds it: as a picture, a video or a card.
+pub fn shows_file(name: &str) -> bool {
+    matches!(Target::read(name), Target::Named(..) | Target::OtherFile(_))
+}
+
 /// The last part of a path.
 pub(crate) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)

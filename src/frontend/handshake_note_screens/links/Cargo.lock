@@ -867,6 +867,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_document_lifecycle"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "handshake_app_state_motion"
 version = "0.1.0"
 
@@ -969,6 +977,22 @@ dependencies = [
  "reqwest",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "handshake_code_editor_files"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "document_state",
+ "handshake_app_state_document_lifecycle",
+ "handshake_text_mechanics 0.1.0",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "windows",
+ "windows-core 0.61.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1219,6 +1243,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_note_media"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_files",
+]
+
+[[package]]
 name = "handshake_note_pane"
 version = "0.1.0"
 dependencies = [
@@ -1256,6 +1287,7 @@ dependencies = [
  "handshake_note_client",
  "handshake_note_interface",
  "handshake_note_links",
+ "handshake_note_media",
  "handshake_note_pane",
  "handshake_note_place",
  "handshake_note_tools",

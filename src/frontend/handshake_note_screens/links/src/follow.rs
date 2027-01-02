@@ -8,7 +8,7 @@ use handshake_note_interface::{AllNotes, Arrange, NoteId};
 use handshake_note_link_typing::LinkTyping;
 use handshake_note_links::{find_heading, write, links, Heading, Link, LinkedNotes, Spot, SpotKind, Spots};
 use handshake_note_parse::Derived;
-use handshake_note_part::{Followed, LinkKind, Links};
+use handshake_note_part::{Followed, LinkKind, Links, Media};
 use handshake_note_place::{read_target, target};
 use handshake_shell_part::OpenTarget;
 use handshake_text_view_session::Assist;
@@ -75,8 +75,8 @@ impl Links for Following {
         }
         match self.desk.notes() {
             Some(notes) => {
-                let note = note.clone();
-                self.desk.lead(move || lead(&notes, &note, &address, link.kind));
+                let (note, media) = (note.clone(), self.desk.media());
+                self.desk.lead(move || lead(&notes, &media, &note, &address, link.kind));
             }
             None => (self.desk.given().say)("Sign in and open a workspace to follow this link.".to_owned()),
         }
@@ -103,6 +103,10 @@ impl Links for Following {
         }
         text
     }
+
+    fn media(&self) -> Media {
+        self.desk.media()
+    }
 }
 
 /// With the program that the person chose in Windows. Not through a shell, so nothing in the address is run.
@@ -127,11 +131,14 @@ fn is_file_name(name: &str) -> bool {
         && ending.chars().all(|one| one.is_ascii_alphanumeric())
 }
 
-fn lead(notes: &Notes, from: &NoteId, address: &str, kind: LinkKind) -> Led {
+fn lead(notes: &Notes, media: &Media, from: &NoteId, address: &str, kind: LinkKind) -> Led {
     let link = read(address, kind).ok_or_else(|| format!("{address} is no link to a note."))?;
     let names = notes.finder.names()?;
     let Some((found, _)) = names.find(&link.path, &from.0) else {
-        return make(notes, &link.path);
+        return match media.find(&link.path) {
+            Some(path) => Ok(OpenTarget::File { path, line: None, column: None }),
+            None => make(notes, &link.path),
+        };
     };
     let id = NoteId(found.id.clone());
     let Some(spot) = link.spot else { return Ok(target(&id.0, None)) };

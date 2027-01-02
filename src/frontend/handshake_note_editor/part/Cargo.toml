@@ -12,6 +12,7 @@ handshake_backend_loom = { path = "../../handshake_backend/loom" }
 handshake_note_client = { path = "../../handshake_note_client" }
 handshake_note_interface = { path = "../../../backend/handshake_note/interface" }
 handshake_note_links = { path = "../../../backend/handshake_note/links" }
+handshake_note_media = { path = "../../handshake_note_media" }
 handshake_note_place = { path = "../../handshake_note_screens/place" }
 handshake_note_pane = { path = "../pane" }
 handshake_note_tools = { path = "../tools" }

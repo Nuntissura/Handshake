@@ -4,10 +4,12 @@
 //! history come from the backend through `handshake_note_client`; what happens in the text is the work of
 //! `handshake_note_pane`. Notes are made, named and listed elsewhere.
 
+mod arriving;
 mod embedded;
 mod footnotes;
 mod head;
 mod kept;
+mod media;
 mod opened;
 mod part;
 mod quick;
@@ -22,7 +24,9 @@ use handshake_shell_part::shortcuts::Shortcuts;
 use handshake_shell_part::{OpenTarget, Part};
 use handshake_text_view_session::{Assist, TextDocument};
 
+pub use arriving::{Arrived, Arriving};
 pub use handshake_note_interface::NoteId;
+pub use handshake_note_media::Media;
 pub use handshake_note_pane::{CalloutType, Followed, LinkKind, NoteOptions, View};
 pub use quick::{name_of, Back, Earlier, Keeping, QuickNotes, FOLDER};
 
@@ -71,12 +75,15 @@ pub trait Links {
     /// A link in this note was followed: what the window opens. None: it is opened otherwise, or not known yet.
     fn follow(&mut self, note: &NoteId, link: Followed) -> Option<OpenTarget>;
 
-    /// The text of the link to a file that was dropped on this note.
+    /// The text of the link to a file or folder that stays where it is. Files from outside come through [`Arriving`].
     fn to_file(&mut self, note: &NoteId, path: &Path) -> Option<String>;
 
     /// The text of the link to what is dragged over this note, such as another note. This does not wait. None: nothing can
     /// be linked to it, or not yet; it is asked again when the pointer moves and when it is dropped.
     fn to_target(&mut self, note: &NoteId, target: &OpenTarget) -> Option<String>;
+
+    /// The folder for the pictures and other files of the notes, as the settings give it now.
+    fn media(&self) -> Media;
 }
 
 /// What the part asks the window.

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use handshake_note_client::NoteClient;
 use handshake_note_interface::{Actor as Who, AllNotes, Arrange, NoteError, NoteId, NoteText, Notes, Saved};
+use handshake_note_media::Media;
 use handshake_note_pane::{NotePane, TextDocument, View};
 use handshake_shell_backend::{Backend, Running};
 use handshake_shell_part::PartWaker;
@@ -82,6 +83,7 @@ fn open_note(client: &NoteClient, who: &Who, note: NoteId) -> Brought {
 pub(crate) struct Notebook {
     client: Option<(Owner, NoteClient)>,
     embedded: Option<Embedded>,
+    media: Media,
     /// The person is signed in. When their sign-in ended, their notes are kept but not shown: what is not saved goes on
     /// its way when they come back.
     is_present: bool,
@@ -92,6 +94,10 @@ pub(crate) struct Notebook {
 }
 
 impl Notebook {
+    pub fn new(media: Media) -> Self {
+        Self { media, ..Self::default() }
+    }
+
     pub fn is_ready(&self) -> bool {
         self.is_present
     }
@@ -121,7 +127,7 @@ impl Notebook {
                 if owner.session != account.session_id {
                     owner.session.clone_from(&account.session_id);
                     client.signed_in(account);
-                    let embedded = Embedded::new(&workspace, client, backend);
+                    let embedded = Embedded::new(&workspace, client, backend, &self.media);
                     for note in &mut self.notes {
                         for pane in [Some(&mut note.pane), note.beside.as_mut()].into_iter().flatten() {
                             pane.set_embeds(embedded.of(&note.id, waker));
@@ -142,7 +148,7 @@ impl Notebook {
                 };
                 let runtime = backend.runtime().clone();
                 let client = NoteClient::new(backend.address(), workspace.clone(), account, who, runtime);
-                self.embedded = Some(Embedded::new(&workspace, &client, backend));
+                self.embedded = Some(Embedded::new(&workspace, &client, backend, &self.media));
                 self.client = Some((owner, client));
             }
         }

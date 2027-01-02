@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use handshake_note_client::NoteClient;
 use handshake_note_interface::{Actor as Who, AllNotes, Arrange, NoteError, NoteId, NoteText, Notes, Saved};
+use handshake_note_media::Media;
 use handshake_note_pane::embed_loading::NoteEmbeds;
 use handshake_shell_backend::{Backend, Running};
 use handshake_shell_part::PartWaker;
@@ -224,6 +225,8 @@ pub struct QuickNotes {
     waker: Option<PartWaker>,
     backend: Option<Rc<Backend>>,
     client: Option<(Owner, NoteClient)>,
+    /// Where the pictures of the notes are. The holder gives it once.
+    pub media: Media,
     /// Somebody is signed in, and a workspace is open.
     can_make: bool,
     notes: Vec<One>,
@@ -348,7 +351,7 @@ impl QuickNotes {
         let (backend, (owner, _)) = (self.backend.as_ref()?, self.client.as_ref()?);
         let mut embeds = None;
         if let Some(waker) = self.waker.clone() {
-            embeds = Some(Embedded::new(&workspace, &client, backend).of(&back.earlier.id, &waker));
+            embeds = Some(Embedded::new(&workspace, &client, backend, &self.media).of(&back.earlier.id, &waker));
             note.on_news(Box::new(move || waker.wake()));
         }
         let text = note.text().to_owned();
@@ -590,7 +593,7 @@ impl QuickNotes {
                     Some(Ok((id, mut note))) => {
                         let mut embeds = None;
                         if let Some(waker) = self.waker.clone() {
-                            embeds = Some(Embedded::new(workspace, client, backend).of(&id, &waker));
+                            embeds = Some(Embedded::new(workspace, client, backend, &self.media).of(&id, &waker));
                             note.on_news(Box::new(move || waker.wake()));
                         }
                         let (kept, telling) = Kept::new(note, me.clone());

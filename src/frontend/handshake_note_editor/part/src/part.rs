@@ -18,6 +18,7 @@ use kumihimo_ui::paint::ImageRef;
 use kumihimo_ui::tokens::ColorToken;
 use serde_json::Value;
 
+use crate::arriving::Arriving;
 use crate::footnotes::{notes, written, Footnotes};
 use crate::head::Head;
 use crate::opened::{Notebook, Opened};
@@ -63,6 +64,8 @@ pub(crate) struct NotesPart {
     /// The file that the person chooses, and for which note.
     file: FileChoice,
     file_for: Option<(NoteId, Actor)>,
+    /// Files that are being copied into Notes Media.
+    arriving: Arriving<NoteId>,
     footnotes: PageView,
     shows_footnotes: bool,
     focus: Focus,
@@ -82,11 +85,12 @@ impl NotesPart {
         let head = Box::new(Head::new(Rc::clone(&shown)));
         let footnotes = Box::new(Footnotes::new(Rc::clone(&shown)));
         let tools = Tools::new("notes.tools", Rc::clone(&given.shortcuts), given.links.is_some());
+        let media = given.links.as_ref().map(|links| links.media()).unwrap_or_default();
         Self {
             given,
             waker: None,
             runs,
-            book: Notebook::default(),
+            book: Notebook::new(media),
             visited: Visited::default(),
             visited_by: None,
             shown,
@@ -94,6 +98,7 @@ impl NotesPart {
             tools,
             file: FileChoice::default(),
             file_for: None,
+            arriving: Arriving::default(),
             footnotes: PageView::new("notes.footnotes", "Footnotes", footnotes).beside_another(),
             shows_footnotes: false,
             focus: Focus::Text,
@@ -111,6 +116,10 @@ impl NotesPart {
             if self.visited_by != by {
                 (self.visited, self.visited_by) = (Visited::default(), by);
             }
+        }
+        if let Some(links) = &self.given.links {
+            // The folder may be another one in the settings by now; the open notes look there from here on.
+            links.media();
         }
         self.book.follow(context.backend, workspace, waker);
     }
@@ -185,14 +194,29 @@ impl NotesPart {
         }
     }
 
-    /// Writes links to the files where they were dropped.
+    /// Copies the files into Notes Media and names them where they were dropped.
     fn drop_files(&mut self, at: Point, paths: &[PathBuf], by: Actor) {
-        let Some(links) = &mut self.given.links else { return };
+        let (Some(links), Some(waker)) = (&mut self.given.links, &self.waker) else { return };
         let Some(note) = self.book.front_mut() else { return };
         let Some(place) = note.pane.byte_at(at) else { return };
-        let texts: Vec<_> = paths.iter().filter_map(|path| links.to_file(&note.id, path)).collect();
-        if !texts.is_empty() {
-            note.pane.replace(place..place, "", &texts.join("\n"), by);
+        let who = (note.id.clone(), &note.id);
+        self.arriving.start(who, links.as_mut(), note.pane.text(), place, paths, by, waker);
+    }
+
+    /// Names the files that were copied, each in its note.
+    fn take_arrived(&mut self) {
+        while let Some(arrived) = self.arriving.take() {
+            let mut shown = self.shown.borrow_mut();
+            shown.messages.extend(arrived.faults.iter().cloned());
+            if arrived.text.is_empty() {
+                continue;
+            }
+            let Some(note) = self.book.notes.iter_mut().find(|note| note.id == arrived.note) else {
+                shown.messages.push("The files are in Notes Media, but the note was closed before they were there.".to_owned());
+                continue;
+            };
+            let place = arrived.place(note.pane.text());
+            note.pane.replace(place..place, "", &arrived.text, arrived.by);
         }
     }
 
@@ -258,16 +282,15 @@ impl NotesPart {
         }
     }
 
-    /// Writes a link to the file that was chosen, at the cursor of the note it was asked for.
+    /// Copies the file that was chosen, for the place of the cursor in the note it was asked for.
     fn add_file(&mut self) {
         let Some(chosen) = self.file.take() else { return };
-        let (Some((id, by)), Some(links)) = (self.file_for.take(), &mut self.given.links) else { return };
+        let (Some((id, by)), Some(links), Some(waker)) = (self.file_for.take(), &mut self.given.links, &self.waker) else { return };
         let Some(note) = self.book.notes.iter_mut().find(|note| note.id == id) else { return };
-        let text = chosen.and_then(|path| links.to_file(&id, &path).ok_or_else(|| format!("{} was not added", path.display())));
-        match text {
-            Ok(text) => {
+        match chosen {
+            Ok(path) => {
                 let at = note.pane.caret();
-                note.pane.replace(at..at, "", &text, by);
+                self.arriving.start((id.clone(), &id), links.as_mut(), note.pane.text(), at, &[path], by, waker);
             }
             Err(why) => self.shown.borrow_mut().messages.push(format!("The file was not added: {why}.")),
         }
@@ -445,6 +468,7 @@ impl Part for NotesPart {
         // The workspace is opened after the sign-in.
         self.follow(context);
         self.add_file();
+        self.take_arrived();
         for note in &self.book.notes {
             note.pane.document().take_incoming();
         }

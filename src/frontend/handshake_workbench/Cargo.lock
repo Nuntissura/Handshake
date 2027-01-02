@@ -2046,6 +2046,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_note_media"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_files",
+]
+
+[[package]]
 name = "handshake_note_pane"
 version = "0.1.0"
 dependencies = [
@@ -2083,6 +2090,7 @@ dependencies = [
  "handshake_note_client",
  "handshake_note_interface",
  "handshake_note_links",
+ "handshake_note_media",
  "handshake_note_pane",
  "handshake_note_place",
  "handshake_note_tools",

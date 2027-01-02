@@ -6,12 +6,15 @@ use handshake_asset_resolver::EmbedError;
 use handshake_backend_embeds::EmbedBackend;
 use handshake_backend_loom::LoomBackend;
 use handshake_note_client::NoteClient;
+use handshake_note_media::Media;
 use handshake_note_interface::{AllNotes, NoteError, NoteId, Notes};
 use handshake_note_links::{Named, Names};
 use handshake_note_pane::embed_loading::{Answer, EmbedNotes, NoteEmbeds};
 use handshake_shell_backend::Backend;
 use handshake_shell_part::PartWaker;
 use tokio::runtime::Handle;
+
+use crate::media::MediaFiles;
 
 /// Other notes, as one note names them.
 struct FromNote {
@@ -58,13 +61,14 @@ fn why(error: NoteError) -> EmbedError {
 pub(crate) struct Embedded {
     workspace: String,
     client: NoteClient,
-    files: Arc<EmbedBackend>,
+    files: Arc<MediaFiles>,
     runtime: Handle,
 }
 
 impl Embedded {
-    pub fn new(workspace: &str, client: &NoteClient, backend: &Backend) -> Self {
-        let files = Arc::new(EmbedBackend::new(LoomBackend::new(backend.address(), backend.account())));
+    pub fn new(workspace: &str, client: &NoteClient, backend: &Backend, media: &Media) -> Self {
+        let files = EmbedBackend::new(LoomBackend::new(backend.address(), backend.account()));
+        let files = Arc::new(MediaFiles::new(files, media.clone()));
         Self { workspace: workspace.to_owned(), client: client.clone(), files, runtime: backend.runtime().clone() }
     }
 

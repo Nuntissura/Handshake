@@ -1,0 +1,16 @@
+# WP-KERNEL-012 MT-322: the one folder with the pictures and other files of all notes.
+[workspace]
+
+[package]
+name = "handshake_note_media"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Copies files into the folder Notes Media, finds them there by name, and moves the folder. No screen and no settings."
+
+[dependencies]
+handshake_code_editor_files = { path = "../handshake_code_editor/files" }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
