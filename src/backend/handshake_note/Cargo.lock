@@ -650,6 +650,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_note_links"
+version = "0.1.0"
+dependencies = [
+ "handshake_note_parse",
+ "serde",
+]
+
+[[package]]
 name = "handshake_note_parse"
 version = "0.1.0"
 dependencies = [

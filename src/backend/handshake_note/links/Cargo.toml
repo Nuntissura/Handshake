@@ -1,0 +1,10 @@
+[package]
+name = "handshake_note_links"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Links between notes in exact Markdown text: what a link means, how it is written, what a rename changes, and names in the text that are no link yet. No store and no screen."
+
+[dependencies]
+handshake_note_parse = { path = "../parse" }
+serde = { version = "1", features = ["derive"] }
