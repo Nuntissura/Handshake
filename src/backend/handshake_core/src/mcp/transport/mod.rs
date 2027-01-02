@@ -1,4 +1,3 @@
-pub mod duplex;
 pub(crate) mod framing;
 mod queue;
 pub mod reconnect;
