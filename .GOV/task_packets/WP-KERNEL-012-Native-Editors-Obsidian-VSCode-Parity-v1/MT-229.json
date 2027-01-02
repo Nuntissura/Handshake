@@ -483,5 +483,24 @@
       "kernel/sandbox/hard_isolation_container.rs",
       "any other file"
     ]
+  },
+  "independent_check_final_20270102": {
+    "recorded_at_utc": "2027-01-02T02:18:29Z",
+    "by": "Independent agent that wrote none of the code; read the code only",
+    "commit": "99e31a92d",
+    "AC229-1": "PASS",
+    "verdict": "PASS once the next joint build compiles 99e31a92d or later (AC229-5)",
+    "not_a_pass_yet": true,
+    "carried_over_from_ead4413ec_not_repeated": [
+      "AC229-2",
+      "AC229-3",
+      "AC229-5",
+      "AC229-8",
+      "AC229-6 for building only; the installer was never installed"
+    ],
+    "later": [
+      "AC229-7 is for later groups"
+    ],
+    "told_to_operator_afterwards": "b9a844282 also removed test-only constructors and accessors and a few unused older types, such as ProductionCloudAccessProvider and KnowledgeCrdtApiState"
   }
 }
