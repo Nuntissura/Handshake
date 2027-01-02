@@ -195,9 +195,9 @@ impl HandshakeApp {
     }
 
     pub(super) fn end_layout_requests(&self, tasks: Vec<JoinHandle<()>>, wait: Duration) {
-        let deadline = Instant::now() + wait;
+        let ending = handshake_app_state_background::Ending::within(wait);
         for task in tasks {
-            Self::drain_runtime_task(self.runtime(), task, deadline.saturating_duration_since(Instant::now()));
+            ending.finish(self.runtime(), task);
         }
     }
 

@@ -84,3 +84,18 @@ fn a_save_without_an_editor_in_front_goes_to_the_only_unsaved_note_in_sight() {
     panes.open(Place::Pane(a), tab(PaneType::LoomWikiPage, "other"));
     assert_eq!(panes.with_only_unsaved_note(|_| true, |_| false), None);
 }
+
+#[test]
+fn stepping_through_the_panes_goes_round() {
+    let (mut panes, a, b) = panes();
+    assert!(panes.step(true));
+    assert_eq!(panes.active, Some(b.clone()));
+    panes.step(true);
+    assert_eq!(panes.active, Some(a.clone()));
+    panes.step(false);
+    assert_eq!(panes.active, Some(b.clone()));
+    panes.active = None;
+    panes.step(false);
+    assert_eq!(panes.active, Some(b));
+    assert!(!Panes::default().step(true));
+}

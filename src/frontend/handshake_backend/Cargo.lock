@@ -478,6 +478,9 @@ dependencies = [
 [[package]]
 name = "handshake_app_state_background"
 version = "0.1.0"
+dependencies = [
+ "tokio",
+]
 
 [[package]]
 name = "handshake_app_state_calendar"

@@ -8,7 +8,7 @@ use handshake_app_state_workspace::{
 };
 use tokio::task::JoinHandle;
 
-use super::{new_note, wait_for_all, CodeEditorPanel, HandshakeApp, PaneType, DEFAULT_PROJECT_ID, UNSAVED_TEXT_WAIT};
+use super::{new_note, CodeEditorPanel, HandshakeApp, PaneType, DEFAULT_PROJECT_ID, UNSAVED_TEXT_WAIT};
 use crate::project_tabs::{self, ProjectTabColors, PROJECT_TAB_BAR_HEIGHT};
 
 enum Delivery {
@@ -141,7 +141,7 @@ impl HandshakeApp {
             (self.rich_doc_base_url.clone(), self.workspaces.sender.clone(), self.frame_ctx.clone());
         self.workspaces.opening_task = Some(runtime.spawn(async move {
             if !before.is_empty() {
-                let _ = tokio::time::timeout(UNSAVED_TEXT_WAIT, wait_for_all(before)).await;
+                let _ = tokio::time::timeout(UNSAVED_TEXT_WAIT, handshake_app_state_background::all_ended(before)).await;
             }
             let _ = sender.send(Delivery::Opening(handshake_backend_workspaces::open(&backend, ask).await));
             if let Some(wake) = wake {

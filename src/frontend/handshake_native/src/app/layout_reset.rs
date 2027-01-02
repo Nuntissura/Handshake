@@ -38,7 +38,7 @@ impl HandshakeApp {
             self.reset_layout_pending.as_mut().unwrap().wait_for_windows();
             return false;
         }
-        let panes: Vec<PaneId> = default_panes().into_iter().map(|pane| pane.pane_id).collect();
+        let panes: Vec<PaneId> = start_panes(DEFAULT_PROJECT_ID).into_iter().map(|pane| pane.pane_id).collect();
         if let Some(owner) = &self.kumihimo_host {
             let result = owner.lock().unwrap_or_else(|error| error.into_inner())
                 .reset_root_layout(&panes, SplitWeights::WORK_SURFACE_START);
@@ -129,7 +129,7 @@ impl HandshakeApp {
         self.panes.active = None;
         self.popout_manager = PopOutManager::new();
         self.retain_lane_diagnostics_state(&|_| false);
-        self.panes.bars = default_tab_bar_states();
+        self.panes.bars = start_tabs();
         // A fresh default work surface shows the left rail OPEN and the bottom stash CLOSED (MT-014),
         // mirroring the React `defaultWorkbenchLayoutState` drawers. A subsequent lifecycle load
         // overwrites these if the entered project has stored drawer flags.
@@ -149,8 +149,7 @@ impl HandshakeApp {
                 .lock()
                 .expect("pane registry mutex poisoned");
             *guard = PaneRegistry::new();
-            for mut record in default_panes() {
-                record.project_id = project_id.to_owned();
+            for record in start_panes(project_id) {
                 guard.insert(record);
             }
         }

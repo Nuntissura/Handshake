@@ -17,6 +17,7 @@ mod folders;
 mod graph;
 mod node_menu;
 use handshake_app_state_motion::MotionPreference;
+use handshake_app_state_navigation::start::{page_of, start_panes, start_tabs};
 use handshake_app_state_navigation::{target::Editor, Panes, Place};
 use handshake_app_state_cloud_access::{login::Act as LoginAct, providers::Act as KeyAct};
 use handshake_app_state_session_limit::Act as SessionLimitAct;
@@ -112,7 +113,7 @@ use crate::mcp::startup::{
 use crate::module_switcher::{ModuleId, ModuleSwitcher};
 use crate::pane_header::{PaneHeader, PaneHeaderColors, PaneStatus, PANE_HEADER_HEIGHT};
 use crate::pane_registry::{
-    DirtyState, LockState, PaneAuthority, PaneFactory, PaneId, PaneRecord, PaneRegistry,
+    LockState, PaneFactory, PaneId, PaneRecord, PaneRegistry,
     PaneRenderContext, PaneType, PlaceholderPaneFactory,
 };
 use crate::popout_window::{popout_title_for, PopOutGeometry, PopOutManager};
@@ -148,7 +149,7 @@ const THEME_TOGGLE_AUTHOR_ID: &str = "shell.chrome.theme-toggle";
 pub const TERMINAL_LAUNCH_STATUS_AUTHOR_ID: &str = "terminal-launch-status";
 
 /// The project id a fresh shell shows before any project switch. Must match the `project_id` the
-/// default panes are seeded with (see [`default_panes`]) so the captured snapshot is self-consistent.
+/// default panes are seeded with (see [`start_panes`]) so the captured snapshot is self-consistent.
 pub const DEFAULT_PROJECT_ID: &str = "default-project";
 
 
@@ -633,41 +634,6 @@ pub struct HandshakeApp {
     /// document load); a grown index (the MT-057 seed enumeration landing) re-buckets so links resolve
     /// once the index is fed.
     outgoing_links_index_watermark: Option<(usize, usize)>,
-}
-
-/// The seed panes for a fresh editor-first work surface. MT-098 keeps feature pane factories registered,
-/// but the default live work surface starts with code, Notes, and the typed-blocked Runtime Chat pane.
-fn default_panes() -> Vec<PaneRecord> {
-    let seeds: [(&str, PaneType); 3] = [
-        ("pane-a", PaneType::CodeSymbol),
-        ("pane-b", PaneType::LoomWikiPage),
-        ("pane-c", PaneType::RuntimeChat),
-    ];
-    seeds
-        .into_iter()
-        .map(|(id, ty)| {
-            PaneRecord::new(
-                PaneId::from(id),
-                ty,
-                DEFAULT_PROJECT_ID,
-                None,
-                LockState::Unlocked,
-                DirtyState::Clean,
-                PaneAuthority::System,
-            )
-        })
-        .collect()
-}
-
-/// The page that shows this content. The Loom block of a note has the id of its document (`KRD-`), so
-/// it opens as the note.
-fn page_of(pane_type: PaneType, content_id: Option<&str>) -> PaneType {
-    match content_id {
-        Some(id) if pane_type == PaneType::LoomBlock && id.starts_with("KRD-") => {
-            PaneType::LoomWikiPage
-        }
-        _ => pane_type,
-    }
 }
 
 /// Register a `PlaceholderPaneFactory` for every `PaneType` variant. Concrete factories override
@@ -1240,25 +1206,10 @@ fn main() {
 /// Build a seeded registry from the default panes.
 fn seeded_registry() -> PaneRegistry {
     let mut reg = PaneRegistry::new();
-    for record in default_panes() {
+    for record in start_panes(DEFAULT_PROJECT_ID) {
         reg.insert(record);
     }
     reg
-}
-
-/// Seed one tab bar per default pane (MT-007). Each pane opens with a single tab matching its seed
-/// `PaneType`, so a fresh work surface shows a coherent "one tab per pane" state that the operator or
-/// an agent can then add/close/reorder/pin. Mirrors the registry's `default_panes` shape so the two
-/// stay aligned (the live-tree test asserts each seeded pane has a tab bar).
-fn default_tab_bar_states() -> HashMap<PaneId, TabBarState> {
-    default_panes()
-        .into_iter()
-        .map(|record| {
-            let tabs = vec![TabState::new(record.pane_type.clone())];
-            let bar = TabBarState::new(record.pane_id.clone(), tabs);
-            (record.pane_id.clone(), bar)
-        })
-        .collect()
 }
 
 /// MT-021 status-bar `open_panel` mapping: the human-readable name of the panel a status-bar segment's
@@ -1284,38 +1235,6 @@ fn statusbar_related_pane_type(segment_id: &str) -> Option<PaneType> {
         "branch" => Some(PaneType::SourceControl),
         _ => None,
     }
-}
-
-/// Today's date in `YYYY-MM-DD` (UTC), for the MT-023 Agenda daily-journal fetch
-/// (`PUT /loom/journals/{today}`). Computed from `SystemTime` without a chrono dependency (this crate
-/// has none — adding one for a single date format would be unnecessary) via the well-known days→civil
-/// algorithm (Howard Hinnant, public domain). The journal endpoint validates `%Y-%m-%d` exactly, so the
-/// format is zero-padded. UTC is the right basis: the daily-journal block is keyed by a calendar date,
-/// and the backend's `open_daily_journal` likewise works in calendar-date terms.
-fn today_utc_ymd() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0) as i64;
-    let days = secs.div_euclid(86_400);
-    let (y, m, d) = civil_from_days(days);
-    format!("{y:04}-{m:02}-{d:02}")
-}
-
-/// Convert a count of days since the Unix epoch (1970-01-01) into a `(year, month, day)` civil date.
-/// Howard Hinnant's `civil_from_days` algorithm (public domain), valid for the full proleptic Gregorian
-/// range; here only ever called with present-day positive day counts.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64; // [0, 146096]
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; // [0, 399]
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
-    let mp = (5 * doy + 2) / 153; // [0, 11]
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32; // [1, 31]
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32; // [1, 12]
-    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 /// The viewport the MCP snapshot capture pass falls back to when no live window viewport exists yet
@@ -1649,7 +1568,7 @@ impl HandshakeApp {
             language_host: None,
             kumihimo_host: None,
             split_weights: SplitWeights::WORK_SURFACE_START,
-            panes: Panes::new(default_tab_bar_states()),
+            panes: Panes::new(start_tabs()),
             popout_manager: PopOutManager::new(),
             popout_argus_epochs: HashMap::new(),
             pop_out_request: None,
@@ -2103,7 +2022,7 @@ impl HandshakeApp {
         };
         for (pane_id, bar) in &self.panes.bars {
             if let (Some(record), Some(tab)) = (registry.get_mut(pane_id), bar.active()) {
-                if mirror_active_tab(record, tab) {
+                if record.mirror(tab) {
                     record.last_update = std::time::Instant::now();
                 }
             }
@@ -2254,42 +2173,7 @@ impl HandshakeApp {
     /// ends (MT-015 GO menu). Returns `true` if the active pane changed. With no panes it is a safe
     /// no-op. When no pane is active yet, Next focuses the first pane and Prev focuses the last.
     fn focus_pane(&mut self, forward: bool) -> bool {
-        let mut ids: Vec<PaneId> = self.panes.bars.keys().cloned().collect();
-        ids.sort();
-        if ids.is_empty() {
-            return false;
-        }
-        let next = match &self.panes.active {
-            Some(active) => match ids.iter().position(|p| p == active) {
-                Some(i) => {
-                    let len = ids.len();
-                    let ni = if forward {
-                        (i + 1) % len
-                    } else {
-                        (i + len - 1) % len
-                    };
-                    ids[ni].clone()
-                }
-                // Active pane not in the tab-bar set (shouldn't happen): fall back to the first/last.
-                None => {
-                    if forward {
-                        ids[0].clone()
-                    } else {
-                        ids[ids.len() - 1].clone()
-                    }
-                }
-            },
-            None => {
-                if forward {
-                    ids[0].clone()
-                } else {
-                    ids[ids.len() - 1].clone()
-                }
-            }
-        };
-        let changed = self.panes.active.as_ref() != Some(&next);
-        self.panes.active = Some(next);
-        changed
+        self.panes.step(forward)
     }
 
     /// Resolve the active workspace's explicitly bound canonical filesystem root.
@@ -4323,36 +4207,9 @@ impl eframe::App for HandshakeApp {
     }
 }
 
-/// Wait until every one of these tasks has ended.
-
-async fn wait_for_all(tasks: Vec<tokio::task::JoinHandle<()>>) {
-    for task in tasks {
-        let _ = task.await;
-    }
-}
-
 impl Drop for HandshakeApp {
     fn drop(&mut self) {
         self.shutdown_kumihimo();
         self.shutdown_runtime_once();
     }
-}
-
-/// Copies what a pane shows from its active tab into its record. Returns whether the record changed.
-fn mirror_active_tab(record: &mut PaneRecord, tab: &TabState) -> bool {
-    let dirty = if tab.dirty {
-        DirtyState::Dirty
-    } else {
-        DirtyState::Clean
-    };
-    if record.pane_type == tab.pane_type
-        && record.content_id == tab.content_id
-        && record.dirty == dirty
-    {
-        return false;
-    }
-    record.pane_type = tab.pane_type.clone();
-    record.content_id = tab.content_id.clone();
-    record.dirty = dirty;
-    true
 }

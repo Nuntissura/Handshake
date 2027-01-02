@@ -37,7 +37,7 @@ impl HandshakeApp {
         // must not store a pane record that contradicts its active tab.
         for (pane_id, bar) in &tab_bars {
             if let (Some(record), Some(tab)) = (panes.get_mut(pane_id), bar.active()) {
-                mirror_active_tab(record, tab);
+                record.mirror(tab);
             }
         }
 

@@ -6,6 +6,7 @@ use std::collections::{HashMap, VecDeque};
 pub mod modules;
 pub mod pane;
 pub mod restore;
+pub mod start;
 pub mod tabs;
 pub mod target;
 

@@ -7,7 +7,9 @@ use handshake_app_state_settings::{Answer, NotStored, Notice, Settings};
 use handshake_backend_settings::SettingsBackend;
 use tokio::task::JoinHandle;
 
-use super::{wait_for_all, HandshakeApp, PaneType};
+use handshake_app_state_background::all_ended;
+
+use super::{HandshakeApp, PaneType};
 
 enum Delivery {
     Answer(Answer),
@@ -117,7 +119,7 @@ impl HandshakeApp {
         }
         let (backend, sender) = (self.settings.backend.clone(), self.settings.sender.clone());
         Some(runtime.spawn(async move {
-            wait_for_all(under_way).await;
+            all_ended(under_way).await;
             let not_stored = backend.store(waiting).await;
             if !(not_stored.workspaces.is_empty() && not_stored.preferences.is_empty()) {
                 tracing::warn!(

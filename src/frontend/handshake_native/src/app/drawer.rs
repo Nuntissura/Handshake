@@ -4,7 +4,7 @@ use std::sync::mpsc;
 
 use handshake_app_state_drawer_counts::{Answer, Card, DrawerCounts, Inputs};
 
-use super::{today_utc_ymd, HandshakeApp, PaneType};
+use super::{HandshakeApp, PaneType};
 use crate::stash_shelf::{DrawerCardKind, DrawerColors, DrawerEvent, DrawerStashShelf, DRAWER_PANEL_ID};
 
 pub(super) struct DrawerHost {
@@ -81,7 +81,7 @@ impl HandshakeApp {
         for ask in update.asks {
             let (backend, sender, ctx) = (self.loom_backend(), self.drawer.sender.clone(), ctx.clone());
             self.any_runtime().spawn(async move {
-                let answer = handshake_backend_drawer_counts::ask(&backend, ask, &today_utc_ymd()).await;
+                let answer = handshake_backend_drawer_counts::ask(&backend, ask, &handshake_app_state_drawer_counts::utc_date(std::time::SystemTime::now())).await;
                 if sender.send(answer).is_ok() {
                     ctx.request_repaint();
                 }

@@ -6,3 +6,4 @@ publish = false
 description = "What the Handshake shell does in the background without anybody asking: watching whether its backend answers."
 
 [dependencies]
+tokio = { version = "1", features = ["rt", "time"] }

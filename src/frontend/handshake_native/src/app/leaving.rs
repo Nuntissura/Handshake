@@ -1,5 +1,7 @@
 //! Storing what is unsaved and ending the background work before the window goes.
 
+use handshake_app_state_background::{all_ended, Ending};
+
 use super::*;
 
 impl HandshakeApp {
@@ -35,7 +37,7 @@ impl HandshakeApp {
         }
         if let Some(rt) = &self.rt {
             let stored = rt.block_on(async {
-                tokio::time::timeout(UNSAVED_TEXT_WAIT, wait_for_all(sent)).await.is_ok()
+                tokio::time::timeout(UNSAVED_TEXT_WAIT, all_ended(sent)).await.is_ok()
             });
             if !stored {
                 tracing::warn!("the last text was not answered by the backend before the app ended");
@@ -43,38 +45,16 @@ impl HandshakeApp {
         }
     }
 
-    pub(super) fn abort_and_drain_runtime_task<T>(
-        rt: &tokio::runtime::Runtime,
-        handle: tokio::task::JoinHandle<T>,
-        timeout: std::time::Duration,
-    ) {
-        handle.abort();
-        let _ = rt.block_on(async move { tokio::time::timeout(timeout, handle).await });
-    }
-
-    pub(super) fn drain_runtime_task<T>(
-        rt: &tokio::runtime::Runtime,
-        handle: tokio::task::JoinHandle<T>,
-        timeout: std::time::Duration,
-    ) {
-        // Persistence work is loss-sensitive. In particular, aborting a queued `spawn_blocking` task
-        // before it starts would discard the operator's settings/preference write. Give it the shared
-        // teardown deadline, but never let a wedged transport freeze app destruction indefinitely.
-        let _ = rt.block_on(async move { tokio::time::timeout(timeout, handle).await });
-    }
-
-    pub(super) fn shutdown_background_runtime_tasks(&mut self, deadline: std::time::Instant) {
+    fn shutdown_background_runtime_tasks(&mut self, ending: Ending) {
         // The questions first: nothing waits for their answers any more.
         for task in [self.backend.task.take(), self.workspaces.list_task.take()].into_iter().flatten() {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            Self::abort_and_drain_runtime_task(self.runtime(), task, remaining);
+            ending.stop(self.runtime(), task);
         }
         for task in std::mem::take(&mut self.settings.tasks) {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            Self::drain_runtime_task(self.runtime(), task, remaining);
+            ending.finish(self.runtime(), task);
         }
         let tasks = std::mem::take(&mut self.layout.tasks);
-        self.end_layout_requests(tasks, deadline.saturating_duration_since(Instant::now()));
+        self.end_layout_requests(tasks, ending.left());
     }
 
     pub(super) fn shutdown_runtime_once(&mut self) {
@@ -86,18 +66,15 @@ impl HandshakeApp {
         if let Some(host) = self.language_host.as_mut() {
             host.shutdown();
         }
-        let runtime_deadline = std::time::Instant::now() + self.background_runtime_shutdown_timeout;
-        self.shutdown_background_runtime_tasks(runtime_deadline);
+        let ending = Ending::within(self.background_runtime_shutdown_timeout);
+        self.shutdown_background_runtime_tasks(ending);
         // The backend needs the live native channel to authenticate this last request.
         if let Some(rt) = self.rt.as_ref() {
-            self.local_account.end_owned_session(&self.rich_doc_base_url, rt, runtime_deadline);
+            self.local_account.end_owned_session(&self.rich_doc_base_url, rt, ending.deadline);
         }
         self.shutdown_mcp_server();
         if let Some(rt) = self.rt.take() {
-            // Consuming the runtime is essential: Runtime's ordinary Drop waits indefinitely for
-            // `spawn_blocking` tasks. Use the SAME aggregate deadline as every preceding drain.
-            let remaining = runtime_deadline.saturating_duration_since(std::time::Instant::now());
-            rt.shutdown_timeout(remaining);
+            ending.end(rt);
         }
     }
 
