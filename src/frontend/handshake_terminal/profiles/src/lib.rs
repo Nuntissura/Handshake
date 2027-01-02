@@ -50,12 +50,20 @@ fn yes() -> bool {
 }
 
 /// What a person set. Their own profiles come before the installed shells and replace one with the same name.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProfileSettings {
     pub profiles: Vec<Profile>,
     /// Name of the profile for a new terminal. Without one it is the first of the installed shells.
     pub default: Option<String>,
+    /// Off when no shell may be told to mark its commands.
+    pub marks_commands: bool,
+}
+
+impl Default for ProfileSettings {
+    fn default() -> Self {
+        Self { profiles: Vec::new(), default: None, marks_commands: true }
+    }
 }
 
 impl ProfileSettings {
@@ -63,14 +71,18 @@ impl ProfileSettings {
     pub fn all(&self, places: &Places) -> Vec<Profile> {
         let mut all = self.profiles.clone();
         all.extend(find::found(places).into_iter().filter(|found| self.profiles.iter().all(|own| own.name != found.name)));
-        all
+        all.into_iter().map(|profile| self.marked(profile)).collect()
+    }
+
+    fn marked(&self, profile: Profile) -> Profile {
+        Profile { marks_commands: profile.marks_commands && self.marks_commands, ..profile }
     }
 
     /// `None` leaves the shell to the backend: nothing was found here, or the chosen one is gone.
     pub fn default_profile(&self, places: &Places) -> Option<Profile> {
         match self.default.as_deref() {
             Some(name) => self.all(places).into_iter().find(|profile| profile.name == name),
-            None => find::found(places).into_iter().next(),
+            None => find::found(places).into_iter().next().map(|profile| self.marked(profile)),
         }
     }
 }

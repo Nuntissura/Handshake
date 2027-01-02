@@ -72,6 +72,14 @@ pub fn settings() -> Vec<Setting> {
         .danger(STARTS)
         .other_words("profile"),
         new(
+            "terminal.integrated.shellIntegration.enabled",
+            Kind::OnOff,
+            json!(start.profiles.marks_commands),
+            "Shells mark their commands",
+            "Handshake sees where each command starts and ends, and how it ended. It counts for new terminals.",
+        )
+        .other_words("shell integration decorations exit code"),
+        new(
             "terminal.integrated.fontFamily",
             Kind::Text,
             json!(looks.font_family),
@@ -282,7 +290,11 @@ pub fn terminal(settings: &Settings, theme: Theme) -> Result<(Terminal, Vec<Stri
         theme,
     };
     let terminal = Terminal {
-        profiles: ProfileSettings { profiles, default: settings.get("terminal.integrated.defaultProfile.windows", None)? },
+        profiles: ProfileSettings {
+            profiles,
+            default: settings.get("terminal.integrated.defaultProfile.windows", None)?,
+            marks_commands: on("shellIntegration.enabled")?,
+        },
         appearance,
         scrollback: settings.get("terminal.integrated.scrollback", None)?,
         copy_on_select: on("copyOnSelection")?,
