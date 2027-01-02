@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use handshake_code_documents::Actor;
-use handshake_code_editor_explorer::{Edit, Kind, OpenFile, Work};
+use handshake_code_editor_explorer::{Edit, Kind, OpenFile, Row, Work};
 use handshake_shell_part::shortcuts::Command;
 use handshake_shell_part::{ClipboardFiles, OpenTarget, PartContext};
 use handshake_shell_window::Origin;
@@ -32,6 +32,9 @@ pub(crate) const RUNS: &[&str] = &[
     "explorer_reveal",
     "explorer_terminal",
     "explorer_find_in_folder",
+    "explorer_select_to_compare",
+    "explorer_compare_with_selected",
+    "explorer_compare_selected",
     "explorer_collapse_all",
     "explorer_refresh",
     "explorer_select_all",
@@ -89,12 +92,35 @@ impl ExplorerPart {
                 }),
                 _ => return false,
             },
+            "explorer_select_to_compare" => match self.file_to_compare() {
+                Some(file) => self.to_compare = Some(file),
+                None => return false,
+            },
+            "explorer_compare_with_selected" => match (self.to_compare.clone(), self.file_to_compare()) {
+                (Some(old), Some(new)) if old != new => context.open(OpenTarget::Compare { old, new }),
+                _ => return false,
+            },
+            "explorer_compare_selected" => match self.pair_to_compare() {
+                Some((old, new)) => context.open(OpenTarget::Compare { old, new }),
+                None => return false,
+            },
             "explorer_collapse_all" => self.explorer.close_all(),
             "explorer_refresh" => self.explorer.refresh(),
             "explorer_select_all" => self.explorer.pick_all(),
             _ => return false,
         }
         true
+    }
+
+    /// The file that the keys are on. A note is not on the disk, so it is not compared here.
+    pub(crate) fn file_to_compare(&mut self) -> Option<PathBuf> {
+        let focus = self.explorer.focus().filter(|path| !self.explorer.is_in_place(path))?.to_owned();
+        let is_file = |row: &Row| matches!(row.kind, Kind::File { .. }) && row.path == focus;
+        self.explorer.rows().iter().any(is_file).then_some(focus)
+    }
+
+    pub(crate) fn pair_to_compare(&self) -> Option<(PathBuf, PathBuf)> {
+        self.explorer.pair().filter(|(old, new)| !self.explorer.is_in_place(old) && !self.explorer.is_in_place(new))
     }
 
     fn copy_files(&mut self, cut: bool, context: &mut PartContext<'_>) -> bool {

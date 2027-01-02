@@ -63,6 +63,7 @@ pub fn part(files: OpenFiles, signs: Signs) -> Box<dyn Part> {
         explorer: Explorer::new(wake, View::default()),
         places: Vec::new(),
         held: None,
+        to_compare: None,
         around: Around::default(),
         marks: Marks::default(),
         lines: Vec::new(),
@@ -104,6 +105,8 @@ pub(crate) struct ExplorerPart {
     places: Places,
     /// What was copied or cut in a place. Its files are not on the disk, so they cannot go to the clipboard of Windows.
     pub held: Option<ClipboardFiles>,
+    /// The file that another one will be compared with.
+    pub to_compare: Option<PathBuf>,
     pub around: Around,
     marks: Marks,
     pub lines: Vec<Line>,

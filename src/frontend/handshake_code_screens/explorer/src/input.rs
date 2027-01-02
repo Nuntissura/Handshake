@@ -442,6 +442,16 @@ impl ExplorerPart {
             without.extend(["explorer_reveal", "explorer_copy_path", "explorer_copy_relative_path"]);
             without.extend(["explorer_terminal", "explorer_find_in_folder", "remove_folder"]);
         }
+        let file = self.file_to_compare();
+        if self.to_compare.is_none() || file.is_none() || self.to_compare == file {
+            without.push("explorer_compare_with_selected");
+        }
+        if self.pair_to_compare().is_none() {
+            without.push("explorer_compare_selected");
+        }
+        if file.is_none() {
+            without.push("explorer_select_to_compare");
+        }
         context.menu(Spot::FileTree, at, &without);
     }
 
