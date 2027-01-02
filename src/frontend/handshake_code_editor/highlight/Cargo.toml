@@ -6,6 +6,7 @@ publish = false
 description = "Toolkit-free syntax highlighting and language choice of the Handshake code editor."
 
 [dependencies]
+ferriki-textmate = "1.5"
 tracing = "0.1"
 tree-sitter = "0.25"
 tree-sitter-bash = "0.25"

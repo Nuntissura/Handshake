@@ -2,6 +2,8 @@
 //!
 //! A large document gets a full parse and the spans of its first lines at once. One worker thread for the whole
 //! process then projects the rest, and the result replaces the first spans if the document did not change.
+//!
+//! For a language with a TextMate grammar the spans come from another thread after every change.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock};
@@ -9,6 +11,7 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock};
 use tree_sitter::Tree;
 
 use crate::scan::scan;
+use crate::textmate::{moved, Answer, TextMate};
 use crate::{HighlightSpan, Highlighter, Language, SpanWindow};
 
 const LARGE_DOCUMENT_LINES: usize = 5_000;
@@ -56,11 +59,20 @@ pub struct Highlighting {
 
 struct Inner {
     highlighter: Option<Highlighter>,
+    textmate: Option<Lines>,
     spans: SpanWindow,
     spans_revision: u64,
     pending: Option<Pending>,
     status: InitialHighlightStatus,
     failure: Option<InitialHighlightFailure>,
+}
+
+/// The colours by a TextMate grammar.
+struct Lines {
+    colours: TextMate,
+    /// The text that the spans belong to.
+    text: Arc<str>,
+    waiting: bool,
 }
 
 struct Pending {
@@ -132,7 +144,18 @@ impl Highlighting {
                 first
             }
         };
+        let textmate = language.textmate.map(|scope| {
+            let text: Arc<str> = Arc::from(text);
+            let colours = TextMate::new(scope);
+            colours.ask(FIRST_REVISION, Arc::clone(&text));
+            Lines {
+                colours,
+                text,
+                waiting: true,
+            }
+        });
         let status = match (&pending, failure) {
+            _ if textmate.is_some() => InitialHighlightStatus::Pending,
             (Some(_), _) => InitialHighlightStatus::Pending,
             (None, Some(_)) => InitialHighlightStatus::Failed,
             (None, None) => InitialHighlightStatus::Complete,
@@ -142,6 +165,7 @@ impl Highlighting {
             first_span_count: spans.len(),
             inner: Mutex::new(Inner {
                 highlighter,
+                textmate,
                 spans: SpanWindow::from_spans(spans),
                 spans_revision: FIRST_REVISION,
                 pending,
@@ -220,9 +244,19 @@ impl Highlighting {
         // Read before the lock: the caller locks its document for it.
         let source = source();
         let mut inner = self.lock();
-        let spans = match inner.highlighter.as_mut() {
-            Some(highlighter) => highlighter.highlight(&source),
-            None => scan(self.language, &String::from_utf8_lossy(&source)),
+        let inner = &mut *inner;
+        let spans = match (&mut inner.highlighter, &mut inner.textmate) {
+            (Some(highlighter), _) => highlighter.highlight(&source),
+            (None, Some(lines)) => {
+                let text: Arc<str> = Arc::from(String::from_utf8_lossy(&source));
+                let mut spans = inner.spans.spans().to_vec();
+                moved(&mut spans, &lines.text, &text);
+                lines.colours.ask(revision, Arc::clone(&text));
+                lines.text = text;
+                lines.waiting = true;
+                spans
+            }
+            (None, None) => scan(self.language, &String::from_utf8_lossy(&source)),
         };
         inner.spans = SpanWindow::from_spans(spans);
         inner.spans_revision = revision;
@@ -232,6 +266,24 @@ impl Highlighting {
     pub fn poll(&self, revision: u64) -> Poll {
         let mut inner = self.lock();
         let inner = &mut *inner;
+        if let Some(lines) = inner.textmate.as_mut().filter(|lines| lines.waiting) {
+            // The spans of another revision come after the next `ensure`.
+            let answer = lines.colours.take(inner.spans_revision);
+            lines.waiting = matches!(answer, Answer::Waiting);
+            return match answer {
+                Answer::Waiting => Poll::Pending,
+                Answer::Ready(spans) => {
+                    inner.spans = SpanWindow::from_spans(spans);
+                    inner.status = InitialHighlightStatus::Complete;
+                    Poll::Installed
+                }
+                Answer::None => {
+                    inner.spans = SpanWindow::from_spans(scan(self.language, &lines.text));
+                    inner.status = InitialHighlightStatus::Complete;
+                    Poll::Installed
+                }
+            };
+        }
         let Some(pending) = inner.pending.as_mut() else {
             return Poll::Idle;
         };

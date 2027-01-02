@@ -38,7 +38,7 @@ pub enum Tags {
 pub(crate) enum Colours {
     None,
     Grammar(&'static Grammar),
-    /// Without a grammar: comments, strings, numbers and these words.
+    /// Without a tree-sitter grammar: comments, strings, numbers and these words.
     Words(Words),
 }
 
@@ -61,6 +61,8 @@ pub struct Language {
     /// Lines that are moved or pasted take the indent of their new place.
     pub reindent: bool,
     pub(crate) colours: Colours,
+    /// The scope of the TextMate grammar that replaces the colours of the word scan.
+    pub(crate) textmate: Option<&'static str>,
 }
 
 const PLAIN: Language = Language {
@@ -76,6 +78,7 @@ const PLAIN: Language = Language {
     tags: Tags::None,
     reindent: false,
     colours: Colours::None,
+    textmate: None,
 };
 
 const NO_COMMENTS: Comments = Comments {
@@ -310,6 +313,7 @@ static LANGUAGES: &[Language] = &[
         id: "scss",
         label: "SCSS",
         extensions: &["scss"],
+        textmate: Some("source.css.scss"),
         colours: Colours::Words(Words {
             keys: Keys::Colon,
             ..WORDS
@@ -320,6 +324,7 @@ static LANGUAGES: &[Language] = &[
         id: "less",
         label: "Less",
         extensions: &["less"],
+        textmate: Some("source.css.less"),
         colours: Colours::Words(Words {
             keys: Keys::Colon,
             ..WORDS
@@ -431,6 +436,7 @@ static LANGUAGES: &[Language] = &[
         comments: HASH,
         quotes: "\"'`",
         reindent: true,
+        textmate: Some("source.perl"),
         colours: Colours::Words(Words {
             words: &[
                 "and", "cmp", "continue", "die", "do", "else", "elsif", "eq", "for", "foreach",
@@ -528,6 +534,7 @@ static LANGUAGES: &[Language] = &[
         extensions: &["groovy", "gvy", "gradle", "jenkinsfile", "nf"],
         file_names: &["jenkinsfile"],
         long_quotes: &["\"\"\"", "'''"],
+        textmate: Some("source.groovy"),
         colours: Colours::Words(Words {
             words: &[
                 "abstract",
@@ -694,6 +701,7 @@ static LANGUAGES: &[Language] = &[
         ],
         comments: HASH,
         quotes: "\"'",
+        textmate: Some("source.dotenv"),
         colours: Colours::Words(Words {
             words: &["export", "true", "false"],
             keys: Keys::Equals,
@@ -714,6 +722,7 @@ static LANGUAGES: &[Language] = &[
             ".eslintignore",
         ],
         comments: HASH,
+        textmate: Some("source.ignore"),
         colours: Colours::Words(WORDS),
         ..PLAIN
     },
@@ -723,6 +732,7 @@ static LANGUAGES: &[Language] = &[
         extensions: &[],
         file_names: &["commit_editmsg", "merge_msg"],
         comments: HASH,
+        textmate: Some("text.git-commit"),
         colours: Colours::Words(WORDS),
         ..PLAIN
     },
@@ -732,6 +742,7 @@ static LANGUAGES: &[Language] = &[
         extensions: &[],
         file_names: &["git-rebase-todo"],
         comments: HASH,
+        textmate: Some("text.git-rebase"),
         colours: Colours::Words(Words {
             words: &[
                 "pick",
@@ -756,6 +767,7 @@ static LANGUAGES: &[Language] = &[
         label: "Log",
         extensions: &["log"],
         quotes: "\"",
+        textmate: Some("text.log"),
         colours: Colours::Words(Words {
             words: &[
                 "trace",
@@ -794,6 +806,7 @@ static LANGUAGES: &[Language] = &[
         },
         quotes: "\"",
         deeper: Deeper::Words(&["Then", "Else", "Try", "Finally", "Do", "Get"]),
+        textmate: Some("source.asp.vb.net"),
         colours: Colours::Words(Words {
             words: &[
                 "addhandler",
@@ -949,6 +962,7 @@ static LANGUAGES: &[Language] = &[
         surround: "<`",
         deeper: Deeper::Tags,
         tags: Tags::Html,
+        textmate: Some("text.html.cshtml"),
         colours: Colours::Words(Words {
             markup: true,
             ..WORDS
@@ -968,6 +982,7 @@ static LANGUAGES: &[Language] = &[
         surround: "<`",
         deeper: Deeper::Tags,
         tags: Tags::Html,
+        textmate: Some("text.html.handlebars"),
         colours: Colours::Words(Words {
             markup: true,
             ..WORDS
@@ -983,6 +998,7 @@ static LANGUAGES: &[Language] = &[
             block: None,
         },
         quotes: "\"'",
+        textmate: Some("text.pug"),
         colours: Colours::Words(Words {
             words: &[
                 "append", "block", "case", "default", "doctype", "each", "else", "extends", "for",
@@ -1003,6 +1019,7 @@ static LANGUAGES: &[Language] = &[
         quotes: "\"'`",
         long_quotes: &["\"", "'"],
         deeper: Deeper::Words(&["then", "else", "try", "finally", "loop"]),
+        textmate: Some("source.coffee"),
         colours: Colours::Words(Words {
             words: &[
                 "and",
@@ -1063,6 +1080,7 @@ static LANGUAGES: &[Language] = &[
         extensions: &["tex", "ltx", "ctx", "sty", "cls"],
         comments: PERCENT,
         surround: "\"'`$",
+        textmate: Some("text.tex.latex"),
         colours: Colours::Words(Words {
             commands: true,
             ..WORDS
@@ -1076,6 +1094,7 @@ static LANGUAGES: &[Language] = &[
         comments: PERCENT,
         quotes: "\"",
         long_quotes: &["\""],
+        textmate: Some("text.bibtex"),
         colours: Colours::Words(Words {
             commands: true,
             keys: Keys::Equals,
@@ -1088,6 +1107,7 @@ static LANGUAGES: &[Language] = &[
         label: "ShaderLab",
         extensions: &["shader"],
         quotes: "\"",
+        textmate: Some("source.shaderlab"),
         colours: Colours::Words(Words {
             words: &[
                 "blend",
@@ -1165,6 +1185,7 @@ static LANGUAGES: &[Language] = &[
         quotes: "\"'",
         long_quotes: &["\"", "'"],
         reindent: true,
+        textmate: Some("source.perl.6"),
         colours: Colours::Words(Words {
             words: &[
                 "and", "but", "class", "default", "die", "does", "do", "else", "elsif", "enum",

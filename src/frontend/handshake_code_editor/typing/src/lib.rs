@@ -18,10 +18,7 @@ mod tags;
 
 pub use clipboard::copy_text;
 pub use command::Command;
-pub use settings::{
-    AutoClose, AutoIndent, AutoSurround, Chosen, Rules, SavedSettings, SettingsStore,
-    TypingSettings,
-};
+pub use settings::{AutoClose, AutoIndent, AutoSurround, Chosen, Rules, TypingSettings};
 
 use document_state::EditKind;
 use handshake_code_editor_highlight::Language;

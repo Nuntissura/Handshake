@@ -9,6 +9,7 @@ mod quiet;
 mod registry;
 mod scan;
 mod span_window;
+mod textmate;
 
 pub use highlighter::{HighlightScope, HighlightSpan, Highlighter};
 pub use highlighting::{Highlighting, InitialHighlightFailure, InitialHighlightStatus, Poll};

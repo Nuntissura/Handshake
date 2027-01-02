@@ -1,11 +1,12 @@
 //! Typing and the line commands keep the text: no character, line break or line gets lost.
 
 use document_state::{EditKind, UndoQueue};
-use handshake_code_editor_highlight::{Highlighter, Language};
+use handshake_code_editor_highlight::{HighlightSpan, Highlighter, Highlighting, Language, Poll};
 use handshake_code_editor_selection::Selections;
 use handshake_code_editor_typing::{Applied, Command, Indent, Place, Typing};
 use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::Cursor;
+use std::time::{Duration, Instant};
 use tree_sitter::Tree;
 
 /// A text in which `|` is a caret and `‹` and `›` are the ends of a selection.
@@ -418,5 +419,73 @@ fn coloured_parts_never_overlap() {
                 .all(|pair| pair[0].byte_range.end <= pair[1].byte_range.start),
             "{id}: {spans:?}"
         );
+    }
+}
+
+/// The same for the colours that come from the second thread: before they are there, after that, and when an edit
+/// has moved them.
+#[test]
+fn late_colours_never_overlap() {
+    let sound = |colours: &Highlighting, text: &str| {
+        let spans = colours.spans();
+        let apart = |pair: &[HighlightSpan]| pair[0].byte_range.end <= pair[1].byte_range.start;
+        assert!(spans.windows(2).all(apart), "{text:?}: {spans:?}");
+        assert!(
+            spans
+                .iter()
+                .all(|span| text.get(span.byte_range.clone()).is_some()),
+            "{text:?}: {spans:?}"
+        );
+        spans
+    };
+    let arrived = |colours: &Highlighting, revision| {
+        let asked = Instant::now();
+        while colours.poll(revision) == Poll::Pending {
+            assert!(asked.elapsed() < Duration::from_secs(60), "no colours");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let text = "é = \"a👩b\" # ü\r\n\r\n/* ERROR: {{a}} @b $c */\n<p a='é'>👩</p>\n";
+    let ids = [
+        "scss",
+        "less",
+        "perl",
+        "raku",
+        "groovy",
+        "dotenv",
+        "ignore",
+        "git-commit",
+        "git-rebase",
+        "log",
+        "vb",
+        "razor",
+        "handlebars",
+        "pug",
+        "coffeescript",
+        "latex",
+        "bibtex",
+        "shaderlab",
+    ];
+    for id in ids {
+        let language = Language::by_id(id).expect("a known language");
+        let colours = Highlighting::for_language(text, language, usize::MAX);
+        sound(&colours, text);
+        arrived(&colours, 1);
+        sound(&colours, text);
+        let edits = [
+            text.replacen("a👩b", "👩é", 1),
+            text.replacen("\r\n\r\n/*", "", 1),
+            format!("/*{text}"),
+            text.to_owned(),
+        ];
+        for (edit, revision) in edits.iter().zip(2..) {
+            colours.ensure(revision, || edit.clone().into_bytes());
+            sound(&colours, edit);
+            arrived(&colours, revision);
+            // What was kept from before must give what a new document gets.
+            let fresh = Highlighting::for_language(edit, language, usize::MAX);
+            arrived(&fresh, 1);
+            assert_eq!(sound(&colours, edit), fresh.spans(), "{id}: {edit:?}");
+        }
     }
 }

@@ -1,5 +1,5 @@
 //! The typing settings that the person chose, for everything, for a language and for files by name. The host
-//! keeps them: see [`SettingsStore`].
+//! keeps them.
 
 use std::collections::BTreeMap;
 
@@ -200,40 +200,5 @@ impl TypingSettings {
     pub fn language_for(&self, path: &str) -> Option<&'static Language> {
         let found = fitting(&self.associations, path);
         found.into_iter().rev().find_map(|id| Language::by_id(id))
-    }
-}
-
-/// Where the host keeps the settings.
-pub trait SettingsStore {
-    /// `None` when nothing was saved yet.
-    fn load(&self) -> Result<Option<TypingSettings>, String>;
-    fn save(&self, settings: &TypingSettings) -> Result<(), String>;
-}
-
-/// The settings together with where they are kept.
-pub struct SavedSettings<S> {
-    settings: TypingSettings,
-    store: S,
-}
-
-impl<S: SettingsStore> SavedSettings<S> {
-    pub fn open(store: S) -> Result<Self, String> {
-        let settings = store.load()?.unwrap_or_default();
-        Ok(Self { settings, store })
-    }
-
-    pub fn get(&self) -> &TypingSettings {
-        &self.settings
-    }
-
-    /// Makes a change and saves it. When saving fails, the settings stay as they were.
-    pub fn change(&mut self, change: impl FnOnce(&mut TypingSettings)) -> Result<(), String> {
-        let mut changed = self.settings.clone();
-        change(&mut changed);
-        if changed != self.settings {
-            self.store.save(&changed)?;
-            self.settings = changed;
-        }
-        Ok(())
     }
 }

@@ -1,4 +1,4 @@
-//! Colours for the languages without a grammar: comments, strings, numbers, keywords and keys, found in one pass
+//! Colours for the languages without a tree-sitter grammar, at once and without a second thread: comments, strings, numbers, keywords and keys, found in one pass
 //! with what the language table says.
 
 use crate::languages::{Colours, Language};
