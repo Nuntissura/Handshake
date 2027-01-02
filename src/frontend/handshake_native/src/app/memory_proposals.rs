@@ -62,10 +62,10 @@ impl HandshakeApp {
                 // that navigation, rather than misclassifying the still-valid selection as an
                 // identity-less utility-pane selection.
                 let (retained_pane, retained_context) = self.last_editor_memory_context.as_ref()?;
-                if retained_pane != pane_id || retained_context.workspace_id != workspace_id {
+                if retained_pane != pane_id || retained_context.workspace != workspace_id {
                     return None;
                 }
-                let retained_document_id = retained_context.document_id.as_deref()?;
+                let retained_document_id = retained_context.document.as_deref()?;
                 tab_bar.tabs.iter().find(|tab| {
                     matches!(tab.pane_type, PaneType::CodeSymbol | PaneType::LoomWikiPage)
                         && tab

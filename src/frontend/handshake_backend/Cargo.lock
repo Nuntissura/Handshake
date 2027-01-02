@@ -604,6 +604,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_relevant_memory"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_rename"
 version = "0.1.0"
 
@@ -887,6 +891,18 @@ dependencies = [
  "handshake_backend_loom",
  "reqwest",
  "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_relevant_memory"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_relevant_memory",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]

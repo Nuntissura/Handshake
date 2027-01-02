@@ -107,6 +107,7 @@ handshake_app_state_model_launch = { path = "../handshake_app_state/model_launch
 handshake_app_state_cloud_access = { path = "../handshake_app_state/cloud_access" }
 handshake_app_state_drawer_counts = { path = "../handshake_app_state/drawer_counts" }
 handshake_app_state_engine_profiles = { path = "../handshake_app_state/engine_profiles" }
+handshake_app_state_relevant_memory = { path = "../handshake_app_state/relevant_memory" }
 handshake_app_state_locus = { path = "../handshake_app_state/locus" }
 handshake_app_state_stage = { path = "../handshake_app_state/stage" }
 handshake_app_state_flight_recorder = { path = "../handshake_app_state/flight_recorder" }
@@ -121,6 +122,7 @@ handshake_backend_model_launch = { path = "../handshake_backend/model_launch" }
 handshake_backend_cloud_access = { path = "../handshake_backend/cloud_access" }
 handshake_backend_drawer_counts = { path = "../handshake_backend/drawer_counts" }
 handshake_backend_engine_profiles = { path = "../handshake_backend/engine_profiles" }
+handshake_backend_relevant_memory = { path = "../handshake_backend/relevant_memory" }
 handshake_backend_locus = { path = "../handshake_backend/locus" }
 handshake_backend_stage = { path = "../handshake_backend/stage" }
 handshake_backend_flight_recorder = { path = "../handshake_backend/flight_recorder" }

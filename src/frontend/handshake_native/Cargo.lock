@@ -2009,6 +2009,7 @@ dependencies = [
  "handshake_app_state_navigation",
  "handshake_app_state_operations",
  "handshake_app_state_quick_switcher",
+ "handshake_app_state_relevant_memory",
  "handshake_app_state_rename",
  "handshake_app_state_search_hits",
  "handshake_app_state_session",
@@ -2037,6 +2038,7 @@ dependencies = [
  "handshake_backend_loom",
  "handshake_backend_memory_proposals",
  "handshake_backend_model_launch",
+ "handshake_backend_relevant_memory",
  "handshake_backend_rename",
  "handshake_backend_search",
  "handshake_backend_session_limit",
@@ -2276,6 +2278,10 @@ version = "0.1.0"
 dependencies = [
  "handshake_app_state_search_hits",
 ]
+
+[[package]]
+name = "handshake_app_state_relevant_memory"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_app_state_rename"
@@ -2553,6 +2559,18 @@ dependencies = [
  "handshake_backend_loom",
  "reqwest",
  "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_relevant_memory"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_relevant_memory",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]

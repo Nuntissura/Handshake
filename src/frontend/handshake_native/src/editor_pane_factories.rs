@@ -2298,49 +2298,20 @@ impl PaneFactory for OutgoingLinksPaneMount {
     }
 }
 
-/// WP-KERNEL-012 MT-080 (GROUP A / MT-063): the live RELEVANT-MEMORY side pane. Registered over
-/// `PaneType::Placeholder("Relevant Memory")` (the distinct placeholder key the pane registers under).
-/// Wraps the existing [`crate::fems::relevant_memory_panel::RelevantMemoryPanel`]; a "Go to source" click
-/// routes through the shared nav queue. The FEMS read route EXISTS (WP-009 MT-109 shipped
-/// `GET /workspaces/{ws}/memory/pack`); the live round-trip is NEEDS_MANAGED_RESOURCE_PROOF. When no
-/// backend is reachable the panel renders its own typed-blocker empty-state (`EndpointMissing`/Transport)
-/// — the mount never fakes a pack.
 pub struct RelevantMemoryPaneMount {
-    panel: Arc<Mutex<crate::fems::relevant_memory_panel::RelevantMemoryPanel>>,
-    palette: SharedPalette,
-    nav: Arc<Mutex<Vec<crate::fems::relevant_memory_panel::MemoryNavTarget>>>,
-}
-
-impl RelevantMemoryPaneMount {
-    pub fn new(
-        panel: Arc<Mutex<crate::fems::relevant_memory_panel::RelevantMemoryPanel>>,
-        palette: SharedPalette,
-        nav: Arc<Mutex<Vec<crate::fems::relevant_memory_panel::MemoryNavTarget>>>,
-    ) -> Self {
-        Self {
-            panel,
-            palette,
-            nav,
-        }
-    }
+    pub panel: Arc<Mutex<crate::fems::relevant_memory_panel::RelevantMemoryPanel>>,
+    pub palette: SharedPalette,
 }
 
 impl PaneFactory for RelevantMemoryPaneMount {
     fn pane_type(&self) -> PaneType {
-        PaneType::Placeholder("Relevant Memory".to_owned())
+        placeholder_pane_type(RELEVANT_MEMORY_PANE_LABEL)
     }
 
     fn render(&self, ui: &mut egui::Ui, _ctx: &PaneRenderContext) {
-        use crate::fems::relevant_memory_panel::FnNavigationBus;
         let palette = palette_of(&self.palette);
-        let nav = Arc::clone(&self.nav);
         if let Ok(mut panel) = self.panel.lock() {
-            let mut bus = FnNavigationBus(|target| {
-                if let Ok(mut q) = nav.lock() {
-                    q.push(target);
-                }
-            });
-            panel.show(ui, &palette, &mut bus);
+            panel.show(ui, &palette);
         }
     }
 }

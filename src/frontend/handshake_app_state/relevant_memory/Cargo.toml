@@ -1,0 +1,8 @@
+[package]
+name = "handshake_app_state_relevant_memory"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What is remembered about the place in the note or the code where the person is."
+
+[dependencies]

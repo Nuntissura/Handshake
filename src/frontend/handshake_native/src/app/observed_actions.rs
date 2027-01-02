@@ -30,6 +30,7 @@ use handshake_app_state_operations::observed::{
     disable_node, push_status, set_node_value, Channel, TargetMode, OBSERVATION_WINDOW,
 };
 use handshake_app_state_operations::pin_removal::PinRemoval;
+use handshake_app_state_relevant_memory::Reading;
 use handshake_app_state_operations::search_result_open::SearchResultOpen;
 use handshake_app_state_operations::stage_action::StageAction;
 use handshake_app_state_operations::unified_undo::UnifiedUndo;
@@ -2183,35 +2184,19 @@ impl HandshakeApp {
     /// same state machine the panel projects into `editor.fems.memorypack-status`, read from the app
     /// model rather than re-parsed out of the AccessKit projection.
     pub(super) fn memory_pack_state(&self) -> PackState {
-        self.editor_mounts
-            .secondary
-            .relevant_memory
-            .lock()
-            .map(|panel| {
-                let context_key = panel
-                    .last_context()
-                    .map(crate::fems::memory_client::MemoryContext::context_key)
-                    .unwrap_or_else(|| "none".to_owned());
-                let (state, items) = if panel.blocker().is_some() {
-                    ("error".to_owned(), 0)
-                } else if panel.in_flight() {
-                    ("loading".to_owned(), 0)
-                } else if let Some(pack) = panel.current() {
-                    let items = pack.items.len();
-                    (if items == 0 { "empty" } else { "ready" }.to_owned(), items)
-                } else {
-                    ("idle".to_owned(), 0)
-                };
-                PackState {
-                    context_key,
-                    completed: panel.completed_refreshes(),
-                    generation: panel.refresh_generation(),
-                    in_flight: panel.in_flight(),
-                    state,
-                    items,
-                }
-            })
-            .unwrap_or_default()
+        let panel = self.editor_mounts.secondary.relevant_memory.panel();
+        let state = &panel.state;
+        PackState {
+            context_key: state.place().map_or_else(|| "none".to_owned(), |place| place.key()),
+            completed: state.completed(),
+            generation: state.turn(),
+            in_flight: matches!(state.reading(), Reading::Running),
+            state: crate::fems::relevant_memory_panel::state_name(state.reading()).to_owned(),
+            items: match state.reading() {
+                Reading::Done(pack) => pack.items.len(),
+                _ => 0,
+            },
+        }
     }
 
     /// The mounted FEMS Relevant Memory utility surface's pane type.

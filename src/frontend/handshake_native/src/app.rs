@@ -33,6 +33,7 @@ mod engine_profiles;
 mod flight_recorder;
 mod stage;
 mod locus;
+mod relevant_memory;
 mod session_limit;
 mod settings_saving;
 mod backend_watch;
@@ -588,7 +589,7 @@ pub struct HandshakeApp {
     /// Last authoritative context observed while a code/rich editor tab was active. Opening the
     /// Relevant Memory tab replaces the active tab in the same pane, so the mounted read/proposal flow
     /// retains this editor identity instead of degrading to workspace-only or inventing pane provenance.
-    last_editor_memory_context: Option<(PaneId, crate::fems::memory_client::MemoryContext)>,
+    last_editor_memory_context: Option<(PaneId, handshake_app_state_relevant_memory::Place)>,
     /// Last active editor-document identity per pane. Utility tabs deliberately do not replace this
     /// binding: editor -> Relevant Memory retains context, while editor A -> editor B (directly or via
     /// a utility tab) invalidates A's pane-owned text selection before a proposal request can drain.
@@ -834,8 +835,7 @@ struct SecondaryMountHandles {
         Arc<Mutex<crate::rich_editor::wikilinks::outgoing_links_panel::OutgoingLinksPanel>>,
     outgoing_nav: Arc<Mutex<Vec<crate::rich_editor::wikilinks::outgoing_links_panel::NavTarget>>>,
     /// The relevant-memory panel state + its outbound memory-nav queue.
-    relevant_memory: Arc<Mutex<crate::fems::relevant_memory_panel::RelevantMemoryPanel>>,
-    relevant_memory_nav: Arc<Mutex<Vec<crate::fems::relevant_memory_panel::MemoryNavTarget>>>,
+    relevant_memory: relevant_memory::RelevantMemoryHost,
     stage: Arc<Mutex<crate::stage_pane::StagePane>>,
     calendar: calendar::CalendarHost,
     /// The manual pane search/selection state (the registry content is immutable, held by the factory).
@@ -1052,7 +1052,7 @@ fn install_secondary_mounts(
         BlockCollectionPaneMount, CalendarEventPaneMount, CanvasBoardPaneMount,
         DailyJournalPaneMount, DiffMergePaneMount, FolderTreePaneMount,
         GraphViewPaneMount, ManualPaneMount, OutgoingLinksPaneMount, OutlinePaneMount,
-        RelevantMemoryPaneMount, SidebarPaneMount, StagePaneMount, TagsPaneMount,
+        SidebarPaneMount, StagePaneMount, TagsPaneMount,
         WikiPagePaneMount,
     };
 
@@ -1139,18 +1139,9 @@ fn install_secondary_mounts(
     );
 
     // ── Relevant-memory side pane (PaneType::Placeholder("Relevant Memory")) ─────────────────────────
-    let relevant_memory = Arc::new(Mutex::new(
-        crate::fems::relevant_memory_panel::RelevantMemoryPanel::new(),
-    ));
-    let relevant_memory_nav = Arc::new(Mutex::new(Vec::new()));
-    map.insert(
-        PaneType::Placeholder("Relevant Memory".to_owned()),
-        Box::new(RelevantMemoryPaneMount::new(
-            Arc::clone(&relevant_memory),
-            Arc::clone(&palette),
-            Arc::clone(&relevant_memory_nav),
-        )),
-    );
+    let relevant_memory = relevant_memory::RelevantMemoryHost::default();
+    let mount = relevant_memory.mount(&palette);
+    map.insert(mount.pane_type(), Box::new(mount));
 
     // ── Stage pane (PaneType::Placeholder("Stage")) ──────────────────────────────────────────────────
     let stage = Arc::new(Mutex::new(StagePane::default()));
@@ -1285,7 +1276,6 @@ fn install_secondary_mounts(
         outgoing_links,
         outgoing_nav,
         relevant_memory,
-        relevant_memory_nav,
         stage,
         calendar,
         manual_state,
@@ -3903,93 +3893,6 @@ impl HandshakeApp {
             }
         }
         invalidations
-    }
-
-    /// Build the FEMS retrieval key from the mounted active editor itself. Rich-document identity comes
-    /// from the active tab; code provenance is a separately bound canonical KnowledgeSource id rather than
-    /// the filesystem/path tab key. Cursor position comes from mounted editor state, and selected text only
-    /// from a shared selection owned by that same active pane.
-    fn active_memory_context(
-        &mut self,
-        workspace_id: &str,
-        shared_selection: &crate::interop::SharedSelection,
-    ) -> crate::fems::memory_client::MemoryContext {
-        let Some(pane_id) = self.active_pane.as_ref() else {
-            return self
-                .last_editor_memory_context
-                .as_ref()
-                .map(|(_, context)| context)
-                .filter(|context| context.workspace_id == workspace_id)
-                .cloned()
-                .unwrap_or_else(|| {
-                    crate::fems::memory_client::MemoryContext::for_workspace(workspace_id)
-                });
-        };
-        let Some(tab) = self
-            .tab_bar_states
-            .get(pane_id)
-            .and_then(TabBarState::active)
-        else {
-            return crate::fems::memory_client::MemoryContext::for_workspace(workspace_id);
-        };
-        if !matches!(tab.pane_type, PaneType::CodeSymbol | PaneType::LoomWikiPage) {
-            return self
-                .last_editor_memory_context
-                .as_ref()
-                .map(|(_, context)| context)
-                .filter(|context| context.workspace_id == workspace_id)
-                .cloned()
-                .unwrap_or_else(|| {
-                    crate::fems::memory_client::MemoryContext::for_workspace(workspace_id)
-                });
-        }
-        let pane_id = pane_id.clone();
-        let document_id = tab
-            .content_id
-            .as_ref()
-            .map(|id| id.trim())
-            .filter(|id| !id.is_empty() && !crate::editor_pane_factories::is_new_note_id(id))
-            .map(ToOwned::to_owned);
-        let selection_text = match shared_selection {
-            crate::interop::SharedSelection::TextRange {
-                pane_id: selection_pane,
-                text,
-                ..
-            } if selection_pane == &pane_id && !text.is_empty() => Some(text.clone()),
-            _ => None,
-        };
-        let cursor_byte = match &tab.pane_type {
-            PaneType::CodeSymbol if document_id.is_some() => {
-                let panel = self
-                    .editor_mounts
-                    .code_documents
-                    .panel_for_content_id(document_id.as_deref());
-                Some(panel.cursors().primary().head)
-            }
-            PaneType::LoomWikiPage if document_id.is_some() => {
-                let rich_state = self.rich_state_for_document(document_id.as_deref());
-                rich_state
-                    .lock()
-                    .ok()
-                    .and_then(|state| match &state.selection {
-                        crate::rich_editor::document_model::Selection::Text { head, .. } => Some(
-                            state.with_document(|document| {
-                                crate::rich_editor::document_model::absolute_offset(document, head)
-                            }).ok()?,
-                        ),
-                        crate::rich_editor::document_model::Selection::Node { .. } => None,
-                    })
-            }
-            _ => None,
-        };
-        let context = crate::fems::memory_client::MemoryContext::from_focus(
-            workspace_id,
-            document_id,
-            selection_text,
-            cursor_byte,
-        );
-        self.last_editor_memory_context = Some((pane_id, context.clone()));
-        context
     }
 
     /// WP-KERNEL-012 MT-069 REMEDIATION: run the REAL document export for `format` on the mounted rich
@@ -8949,26 +8852,7 @@ impl HandshakeApp {
         self.take_note_block_saves(ctx);
         self.drive_stage(ctx, saves);
 
-        // Capture the authoritative editor context on every frame, not only after Relevant Memory is
-        // opened. The operator route opens that pane as a tab in the active pane; by then the editor tab
-        // is no longer active, so this retained snapshot is the only truthful document/cursor/selection
-        // context and also the provenance source for a subsequent proposal command.
-        let memory_workspace_id = self
-            .left_rail
-            .project_tree
-            .workspace_id()
-            .map(ToOwned::to_owned)
-            .or_else(|| {
-                (!self.active_project_id.is_empty()).then(|| self.active_project_id.clone())
-            })
-            .unwrap_or_default();
-        let interaction_bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let shared_selection =
-            crate::interop::InteractionBus::with_try_lock(&interaction_bus, |bus| {
-                bus.shared_selection().clone()
-            })
-            .unwrap_or(crate::interop::SharedSelection::None);
-        let memory_context = self.active_memory_context(&memory_workspace_id, &shared_selection);
+        self.drive_relevant_memory(ctx);
 
         // Drain every queue up-front into owned locals so the per-event routing can take `&mut self`
         // (the queues live behind `Arc<Mutex<_>>`, so the drain holds no borrow of `self`).
@@ -8990,13 +8874,6 @@ impl HandshakeApp {
             .editor_mounts
             .secondary
             .outgoing_nav
-            .lock()
-            .map(|mut q| std::mem::take(&mut *q))
-            .unwrap_or_default();
-        let mem_nav: Vec<crate::fems::relevant_memory_panel::MemoryNavTarget> = self
-            .editor_mounts
-            .secondary
-            .relevant_memory_nav
             .lock()
             .map(|mut q| std::mem::take(&mut *q))
             .unwrap_or_default();
@@ -9028,25 +8905,6 @@ impl HandshakeApp {
                     // The link is never dropped: an unresolved target opens as a Loom block reference so
                     // the shell surfaces a status (the create/resolve path is the editor's own).
                     crate::quick_switcher::ShellNavigator::open_loom_block(self, &value)
-                }
-            };
-            self.surface_nav_outcome(&outcome);
-            ctx.request_repaint();
-        }
-
-        // 4. Relevant-memory nav -> MT-030 nav bus.
-        for target in mem_nav {
-            use crate::fems::relevant_memory_panel::MemoryNavTarget;
-            let outcome = match target {
-                MemoryNavTarget::Document { document_id, .. } => {
-                    crate::quick_switcher::ShellNavigator::open_document(self, &document_id)
-                }
-                MemoryNavTarget::Uri { uri } => {
-                    let block_id = uri.strip_prefix("loom://block/").unwrap_or(uri.as_str());
-                    crate::quick_switcher::ShellNavigator::open_loom_block(self, block_id)
-                }
-                MemoryNavTarget::Event { event_id } => {
-                    crate::quick_switcher::ShellNavigator::open_loom_block(self, &event_id)
                 }
             };
             self.surface_nav_outcome(&outcome);
@@ -9108,71 +8966,6 @@ impl HandshakeApp {
                     ctx.request_repaint();
                 }
                 DailyJournalEvent::None => {}
-            }
-        }
-
-        // 6. Relevant-memory refresh-for-context (AC-080-5 / MT-063). Once the operator/agent opens the
-        // mounted pane, subscribe its debounced refresh to the active workspace context. The rendered
-        // stable Refresh control can force a new read for the same context; both paths use the app-bound
-        // backend URL and run off-thread. The FEMS read route EXISTS (WP-009
-        // MT-109 shipped `GET /workspaces/{ws}/memory/pack`, bound in `api::memory::routes`); the live
-        // /memory/pack round-trip is NEEDS_MANAGED_RESOURCE_PROOF (it needs a running backend + its
-        // embedded SurrealDB store).
-        // In a harness with no backend the fetch resolves to a typed blocker (a Transport error, or the
-        // `EndpointMissing` 404 variant) and the panel renders its empty-state banner — an HONEST typed
-        // blocker, never a faked pack. `refresh_for_context` is the sole automatic debounce, so switching
-        // A -> B -> A fetches each active workspace without a stale app-wide one-shot flag.
-        if !self.capturing_snapshot {
-            let relevant_memory_type = PaneType::Placeholder(
-                crate::editor_pane_factories::RELEVANT_MEMORY_PANE_LABEL.to_owned(),
-            );
-            if !memory_workspace_id.is_empty()
-                && self.any_tab_of_type(&relevant_memory_type)
-                && self.runtime_handle.is_some()
-            {
-                let rt = self.runtime_handle.clone().expect("runtime checked above");
-                let mem_ctx = memory_context;
-                let refresh_generation = self
-                    .editor_mounts
-                    .secondary
-                    .relevant_memory
-                    .lock()
-                    .map(|mut p| {
-                        let should_fetch = if p.take_refresh_request() {
-                            p.force_refresh_for_context(mem_ctx.clone());
-                            true
-                        } else {
-                            p.refresh_for_context(mem_ctx.clone())
-                        };
-                        should_fetch.then(|| p.refresh_generation())
-                    })
-                    .unwrap_or(None);
-                if let Some(refresh_generation) = refresh_generation {
-                    let panel = Arc::clone(&self.editor_mounts.secondary.relevant_memory);
-                    let workspace = memory_workspace_id;
-                    let backend_base = self.rich_doc_base_url.clone();
-                    let account = self.local_account.context().cloned();
-                    let repaint = ctx.clone();
-                    rt.spawn(async move {
-                        let client = crate::fems::memory_client::MemoryClient::with_client(
-                            handshake_backend_connection::shared_client(),
-                            backend_base,
-                        )
-                        .with_authenticated_context(account);
-                        let result = client.fetch_pack(&workspace, &mem_ctx).await;
-                        if let Ok(mut p) = panel.lock() {
-                            match result {
-                                Ok(pack) => {
-                                    p.set_pack_for_generation(refresh_generation, pack);
-                                }
-                                Err(err) => {
-                                    p.set_blocker_for_generation(refresh_generation, err);
-                                }
-                            }
-                        }
-                        repaint.request_repaint();
-                    });
-                }
             }
         }
 

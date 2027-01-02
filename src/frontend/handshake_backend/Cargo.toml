@@ -5,7 +5,7 @@
 # feature crates.
 [workspace]
 resolver = "2"
-members = ["connection", "account", "settings", "layout", "health", "workspaces", "loom", "tags", "sidebar", "folders", "wiki", "collections", "calendar", "graph", "canvas", "memory_proposals", "rename", "model_launch", "search", "cloud_access", "session_limit", "editor_store", "drawer_counts", "engine_profiles", "flight_recorder", "stage", "locus"]
+members = ["connection", "account", "settings", "layout", "health", "workspaces", "loom", "tags", "sidebar", "folders", "wiki", "collections", "calendar", "graph", "canvas", "memory_proposals", "rename", "model_launch", "search", "cloud_access", "session_limit", "editor_store", "drawer_counts", "engine_profiles", "flight_recorder", "stage", "locus", "relevant_memory"]
 
 [profile.dev]
 debug = "line-tables-only"

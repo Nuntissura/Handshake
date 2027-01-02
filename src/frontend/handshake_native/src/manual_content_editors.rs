@@ -3493,7 +3493,7 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
 
     // ── FEMS interop (Pillar 12) ─────────────────────────────────────────────────────────────────────
     rows.push(AgentToolRow {
-        author_id: crate::fems::RELEVANT_MEMORY_PANEL_AUTHOR_ID,
+        author_id: crate::fems::relevant_memory_panel::RELEVANT_MEMORY_PANEL_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Read the FEMS retrieval capsule",
         mcp_tool: "list_widgets",
@@ -3501,7 +3501,7 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             "list_widgets surfaces the relevant-memory-panel + its items for the agent to read.",
     });
     rows.push(AgentToolRow {
-        author_id: crate::fems::RELEVANT_MEMORY_LIST_AUTHOR_ID,
+        author_id: crate::fems::relevant_memory_panel::RELEVANT_MEMORY_LIST_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Enumerate memory items",
         mcp_tool: "list_widgets",
@@ -3509,7 +3509,7 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             "list_widgets reveals the relevant-memory-list rows (provenance-first capsule items).",
     });
     rows.push(AgentToolRow {
-        author_id: crate::fems::RELEVANT_MEMORY_REFRESH_AUTHOR_ID,
+        author_id: crate::fems::relevant_memory_panel::RELEVANT_MEMORY_REFRESH_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Refresh the live FEMS MemoryPack",
         mcp_tool: "click_widget",
@@ -3523,7 +3523,7 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
         description: "Open the command palette, then click_widget this option to dispatch fems.propose_to_memory through the shared command bus.",
     });
     rows.push(AgentToolRow {
-        author_id: crate::fems::RELEVANT_MEMORY_STATUS_AUTHOR_ID,
+        author_id: crate::fems::relevant_memory_panel::RELEVANT_MEMORY_STATUS_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Read the structured MemoryPack outcome",
         mcp_tool: "list_widgets",
