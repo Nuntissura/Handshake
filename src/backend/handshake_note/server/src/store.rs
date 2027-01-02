@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use handshake_note_interface::{NoteError, NoteId, NoteInfo};
+use handshake_note_interface::{Deleted, NoteError, NoteId, NoteInfo};
 use handshake_note_parse::Derived;
 use handshake_note_sync::place;
 use handshake_note_sync::{Document, SharedText, Splice};
@@ -12,6 +12,7 @@ use surrealdb_types::{Array, Bytes, Object, RecordId, SurrealValue, Value};
 
 use crate::index::{self, Difference, Row, Rows, TABLES};
 use crate::log::Record;
+use crate::order::{joined, Order};
 
 pub type Binds = Vec<(String, Value)>;
 
@@ -50,9 +51,12 @@ pub(crate) struct Head {
     pub title: String,
     pub number: i64,
     pub hash: String,
+    pub deleted_at: Option<i64>,
+    /// The paths that it had before, the newest last.
+    pub former: Vec<String>,
 }
 
-const HEAD: &str = "SELECT record::id(id) AS note, workspace, folder, title, number, hash FROM";
+const HEAD: &str = "SELECT record::id(id) AS note, workspace, folder, title, number, hash, deleted_at, former FROM";
 
 #[derive(SurrealValue, Clone, Debug)]
 #[surreal(crate = "surrealdb_types")]
@@ -80,9 +84,8 @@ pub(crate) struct Action {
     pub author_kind: String,
     pub author: String,
     pub what: String,
-    pub note: Option<String>,
-    pub from: Option<String>,
-    pub to: Option<String>,
+    /// [`Order`] as JSON.
+    pub arranged: String,
     pub takes_back: Option<String>,
 }
 
@@ -98,7 +101,10 @@ pub(crate) struct Batch {
     /// Up to where the rows of a note are right, and whether the note is new.
     pub indexed: Vec<(String, i64, bool)>,
     pub action: Option<(String, Action)>,
-    pub retitle: Option<(String, String)>,
+    /// Of this workspace.
+    pub order: (String, Order),
+    /// Notes whose logs must still end here.
+    pub still: Vec<(String, i64)>,
 }
 
 /// A commit that did not happen.
@@ -241,10 +247,55 @@ impl Batch {
             text.push_str("INSERT INTO note_actions $action RETURN NONE;");
             binds.push(bind("action", vec![with_id(RecordId::new("note_actions", action), row)]));
         }
-        if let Some((note, title)) = self.retitle {
-            text.push_str("UPDATE $retitled SET title = $title, name = string::lowercase($title) RETURN NONE;");
-            binds.push(bind("retitled", RecordId::new("note_heads", note)));
-            binds.push(bind("title", title));
+        if !self.still.is_empty() {
+            let still = self.still.into_iter().map(|(note, number)| {
+                object(vec![
+                    ("id", RecordId::new("note_heads", note).into_value()),
+                    ("number", number.into_value()),
+                ])
+            });
+            text.push_str("FOR $one IN $still { IF $one.id.number != $one.number { THROW 'note_moved' } };");
+            binds.push(bind("still", still.collect::<Vec<Value>>()));
+        }
+        let (workspace, order) = self.order;
+        let places = order.places.into_iter().filter_map(|one| {
+            let from = one.from?;
+            let path = joined(&from.folder, &from.title);
+            let former = (path != joined(&one.to.folder, &one.to.title)).then_some(path);
+            Some(object(vec![
+                ("former", former.into_value()),
+                ("id", RecordId::new("note_heads", one.note).into_value()),
+                ("folder", one.to.folder.into_value()),
+                ("name", one.to.title.to_lowercase().into_value()),
+                ("title", one.to.title.into_value()),
+                ("deleted_at", one.to.deleted_at.into_value()),
+            ]))
+        });
+        let places: Vec<Value> = places.collect();
+        if !places.is_empty() {
+            text.push_str(
+                "FOR $one IN $places { UPDATE $one.id SET folder = $one.folder, title = $one.title, \
+                 name = $one.name, deleted_at = $one.deleted_at, former = IF $one.former = NONE { former } \
+                 ELSE { array::append(array::complement(former, [$one.former]), $one.former) } RETURN NONE };",
+            );
+            binds.push(bind("places", places));
+        }
+        let folder = |path: &String| id("note_folders", &workspace, path.to_lowercase());
+        if !order.folders_gone.is_empty() {
+            text.push_str("DELETE $folders_gone RETURN NONE;");
+            binds.push(bind("folders_gone", order.folders_gone.iter().map(folder).collect::<Vec<_>>()));
+        }
+        let rows = order.folders_new.iter().chain(&order.folders_kept).map(|path| {
+            object(vec![
+                ("id", folder(path).into_value()),
+                ("workspace", workspace.clone().into_value()),
+                ("path", path.clone().into_value()),
+            ])
+        });
+        let rows: Vec<Value> = rows.collect();
+        if !rows.is_empty() {
+            text.push_str("INSERT IGNORE INTO note_folders $folders_new RETURN NONE;");
+            binds.push(bind("folders_new", rows));
         }
         text.push_str("COMMIT;");
         (text, binds)
@@ -286,7 +337,7 @@ impl Store {
 
     /// Tries again when another transaction touched the same rows at the same moment.
     pub async fn commit(&self, batch: Batch) -> Result<(), NotDone> {
-        let counts = !batch.heads.is_empty() || !batch.moves.is_empty() || batch.retitle.is_some();
+        let counts = !batch.heads.is_empty() || !batch.moves.is_empty() || batch.order.1 != Order::default();
         let done = self.commit_batch(batch).await;
         // Also when it failed: the answer may have been lost after the transaction was done.
         if counts {
@@ -321,20 +372,54 @@ impl Store {
         self.read(&format!("{HEAD} $ids;"), vec![bind("ids", ids)]).await
     }
 
+    /// The notes that are not deleted.
     pub async fn all(&self, workspace: &str) -> Result<Vec<Head>, NoteError> {
-        let statement = format!("{HEAD} note_heads WHERE workspace = $workspace;");
+        let statement = format!("{HEAD} note_heads WHERE workspace = $workspace AND deleted_at = NONE;");
         self.read(&statement, vec![bind("workspace", workspace.to_owned())]).await
     }
 
+    async fn infos(&self, workspace: &str, which: &str) -> Result<Vec<Deleted>, NoteError> {
+        #[derive(SurrealValue)]
+        #[surreal(crate = "surrealdb_types")]
+        struct Info {
+            note: String,
+            folder: String,
+            title: String,
+            deleted_at: Option<i64>,
+            made_at: i64,
+            changed_at: i64,
+        }
+        let statement = format!(
+            "SELECT record::id(id) AS note, folder, title, deleted_at, \
+             type::record('note_log', [record::id(id), 1]).at AS made_at, \
+             type::record('note_log', [record::id(id), number]).at AS changed_at \
+             FROM note_heads WHERE workspace = $workspace AND deleted_at {which} NONE;"
+        );
+        let infos: Vec<Info> = self.read(&statement, vec![bind("workspace", workspace.to_owned())]).await?;
+        let info = |info: Info| {
+            let Info { note, folder, title, deleted_at, made_at, changed_at } = info;
+            let note = NoteInfo { id: NoteId(note), title, folder, made_at, changed_at };
+            Deleted { note, at: deleted_at.unwrap_or_default() }
+        };
+        Ok(infos.into_iter().map(info).collect())
+    }
+
     pub async fn list(&self, workspace: &str) -> Result<Vec<NoteInfo>, NoteError> {
-        let mut notes: Vec<NoteInfo> = self
-            .all(workspace)
-            .await?
-            .into_iter()
-            .map(|head| NoteInfo { id: NoteId(head.note), title: head.title, folder: head.folder })
-            .collect();
+        let mut notes: Vec<NoteInfo> = self.infos(workspace, "=").await?.into_iter().map(|one| one.note).collect();
         notes.sort_by(|a, b| (&a.folder, &a.title).cmp(&(&b.folder, &b.title)));
         Ok(notes)
+    }
+
+    pub async fn deleted(&self, workspace: &str) -> Result<Vec<Deleted>, NoteError> {
+        let mut notes = self.infos(workspace, "!=").await?;
+        notes.sort_by_key(|one| std::cmp::Reverse(one.at));
+        Ok(notes)
+    }
+
+    /// The folders that stay without a note; the others follow from the notes.
+    pub async fn kept_folders(&self, workspace: &str) -> Result<Vec<String>, NoteError> {
+        let statement = "SELECT VALUE path FROM note_folders WHERE workspace = $workspace;";
+        self.read(statement, vec![bind("workspace", workspace.to_owned())]).await
     }
 
     /// The texts of several notes, read at once. A note that is gone or in another workspace is left out.
@@ -356,7 +441,8 @@ impl Store {
         let names: Vec<String> = notes.iter().map(|note| note.0.clone()).collect();
         let heads = self.heads(&names).await?;
         let (mut wanted, mut binds) = (Vec::new(), Binds::new());
-        for (index, head) in heads.into_iter().filter(|head| head.workspace == workspace).enumerate() {
+        let heads = heads.into_iter().filter(|head| head.workspace == workspace && head.deleted_at.is_none());
+        for (index, head) in heads.enumerate() {
             wanted.push(format!(
                 "(SELECT note, number, text FROM note_snapshots:[$n{index}, 1]..[$n{index}, 9007199254740991] \
                  ORDER BY id DESC LIMIT 1)[0]"
@@ -462,7 +548,7 @@ impl Store {
         Ok(self.read::<i64>("SELECT VALUE number FROM $id;", binds).await?.pop())
     }
 
-    /// Notes that link to one of these names.
+    /// The notes with links that end in one of these titles, in small letters.
     pub async fn linking(&self, workspace: &str, names: &[String]) -> Result<Vec<String>, NoteError> {
         let statement = "SELECT VALUE note FROM note_links WHERE workspace = $workspace AND target IN $names;";
         let binds = vec![bind("workspace", workspace.to_owned()), bind("names", names.to_vec())];

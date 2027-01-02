@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
+use handshake_note_links::title_key;
 use handshake_note_parse::{Derived, Seg, I, K};
 use surrealdb_types::SurrealValue;
 
@@ -63,11 +64,11 @@ impl Difference {
     }
 }
 
-/// How a link names a note: small letters, without the heading and without `.md`.
+/// What the links to a note have in common, however they name it: see [`title_key`].
 pub(crate) fn link_name(kind: I, target: &str) -> String {
     // Markdown links write a blank as %20; a wikilink to the same note does not.
     let target = if matches!(kind, I::MdLink | I::MdImage) { decoded(target) } else { target.to_owned() };
-    let name = target.split('#').next().unwrap_or_default().trim().to_lowercase();
+    let name = title_key(target.split('#').next().unwrap_or_default());
     name.strip_suffix(".md").map(str::to_owned).unwrap_or(name)
 }
 

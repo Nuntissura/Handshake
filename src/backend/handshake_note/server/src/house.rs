@@ -18,6 +18,7 @@ use crate::index::{self, Difference, Rows};
 use crate::journal::{self, Journal, Kept};
 use crate::log::{self, Made, Record};
 use crate::note::{said, Message, No, Note, Safe, Sender, Window};
+use crate::order::Order;
 use crate::store::{unavailable, Batch, Database, Head, NoteNow, NoteState, Snapshot, Store};
 
 #[derive(Clone)]
@@ -31,6 +32,8 @@ pub struct Shared {
     open: Mutex<HashMap<String, Sender>>,
     windows: Mutex<HashMap<u64, Arc<Window>>>,
     opening: tokio::sync::Mutex<()>,
+    /// Names and places are given out one action at a time.
+    pub(crate) arranging: tokio::sync::Mutex<()>,
     held: Arc<crate::held::All>,
     /// An action over many notes holds it, so that no note opens halfway.
     pub(crate) gate: Arc<RwLock<()>>,
@@ -57,6 +60,7 @@ impl House {
             open: Mutex::default(),
             windows: Mutex::default(),
             opening: tokio::sync::Mutex::default(),
+            arranging: tokio::sync::Mutex::default(),
             held: Arc::default(),
             gate: Arc::default(),
         }));
@@ -219,6 +223,7 @@ impl House {
         by: &By,
         what: &str,
     ) -> Result<(Vec<NoteId>, Vec<Left>), NoteError> {
+        let _one = self.arranging.lock().await;
         let taken = self.store.all(workspace).await?;
         let mut taken: std::collections::HashSet<(String, String)> =
             taken.into_iter().map(|head| (head.folder.to_lowercase(), head.title.to_lowercase())).collect();
@@ -236,8 +241,13 @@ impl House {
             let (workspace, by, what) = (workspace.to_owned(), by.clone(), what.to_owned());
             let batch = tokio::task::spawn_blocking(move || {
                 let mut batch = Batch::default();
+                let mut folders: Vec<String> = group.iter().map(|note| note.folder.clone()).collect();
+                folders.retain(|folder| !folder.is_empty());
+                folders.sort();
+                folders.dedup();
+                batch.order = (workspace.clone(), Order { folders_kept: folders, ..Order::default() });
                 for note in group {
-                    add_new(&mut batch, &workspace, note, &by, &what);
+                    add_new(&mut batch, &workspace, fresh_note(), note, &by, &what);
                 }
                 batch
             });
@@ -264,6 +274,11 @@ impl House {
 
     /// The text as it is now, with what was only just typed.
     pub(crate) async fn text(&self, note: &str) -> Result<String, NoteError> {
+        Ok(self.now(note).await?.1)
+    }
+
+    /// The last entry of the log, and the text after it.
+    pub(crate) async fn now(&self, note: &str) -> Result<(i64, String), NoteError> {
         let open = self.opened().get(note).cloned();
         if let Some(sender) = open {
             let (reply, text) = oneshot::channel();
@@ -272,7 +287,8 @@ impl House {
                 return Ok(text);
             }
         }
-        Ok(self.store.load(note, 1).await?.text)
+        let loaded = self.store.load(note, 1).await?;
+        Ok((loaded.head.number, loaded.text))
     }
 
     pub(crate) async fn text_at(&self, note: &str, entry: u64) -> Result<String, NoteError> {
@@ -349,12 +365,15 @@ impl House {
     }
 }
 
-fn add_new(batch: &mut Batch, workspace: &str, new: NewNote, by: &By, what: &str) {
+pub(crate) fn fresh_note() -> String {
+    format!("{:013x}{:x}", log::now(), document::fresh_window())
+}
+
+pub(crate) fn add_new(batch: &mut Batch, workspace: &str, note: String, new: NewNote, by: &By, what: &str) {
     let window = document::fresh_window();
     let mut document = Document::new(window);
     let begin = if new.text.is_empty() { Vec::new() } else { vec![Piece::Insert(0, new.text.clone())] };
     let update = document.change(&begin);
-    let note = format!("{:013x}{window:x}", log::now());
     let made = Made {
         at: log::now(),
         by: by.clone(),
@@ -380,6 +399,8 @@ fn add_new(batch: &mut Batch, workspace: &str, new: NewNote, by: &By, what: &str
         title: new.title,
         number: 1,
         hash: record.hash.clone(),
+        deleted_at: None,
+        former: Vec::new(),
     });
     batch.records.push(record);
 }

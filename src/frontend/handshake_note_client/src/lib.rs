@@ -2,6 +2,7 @@
 //! waits for the backend: call them on a thread that is neither that of a window nor one of the async runtime.
 
 mod folder;
+mod links;
 
 use std::path::Path;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -10,7 +11,7 @@ use std::time::Duration;
 use handshake_app_state_session::{context::ENDED, AuthenticatedContext};
 use handshake_backend_connection::{shared_client, AuthenticatedRequest};
 use handshake_note_interface::{
-    Acted, Actor, AllNotes, By, Entry, NoteError, NoteId, NoteInfo, NoteText, Notes, Rebuilt, Tampered,
+    Acted, Actor, AllNotes, Arrange, By, Deleted, Entry, NoteError, NoteId, NoteInfo, NoteText, Notes, Rebuilt, Tampered,
 };
 use handshake_note_sync::wire::{Made, Make, NewNote, News, Open, Opened, Page, Rename, Send as Requests, Sent, Wait};
 use handshake_note_window::{Broken, Link};
@@ -70,7 +71,7 @@ impl NoteClient {
     ) -> Result<R, Broken> {
         let account = self.account.read().unwrap_or_else(PoisonError::into_inner).clone();
         let answer = self.runtime.block_on(async {
-            let address = format!("{}/workspaces/{}/notes{path}", self.address, self.workspace);
+            let address = format!("{}/workspaces/{}{path}", self.address, self.workspace);
             let mut request = shared_client().request(method, address).timeout(patience);
             if let Some(body) = body {
                 request = request.json(body);
@@ -104,11 +105,11 @@ impl NoteClient {
     }
 
     fn get<R: DeserializeOwned>(&self, path: &str) -> Result<R, NoteError> {
-        self.ask(Method::GET, path, None::<&()>, LONG).map_err(error)
+        self.ask(Method::GET, &format!("/notes{path}"), None::<&()>, LONG).map_err(error)
     }
 
     fn post<R: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<R, NoteError> {
-        self.ask(Method::POST, path, Some(body), LONG).map_err(error)
+        self.ask(Method::POST, &format!("/notes{path}"), Some(body), LONG).map_err(error)
     }
 
     fn window<R: DeserializeOwned>(
@@ -118,7 +119,7 @@ impl NoteClient {
         what: &str,
         body: &impl Serialize,
     ) -> Result<R, Broken> {
-        self.ask(Method::POST, &format!("/{}/windows/{window}/{what}", note.0), Some(body), SOON)
+        self.ask(Method::POST, &format!("/notes/{}/windows/{window}/{what}", note.0), Some(body), SOON)
     }
 
     fn make(&self, notes: Vec<NewNote>, by: &By, what: &str) -> Result<Made, NoteError> {
@@ -135,7 +136,7 @@ fn error(broken: Broken) -> NoteError {
 
 impl Link for NoteClient {
     fn open(&self, note: &NoteId, open: &Open) -> Result<Opened, Broken> {
-        self.ask(Method::POST, &format!("/{}/windows", note.0), Some(open), SOON)
+        self.ask(Method::POST, &format!("/notes/{}/windows", note.0), Some(open), SOON)
     }
 
     fn send(&self, note: &NoteId, window: u64, requests: &Requests) -> Result<Sent, Broken> {
@@ -185,6 +186,22 @@ impl Notes for NoteClient {
 impl AllNotes for NoteClient {
     fn list(&self) -> Result<Vec<NoteInfo>, NoteError> {
         self.get("")
+    }
+
+    fn folders(&self) -> Result<Vec<String>, NoteError> {
+        self.get("/folders")
+    }
+
+    fn arrange(&self, what: &Arrange) -> Result<Acted, NoteError> {
+        self.post("/arrange", what)
+    }
+
+    fn deleted(&self) -> Result<Vec<Deleted>, NoteError> {
+        self.get("/deleted")
+    }
+
+    fn revision(&self) -> Result<u64, NoteError> {
+        self.get("/revision")
     }
 
     fn rename(&self, note: &NoteId, title: &str) -> Result<Acted, NoteError> {

@@ -10,7 +10,16 @@ DEFINE FIELD OVERWRITE title ON TABLE note_heads TYPE string;
 DEFINE FIELD OVERWRITE name ON TABLE note_heads TYPE string;
 DEFINE FIELD OVERWRITE number ON TABLE note_heads TYPE int;
 DEFINE FIELD OVERWRITE hash ON TABLE note_heads TYPE string;
+-- Since when it is deleted. Whoever reads the tables below for a list leaves deleted notes out.
+DEFINE FIELD OVERWRITE deleted_at ON TABLE note_heads TYPE option<int>;
+-- The paths that it had before, the newest last. A link that could not be changed still finds it by them.
+DEFINE FIELD OVERWRITE former ON TABLE note_heads TYPE array<string> DEFAULT [];
 DEFINE INDEX OVERWRITE note_heads_name ON TABLE note_heads FIELDS workspace, name;
+
+-- Folders, so that one without notes stays. The id is [workspace, path in small letters].
+DEFINE TABLE OVERWRITE note_folders SCHEMAFULL PERMISSIONS NONE;
+DEFINE FIELD OVERWRITE workspace ON TABLE note_folders TYPE string READONLY;
+DEFINE FIELD OVERWRITE path ON TABLE note_folders TYPE string;
 
 -- Every change of a note, only ever added. Its id is [note, number]. Each hash covers the one before it.
 DEFINE TABLE OVERWRITE note_log SCHEMAFULL PERMISSIONS NONE;
@@ -48,9 +57,8 @@ DEFINE FIELD OVERWRITE at ON TABLE note_actions TYPE int READONLY;
 DEFINE FIELD OVERWRITE author_kind ON TABLE note_actions TYPE 'person' | 'model' READONLY;
 DEFINE FIELD OVERWRITE author ON TABLE note_actions TYPE string READONLY;
 DEFINE FIELD OVERWRITE what ON TABLE note_actions TYPE string READONLY;
-DEFINE FIELD OVERWRITE note ON TABLE note_actions TYPE option<string> READONLY;
-DEFINE FIELD OVERWRITE from ON TABLE note_actions TYPE option<string> READONLY;
-DEFINE FIELD OVERWRITE to ON TABLE note_actions TYPE option<string> READONLY;
+-- As JSON: the notes with their place before and after it, and the folders that came and went.
+DEFINE FIELD OVERWRITE arranged ON TABLE note_actions TYPE string READONLY;
 DEFINE FIELD OVERWRITE takes_back ON TABLE note_actions TYPE option<string> READONLY;
 
 -- From here on everything follows from the texts and can be built again. The ids come from the content.

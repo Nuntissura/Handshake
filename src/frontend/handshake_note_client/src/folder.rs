@@ -12,12 +12,20 @@ const AT_ONCE: usize = 8 << 20;
 /// A note of this size does not fit in one message.
 const LARGEST: u64 = 32 << 20;
 
+/// The place of a folder of notes on disk, when its name can be one there.
+fn on_disk(to: &Path, folder: &str) -> Option<PathBuf> {
+    let parts = folder.split('/').filter(|part| !part.is_empty());
+    parts.into_iter().try_fold(to.to_owned(), |at, part| {
+        (part != ".." && !part.contains(['\\', ':'])).then(|| at.join(part))
+    })
+}
+
 fn failed(path: &Path, error: std::io::Error) -> NoteError {
     NoteError::Unavailable(format!("{}: {error}", path.display()))
 }
 
 pub(crate) fn take_in(client: &NoteClient, from: &Path) -> Result<Acted, NoteError> {
-    let mut acted = Acted { action: String::new(), notes: 0, places: 0, left: Vec::new() };
+    let mut acted = Acted { action: String::new(), notes: 0, places: 0, left: Vec::new(), made: Vec::new() };
     let mut files = Vec::new();
     find(from, "", &mut files, &mut acted.left).map_err(|error| failed(from, error))?;
     let (mut group, mut size) = (Vec::new(), 0);
@@ -52,6 +60,7 @@ fn read(path: &Path) -> Result<String, String> {
 fn send(client: &NoteClient, notes: Vec<NewNote>, acted: &mut Acted) -> Result<(), NoteError> {
     let made = client.make(notes, &client.me(), "Taken in from a folder")?;
     acted.notes += made.notes.len();
+    acted.made.extend(made.notes);
     acted.left.extend(made.left);
     Ok(())
 }
@@ -91,23 +100,25 @@ pub(crate) fn give_out(client: &NoteClient, to: &Path) -> Result<Acted, NoteErro
     if std::fs::read_dir(to).map_err(|error| failed(to, error))?.next().is_some() {
         return Err(NoteError::Unavailable("The folder is not empty.".to_owned()));
     }
-    let mut acted = Acted { action: String::new(), notes: 0, places: 0, left: Vec::new() };
-    for NoteInfo { id, title, folder } in client.list()? {
-        let parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    let mut acted = Acted { action: String::new(), notes: 0, places: 0, left: Vec::new(), made: Vec::new() };
+    for NoteInfo { id, title, folder, .. } in client.list()? {
         let name = format!("{title}.md");
         // Nothing may be written outside the folder that the person chose.
-        if parts.iter().chain([&name.as_str()]).any(|part| *part == ".." || part.contains(['\\', '/', ':'])) {
+        let Some(at) = on_disk(to, &folder).filter(|_| !name.contains(['\\', '/', ':'])) else {
             acted.left.push(Left { name: title, reason: "The name cannot be that of a file.".to_owned() });
             continue;
-        }
+        };
         let text: String = client.get(&format!("/{}/text", id.0))?;
-        let at = parts.iter().fold(to.to_owned(), |at, part| at.join(part));
         std::fs::create_dir_all(&at).map_err(|error| failed(&at, error))?;
         let path = at.join(name);
         let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path);
         let written = file.and_then(|mut file| std::io::Write::write_all(&mut file, text.as_bytes()));
         written.map_err(|error| failed(&path, error))?;
         acted.notes += 1;
+    }
+    // Also the folders without a note.
+    for at in client.folders()?.iter().filter_map(|folder| on_disk(to, folder)) {
+        std::fs::create_dir_all(&at).map_err(|error| failed(&at, error))?;
     }
     Ok(acted)
 }

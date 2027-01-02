@@ -167,6 +167,46 @@ pub struct NoteInfo {
     pub title: String,
     /// With `/` between the parts; empty for the top.
     pub folder: String,
+    /// Milliseconds since 1970, UTC.
+    pub made_at: i64,
+    pub changed_at: i64,
+}
+
+/// A note that was deleted. It can be put back with everything in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deleted {
+    pub note: NoteInfo,
+    pub at: i64,
+}
+
+/// What to do with notes and folders as one action. A folder is named by its whole path. Links to the notes keep
+/// meaning them. A name that is taken is never replaced: what could not be done is named.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Arrange {
+    /// A title that is taken gets a number.
+    New { folder: String, title: String, text: String },
+    NewFolder { folder: String },
+    /// `into` is a folder, empty for the top.
+    Move { notes: Vec<NoteId>, folders: Vec<String>, into: String },
+    /// `name` is the last part of the path.
+    RenameFolder { folder: String, name: String },
+    /// A name that is taken gets a number.
+    Copy { notes: Vec<NoteId>, folders: Vec<String>, into: String },
+    /// Notes can be put back; [`AllNotes::take_back`] also brings back the folders.
+    Delete { notes: Vec<NoteId>, folders: Vec<String> },
+    PutBack { notes: Vec<NoteId> },
+    /// Puts the texts of `notes` in this order under the one of `into`, and deletes `notes`.
+    Merge { into: NoteId, notes: Vec<NoteId> },
+    /// Makes a note of a passage. `text` is the passage as the person sees it, at byte `at`.
+    TakeOut { note: NoteId, at: usize, text: String, folder: String, title: String, leave: Leave },
+}
+
+/// What stands where a passage was taken out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Leave {
+    Link,
+    Embed,
+    Nothing,
 }
 
 /// One action over many notes, which is saved for all of them or for none.
@@ -178,6 +218,8 @@ pub struct Acted {
     pub places: usize,
     /// What the action did not touch, and why.
     pub left: Vec<Left>,
+    /// New notes.
+    pub made: Vec<NoteId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +242,13 @@ pub struct Rebuilt {
 /// What concerns several notes at once.
 pub trait AllNotes: Notes {
     fn list(&self) -> Result<Vec<NoteInfo>, NoteError>;
+    /// All folders, also those without a note, sorted by path.
+    fn folders(&self) -> Result<Vec<String>, NoteError>;
+    fn arrange(&self, what: &Arrange) -> Result<Acted, NoteError>;
+    /// The newest first.
+    fn deleted(&self) -> Result<Vec<Deleted>, NoteError>;
+    /// Another number after every change of a text, a name or a place.
+    fn revision(&self) -> Result<u64, NoteError>;
     /// Gives a note another title and changes every link to it.
     fn rename(&self, note: &NoteId, title: &str) -> Result<Acted, NoteError>;
     /// Takes back an action over many notes as one. A place that someone changed since stays, and is named.

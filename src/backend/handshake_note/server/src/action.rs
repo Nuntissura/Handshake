@@ -4,16 +4,16 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use handshake_note_interface::{Acted, Actor, By, Left, NoteError};
-use handshake_note_parse::{Derived, I};
-use handshake_note_sync::place::{self, both, Piece};
+use handshake_note_interface::{Acted, Actor, By, Left, NoteError, NoteId};
+use handshake_note_parse::Derived;
+use handshake_note_sync::place::{self, Piece};
 use handshake_note_sync::{document, Document, SharedText, Splice};
 use tokio::sync::oneshot;
 
 use crate::house::House;
-use crate::index::link_name;
 use crate::log::{self, Made, Record};
 use crate::note::{said, Added, Held, Message};
+use crate::order::Order;
 use crate::store::{unavailable, Action, Batch, Head, Loaded, Move, NotDone};
 
 /// Notes that are read at the same time.
@@ -28,12 +28,58 @@ pub(crate) struct Work {
 }
 
 pub(crate) struct Plan {
-    pub id: String,
-    pub by: By,
-    pub row: Action,
-    pub retitle: Option<(String, String)>,
+    id: String,
+    by: By,
+    workspace: String,
+    at: i64,
+    /// In the words of the history.
+    what: String,
+    takes_back: Option<String>,
+    pub order: Order,
+    /// Notes that the action makes, with everything of them.
+    pub fresh: Batch,
     /// For a note, the entry after which its later entries matter to the work.
     pub since: HashMap<String, i64>,
+    /// Notes that were read for the action and must end with this entry until it is done.
+    pub still: HashMap<String, i64>,
+}
+
+impl Plan {
+    pub fn new(workspace: &str, login: &Actor, what: String, order: Order, takes_back: Option<&str>) -> Self {
+        Plan {
+            id: format!("{:013x}{:x}", log::now(), document::fresh_window()),
+            by: By { author: login.clone(), accepted_by: None },
+            workspace: workspace.to_owned(),
+            at: log::now(),
+            what,
+            takes_back: takes_back.map(str::to_owned),
+            order,
+            fresh: Batch::default(),
+            since: HashMap::new(),
+            still: HashMap::new(),
+        }
+    }
+
+    fn row(&self) -> Action {
+        let (kind, author) = match &self.by.author {
+            Actor::Person(id) => ("person", id),
+            Actor::Model(id) => ("model", id),
+        };
+        Action {
+            workspace: self.workspace.clone(),
+            at: self.at,
+            author_kind: kind.to_owned(),
+            author: author.clone(),
+            what: self.what.clone(),
+            arranged: serde_json::to_string(&self.order).expect("text and numbers"),
+            takes_back: self.takes_back.clone(),
+        }
+    }
+}
+
+/// Someone was faster. Nothing was done.
+pub(crate) fn changed() -> NoteError {
+    unavailable("A note of this action changed at the same moment. Try it again.")
 }
 
 struct Ready {
@@ -54,6 +100,9 @@ fn prepare(
     window: u64,
 ) -> Result<Result<Ready, Vec<Left>>, NoteError> {
     let Held { mut text, state, head } = held;
+    if plan.still.get(&head.note).is_some_and(|number| *number != head.number) {
+        return Err(changed());
+    }
     let Work { pieces, places, left } =
         worker(&head, &text, &Derived::full(&text), later).map_err(NoteError::Unavailable)?;
     if pieces.is_empty() {
@@ -63,10 +112,10 @@ fn prepare(
     let update = document.change(&pieces);
     let splices = place::splice(&mut text, &pieces);
     let made = Made {
-        at: plan.row.at,
+        at: plan.at,
         by: plan.by.clone(),
         kind: log::ACTION.to_owned(),
-        what: plan.row.what.clone(),
+        what: plan.what.clone(),
         continues: false,
         action: Some(plan.id.clone()),
         login: log::login(&plan.by),
@@ -84,12 +133,16 @@ async fn later(house: &House, plan: &Plan, note: &str) -> Result<Vec<Record>, No
     }
 }
 
+/// Carries the plan out, with the work of `worker` in these notes.
 pub(crate) async fn act(
     house: &House,
-    notes: Vec<String>,
+    mut notes: Vec<String>,
     plan: Plan,
     worker: Arc<Worker>,
 ) -> Result<Acted, NoteError> {
+    notes.extend(plan.still.keys().cloned());
+    notes.sort();
+    notes.dedup();
     let plan = Arc::new(plan);
     // One id for the whole action: no note knows it yet.
     let window = document::fresh_window();
@@ -136,16 +189,16 @@ pub(crate) async fn act(
             to: one.record.number,
             hash: one.record.hash.clone(),
         });
-        let batch = Batch {
-            moves: moves.collect(),
-            records: ready.values().map(|one| one.record.clone()).collect(),
-            action: Some((plan.id.clone(), plan.row.clone())),
-            retitle: plan.retitle.clone(),
-            ..Batch::default()
-        };
+        let mut batch = plan.fresh.clone();
+        batch.moves = moves.collect();
+        batch.records.extend(ready.values().map(|one| one.record.clone()));
+        batch.action = Some((plan.id.clone(), plan.row()));
+        batch.order = (plan.workspace.clone(), plan.order.clone());
+        let read = plan.still.iter().filter(|(note, _)| !ready.contains_key(*note));
+        batch.still = read.map(|(note, number)| (note.clone(), *number)).collect();
         match house.store.commit(batch).await {
             Ok(()) => {
-                let newest = ready.values().map(|one| &one.record);
+                let newest = ready.values().map(|one| &one.record).chain(&plan.fresh.records);
                 house.anchors.put(newest.map(|one| (one.note.clone(), one.number, one.hash.clone())).collect());
                 for (note, go) in waiting {
                     let added = ready.get(&note).map(|one| {
@@ -154,13 +207,28 @@ pub(crate) async fn act(
                     });
                     let _ = go.send(added);
                 }
-                break Acted { action: plan.id.clone(), notes: ready.len(), places: 0, left: Vec::new() };
+                for placed in &plan.order.places {
+                    let Some(from) = &placed.from else { continue };
+                    let gone = placed.to.deleted_at.is_some();
+                    if from.deleted_at.is_some() != gone {
+                        for (_, sender) in house.senders(std::slice::from_ref(&placed.note)) {
+                            let _ = sender.send(Message::Lock(gone));
+                        }
+                    }
+                }
+                let made = plan.fresh.heads.iter().map(|head| NoteId(head.note.clone())).collect();
+                break Acted { action: plan.id.clone(), notes: ready.len(), places: 0, left: Vec::new(), made };
             }
             Err(NotDone::Moved) => {
                 // Somebody typed in a note that closed since. Only those notes are done again.
                 drop(waiting);
                 drop(gate);
                 let heads = house.store.heads(&ready.keys().cloned().collect::<Vec<_>>()).await?;
+                let read: Vec<String> = plan.still.keys().cloned().collect();
+                let mut read = house.store.heads(&read).await?.into_iter();
+                if read.any(|head| plan.still[&head.note] != head.number) {
+                    return Err(changed());
+                }
                 let moved = heads.into_iter().filter(|head| ready[&head.note].record.number != head.number + 1);
                 todo = moved.map(|head| head.note).collect();
             }
@@ -172,7 +240,8 @@ pub(crate) async fn act(
         done.left.append(&mut one.left);
     }
     done.left.extend(untouched.into_values().flatten());
-    house.catch_up(ready.into_keys().collect()).await?;
+    let fresh = plan.fresh.heads.iter().map(|head| head.note.clone());
+    house.catch_up(ready.into_keys().chain(fresh).collect()).await?;
     Ok(done)
 }
 
@@ -187,233 +256,5 @@ fn put(
     match work {
         Ok(work) => drop(ready.insert(note, work)),
         Err(left) => drop(untouched.insert(note, left)),
-    }
-}
-
-/// The names by which links can mean a note.
-struct Names {
-    /// Only when no other note has this title; otherwise it is not certain which one a link means.
-    title: Option<String>,
-    path: String,
-}
-
-impl Names {
-    async fn of(house: &House, head: &Head, title: &str) -> Result<Self, NoteError> {
-        let title = title.to_lowercase();
-        let all = house.store.all(&head.workspace).await?;
-        let other = all.iter().any(|one| one.note != head.note && one.title.to_lowercase() == title);
-        let folder = head.folder.to_lowercase();
-        let path = if folder.is_empty() { title.clone() } else { format!("{folder}/{title}") };
-        Ok(Names { title: (!other).then_some(title), path })
-    }
-
-    fn all(&self) -> Vec<String> {
-        self.title.iter().cloned().chain([self.path.clone()]).collect()
-    }
-
-    fn mean(&self, name: &str) -> bool {
-        name == self.path || self.title.as_deref() == Some(name)
-    }
-}
-
-struct Place {
-    at: usize,
-    length: usize,
-    /// In the address of a Markdown link, where a blank is written as %20.
-    encoded: bool,
-}
-
-/// Where the title stands in every link to the note, and how many links have it somewhere else.
-fn places(text: &str, derived: &Derived, names: &Names) -> (Vec<Place>, usize) {
-    let (mut out, mut elsewhere, mut at) = (Vec::new(), 0, 0);
-    for segment in &derived.segs {
-        for item in segment.items() {
-            let is_link = matches!(item.k, I::Wiki | I::Embed | I::MdLink | I::MdImage);
-            if !is_link || !names.mean(&link_name(item.k, &item.a)) {
-                continue;
-            }
-            let markdown = matches!(item.k, I::MdLink | I::MdImage);
-            let raw = &text[at + item.start as usize..at + item.end as usize];
-            let name = item.a.split('#').next().unwrap_or_default().trim_end();
-            let name = name.strip_suffix(".md").unwrap_or(name);
-            let title = name.rsplit('/').next().unwrap_or(name);
-            let from = if markdown { raw.rfind("](").map_or(raw.len(), |place| place + 2) } else { 0 };
-            match raw[from..].find(name) {
-                Some(place) => out.push(Place {
-                    at: at + item.start as usize + from + place + name.len() - title.len(),
-                    length: title.len(),
-                    encoded: markdown && !raw[from..].starts_with('<'),
-                }),
-                // The address is in a definition elsewhere in the note.
-                None => elsewhere += 1,
-            }
-        }
-        at += segment.len as usize;
-    }
-    out.sort_by_key(|place| place.at);
-    out.dedup_by_key(|place| place.at);
-    (out, elsewhere)
-}
-
-fn encoded(title: &str) -> String {
-    let mut out = String::new();
-    for letter in title.chars() {
-        if matches!(letter, ' ' | '(' | ')' | '<' | '>' | '%' | '"') {
-            out.push_str(&format!("%{:02X}", letter as u32));
-        } else {
-            out.push(letter);
-        }
-    }
-    out
-}
-
-pub(crate) fn left(head: &Head, reason: impl Into<String>) -> Left {
-    Left { name: head.title.clone(), reason: reason.into() }
-}
-
-pub(crate) fn row(
-    head: &Head,
-    login: &Actor,
-    what: String,
-    from: &str,
-    to: &str,
-    takes_back: Option<String>,
-) -> Action {
-    let (kind, author) = match login {
-        Actor::Person(id) => ("person", id),
-        Actor::Model(id) => ("model", id),
-    };
-    Action {
-        workspace: head.workspace.clone(),
-        at: log::now(),
-        author_kind: kind.to_owned(),
-        author: author.clone(),
-        what,
-        note: Some(head.note.clone()),
-        from: Some(from.to_owned()),
-        to: Some(to.to_owned()),
-        takes_back,
-    }
-}
-
-pub(crate) fn action_id() -> String {
-    format!("{:013x}{:x}", log::now(), document::fresh_window())
-}
-
-/// Why a title cannot be one; a note has to fit in a file and in a link.
-fn wrong_title(title: &str) -> Option<&'static str> {
-    if title.trim() != title || title.is_empty() || title.ends_with('.') {
-        return Some("A title cannot be empty, begin or end with a blank, or end with a dot.");
-    }
-    let wrong = |letter: char| letter.is_control() || "\\/:*?\"<>|#^[]".contains(letter);
-    title.chars().any(wrong).then_some("A title cannot have one of these: \\ / : * ? \" < > | # ^ [ ]")
-}
-
-impl House {
-    /// Gives a note another title and changes every link to it.
-    pub(crate) async fn rename(&self, head: Head, title: &str, login: &Actor) -> Result<Acted, NoteError> {
-        if let Some(why) = wrong_title(title) {
-            return Err(unavailable(why));
-        }
-        let same = |one: &Head| {
-            one.note != head.note
-                && one.folder.to_lowercase() == head.folder.to_lowercase()
-                && one.title.to_lowercase() == title.to_lowercase()
-        };
-        if self.store.all(&head.workspace).await?.iter().any(same) {
-            return Err(unavailable("There is a note with this name already."));
-        }
-        let names = Names::of(self, &head, &head.title).await?;
-        let notes = self.store.linking(&head.workspace, &names.all()).await?;
-        let what = format!("Renamed \u{201c}{}\u{201d} to \u{201c}{title}\u{201d}", head.title);
-        let plan = Plan {
-            id: action_id(),
-            by: By { author: login.clone(), accepted_by: None },
-            row: row(&head, login, what, &head.title, title, None),
-            retitle: Some((head.note.clone(), title.to_owned())),
-            since: HashMap::new(),
-        };
-        let unsure = names.title.is_none();
-        let (new, in_address) = (title.to_owned(), encoded(title));
-        let worker = move |its: &Head, text: &str, derived: &Derived, _: &[Record]| {
-            let (places, elsewhere) = places(text, derived, &names);
-            let mut work = Work { places: places.len(), ..Work::default() };
-            for place in places.iter().rev() {
-                work.pieces.push(Piece::Delete(place.at, place.length));
-                let new = if place.encoded { &in_address } else { &new };
-                work.pieces.push(Piece::Insert(place.at, new.clone()));
-            }
-            if elsewhere > 0 {
-                work.left.push(left(its, "The address of a link is in a definition elsewhere in the note."));
-            }
-            Ok(work)
-        };
-        let mut acted = act(self, notes, plan, Arc::new(worker)).await?;
-        if unsure {
-            acted.left.push(left(&head, "Another note has the same title, so links by title alone stay as they are."));
-        }
-        Ok(acted)
-    }
-
-    /// Takes back an action as one. Only what still is as the action left it changes; the rest is named.
-    pub(crate) async fn take_back(&self, workspace: &str, action: &str, login: &Actor) -> Result<Acted, NoteError> {
-        let done = self.store.action(action).await?;
-        let (Some(note), Some(from), Some(to)) = (done.note, done.from, done.to) else {
-            return Err(NoteError::NotFound);
-        };
-        if done.workspace != workspace {
-            return Err(NoteError::NotFound);
-        }
-        if self.store.is_taken_back(workspace, action).await? {
-            return Err(unavailable("This was taken back already."));
-        }
-        let head = self.store.head(&note).await?;
-        let mut stays = Vec::new();
-        if head.title != to {
-            stays.push(left(&head, "The note has another title by now and keeps it."));
-        }
-        let records = self.store.of_action(action).await?;
-        let since = records.iter().map(|record| (record.note.clone(), record.number)).collect();
-        let mut own = HashMap::new();
-        for record in &records {
-            own.insert(record.note.clone(), record.splices().map_err(NoteError::Unavailable)?);
-        }
-        let plan = Plan {
-            id: action_id(),
-            by: By { author: login.clone(), accepted_by: None },
-            row: row(&head, login, format!("Taken back: {}", done.what), &to, &from, Some(action.to_owned())),
-            retitle: stays.is_empty().then(|| (note.clone(), from)),
-            since,
-        };
-        let worker = move |its: &Head, text: &str, _: &Derived, later: &[Record]| {
-            let mut work = Work::default();
-            let mut places = Vec::new();
-            // The entry holds pairs, the old title out and the new one in, from the end of the note to its begin.
-            for (index, pair) in own[&its.note].chunks(2).enumerate() {
-                let [out, new] = pair else { return Err("the entry of the action is not whole".to_owned()) };
-                let mut moved = vec![Piece::Delete(new.pos, new.inserted.len())];
-                moved = both(&moved, &place::of_splices(&own[&its.note][2 * index + 2..])).0;
-                for record in later {
-                    moved = both(&moved, &place::of_splices(&record.splices()?)).0;
-                }
-                match moved[..] {
-                    [Piece::Delete(at, length)] if text.get(at..at + length) == Some(&new.inserted) => {
-                        places.push((at, length, out.removed.clone()));
-                    }
-                    _ => work.left.push(left(its, "A link was changed or removed since.")),
-                }
-            }
-            places.sort();
-            work.places = places.len();
-            for (at, length, before) in places.into_iter().rev() {
-                work.pieces.push(Piece::Delete(at, length));
-                work.pieces.push(Piece::Insert(at, before));
-            }
-            Ok(work)
-        };
-        let notes = records.into_iter().map(|record| record.note).collect();
-        let mut acted = act(self, notes, plan, Arc::new(worker)).await?;
-        acted.left.append(&mut stays);
-        Ok(acted)
     }
 }

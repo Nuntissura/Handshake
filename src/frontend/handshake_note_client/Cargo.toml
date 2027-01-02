@@ -12,6 +12,7 @@ description = "The notes of one workspace for one sign-in, over HTTP: open, hist
 handshake_app_state_session = { path = "../handshake_app_state/session" }
 handshake_backend_connection = { path = "../handshake_backend/connection" }
 handshake_note_interface = { path = "../../backend/handshake_note/interface" }
+handshake_note_links = { path = "../../backend/handshake_note/links" }
 handshake_note_sync = { path = "../../backend/handshake_note/sync" }
 handshake_note_window = { path = "../../backend/handshake_note/window" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

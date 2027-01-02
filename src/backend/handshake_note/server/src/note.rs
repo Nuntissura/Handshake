@@ -156,7 +156,7 @@ pub(crate) enum Message {
         reply: oneshot::Sender<Result<Safe, No>>,
     },
     Read {
-        reply: oneshot::Sender<String>,
+        reply: oneshot::Sender<(i64, String)>,
     },
     /// From the journal, of before the program ended.
     Again(Kept),
@@ -164,6 +164,8 @@ pub(crate) enum Message {
         reply: oneshot::Sender<Held>,
         go: oneshot::Receiver<Option<Added>>,
     },
+    /// The note was deleted or put back. Its windows open it again and learn whether they may write.
+    Lock(bool),
     /// Everything of this note reaches the database, and its rows are compared with its text when `compare` is set.
     Settle {
         compare: bool,
@@ -186,6 +188,8 @@ enum ToIndex {
 pub(crate) struct Note {
     house: House,
     head: Head,
+    /// A deleted note can only be read.
+    locked: bool,
     document: Document,
     text: String,
     since_snapshot: usize,
@@ -214,6 +218,7 @@ impl Note {
         tokio::spawn(index_all(house.clone(), head.clone(), text.clone(), index, saved.subscribe()));
         let note = Note {
             house,
+            locked: head.deleted_at.is_some(),
             document,
             text,
             since_snapshot: since,
@@ -293,10 +298,10 @@ impl Note {
                 self.house.windows().insert(id, window);
                 let saved = self.requests.get(&id).copied().unwrap_or(0);
                 let state = Bytes(self.document.state());
-                let _ = reply.send(Opened { window: id, state, saved, may_write });
+                let _ = reply.send(Opened { window: id, state, saved, may_write: may_write && !self.locked });
             }
             Message::Read { reply } => {
-                let _ = reply.send(self.text.clone());
+                let _ = reply.send((self.head.number, self.text.clone()));
             }
             Message::Requests { window, requests, reply } => {
                 let _ = reply.send(self.requests_of(window, requests).await?);
@@ -317,6 +322,13 @@ impl Note {
                     place::apply(&mut self.text, &place::of_splices(&splices));
                     self.saved.send_replace(record.number);
                     self.follow(record, splices, None, 0)?;
+                }
+            }
+            Message::Lock(locked) => {
+                self.locked = locked;
+                for (id, window) in self.windows.drain() {
+                    window.leave();
+                    self.house.windows().remove(&id);
                 }
             }
             Message::Settle { compare, reply } => {
@@ -342,6 +354,9 @@ impl Note {
     async fn requests_of(&mut self, id: u64, requests: Vec<Request>) -> Result<Result<Safe, No>, String> {
         let Some(window) = self.windows.get(&id) else { return Ok(Err(No::Gone)) };
         window.heard();
+        if self.locked {
+            return Ok(Err(No::Wrong("This note was deleted.")));
+        }
         let login = window.login.clone();
         let mut large = None;
         for Request { number, what } in requests {
