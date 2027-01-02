@@ -187,6 +187,7 @@ static LANGUAGES: &[Language] = &[
             "ndjson",
             "webmanifest",
             "code-workspace",
+            "code-snippets",
         ],
         quotes: "\"",
         colours: Colours::Grammar(&grammars::JSON),
@@ -271,7 +272,7 @@ static LANGUAGES: &[Language] = &[
     Language {
         id: "markdown",
         label: "Markdown",
-        extensions: &["md", "markdown", "mdown", "mkd"],
+        extensions: &["md", "markdown", "mdown", "mkd", "jmd"],
         comments: MARKUP,
         surround: "\"'`*_~<",
         colours: Colours::Grammar(&grammars::MARKDOWN),
@@ -760,6 +761,34 @@ static LANGUAGES: &[Language] = &[
             ],
             ..WORDS
         }),
+        ..PLAIN
+    },
+    Language {
+        id: "wat",
+        label: "WebAssembly Text Format",
+        extensions: &["wat", "wast"],
+        quotes: "\"",
+        comments: Comments {
+            line: &[";;"],
+            block: Some(("(;", ";)")),
+        },
+        colours: Colours::Words(Words {
+            words: &[
+                "module", "type", "func", "param", "result", "local", "global", "memory", "table", "elem", "data",
+                "start", "import", "export", "offset", "mut", "block", "loop", "if", "then", "else", "end", "br",
+                "br_if", "br_table", "return", "call", "call_indirect", "drop", "select", "unreachable", "nop", "get",
+                "set", "tee", "size", "grow", "const", "i32", "i64", "f32", "f64", "v128", "funcref", "externref",
+            ],
+            ..WORDS
+        }),
+        ..PLAIN
+    },
+    Language {
+        id: "search-result",
+        label: "Search Result",
+        extensions: &["code-search"],
+        comments: HASH,
+        colours: Colours::Words(WORDS),
         ..PLAIN
     },
     Language {
