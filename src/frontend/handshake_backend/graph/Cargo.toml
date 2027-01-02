@@ -1,0 +1,11 @@
+[package]
+name = "handshake_backend_graph"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The calls for the graph of a workspace."
+
+[dependencies]
+handshake_app_state_graph = { path = "../../handshake_app_state/graph" }
+handshake_backend_loom = { path = "../loom" }
+serde_json = "1"

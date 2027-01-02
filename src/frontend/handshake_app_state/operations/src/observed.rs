@@ -10,11 +10,11 @@ pub const OBSERVATION_WINDOW: Duration = Duration::from_secs(12);
 
 /// The identity under which one operation publishes its observer.
 #[derive(Debug, Clone, Copy)]
-pub struct Channel {
-    pub effect: &'static str,
-    pub context: &'static str,
-    pub observer: &'static str,
-    pub label: &'static str,
+pub struct Channel<'a> {
+    pub effect: &'a str,
+    pub context: &'a str,
+    pub observer: &'a str,
+    pub label: &'a str,
 }
 
 /// What happens to the clicked control when the action succeeds.
@@ -27,7 +27,7 @@ pub enum TargetMode {
     Flexible,
 }
 
-impl Channel {
+impl Channel<'_> {
     pub fn declare(&self, mode: TargetMode, generation: u64, semantic: &str) -> Option<String> {
         let serialize = match mode {
             TargetMode::Transient => action_port::serialize_observer_click_target,
@@ -230,7 +230,7 @@ impl Observed {
 macro_rules! observed_operation {
     ($operation:ident $(<$param:ident>)?, $channel:expr) => {
         impl $(<$param>)? $operation $(<$param>)? {
-            pub const CHANNEL: $crate::observed::Channel = $channel;
+            pub const CHANNEL: $crate::observed::Channel<'static> = $channel;
 
             pub fn generation(&self) -> u64 {
                 self.observed.generation()

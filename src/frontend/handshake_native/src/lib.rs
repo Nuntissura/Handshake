@@ -61,6 +61,7 @@ pub mod event_emitter;
 // native editor events the ledger holds (HBR-VIS/HBR-SWARM). No perpetual spinner; theme tokens only;
 // flight-recorder-pane(Region) + fr-event-{id}(ListItem) AccessKit nodes.
 pub mod event_bus;
+pub mod event_window;
 pub mod flight_recorder_pane;
 pub mod graph;
 pub mod loom_graph;
@@ -148,6 +149,7 @@ pub mod visual_debugger;
 pub use handshake_text_mechanics::text_intl;
 pub mod theme;
 pub mod top_menu_bar;
+mod tree_rows;
 // WP-KERNEL-012 MT-035 (E5 — unified undo scope): the ONE session-scoped in-memory undo authority
 // (UnifiedUndoScope, PaneUndoRing, CrossPaneUndoRing, UndoAction) every editor pane shares through the
 // MT-031 InteractionBus. Local-first per-pane Ctrl+Z, a single cross-pane ring for Ctrl+Shift+Z, caps

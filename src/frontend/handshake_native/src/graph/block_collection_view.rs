@@ -68,12 +68,10 @@ use crate::accessibility::knowledge_action_registry::{
     KnowledgeNodeState, SortPayload, COLLECTION_CONTROL_CATALOG,
 };
 use crate::theme::HsPalette;
-
-/// The sentinel Kanban lane key for blocks with no tag in a tag-grouped view. MUST match the backend
-/// `handshake_core::storage::loom::BLOCK_VIEW_UNTAGGED_LANE` and `app/src/lib/api.ts` exactly (RISK-4 /
-/// MC-4): when the FROM lane is untagged there is no tag to remove (`remove_tags=[]`); when the TO lane
-/// is untagged there is no tag to add (`add_tags=[]`).
-pub const BLOCK_VIEW_UNTAGGED_LANE: &str = "__untagged__";
+use handshake_app_state_collections::{
+    bucket_key, card_move_tags, flip_direction, Act, BlockViewDefinition, BlockViewField, BlockViewGroupBy, BlockViewKind,
+    BlockViewLane, BlockViewResults, BlockViewSort, BlockViewSortDirection, Collection, LoomBlockRow, NewView, News,
+};
 
 /// The egui `DragAndDrop` MIME-equivalent the React Kanban uses (`DRAG_MIME`). Kept as a const for
 /// parity/documentation; the native drag uses egui's typed payload channel (RISK-2 / MC-2), not a raw
@@ -214,444 +212,16 @@ pub fn calendar_entry_author_id(block_id: &str) -> String {
     )
 }
 
-// ══════════════════════════════════════════════════════════════════════════════════════════════════
-// View-definition types (mirror the VERIFIED backend `storage::loom` + `api.ts` shapes exactly). These
-// are the native projection of the wire JSON; the host's [`crate::backend_client::BlockViewClient`]
-// parses the real response into these.
-// ══════════════════════════════════════════════════════════════════════════════════════════════════
 
-/// Which sub-view a saved view renders. Wire value is the snake_case string (`table`/`kanban`/
-/// `calendar`) — matches backend `BlockViewKind`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BlockViewKind {
-    Table,
-    Kanban,
-    Calendar,
-}
-
-impl BlockViewKind {
-    /// The wire string (`table`/`kanban`/`calendar`).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BlockViewKind::Table => "table",
-            BlockViewKind::Kanban => "kanban",
-            BlockViewKind::Calendar => "calendar",
-        }
-    }
-
-    /// Parse the wire string; unknown values default to `Table` (never panic on a backend addition).
-    /// Named `parse_str` (not `from_str`) so it does not shadow `std::str::FromStr::from_str`.
-    pub fn parse_str(s: &str) -> Self {
-        match s {
-            "kanban" => BlockViewKind::Kanban,
-            "calendar" => BlockViewKind::Calendar,
-            _ => BlockViewKind::Table,
-        }
-    }
-
-    /// The human label for the kind-switcher button.
-    pub fn label(self) -> &'static str {
-        match self {
-            BlockViewKind::Table => "Table",
-            BlockViewKind::Kanban => "Kanban",
-            BlockViewKind::Calendar => "Calendar",
-        }
-    }
-}
-
-/// A typed orderable/displayable block field. Wire value is the snake_case string — matches backend
-/// `BlockViewField`. Every variant maps to a SQL column so ORDER BY runs server-side.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BlockViewField {
-    Title,
-    Created,
-    Updated,
-    JournalDate,
-    ContentType,
-    Pinned,
-    Favorite,
-    BacklinkCount,
-    MentionCount,
-    TagCount,
-}
-
-impl BlockViewField {
-    /// The wire string (matches backend `BlockViewField::as_str`).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BlockViewField::Title => "title",
-            BlockViewField::Created => "created",
-            BlockViewField::Updated => "updated",
-            BlockViewField::JournalDate => "journal_date",
-            BlockViewField::ContentType => "content_type",
-            BlockViewField::Pinned => "pinned",
-            BlockViewField::Favorite => "favorite",
-            BlockViewField::BacklinkCount => "backlink_count",
-            BlockViewField::MentionCount => "mention_count",
-            BlockViewField::TagCount => "tag_count",
-        }
-    }
-
-    /// Parse the wire string; unknown values are `None` (a malformed field is dropped, not faked).
-    /// Named `parse_str` (not `from_str`) so it does not shadow `std::str::FromStr::from_str`.
-    pub fn parse_str(s: &str) -> Option<Self> {
-        Some(match s {
-            "title" => BlockViewField::Title,
-            "created" => BlockViewField::Created,
-            "updated" => BlockViewField::Updated,
-            "journal_date" => BlockViewField::JournalDate,
-            "content_type" => BlockViewField::ContentType,
-            "pinned" => BlockViewField::Pinned,
-            "favorite" => BlockViewField::Favorite,
-            "backlink_count" => BlockViewField::BacklinkCount,
-            "mention_count" => BlockViewField::MentionCount,
-            "tag_count" => BlockViewField::TagCount,
-            _ => return None,
-        })
-    }
-
-    /// The column header label (matches the React `COLUMN_LABELS`).
-    pub fn label(self) -> &'static str {
-        match self {
-            BlockViewField::Title => "Title",
-            BlockViewField::Created => "Created",
-            BlockViewField::Updated => "Updated",
-            BlockViewField::JournalDate => "Journal date",
-            BlockViewField::ContentType => "Type",
-            BlockViewField::Pinned => "Pinned",
-            BlockViewField::Favorite => "Favorite",
-            BlockViewField::BacklinkCount => "Backlinks",
-            BlockViewField::MentionCount => "Mentions",
-            BlockViewField::TagCount => "Tags",
-        }
-    }
-}
-
-/// Server-side sort direction. Wire value is `asc`/`desc` (matches backend `BlockViewSortDirection`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BlockViewSortDirection {
-    Asc,
-    Desc,
-}
-
-impl BlockViewSortDirection {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BlockViewSortDirection::Asc => "asc",
-            BlockViewSortDirection::Desc => "desc",
-        }
-    }
-
-    /// The sort-indicator glyph the table header shows (▲ asc / ▼ desc).
-    pub fn indicator(self) -> &'static str {
-        match self {
-            BlockViewSortDirection::Asc => " ▲",
-            BlockViewSortDirection::Desc => " ▼",
-        }
-    }
-}
-
-/// A typed `(field, direction)` server-side sort.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BlockViewSort {
-    pub field: BlockViewField,
-    pub direction: BlockViewSortDirection,
-}
-
-/// The server-side query window for a saved view. The native projection models EVERY field of the
-/// verified backend `BlockViewQuery` (`storage::loom::BlockViewQuery`) so a sort / kind / date-range
-/// `updateBlockView` round-trip — which the backend persists as a FULL overwrite of
-/// `view_definition_json` (`SET view_definition_json = $1`, NOT a merge) — never silently drops a
-/// server-side filter the user set elsewhere (the must-fix #2 / backend-shape #4 data-loss defect).
-///
-/// `date_from`/`date_to` are kept here as the calendar UI's `YYYY-MM-DD` shape (the read path slices
-/// the backend's full RFC3339 timestamp to 10 chars); they are EXPANDED back to a full RFC3339 instant
-/// at the serialization boundary (`definition_to_json`) because the backend field is
-/// `Option<DateTime<Utc>>` with the default chrono serde, which REJECTS a bare date-only string.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BlockViewQuery {
-    /// `date_from` (ISO `YYYY-MM-DD`) — applied SERVER-SIDE by the calendar date window. Expanded to
-    /// `<date>T00:00:00Z` on the wire (backend type `Option<DateTime<Utc>>`).
-    pub date_from: Option<String>,
-    /// `date_to` (ISO `YYYY-MM-DD`) — applied SERVER-SIDE by the calendar date window. Expanded to the
-    /// inclusive end-of-day `<date>T23:59:59Z` on the wire (backend type `Option<DateTime<Utc>>`).
-    pub date_to: Option<String>,
-    /// Server-side `content_type` filter. Carried so a `updateBlockView` round-trip never wipes it.
-    pub content_type: Option<String>,
-    /// Server-side `mime` filter. Carried so a round-trip never wipes it.
-    pub mime: Option<String>,
-    /// Server-side `tag_ids` filter (also the Kanban tag-grouping universe). Carried so a round-trip
-    /// never wipes the user's tag filter / lane universe.
-    pub tag_ids: Vec<String>,
-    /// Server-side `mention_ids` filter. Carried so a round-trip never wipes it.
-    pub mention_ids: Vec<String>,
-}
-
-/// How a Kanban view groups its cards — the native projection of the verified backend
-/// `BlockViewGroupBy` (`storage::loom`, `#[serde(tag = "kind", rename_all = "snake_case")]`):
-/// `{"kind":"tag"}` or `{"kind":"field","field":"<field>"}`. The backend builds Kanban lanes ONLY when
-/// `definition.group_by` is `Some(..)` (the wildcard arm returns zero lanes), so this MUST round-trip
-/// faithfully: a natively-created Kanban view defaults to `Tag` (so `+ New view` produces lanes), and
-/// an existing Kanban view's grouping survives every sort / kind / date `updateBlockView` (must-fix #3).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BlockViewGroupBy {
-    /// Group by tag edge: one lane per tag block id (+ the implicit `__untagged__` lane). Drag between
-    /// lanes mutates the real tag edges (the Kanban card-move contract). Wire: `{"kind":"tag"}`.
-    Tag,
-    /// Group by a typed block field (e.g. content_type). Lane keys are field VALUES, not tag ids.
-    /// Wire: `{"kind":"field","field":"<field>"}`.
-    Field { field: BlockViewField },
-}
-
-/// The full definition of a saved view (the native projection of the verified `BlockViewDefinition`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BlockViewDefinition {
-    pub kind: BlockViewKind,
-    pub query: BlockViewQuery,
-    /// Table columns (ordered). Empty => the React default `[title, updated]`.
-    pub columns: Vec<BlockViewField>,
-    /// Kanban grouping (only meaningful for `kind = kanban`). The backend builds lanes ONLY when this
-    /// is `Some(..)`, so it MUST round-trip: dropping it would render zero lanes (native-created views)
-    /// or permanently wipe the grouping on the first sort/kind/date edit of an existing Kanban view
-    /// (the backend overwrites the whole `view_definition_json`). See must-fix #3.
-    pub group_by: Option<BlockViewGroupBy>,
-    /// Server-side sort (table / calendar ordering). `None` => unsorted.
-    pub sort: Option<BlockViewSort>,
-    /// Which date field the calendar buckets by. `None` => `created` (the React default).
-    pub calendar_date_field: Option<BlockViewField>,
-}
-
-impl BlockViewDefinition {
-    /// A minimal definition of the given kind (used by the New-view popup + tests). A Kanban view
-    /// defaults to `group_by = Tag` so a natively-created Kanban view actually produces lanes (the
-    /// backend returns zero lanes for a Kanban view with `group_by = None` — must-fix #3); table and
-    /// calendar views carry no grouping.
-    pub fn of_kind(kind: BlockViewKind) -> Self {
-        let group_by = match kind {
-            BlockViewKind::Kanban => Some(BlockViewGroupBy::Tag),
-            BlockViewKind::Table | BlockViewKind::Calendar => None,
-        };
-        Self {
-            kind,
-            query: BlockViewQuery::default(),
-            columns: Vec::new(),
-            group_by,
-            sort: None,
-            calendar_date_field: None,
-        }
-    }
-
-    /// The columns to render, falling back to the React default `[title, updated]` when none are set.
-    pub fn effective_columns(&self) -> Vec<BlockViewField> {
-        if self.columns.is_empty() {
-            vec![BlockViewField::Title, BlockViewField::Updated]
-        } else {
-            self.columns.clone()
-        }
-    }
-}
-
-/// One Loom block row in a view result (the native projection of the verified `LoomBlock` fields the
-/// table/kanban/calendar sub-views read — NOT the whole block). Only the cell-value + bucket-key +
-/// title fields are modeled; the host parses these from the real `LoomBlock` JSON.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LoomBlockRow {
-    pub block_id: String,
-    pub title: Option<String>,
-    pub original_filename: Option<String>,
-    pub content_type: String,
-    pub journal_date: Option<String>,
-    /// ISO-8601 `created_at` (the calendar `created` bucket slices `[0..10]`).
-    pub created_at: String,
-    /// ISO-8601 `updated_at` (the calendar `updated` bucket slices `[0..10]`).
-    pub updated_at: String,
-    pub pinned: bool,
-    pub favorite: bool,
-    pub backlink_count: i64,
-    pub mention_count: i64,
-    pub tag_count: i64,
-}
-
-impl LoomBlockRow {
-    /// The display title: `title ?? original_filename ?? block_id` (the React `cellValue('title')` /
-    /// card-label / entry-label rule).
-    pub fn display_title(&self) -> &str {
-        match &self.title {
-            Some(t) if !t.trim().is_empty() => t.as_str(),
-            _ => match &self.original_filename {
-                Some(f) if !f.trim().is_empty() => f.as_str(),
-                _ => self.block_id.as_str(),
-            },
-        }
-    }
-
-    /// The string cell value for a column (the React `LoomTableView.cellValue`).
-    pub fn cell_value(&self, field: BlockViewField) -> String {
-        match field {
-            BlockViewField::Title => self.display_title().to_owned(),
-            BlockViewField::Created => self.created_at.clone(),
-            BlockViewField::Updated => self.updated_at.clone(),
-            BlockViewField::JournalDate => self.journal_date.clone().unwrap_or_default(),
-            BlockViewField::ContentType => self.content_type.clone(),
-            BlockViewField::Pinned => yes_no(self.pinned),
-            BlockViewField::Favorite => yes_no(self.favorite),
-            BlockViewField::BacklinkCount => self.backlink_count.to_string(),
-            BlockViewField::MentionCount => self.mention_count.to_string(),
-            BlockViewField::TagCount => self.tag_count.to_string(),
-        }
-    }
-}
-
-fn yes_no(b: bool) -> String {
-    if b {
-        "yes".to_owned()
-    } else {
-        "no".to_owned()
-    }
-}
-
-/// One Kanban lane: a grouping key + the blocks in it (already server-side sorted/grouped). The native
-/// projection of the verified `BlockViewLane`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BlockViewLane {
-    pub key: String,
-    pub blocks: Vec<LoomBlockRow>,
-}
-
-impl BlockViewLane {
-    /// The lane header label: `Untagged` for the sentinel, else the raw key (React `laneLabel`).
-    pub fn label(&self) -> &str {
-        if self.key == BLOCK_VIEW_UNTAGGED_LANE {
-            "Untagged"
-        } else {
-            self.key.as_str()
-        }
-    }
-}
-
-/// The result of executing a saved view's query (native projection of the verified `BlockViewResults`).
-/// `blocks` is the flat table/calendar result; `groups` is populated for Kanban views.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BlockViewResults {
-    pub kind_str: String,
-    pub blocks: Vec<LoomBlockRow>,
-    pub groups: Vec<BlockViewLane>,
-    pub total_returned: u32,
-}
-
-// ══════════════════════════════════════════════════════════════════════════════════════════════════
-// Standalone backend-driven logic (unit-testable WITHOUT egui or a backend — PROOF1).
-// ══════════════════════════════════════════════════════════════════════════════════════════════════
-
-/// Flip the sort for a header click (React `flipDirection`, lines 39-47): same field + currently `asc`
-/// -> `desc`; same field + currently `desc` (or unset direction) -> `asc`; a NEW field -> `asc`.
-/// Returns the NEW [`BlockViewSort`] the host persists via `updateBlockView`. This is the ONLY place a
-/// sort changes — the local results vec is never reordered (the invariant; the re-query is truth).
-pub fn flip_direction(current: Option<BlockViewSort>, field: BlockViewField) -> BlockViewSort {
-    let direction = match current {
-        Some(sort) if sort.field == field && sort.direction == BlockViewSortDirection::Asc => {
-            BlockViewSortDirection::Desc
-        }
-        // same field + desc, OR a different field, OR no current sort => asc
-        _ => BlockViewSortDirection::Asc,
-    };
-    BlockViewSort { field, direction }
-}
-
-/// The calendar bucket key for a block (React `bucketKey`, lines 16-24): `journal_date` field ->
-/// `block.journal_date ?? "undated"`; `updated` -> `updated_at[0..10]`; `created` (and default) ->
-/// `created_at[0..10]`. The slice is the ISO date portion (`YYYY-MM-DD`).
-pub fn bucket_key(block: &LoomBlockRow, field: Option<BlockViewField>) -> String {
-    match field {
-        Some(BlockViewField::JournalDate) => block
-            .journal_date
-            .clone()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "undated".to_owned()),
-        Some(BlockViewField::Updated) => iso_date_slice(&block.updated_at),
-        // created + default (and any other field) bucket by created_at, matching the React `default`.
-        _ => iso_date_slice(&block.created_at),
-    }
-}
-
-/// The first 10 chars of an ISO-8601 timestamp (`YYYY-MM-DD`), char-safe (never panics mid-codepoint
-/// on a short/odd string — `slice(0,10)` in JS is by UTF-16 unit; we take up to 10 chars).
-fn iso_date_slice(iso: &str) -> String {
-    iso.chars().take(10).collect()
-}
-
-/// The `(add_tags, remove_tags)` a Kanban card move emits (React `handleCardMove`, lines 110-127 +
-/// api.ts:1142): moving FROM `from_key` TO `to_key` adds `[to_key]` unless TO is untagged (then `[]`)
-/// and removes `[from_key]` unless FROM is untagged (then `[]`). The untagged sentinel must match
-/// [`BLOCK_VIEW_UNTAGGED_LANE`] exactly (RISK-4 / MC-4).
-pub fn card_move_tags(from_key: &str, to_key: &str) -> (Vec<String>, Vec<String>) {
-    let add_tags = if to_key == BLOCK_VIEW_UNTAGGED_LANE {
-        Vec::new()
-    } else {
-        vec![to_key.to_owned()]
-    };
-    let remove_tags = if from_key == BLOCK_VIEW_UNTAGGED_LANE {
-        Vec::new()
-    } else {
-        vec![from_key.to_owned()]
-    };
-    (add_tags, remove_tags)
-}
-
-// ══════════════════════════════════════════════════════════════════════════════════════════════════
-// The typed events the host applies through the backend client, then re-fetches. The widget itself
-// performs NO network IO (HBR-QUIET — the host spawns each request off the UI thread).
-// ══════════════════════════════════════════════════════════════════════════════════════════════════
-
-/// The typed event a view interaction produces this frame. Every variant maps to a verified backend
-/// route the host drives through [`crate::backend_client::BlockViewClient`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BlockViewEvent {
-    /// Retry loading the currently bound saved view after a visible backend failure. The host clears
-    /// stale delivery cells, rebinds the same view id, and issues one bounded definition + result fetch.
-    Retry,
-    /// Persist a new sort (`updateBlockView` with `definition.sort = sort`), then re-query. The host
-    /// sets `in_flight` while the PATCH + re-query is in flight (status "Re-sorting…").
-    Sort { sort: BlockViewSort },
-    /// Change the view kind (`updateBlockView` with `definition.kind = kind`), then re-query.
-    KindChange { kind: BlockViewKind },
-    /// Move a Kanban card between lanes: `updateLoomBlock(block_id, {add_tags, remove_tags})` then
-    /// re-query (status "Moving card…"). The local lane vec is NEVER mutated — the re-query is truth.
-    CardMove {
-        block_id: String,
-        add_tags: Vec<String>,
-        remove_tags: Vec<String>,
-    },
-    /// Apply a new calendar date window (`updateBlockView` with `query.date_from/date_to`), then
-    /// re-query. `None` clears that bound. Only emitted after regex validation (RISK-5 / MC-5).
-    DateRange {
-        date_from: Option<String>,
-        date_to: Option<String>,
-    },
-    /// Create a new saved view (`createBlockView({title, definition})`), then switch to its block id.
-    CreateView { title: String, kind: BlockViewKind },
-    /// WP-KERNEL-012 MT-042: open a block (a row / card / entry / swarm `collection.open-block` dispatch)
-    /// in the active editor pane (the cross-pane open the MT names). The host routes it through the E5
-    /// navigation bus; the local results vec is NOT mutated (the view is a projection).
+    Act(Act),
     OpenBlock { block_id: String },
 }
 
-/// Transient state of the "+ New view" popup (Window). `None` => closed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct NewViewForm {
-    block_id: String,
-    title: String,
-    kind: BlockViewKind,
-}
-
-impl Default for NewViewForm {
-    fn default() -> Self {
-        Self {
-            block_id: uuid::Uuid::new_v4().to_string(),
-            title: String::new(),
-            kind: BlockViewKind::Table,
-        }
-    }
+/// What the form for a new view starts with.
+fn empty_form() -> NewView {
+    NewView { block_id: uuid::Uuid::new_v4().to_string(), title: String::new(), kind: BlockViewKind::Table }
 }
 
 // ── MT-027 V5 completion-observer machinery ──────────────────────────────────────────────────────
@@ -916,21 +486,9 @@ struct SetValueCompletionState {
 /// [`BlockCollectionView::show`]. `definition` + `results` are the projection of authoritative backend
 /// state the host loads via `getBlockView` + `queryBlockViewResults`; all other fields are ephemeral UI
 /// state.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct BlockCollectionView {
-    pub workspace_id: String,
-    pub view_block_id: String,
-    pub definition: Option<BlockViewDefinition>,
-    pub results: Option<BlockViewResults>,
-    pub loading: bool,
-    pub error: Option<String>,
-    /// The status strip text ("Re-sorting…" / "Moving card…" / "") driven by the host's mutation
-    /// lifecycle (NOT a per-frame animation — MT-015 idle-repaint lesson).
-    pub status: String,
-    /// SINGLE in-flight guard (RISK-3 / MC-3): true while ANY mutation (sort / kind / card-move /
-    /// date-range) is dispatched and the re-query has not yet landed. Sort clicks and Kanban drops are
-    /// REJECTED while true, so updateBlockView + updateLoomBlock can never race.
-    pub in_flight: bool,
+    pub state: Collection,
     /// The active drag (a card being dragged) — set on drag start, cleared on drop/refresh. Mirrors
     /// the React `DragState`.
     pub kanban_drag: Option<KanbanDragState>,
@@ -940,10 +498,7 @@ pub struct BlockCollectionView {
     /// Inline validation error for the date inputs (RISK-5 / MC-5).
     date_error: Option<String>,
     /// The "+ New view" popup form (`None` => closed).
-    new_view: Option<NewViewForm>,
-    /// Last create intent retained until its backend create + reload succeeds, so a visible Retry on an
-    /// unbound pane replays a real create instead of becoming a dead control.
-    create_retry: Option<NewViewForm>,
+    new_view: Option<NewView>,
     /// WP-KERNEL-012 MT-042 (E7): the shared knowledge AccessKit action registry. `None` until the host
     /// installs it. An `Arc` handle so the view stays `Clone`.
     knowledge_registry: Option<Arc<Mutex<KnowledgeActionRegistry>>>,
@@ -957,9 +512,6 @@ pub struct BlockCollectionView {
     action_observer: CollectionActionObserver,
     /// MT-027 V5: the exact action awaiting its authoritative terminal state.
     pending_action: Option<PendingCollectionAction>,
-    /// MT-027 V5: monotonic count of authoritative definition+results installs. A terminal readback is
-    /// only accepted at a FRESH generation, so a stale re-render can never terminalize an action.
-    load_generation: u64,
     /// MT-027 V5: per-text-target `handshake.set-value-completion/v1` observer state.
     set_value_completions: std::collections::BTreeMap<String, SetValueCompletionState>,
 }
@@ -976,101 +528,51 @@ pub struct KanbanDragState {
 impl BlockCollectionView {
     /// A fresh host for `workspace_id` + `view_block_id` (no definition/results yet — the host loads
     /// them via `getBlockView` then `queryBlockViewResults`).
-    pub fn new(workspace_id: impl Into<String>, view_block_id: impl Into<String>) -> Self {
+    pub fn new() -> Self {
         Self {
-            workspace_id: workspace_id.into(),
-            view_block_id: view_block_id.into(),
-            definition: None,
-            results: None,
-            loading: false,
-            error: None,
-            status: String::new(),
-            in_flight: false,
+            state: Collection::default(),
             kanban_drag: None,
             date_from_input: String::new(),
             date_to_input: String::new(),
             date_error: None,
             new_view: None,
-            create_retry: None,
             knowledge_registry: None,
             pending_knowledge_events: Vec::new(),
             action_observer: CollectionActionObserver::new(),
             pending_action: None,
-            load_generation: 0,
             set_value_completions: std::collections::BTreeMap::new(),
         }
     }
 
-    /// Bind this mounted host to a saved `view_def` block and reset transient projection state before
-    /// the app fires `getBlockView` + `queryBlockViewResults`.
-    pub fn bind_loading_view(
-        &mut self,
-        workspace_id: impl Into<String>,
-        view_block_id: impl Into<String>,
-    ) {
-        // MT-027 V5: a completed action record describes the PREVIOUS binding and must not keep
-        // republishing its semantic once this pane points at another saved view. An in-flight record is
-        // deliberately preserved: the host calls this while performing the very Retry it is proving.
-        self.action_observer.settle_if_terminal();
-        self.workspace_id = workspace_id.into();
-        self.view_block_id = view_block_id.into();
-        self.definition = None;
-        self.results = None;
-        self.loading = true;
-        self.error = None;
-        self.status = "Loading view...".to_owned();
-        self.in_flight = false;
-        self.kanban_drag = None;
-        self.date_from_input.clear();
-        self.date_to_input.clear();
-        self.date_error = None;
-        self.new_view = None;
-        self.create_retry = None;
-        self.pending_knowledge_events.clear();
+    /// The state changed: start over for another view, or end the action that waited for the answer.
+    pub(crate) fn take(&mut self, news: &News) {
+        match news {
+            News::Opened => {
+                self.action_observer.settle_if_terminal();
+                self.kanban_drag = None;
+                self.date_from_input.clear();
+                self.date_to_input.clear();
+                self.date_error = None;
+                self.new_view = None;
+                self.pending_knowledge_events.clear();
+            }
+            News::Loaded => {
+                let query = self.state.definition.as_ref().map(|definition| definition.query.clone()).unwrap_or_default();
+                self.date_from_input = query.date_from.unwrap_or_default();
+                self.date_to_input = query.date_to.unwrap_or_default();
+                self.kanban_drag = None;
+                self.complete_authoritative_pending();
+            }
+            News::Failed(error) => self.fail_authoritative_pending(error.clone()),
+            News::Moved(_) => {}
+        }
     }
-
-    /// Install a loaded definition + results (after `getBlockView` + `queryBlockViewResults` resolve).
-    /// Clears the in-flight + status state (the re-query has landed — the move/sort is now authority).
-    pub fn set_loaded(&mut self, definition: BlockViewDefinition, results: BlockViewResults) {
-        // Seed the editable date inputs from the loaded definition so the calendar window reflects
-        // the stored SurrealDB authority.
-        self.date_from_input = definition.query.date_from.clone().unwrap_or_default();
-        self.date_to_input = definition.query.date_to.clone().unwrap_or_default();
-        self.definition = Some(definition);
-        self.results = Some(results);
-        self.loading = false;
-        self.error = None;
-        self.in_flight = false;
-        self.status.clear();
-        self.kanban_drag = None;
-        self.create_retry = None;
-        // MT-027 V5: this is the ONLY authoritative readback boundary — the definition and the result
-        // set both came back from `getBlockView` + `queryBlockViewResults` after the mutation. A fresh
-        // load generation is what makes the terminal record causal rather than coincidental.
-        self.load_generation = self.load_generation.wrapping_add(1);
-        self.complete_authoritative_pending();
-    }
-
-    /// Set the error state (a `getBlockView` / query failure). Clears in-flight so the UI is reachable.
-    pub fn set_error(&mut self, message: impl Into<String>) {
-        let message = message.into();
-        self.error = Some(message.clone());
-        self.loading = false;
-        self.in_flight = false;
-        self.status.clear();
-        // MT-027 V5: a backend failure for the open action is a TYPED TERMINAL FAILURE bound to the same
-        // target/context/generation/semantic tuple, which `crate::mcp::action` records as a terminal
-        // `Rejected` receipt. It is deliberately NOT `Indeterminate`: the observer causally owns it.
-        self.fail_authoritative_pending(message);
-    }
-
-    // ── MT-027 V5: action-binding + terminalization ───────────────────────────────────────────────
 
     /// The observer context this pane binds actions under. Deliberately workspace-scoped (NOT
     /// view-scoped): a create switches `view_block_id` as its own effect, and an open action must not
     /// be settled out from under its own completion.
     fn observer_context(&self) -> String {
-        format!("bcv:{}", self.workspace_id)
+        format!("bcv:{}", self.state.workspace_id)
     }
 
     fn action_id(&self) -> String {
@@ -1089,9 +591,9 @@ impl BlockCollectionView {
             "schema_id": ACTION_SEMANTIC_SCHEMA,
             "action": author_id,
             "action_id": self.action_id(),
-            "workspace_id": self.workspace_id,
-            "view_block_id": self.view_block_id,
-            "prior_load_generation": self.load_generation,
+            "workspace_id": self.state.workspace_id,
+            "view_block_id": self.state.view_block_id,
+            "prior_load_generation": self.state.load_generation,
             "intent": intent,
         })
         .to_string()
@@ -1116,9 +618,9 @@ impl BlockCollectionView {
     /// product effect fires regardless of whether a binding could be opened.
     fn begin_action(&mut self, author_id: &str, semantic: String, effect: CollectionActionEffect) {
         let action_id = self.action_id();
-        let workspace_id = self.workspace_id.clone();
-        let view_block_id = self.view_block_id.clone();
-        let prior_load_generation = self.load_generation;
+        let workspace_id = self.state.workspace_id.clone();
+        let view_block_id = self.state.view_block_id.clone();
+        let prior_load_generation = self.state.load_generation;
         if let Some(generation) = self.action_observer.begin(author_id, semantic) {
             self.pending_action = Some(PendingCollectionAction {
                 generation,
@@ -1135,11 +637,11 @@ impl BlockCollectionView {
     /// A bounded readback of the authoritative state this pane just installed. This is the evidence a
     /// reviewer reads straight out of the action receipt.
     fn authoritative_readback(&self) -> serde_json::Value {
-        let definition = self.definition.as_ref();
-        let results = self.results.as_ref();
+        let definition = self.state.definition.as_ref();
+        let results = self.state.results.as_ref();
         serde_json::json!({
-            "load_generation": self.load_generation,
-            "view_block_id": self.view_block_id,
+            "load_generation": self.state.load_generation,
+            "view_block_id": self.state.view_block_id,
             "kind": definition.map(|d| d.kind.as_str()),
             "sort_field": definition.and_then(|d| d.sort).map(|s| s.field.as_str()),
             "sort_direction": definition.and_then(|d| d.sort).map(|s| s.direction.as_str()),
@@ -1207,8 +709,8 @@ impl BlockCollectionView {
             return;
         };
         if pending.effect != CollectionActionEffect::AuthoritativeLoad
-            || pending.workspace_id != self.workspace_id
-            || self.load_generation <= pending.prior_load_generation
+            || pending.workspace_id != self.state.workspace_id
+            || self.state.load_generation <= pending.prior_load_generation
         {
             return;
         }
@@ -1263,7 +765,7 @@ impl BlockCollectionView {
             "requested_view_block_id": pending.view_block_id,
             "prior_load_generation": pending.prior_load_generation,
             "readback": {
-                "load_generation": self.load_generation,
+                "load_generation": self.state.load_generation,
                 "create_form_open": form.is_some(),
                 "create_form_block_id": form.as_ref().map(|f| f.block_id.clone()),
                 "create_form_title": form.as_ref().map(|f| f.title.clone()),
@@ -1283,11 +785,13 @@ impl BlockCollectionView {
         serde_json::json!({
             "effect": "persist_sort_and_requery",
             "current_sort_field": self
+                .state
                 .definition
                 .as_ref()
                 .and_then(|definition| definition.sort)
                 .map(|sort| sort.field.as_str()),
             "current_sort_direction": self
+                .state
                 .definition
                 .as_ref()
                 .and_then(|definition| definition.sort)
@@ -1301,6 +805,7 @@ impl BlockCollectionView {
         serde_json::json!({
             "effect": "persist_card_lane_move_and_requery",
             "lane_keys": self
+                .state
                 .results
                 .as_ref()
                 .map(|results| results
@@ -1347,33 +852,6 @@ impl BlockCollectionView {
             "Block collection action completion",
             &value,
         );
-    }
-
-    /// Retain the exact create intent until authority returns the new saved-view id. A failed unbound
-    /// create can therefore be retried without inventing a view id or asking the operator to reconstruct
-    /// the action from memory.
-    pub fn remember_create_attempt(
-        &mut self,
-        title: impl Into<String>,
-        kind: BlockViewKind,
-    ) -> String {
-        let block_id = uuid::Uuid::new_v4().to_string();
-        self.create_retry = Some(NewViewForm {
-            block_id: block_id.clone(),
-            title: title.into(),
-            kind,
-        });
-        block_id
-    }
-
-    pub fn create_retry_intent(&self) -> Option<(String, String, BlockViewKind)> {
-        self.create_retry
-            .as_ref()
-            .map(|form| (form.block_id.clone(), form.title.clone(), form.kind))
-    }
-
-    pub fn clear_create_attempt(&mut self) {
-        self.create_retry = None;
     }
 
     // ── WP-KERNEL-012 MT-042 (E7): knowledge AccessKit action surface ─────────────────────────────
@@ -1434,7 +912,7 @@ impl BlockCollectionView {
                 }
             }
         }
-        let Some(results) = &self.results else { return };
+        let Some(results) = &self.state.results else { return };
         // Flat table/calendar rows.
         for row in &results.blocks {
             let author = knowledge_action_registry::collection_row_author_id(&row.block_id);
@@ -1500,14 +978,14 @@ impl BlockCollectionView {
     /// swarm `collection.kanban-move` that omits `from_lane` can still resolve it. Returns the sentinel
     /// untagged lane when the block is not in any explicit lane.
     fn lane_of_block(&self, block_id: &str) -> String {
-        if let Some(results) = &self.results {
+        if let Some(results) = &self.state.results {
             for lane in &results.groups {
                 if lane.blocks.iter().any(|b| b.block_id == block_id) {
                     return lane.key.clone();
                 }
             }
         }
-        BLOCK_VIEW_UNTAGGED_LANE.to_owned()
+        handshake_app_state_collections::BLOCK_VIEW_UNTAGGED_LANE.to_owned()
     }
 
     /// Consume this frame's swarm AccessKit `Click` dispatches targeting the collection knowledge nodes
@@ -1534,7 +1012,7 @@ impl BlockCollectionView {
                 author_id.as_str(),
                 "collection.sort" | "collection.kanban-move"
             );
-            if is_mutation && self.in_flight {
+            if is_mutation && self.state.in_flight {
                 tracing::warn!(action = %author_id, "collection mutation dispatch rejected while a prior mutation is in flight (CTRL-042-04)");
                 continue;
             }
@@ -1545,7 +1023,7 @@ impl BlockCollectionView {
                     {
                         if let Some(field) = BlockViewField::parse_str(&p.field) {
                             // direction omitted -> flip the current (the React flipDirection rule).
-                            let current = self.definition.as_ref().and_then(|d| d.sort);
+                            let current = self.state.definition.as_ref().and_then(|d| d.sort);
                             let sort = match p.direction.as_deref() {
                                 Some("asc") => BlockViewSort {
                                     field,
@@ -1569,7 +1047,7 @@ impl BlockCollectionView {
                                 semantic,
                                 CollectionActionEffect::AuthoritativeLoad,
                             );
-                            events.push(BlockViewEvent::Sort { sort });
+                            events.push(BlockViewEvent::Act(Act::Sort(sort)));
                         }
                     }
                 }
@@ -1598,11 +1076,11 @@ impl BlockCollectionView {
                             semantic,
                             CollectionActionEffect::AuthoritativeLoad,
                         );
-                        events.push(BlockViewEvent::CardMove {
+                        events.push(BlockViewEvent::Act(Act::Move {
                             block_id: p.block_id,
                             add_tags,
                             remove_tags,
-                        });
+                        }));
                     }
                 }
                 "collection.open-block" => {
@@ -1632,7 +1110,7 @@ impl BlockCollectionView {
     /// Resolve a complete collision-safe `collection.row.` author_id back to a real block_id by
     /// scanning the live result set (rows + lane cards).
     fn block_id_for_author_id(&self, author_id: &str) -> Option<String> {
-        let results = self.results.as_ref()?;
+        let results = self.state.results.as_ref()?;
         let in_blocks = results.blocks.iter().map(|b| &b.block_id);
         let in_lanes = results
             .groups
@@ -1688,7 +1166,7 @@ impl BlockCollectionView {
         let mut event: Option<BlockViewEvent> = None;
 
         // ── Error state: keep the failure visible and give operator/models a stable recovery path. ──
-        if let Some(err) = self.error.clone() {
+        if let Some(err) = self.state.error.clone() {
             let resp = ui.colored_label(palette.error_text, format!("View error: {err}"));
             emit_status_node(ui, resp.id, STATUS_AUTHOR_ID, &format!("View error: {err}"));
             let retry = ui.button("Retry");
@@ -1699,6 +1177,7 @@ impl BlockCollectionView {
                 serde_json::json!({
                     "effect": "retry_bound_view_or_replay_create",
                     "create_retry_intent": self
+                        .state
                         .create_retry
                         .as_ref()
                         .map(|form| serde_json::json!({
@@ -1725,19 +1204,20 @@ impl BlockCollectionView {
                     semantic,
                     CollectionActionEffect::AuthoritativeLoad,
                 );
-                return Some(BlockViewEvent::Retry);
+                return Some(BlockViewEvent::Act(Act::Retry));
             }
             return None;
         }
 
         // ── Mode strip: kind switcher + status + new-view button ─────────────────────────────────────
         let current_kind = self
+            .state
             .definition
             .as_ref()
             .map(|d| d.kind)
             .unwrap_or(BlockViewKind::Table);
         ui.horizontal(|ui| {
-            if !self.view_block_id.is_empty() && self.definition.is_some() {
+            if !self.state.view_block_id.is_empty() && self.state.definition.is_some() {
                 if let Some(ev) = self.kind_switcher(ui, current_kind) {
                     event = Some(ev);
                 }
@@ -1749,9 +1229,9 @@ impl BlockCollectionView {
         });
 
         // ── Status bar (Role::Status). Animates ONLY when a mutation is genuinely in flight. ─────────
-        let status_text = if !self.status.is_empty() {
-            self.status.clone()
-        } else if self.loading {
+        let status_text = if !self.state.status.is_empty() {
+            self.state.status.to_owned()
+        } else if self.state.loading {
             "Loading view…".to_owned()
         } else {
             String::new()
@@ -1762,16 +1242,6 @@ impl BlockCollectionView {
             status_text.as_str()
         });
         emit_status_node(ui, status_resp.id, STATUS_AUTHOR_ID, &status_text);
-        // A mutation requests the next frame immediately. A definition/results load polls at a bounded
-        // cadence so an async completion is drained without unrelated operator input; set_loaded/error
-        // clears `loading`, so backend failure cannot become a perpetual idle repaint.
-        if self.in_flight {
-            ui.ctx().request_repaint();
-        } else if self.loading {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(50));
-        }
-
         ui.separator();
 
         // The creation popup must render even when no saved view is bound. Otherwise the View-menu
@@ -1781,10 +1251,10 @@ impl BlockCollectionView {
         }
 
         // ── The active sub-view. Loading (no definition/results yet) shows a truthful state. ─────────
-        let (definition, results) = match (self.definition.clone(), self.results.clone()) {
+        let (definition, results) = match (self.state.definition.clone(), self.state.results.clone()) {
             (Some(d), Some(r)) => (d, r),
             _ => {
-                if self.view_block_id.is_empty() && !self.loading {
+                if self.state.view_block_id.is_empty() && !self.state.loading {
                     ui.label("No saved view selected. Create a table, Kanban, or calendar view.");
                 } else {
                     ui.label("Loading view…");
@@ -1824,8 +1294,8 @@ impl BlockCollectionView {
                     definition: &definition,
                     results: &results,
                 };
-                if let Some(ev) = table.show(ui, palette, self.in_flight, &declarations) {
-                    if let BlockViewEvent::Sort { sort } = &ev {
+                if let Some(ev) = table.show(ui, palette, self.state.in_flight, &declarations) {
+                    if let BlockViewEvent::Act(Act::Sort(sort)) = &ev {
                         if let Some((_, semantic, _)) = sort_bindings
                             .iter()
                             .find(|(field, _, _)| *field == sort.field)
@@ -1871,7 +1341,7 @@ impl BlockCollectionView {
             (BlockViewKind::Calendar, KIND_CALENDAR_AUTHOR_ID),
         ] {
             let selected = kind == current;
-            let enabled = !self.in_flight;
+            let enabled = !self.state.in_flight;
             let btn = ui.add_enabled(enabled, egui::Button::selectable(selected, kind.label()));
             // MT-027 V5: PERSISTENT observer target — the switcher stays mounted across the switch, so
             // the declaration must advance one generation while the observer terminalizes.
@@ -1894,9 +1364,9 @@ impl BlockCollectionView {
                 declaration.as_deref(),
                 true,
             );
-            if btn.clicked() && !selected && !self.in_flight {
+            if btn.clicked() && !selected && !self.state.in_flight {
                 begin = Some((author_id, semantic));
-                event = Some(BlockViewEvent::KindChange { kind });
+                event = Some(BlockViewEvent::Act(Act::Kind(kind)));
             }
         }
         if let Some((author_id, semantic)) = begin {
@@ -1912,7 +1382,7 @@ impl BlockCollectionView {
     /// The "+ New view" button. A click opens the popup form. Returns no event itself (the popup's
     /// confirm does).
     fn new_view_button(&mut self, ui: &mut egui::Ui) -> Option<BlockViewEvent> {
-        let enabled = !self.in_flight;
+        let enabled = !self.state.in_flight;
         let btn = ui.add_enabled(enabled, egui::Button::new("+ New view"));
         // MT-027 V5: PERSISTENT observer target — opening the form leaves the button mounted. The
         // effect is LOCAL host form state, and the terminal detail says exactly that.
@@ -1935,7 +1405,7 @@ impl BlockCollectionView {
             false,
         );
         if btn.clicked() && enabled && self.new_view.is_none() {
-            self.new_view = Some(NewViewForm::default());
+            self.new_view = Some(empty_form());
             self.begin_action(
                 NEW_VIEW_AUTHOR_ID,
                 semantic,
@@ -1950,7 +1420,7 @@ impl BlockCollectionView {
     fn new_view_popup(&mut self, ui: &mut egui::Ui) -> Option<BlockViewEvent> {
         // `?` early-returns when the popup is closed; clone into a mutable binding for the form edits.
         let mut form = self.new_view.clone()?;
-        let mutation_enabled = !self.in_flight;
+        let mutation_enabled = !self.state.in_flight;
         let mut event = None;
         let mut open = true;
         crate::app::centred(ui.ctx(), egui::Window::new("New view"))
@@ -2067,10 +1537,7 @@ impl BlockCollectionView {
                     );
                     if confirm.clicked() && mutation_enabled {
                         begin_confirm = Some(semantic);
-                        event = Some(BlockViewEvent::CreateView {
-                            title: form.title.trim().to_owned(),
-                            kind: form.kind,
-                        });
+                        event = Some(BlockViewEvent::Act(Act::Create(form.clone())));
                     }
                     let cancel = ui.button("Cancel");
                     emit_button_node(
@@ -2114,7 +1581,7 @@ impl BlockCollectionView {
         results: &BlockViewResults,
     ) -> Option<BlockViewEvent> {
         let mut view = KanbanSubView {
-            in_flight: self.in_flight,
+            in_flight: self.state.in_flight,
             drag: &mut self.kanban_drag,
         };
         let outcome = view.show(ui, palette, results);
@@ -2128,7 +1595,6 @@ impl BlockCollectionView {
             let tag_grouped = !matches!(definition.group_by, Some(BlockViewGroupBy::Field { .. }));
             if tag_grouped {
                 let (add_tags, remove_tags) = card_move_tags(&from_key, &to_key);
-                self.status = "Moving card…".to_owned();
                 // MT-027 V5: the operator drag path binds the SAME observer and the SAME declared
                 // intent as the swarm `collection.kanban-move` control, so both prove the move causally.
                 let (semantic, _) = self.declaration_for(
@@ -2141,11 +1607,11 @@ impl BlockCollectionView {
                     semantic,
                     CollectionActionEffect::AuthoritativeLoad,
                 );
-                return Some(BlockViewEvent::CardMove {
+                return Some(BlockViewEvent::Act(Act::Move {
                     block_id,
                     add_tags,
                     remove_tags,
-                });
+                }));
             }
         }
         None
@@ -2166,7 +1632,7 @@ impl BlockCollectionView {
         ui.horizontal(|ui| {
             ui.label("From:");
             let from = ui.add_enabled(
-                !self.in_flight,
+                !self.state.in_flight,
                 egui::TextEdit::singleline(&mut self.date_from_input)
                     .hint_text("YYYY-MM-DD")
                     .desired_width(110.0),
@@ -2176,7 +1642,7 @@ impl BlockCollectionView {
                 from.id,
                 CALENDAR_DATE_FROM_AUTHOR_ID,
                 &self.date_from_input,
-                !self.in_flight,
+                !self.state.in_flight,
             );
             emit_set_value_completion_node(
                 ui,
@@ -2186,7 +1652,7 @@ impl BlockCollectionView {
                     .as_deref()
                     .unwrap_or_default(),
             );
-            if !self.in_flight {
+            if !self.state.in_flight {
                 if let Some(replacement) = crate::mcp::accesskit_string_set_value(ui, from.id) {
                     self.date_from_input = replacement.clone();
                     self.record_set_value_applied(CALENDAR_DATE_FROM_AUTHOR_ID, &replacement);
@@ -2195,7 +1661,7 @@ impl BlockCollectionView {
 
             ui.label("To:");
             let to = ui.add_enabled(
-                !self.in_flight,
+                !self.state.in_flight,
                 egui::TextEdit::singleline(&mut self.date_to_input)
                     .hint_text("YYYY-MM-DD")
                     .desired_width(110.0),
@@ -2205,7 +1671,7 @@ impl BlockCollectionView {
                 to.id,
                 CALENDAR_DATE_TO_AUTHOR_ID,
                 &self.date_to_input,
-                !self.in_flight,
+                !self.state.in_flight,
             );
             emit_set_value_completion_node(
                 ui,
@@ -2215,14 +1681,14 @@ impl BlockCollectionView {
                     .as_deref()
                     .unwrap_or_default(),
             );
-            if !self.in_flight {
+            if !self.state.in_flight {
                 if let Some(replacement) = crate::mcp::accesskit_string_set_value(ui, to.id) {
                     self.date_to_input = replacement.clone();
                     self.record_set_value_applied(CALENDAR_DATE_TO_AUTHOR_ID, &replacement);
                 }
             }
 
-            let apply = ui.add_enabled(!self.in_flight, egui::Button::new("Apply range"));
+            let apply = ui.add_enabled(!self.state.in_flight, egui::Button::new("Apply range"));
             // MT-027 V5: PERSISTENT observer target — the apply control stays mounted across the
             // persisted range change and its authoritative re-query.
             let (semantic, declaration) = self.declaration_for(
@@ -2240,19 +1706,19 @@ impl BlockCollectionView {
                 CALENDAR_APPLY_RANGE_AUTHOR_ID,
                 "Apply date range",
                 false,
-                !self.in_flight,
+                !self.state.in_flight,
                 declaration.as_deref(),
                 false,
             );
-            if apply.clicked() && !self.in_flight {
+            if apply.clicked() && !self.state.in_flight {
                 match self.validated_date_range() {
                     Ok((from, to)) => {
                         self.date_error = None;
                         begin_apply = Some(semantic);
-                        event = Some(BlockViewEvent::DateRange {
+                        event = Some(BlockViewEvent::Act(Act::DateRange {
                             date_from: from,
                             date_to: to,
-                        });
+                        }));
                     }
                     Err(msg) => self.date_error = Some(msg),
                 }
@@ -2380,7 +1846,7 @@ impl TableSubView<'_> {
                 );
                 if btn.clicked() && !in_flight {
                     let sort = flip_direction(self.definition.sort, field);
-                    event = Some(BlockViewEvent::Sort { sort });
+                    event = Some(BlockViewEvent::Act(Act::Sort(sort)));
                 }
             }
         });

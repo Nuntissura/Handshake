@@ -757,40 +757,6 @@ fn frame_error_ring_id() -> egui::Id {
     egui::Id::new("handshake_native_editor_shared_error_ring")
 }
 
-#[derive(Clone)]
-struct PendingFrameEvent {
-    event: NativeEditorEvent,
-    generation_validity: Option<(Arc<std::sync::atomic::AtomicU64>, u64)>,
-}
-
-impl PendingFrameEvent {
-    fn unguarded(event: NativeEditorEvent) -> Self {
-        Self {
-            event,
-            generation_validity: None,
-        }
-    }
-
-    fn guarded(
-        event: NativeEditorEvent,
-        current_generation: Arc<std::sync::atomic::AtomicU64>,
-        expected_generation: u64,
-    ) -> Self {
-        Self {
-            event,
-            generation_validity: Some((current_generation, expected_generation)),
-        }
-    }
-
-    fn is_current(&self) -> bool {
-        self.generation_validity
-            .as_ref()
-            .is_none_or(|(current, expected)| {
-                current.load(std::sync::atomic::Ordering::Acquire) == *expected
-            })
-    }
-}
-
 /// Install the app/session-wide error ring used by every emitter generation and by frame-queue
 /// overflow reporting. Rebinding a workspace never detaches failures from the visible pane.
 pub fn install_frame_error_ring(ctx: &egui::Context, ring: ErrorRing) {
@@ -809,20 +775,19 @@ pub fn report_missing_save_receipt(ctx: &egui::Context, document_id: String) {
 
 /// How many events wait in the frame queue and would still be sent.
 pub fn waiting_frame_events(ctx: &egui::Context) -> usize {
-    ctx.data(|data| data.get_temp::<VecDeque<PendingFrameEvent>>(pending_frame_events_id()))
-        .map_or(0, |pending| pending.iter().filter(|event| event.is_current()).count())
+    ctx.data(|data| data.get_temp::<VecDeque<NativeEditorEvent>>(pending_frame_events_id()))
+        .map_or(0, |pending| pending.len())
 }
 
-fn queue_pending_frame_event(ctx: &egui::Context, pending_event: PendingFrameEvent) {
+fn queue_pending_frame_event(ctx: &egui::Context, event: NativeEditorEvent) {
     ctx.data_mut(|data| {
         let id = pending_frame_events_id();
         let mut pending = data
-            .get_temp::<VecDeque<PendingFrameEvent>>(id)
+            .get_temp::<VecDeque<NativeEditorEvent>>(id)
             .unwrap_or_default();
-        pending.retain(PendingFrameEvent::is_current);
         if pending
             .iter()
-            .any(|queued| queued.event.event_id == pending_event.event.event_id)
+            .any(|queued| queued.event_id == event.event_id)
         {
             data.insert_temp(id, pending);
             return;
@@ -831,19 +796,19 @@ fn queue_pending_frame_event(ctx: &egui::Context, pending_event: PendingFrameEve
             // Preserve the causal prefix already promised by the FIFO. The incoming event is the one
             // that cannot be retained; evicting the oldest would create an invisible history hole.
             if let Some(ring) = data.get_temp::<ErrorRing>(frame_error_ring_id()) {
-                ring.clear_backpressure(&pending_event.event.event_id);
+                ring.clear_backpressure(&event.event_id);
                 ring.push(EmitErrorEntry {
-                    action: pending_event.event.action.as_str().to_owned(),
+                    action: event.action.as_str().to_owned(),
                     error: EmitError::PendingOverflow {
-                        event_id: pending_event.event.event_id,
-                        workspace_id: pending_event.event.workspace_id,
+                        event_id: event.event_id,
+                        workspace_id: event.workspace_id,
                     },
                 });
             }
             data.insert_temp(id, pending);
             return;
         }
-        pending.push_back(pending_event);
+        pending.push_back(event);
         data.insert_temp(id, pending);
     });
 }
@@ -852,41 +817,12 @@ fn queue_pending_frame_event(ctx: &egui::Context, pending_event: PendingFrameEve
 /// InteractionBus lock miss or bounded-emitter backpressure must not consume the only success receipt.
 /// The queue is session-local, bounded, and retried in causal order on later editor frames.
 pub fn dispatch_event_from_frame(ctx: &egui::Context, event: NativeEditorEvent) -> bool {
-    dispatch_pending_event_from_frame(ctx, PendingFrameEvent::unguarded(event))
-}
-
-/// Generation-aware frame dispatch used by asynchronous calendar receipts. If navigation supersedes
-/// the originating request while the event waits behind a contended bus or emitter queue, the stale
-/// receipt is discarded before it can reach Flight Recorder.
-pub fn dispatch_generation_event_from_frame(
-    ctx: &egui::Context,
-    event: NativeEditorEvent,
-    current_generation: Arc<std::sync::atomic::AtomicU64>,
-    expected_generation: u64,
-) -> bool {
-    dispatch_pending_event_from_frame(
-        ctx,
-        PendingFrameEvent::guarded(event, current_generation, expected_generation),
-    )
-}
-
-fn dispatch_pending_event_from_frame(
-    ctx: &egui::Context,
-    pending_event: PendingFrameEvent,
-) -> bool {
-    if !pending_event.is_current() {
-        return true;
-    }
     if !flush_pending_frame_events(ctx) {
         // An older event is still blocked. Append this event behind it without a second bus attempt;
         // otherwise contention could clear between attempts and allow the newer event to overtake.
-        queue_pending_frame_event(ctx, pending_event);
+        queue_pending_frame_event(ctx, event);
         return false;
     }
-    if !pending_event.is_current() {
-        return true;
-    }
-    let event = pending_event.event.clone();
     let bus = crate::interop::interaction_bus::InteractionBus::get_or_init(ctx);
     let outcome = crate::interop::interaction_bus::InteractionBus::with_try_lock(&bus, |b| {
         b.emit_event_result(event.clone())
@@ -895,7 +831,7 @@ fn dispatch_pending_event_from_frame(
         return true;
     }
     if outcome.is_none() || matches!(outcome, Some(Err(EmitError::Backpressure(_)))) {
-        queue_pending_frame_event(ctx, pending_event);
+        queue_pending_frame_event(ctx, event);
     }
     false
 }
@@ -906,27 +842,23 @@ pub fn flush_pending_frame_events(ctx: &egui::Context) -> bool {
     let id = pending_frame_events_id();
     let mut pending = ctx.data_mut(|data| {
         let queued = data
-            .get_temp::<VecDeque<PendingFrameEvent>>(id)
+            .get_temp::<VecDeque<NativeEditorEvent>>(id)
             .unwrap_or_default();
-        data.remove::<VecDeque<PendingFrameEvent>>(id);
+        data.remove::<VecDeque<NativeEditorEvent>>(id);
         queued
     });
     if pending.is_empty() {
         return true;
     }
     let bus = crate::interop::interaction_bus::InteractionBus::get_or_init(ctx);
-    while let Some(pending_event) = pending.pop_front() {
-        if !pending_event.is_current() {
-            continue;
-        }
-        let event = pending_event.event.clone();
+    while let Some(event) = pending.pop_front() {
         let outcome = crate::interop::interaction_bus::InteractionBus::with_try_lock(&bus, |b| {
             b.emit_event_result(event.clone())
         });
         match outcome {
             Some(Ok(())) => {}
             None | Some(Err(EmitError::Backpressure(_))) => {
-                pending.push_front(pending_event);
+                pending.push_front(event);
                 break;
             }
             Some(Err(_permanent)) => {

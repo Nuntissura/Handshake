@@ -1,0 +1,11 @@
+[package]
+name = "handshake_app_state_folders"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The folders of a workspace and the blocks in them."
+
+[dependencies]
+cabinet = { git = "https://github.com/Nuntissura/assets.git", rev = "c56cc9500243d9ad027e20cc291c71352c936a3a", version = "=0.1.0", default-features = false }
+cabinet_host = { path = "../../cabinet_host" }
+handshake_app_state_newest = { path = "../newest" }

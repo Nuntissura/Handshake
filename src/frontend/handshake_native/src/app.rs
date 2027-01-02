@@ -3,6 +3,7 @@
 //! a central work-surface placeholder. Render logic lives in `ui()` (no eframe::Frame) so it is
 //! driveable headlessly by egui_kittest.
 
+mod calendar;
 mod code_explorer_view;
 mod code_files;
 mod code_files_view;
@@ -10,6 +11,11 @@ mod code_opening;
 mod code_saving;
 mod code_index_view;
 mod code_recovery_view;
+mod folders;
+mod graph;
+mod node_menu;
+use handshake_app_state_settings::shortcut;
+use node_menu::NodeMenuSource;
 mod journal_editor;
 mod layout_restore;
 mod new_note;
@@ -18,14 +24,18 @@ mod settings_saving;
 mod backend_watch;
 mod workspaces;
 mod layout_saving;
+pub(crate) use folders::{FoldersPage, SharedFoldersPage};
+pub(crate) use collections::{CollectionPage, SharedCollectionPage};
+pub(crate) use wiki::{SharedWikiPages, WikiPages};
 pub(crate) use sidebar::{SharedSidebarPage, SidebarPage};
 pub(crate) use tags::{SharedTagsPage, TagsPage};
 mod observed_actions;
 mod problems_view;
 mod sidebar;
+mod collections;
 mod tags;
+mod wiki;
 
-use handshake_app_state_settings::shortcut;
 use handshake_backend_connection::Authorize as _;
 use handshake_backend_settings::SettingsBackend;
 use observed_actions::{find_result_open, host_mount, routed_locus_ref, search_result_open, DispatchGate};
@@ -77,11 +87,6 @@ use crate::top_menu_bar::{
     MenuBarState, MenuWindow,
 };
 
-/// How long the visible Graph or Tags page, loaded again after a save at `last`, waits before the next time.
-fn links_refresh_wait(last: std::time::Instant) -> Option<std::time::Duration> {
-    std::time::Duration::from_secs(5).checked_sub(last.elapsed()).filter(|wait| !wait.is_zero())
-}
-
 struct PreparedStageEmbed {
     in_flight_lease: crate::stage_pane::StageEmbedInFlightLease,
     launch_runtime: tokio::runtime::Handle,
@@ -129,19 +134,6 @@ enum StageEmbedUiCompletion {
 }
 
 type StageEmbedUiQueue = Arc<Mutex<Vec<StageEmbedUiCompletion>>>;
-
-#[derive(Debug, Clone)]
-enum NodeMenuSource {
-    Canvas {
-        pane_id: Option<PaneId>,
-        workspace_id: String,
-        canvas_block_id: String,
-    },
-    Graph {
-        pane_id: Option<PaneId>,
-        workspace_id: String,
-    },
-}
 
 const STAGE_LEDGER_EMIT_ATTEMPTS: usize = 3;
 
@@ -1452,42 +1444,6 @@ pub struct HandshakeApp {
     /// MT-035 operator inspector visibility. Opened by the real static command palette or Edit menu;
     /// renders the last ten local and cross-pane undo descriptions from the shared scope.
     undo_history_open: bool,
-    /// WP-KERNEL-012 MT-019/067 REMEDIATION (workspace-rebind): the workspace the journal EDITING
-    /// surface (`JournalPanelState` + production `JournalStore`) is currently bound to. A workspace
-    /// switch drifts this from the active workspace and the journal store is re-bound (previously the
-    /// bind was a one-shot `is_none()` latch — stale store after a workspace change).
-    journal_bound_ws: Option<String>,
-    /// The journals of the workspaces that were left in this login, with any text that is not stored yet.
-    journals_left: HashMap<String, Arc<Mutex<crate::rich_editor::daily_notes::journal_panel::JournalPanelState>>>,
-    /// WP-KERNEL-012 MT-067 REMEDIATION: the exact `(workspace, selected date)` whose calendar
-    /// interop request is current. Keying only by workspace left prev/next/calendar navigation showing
-    /// today's event and ActivitySpans forever.
-    calendar_fetch_key: Option<(String, chrono::NaiveDate, u64, String)>,
-    /// Shared cancellation generation for calendar interop. Every workspace/date supersession bumps
-    /// this value; off-thread completions must still match it (and the mounted state's selected date)
-    /// before they may publish UI state or Flight Recorder events.
-    calendar_request_generation: Arc<std::sync::atomic::AtomicU64>,
-    /// WP-KERNEL-012 MT-021 REMEDIATION: the workspace the mounted graph view's INITIAL `graph/global`
-    /// fetch ran for (`None` until the graph pane first renders with a live runtime). Re-keyed on
-    /// workspace drift so a workspace switch re-feeds the graph.
-    graph_fetched_ws: Option<String>,
-    /// The [`backlinks_revision`](crate::rich_editor::wikilinks::runtime::backlinks_revision) the visible graph was
-    /// asked for; `None` while no Graph page is visible.
-    graph_links_revision: Option<u64>,
-    /// The request that only looks for changes after a note was saved.
-    graph_refresh_generation: Option<u64>,
-    graph_refreshed_at: Option<std::time::Instant>,
-    /// Monotonic identity generation for graph requests. Every dispatch supersedes all earlier
-    /// workspace/mode/focus/depth deliveries, including responses already queued off-thread.
-    graph_request_generation: u64,
-    /// The only graph delivery currently allowed to mutate the mounted view.
-    graph_expected_request: Option<crate::backend_client::LoomGraphRequestIdentity>,
-    /// WP-KERNEL-012 MT-021/060 REMEDIATION: the ONE delivery cell every mounted-graph fetch (initial
-    /// `graph/global`, ModeChanged re-fetch, DepthChanged re-query) resolves into. The per-frame feed
-    /// drain applies a delivered `Ok` via `LoomGraphView::set_graph_projection` (which clears `loading`) and an
-    /// `Err` as the view's typed error label — the deliver path that was previously an explicit typed
-    /// carry (results were dispatched into throwaway cells and discarded).
-    graph_data_cell: crate::backend_client::LoomGraphCell,
     /// Full identity of the newest board request the mounted pane may accept. The generation advances
     /// on every `(workspace, canvas)` rebind; the sequence advances on every request, including retry
     /// and post-mutation reconcile for the same board.
@@ -1540,12 +1496,6 @@ pub struct HandshakeApp {
     /// the typed failure AND re-fetches the board — the ROLLBACK that replaces the optimistic in-widget
     /// value with server truth (never a silently-kept fake success).
     canvas_op_cells: Vec<PendingCanvasMutation>,
-    /// WP-KERNEL-012 MT-021/042 REMEDIATION: the in-flight GRAPH edge-mutation (`POST /loom/edges` /
-    /// `DELETE /loom/edges/:id`) result cells. On resolve: `Ok` re-fetches the graph so the mutated
-    /// edge set replaces the rendered one; `Err` logs the typed failure and ALSO re-fetches (rollback
-    /// to server truth).
-    graph_op_cells: Vec<crate::backend_client::CanvasBoardOpCell>,
-    graph_edge_create_cells: Vec<crate::backend_client::SemanticEdgeCreateCell>,
     /// WP-KERNEL-012 MT-062 REMEDIATION: the outgoing links extracted from the ACTIVE document's
     /// `content_json` on the document-LOAD path (off the render path — extraction runs once per load,
     /// never per frame). Re-bucketed against the live wikilink resolver index whenever the index grows
@@ -1817,9 +1767,7 @@ struct SecondaryMountHandles {
     atelier_panel: Arc<crate::atelier_panel::AtelierPanel>,
     atelier_modules: Arc<Mutex<HashMap<PaneId, ModuleId>>>,
     atelier_client_bound: std::sync::atomic::AtomicBool,
-    /// The graph view state behind the mounted graph pane + its outbound GraphEvent queue.
-    graph_view: Arc<Mutex<crate::graph::graph_view::LoomGraphView>>,
-    graph_events: Arc<Mutex<Vec<crate::graph::graph_view::GraphEvent>>>,
+    graph: graph::GraphHost,
     /// The outgoing-links panel state + its outbound nav-target queue.
     outgoing_links:
         Arc<Mutex<crate::rich_editor::wikilinks::outgoing_links_panel::OutgoingLinksPanel>>,
@@ -1830,9 +1778,7 @@ struct SecondaryMountHandles {
     /// The Stage pane state + the embed-back request flag.
     stage: Arc<Mutex<crate::stage_pane::StagePane>>,
     stage_embed_requested: Arc<std::sync::atomic::AtomicBool>,
-    /// The daily-journal panel state + its outbound DailyJournalEvent queue.
-    daily_journal: Arc<Mutex<crate::graph::daily_journal_panel::DailyJournalState>>,
-    daily_journal_events: Arc<Mutex<Vec<crate::graph::daily_journal_panel::DailyJournalEvent>>>,
+    calendar: calendar::CalendarHost,
     /// The manual pane search/selection state (the registry content is immutable, held by the factory).
     manual_state: Arc<Mutex<crate::manual_pane::ManualPaneState>>,
     // ── WP-KERNEL-012 E11 remediation wave (lane W1): the previously ORPHANED side panes ────────────
@@ -1840,62 +1786,15 @@ struct SecondaryMountHandles {
 
     sidebar: sidebar::SidebarHost,
 
-    /// MT-027: the block-collections view + its outbound queue + delivery cells.
-    collection_view: Arc<Mutex<crate::graph::block_collection_view::BlockCollectionView>>,
-    collection_events: Arc<Mutex<Vec<crate::graph::block_collection_view::BlockViewEvent>>>,
-    collection_record_cell: crate::backend_client::BlockViewRecordCell,
-    collection_results_cell: crate::backend_client::BlockViewResultsCell,
-    collection_pending_results:
-        Mutex<Option<crate::graph::block_collection_view::BlockViewResults>>,
-    collection_op_cell: crate::backend_client::BlockViewOpCell,
-    /// Monotonic request identity for collection definition/results pairs. Retry and mutation reloads
-    /// advance it; transport completions from an older generation are discarded before publication.
-    collection_load_generation: Arc<std::sync::atomic::AtomicU64>,
+    /// MT-027.
+    collection: collections::CollectionHost,
 
     /// MT-056: the outline panel (renders over the SAME mounted rich state).
     outline_panel: Arc<Mutex<crate::rich_editor::outline_panel::OutlinePanel>>,
 
-    /// MT-025/059: the wiki-page pane binding + its request queue + delivery cells.
-    wiki_bound: Arc<
-        Mutex<
-            Option<(
-                crate::backend_client::WikiPaneIdentity,
-                crate::graph::wiki_page_panel::LoomWikiPagePanel,
-            )>,
-        >,
-    >,
-    wiki_requests: Arc<Mutex<Vec<crate::editor_pane_factories::WikiPaneRequest>>>,
-    _wiki_pane_generation: Arc<std::sync::atomic::AtomicU64>,
-    wiki_cell: crate::backend_client::WikiProjectionDeliveryCell,
-    wiki_save_cell: crate::backend_client::WikiSaveDeliveryCell,
+    wiki: wiki::WikiHost,
 
-    /// MT-022: the folder tree + its outbound queue + delivery cells.
-    folder_tree: Arc<Mutex<crate::graph::folder_tree::LoomFolderTree>>,
-    folder_events: Arc<Mutex<Vec<crate::graph::folder_tree::FolderTreeEvent>>>,
-    folder_fetched: std::sync::atomic::AtomicBool,
-    /// Changes whenever the mounted tree is rebound, including A -> B -> A. Every async delivery
-    /// carries this epoch so an old request cannot re-enter a workspace with the same string id.
-    folder_workspace_epoch: std::sync::atomic::AtomicU64,
-    /// Latest folder-list request. List deliveries are FIFO and only this sequence may replace rows.
-    folder_list_seq: std::sync::atomic::AtomicU64,
-    /// Monotonic attribution for children/write/recolor operations.
-    folder_operation_seq: std::sync::atomic::AtomicU64,
-    folder_list_cell: crate::backend_client::FolderListCell,
-    /// In-flight lazy child-block fetches: (folder_id, delivery cell) pairs polled each frame.
-    folder_children_cells: Arc<Mutex<Vec<(String, crate::backend_client::FolderChildrenCell)>>>,
-    /// Latest child request sequence per folder. A list rebuild or newer expand invalidates older
-    /// completions even when workspace and folder ids are unchanged.
-    folder_child_latest_seq: Arc<Mutex<std::collections::HashMap<String, u64>>>,
-    /// In-flight recolor PATCHes. Workspace/folder/epoch/sequence travel inside each delivery.
-    folder_recolor_cells: Arc<Mutex<Vec<crate::backend_client::FolderRecolorCell>>>,
-    /// Latest recolor sequence per (workspace, folder). Older receipts cannot restore stale errors or
-    /// trigger an authoritative refetch after a newer recolor has completed.
-    folder_recolor_latest_seq: Arc<Mutex<std::collections::HashMap<(String, String), u64>>>,
-    /// In-flight create/rename/move/delete requests: operation label + mutation target + delivery.
-    folder_write_cells: Arc<Mutex<Vec<(String, String, crate::backend_client::FolderWriteCell)>>>,
-    /// Latest write sequence per (workspace, mutation class, mutation target).
-    #[allow(clippy::type_complexity)]
-    folder_write_latest_seq: Arc<Mutex<std::collections::HashMap<(String, String, String), u64>>>,
+    folders: folders::FoldersHost,
 
     /// MT-009: the diff/merge pane slot (None => honest empty state).
     diff_slot: Arc<Mutex<Option<Arc<crate::code_editor::DiffEditorPanel>>>>,
@@ -2076,7 +1975,7 @@ fn install_editor_mounts(map: &mut HashMap<PaneType, Box<dyn PaneFactory>>) -> E
     // WP-KERNEL-012 MT-080 (E11 host-mount, part 2): install the SECONDARY pane factories over their
     // placeholders so the canvas / graph / side panes render LIVE too. The remediation wave hands the
     // rich state through so the outline pane renders over the SAME mounted document.
-    let secondary = install_secondary_mounts(map, &session, &rich_documents);
+    let secondary = install_secondary_mounts(map, &rich_documents);
 
     EditorMountHandles {
         session,
@@ -2127,7 +2026,6 @@ impl PaneFactory for AtelierEditorPaneMount {
 
 fn install_secondary_mounts(
     map: &mut HashMap<PaneType, Box<dyn PaneFactory>>,
-    session: &SharedSessionContext,
     rich_documents: &Arc<RichEditorDocumentStore>,
 ) -> SecondaryMountHandles {
     use crate::editor_pane_factories::{
@@ -2189,18 +2087,17 @@ fn install_secondary_mounts(
     // was ignored and an unrelated graph rendered). KernelDcc now falls back to the honest
     // content-aware placeholder; the graph opens via its own `view.graph` operator route.
     let mut gv = crate::graph::graph_view::LoomGraphView::default();
-    gv.workspace_id = DEFAULT_PROJECT_ID.to_owned();
+    gv.reset_for_workspace(DEFAULT_PROJECT_ID);
     gv.install_knowledge_action_registry(Arc::clone(&knowledge_registry));
-    let graph_view = Arc::new(Mutex::new(gv));
-    let graph_events = Arc::new(Mutex::new(Vec::new()));
+    let graph = graph::GraphHost::new(gv);
     map.insert(
         crate::editor_pane_factories::placeholder_pane_type(
             crate::editor_pane_factories::GRAPH_VIEW_PANE_LABEL,
         ),
         Box::new(GraphViewPaneMount::new(
-            Arc::clone(&graph_view),
+            Arc::clone(&graph.view),
             Arc::clone(&palette),
-            Arc::clone(&graph_events),
+            Arc::clone(&graph.events),
         )),
     );
 
@@ -2251,28 +2148,23 @@ fn install_secondary_mounts(
     // ── Daily-journal pane (PaneType::LoomDailyJournal) — MT-019 REMEDIATION: the journal EDITING
     // surface (JournalPanelState + embedded editor + auto-save) folds into this pane host; the shell
     // binds the production store into `journal_slot` once a runtime + workspace are live.
-    let daily_journal = Arc::new(Mutex::new(
-        crate::graph::daily_journal_panel::DailyJournalState::new(
-            crate::rich_editor::daily_notes::date_nav::DateNav::today_now(),
-        ),
-    ));
-    let daily_journal_events = Arc::new(Mutex::new(Vec::new()));
+    let calendar = calendar::CalendarHost::default();
     let journal_slot: crate::editor_pane_factories::SharedJournalPanel = Arc::new(Mutex::new(None));
     map.insert(
         PaneType::LoomDailyJournal,
         Box::new(DailyJournalPaneMount::new(
-            Arc::clone(&daily_journal),
+            Arc::clone(&calendar.day),
             Arc::clone(&palette),
-            Arc::clone(&daily_journal_events),
+            Arc::clone(&calendar.events),
             Arc::clone(&journal_slot),
         )),
     );
     map.insert(
         PaneType::CalendarEvent,
         Box::new(CalendarEventPaneMount::new(
-            Arc::clone(&daily_journal),
+            Arc::clone(&calendar.day),
             Arc::clone(&palette),
-            Arc::clone(&daily_journal_events),
+            Arc::clone(&calendar.events),
         )),
     );
 
@@ -2311,22 +2203,14 @@ fn install_secondary_mounts(
     );
 
     // ── MT-027: Block collections (Placeholder "Block Collections") ─────────────────────────────────
-    // The view starts UNBOUND (empty view id — its own status/new-view UI renders honestly); opening a
-    // saved view binds `view_block_id` and fires the real getBlockView + queryBlockViewResults.
-    let mut collection =
-        crate::graph::block_collection_view::BlockCollectionView::new(DEFAULT_PROJECT_ID, "");
+    let mut collection = crate::graph::block_collection_view::BlockCollectionView::new();
     collection.install_knowledge_action_registry(Arc::clone(&knowledge_registry));
-    let collection_view = Arc::new(Mutex::new(collection));
-    let collection_events = Arc::new(Mutex::new(Vec::new()));
+    let collection = collections::CollectionHost::new(collection);
     map.insert(
         crate::editor_pane_factories::placeholder_pane_type(
             crate::editor_pane_factories::BLOCK_COLLECTIONS_PANE_LABEL,
         ),
-        Box::new(BlockCollectionPaneMount::new(
-            Arc::clone(&collection_view),
-            Arc::clone(&palette),
-            Arc::clone(&collection_events),
-        )),
+        Box::new(BlockCollectionPaneMount::new(Arc::clone(&collection.page), Arc::clone(&palette))),
     );
 
     // ── MT-056: Outline pane (Placeholder "Outline") over the SAME mounted rich state ───────────────
@@ -2344,36 +2228,21 @@ fn install_secondary_mounts(
     );
 
     // ── MT-025/059: Wiki-projection page pane (Placeholder "Wiki Page") ──────────────────────────────
-    let wiki_bound = Arc::new(Mutex::new(None));
-    let wiki_requests = Arc::new(Mutex::new(Vec::new()));
-    let wiki_pane_generation = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let wiki = wiki::WikiHost::default();
     map.insert(
         crate::editor_pane_factories::placeholder_pane_type(
             crate::editor_pane_factories::WIKI_PAGE_PANE_LABEL,
         ),
-        Box::new(WikiPagePaneMount::new(
-            Arc::clone(&wiki_bound),
-            Arc::clone(session),
-            Arc::clone(&palette),
-            Arc::clone(&wiki_requests),
-            Arc::clone(&wiki_pane_generation),
-        )),
+        Box::new(WikiPagePaneMount::new(Arc::clone(&wiki.pages), Arc::clone(&palette))),
     );
 
-    // ── MT-022: Folder tree (Placeholder "Folders") ──────────────────────────────────────────────────
-    let folder_tree = Arc::new(Mutex::new(crate::graph::folder_tree::LoomFolderTree::new(
-        DEFAULT_PROJECT_ID,
-    )));
-    let folder_events = Arc::new(Mutex::new(Vec::new()));
+    // ── MT-022: Folders (Placeholder "Folders") ──────────────────────────────────────────────────────
+    let folders = folders::FoldersHost::default();
     map.insert(
         crate::editor_pane_factories::placeholder_pane_type(
             crate::editor_pane_factories::FOLDER_TREE_PANE_LABEL,
         ),
-        Box::new(FolderTreePaneMount::new(
-            Arc::clone(&folder_tree),
-            Arc::clone(&palette),
-            Arc::clone(&folder_events),
-        )),
+        Box::new(FolderTreePaneMount::new(Arc::clone(&folders.page), Arc::clone(&palette))),
     );
 
     // ── MT-009: Diff/merge pane (Placeholder "Diff Merge" — no CodeSymbol collision) ─────────────────
@@ -2415,45 +2284,21 @@ fn install_secondary_mounts(
         atelier_panel,
         atelier_modules,
         atelier_client_bound: std::sync::atomic::AtomicBool::new(false),
-        graph_view,
-        graph_events,
+        graph,
         outgoing_links,
         outgoing_nav,
         relevant_memory,
         relevant_memory_nav,
         stage,
         stage_embed_requested,
-        daily_journal,
-        daily_journal_events,
+        calendar,
         manual_state,
         tags,
         sidebar,
-        collection_view,
-        collection_events,
-        collection_record_cell: Arc::new(Mutex::new(None)),
-        collection_results_cell: Arc::new(Mutex::new(None)),
-        collection_pending_results: Mutex::new(None),
-        collection_op_cell: Arc::new(Mutex::new(None)),
-        collection_load_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        collection,
         outline_panel,
-        wiki_bound,
-        wiki_requests,
-        _wiki_pane_generation: wiki_pane_generation,
-        wiki_cell: Arc::new(Mutex::new(VecDeque::new())),
-        wiki_save_cell: Arc::new(Mutex::new(VecDeque::new())),
-        folder_tree,
-        folder_events,
-        folder_fetched: std::sync::atomic::AtomicBool::new(false),
-        folder_workspace_epoch: std::sync::atomic::AtomicU64::new(1),
-        folder_list_seq: std::sync::atomic::AtomicU64::new(0),
-        folder_operation_seq: std::sync::atomic::AtomicU64::new(0),
-        folder_list_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
-        folder_children_cells: Arc::new(Mutex::new(Vec::new())),
-        folder_child_latest_seq: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        folder_recolor_cells: Arc::new(Mutex::new(Vec::new())),
-        folder_recolor_latest_seq: Arc::new(Mutex::new(std::collections::HashMap::new())),
-        folder_write_cells: Arc::new(Mutex::new(Vec::new())),
-        folder_write_latest_seq: Arc::new(Mutex::new(std::collections::HashMap::new())),
+        wiki,
+        folders,
         diff_slot,
         fr_pane,
         fr_fetch,
@@ -3085,17 +2930,6 @@ impl HandshakeApp {
             event_emitter_bound_ws: None,
             native_editor_error_ring: crate::event_emitter::ErrorRing::new(),
             undo_history_open: false,
-            journal_bound_ws: None,
-            journals_left: HashMap::new(),
-            calendar_fetch_key: None,
-            calendar_request_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            graph_fetched_ws: None,
-            graph_links_revision: None,
-            graph_refresh_generation: None,
-            graph_refreshed_at: None,
-            graph_request_generation: 0,
-            graph_expected_request: None,
-            graph_data_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             canvas_request_generation: 0,
             canvas_request_sequence: 0,
             canvas_expected_request: None,
@@ -3109,8 +2943,6 @@ impl HandshakeApp {
             canvas_compensation_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             canvas_text_card_block_ids: std::collections::HashSet::new(),
             canvas_op_cells: Vec::new(),
-            graph_op_cells: Vec::new(),
-            graph_edge_create_cells: Vec::new(),
             outgoing_links_raw: Vec::new(),
             outgoing_links_index_watermark: None,
         }
@@ -3453,7 +3285,7 @@ impl HandshakeApp {
         if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
             board.set_snapshot_capture_mode(true);
         }
-        if let Ok(mut graph) = self.editor_mounts.secondary.graph_view.lock() {
+        if let Ok(mut graph) = self.editor_mounts.secondary.graph.view.lock() {
             graph.set_snapshot_capture_mode(true);
         }
         self.active_mounted_code_panel()
@@ -3465,7 +3297,7 @@ impl HandshakeApp {
         if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
             board.set_snapshot_capture_mode(false);
         }
-        if let Ok(mut graph) = self.editor_mounts.secondary.graph_view.lock() {
+        if let Ok(mut graph) = self.editor_mounts.secondary.graph.view.lock() {
             graph.set_snapshot_capture_mode(false);
         }
         self.active_mounted_code_panel()
@@ -4017,7 +3849,7 @@ impl HandshakeApp {
                     )
                     .is_some();
                 if opened {
-                    self.bind_block_collection_view(view_block_id);
+                    self.editor_mounts.secondary.collection.show(view_block_id);
                 }
                 opened
             }
@@ -4614,21 +4446,12 @@ impl HandshakeApp {
                 self.open_content_on_active_pane(PaneType::LoomDailyJournal, None)
             }
             crate::command_registry::CMD_AGENDA_TODAY => {
-                self.sync_calendar_today_at(chrono::Utc::now());
-                let secondary = &self.editor_mounts.secondary;
-                let today = secondary
-                    .daily_journal
+                let today = self.sync_calendar_today();
+                let events = &self.editor_mounts.secondary.calendar.events;
+                events
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
-                    .nav
-                    .today;
-                secondary
-                    .daily_journal_events
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .push(
-                        crate::graph::daily_journal_panel::DailyJournalEvent::DateNavigated(today),
-                    );
+                    .push(crate::graph::daily_journal_panel::DailyJournalEvent::DateNavigated(today));
                 true
             }
             crate::command_registry::CMD_VIEW_DIFF_MERGE => {
@@ -4657,7 +4480,7 @@ impl HandshakeApp {
                 self.open_content_on_active_pane(PaneType::LoomWikiPage, None)
             }
             crate::command_registry::CMD_VIEW_WIKI_PROJECTION => {
-                self.open_active_wiki_projection_or_discovery(ctx)
+                self.open_last_wiki_page(ctx)
             }
             crate::command_registry::CMD_VIEW_CANVAS => {
                 self.open_content_on_active_pane(PaneType::AtelierEditor, None)
@@ -7088,40 +6911,6 @@ impl HandshakeApp {
         }
     }
 
-    /// Open the concrete wiki projection last bound for the active workspace. If the binding belongs to
-    /// another workspace (or no projection is bound), open truthful wiki discovery instead of carrying
-    /// stale cross-workspace identity into a pane that cannot load or save the requested page.
-    fn open_active_wiki_projection_or_discovery(&mut self, ctx: &egui::Context) -> bool {
-        let active_workspace_id = self.active_project_id.trim();
-        let projection_id = self
-            .editor_mounts
-            .secondary
-            .wiki_bound
-            .lock()
-            .ok()
-            .and_then(|bound| {
-                bound.as_ref().and_then(|(identity, _)| {
-                    (!active_workspace_id.is_empty()
-                        && identity.workspace_id == active_workspace_id
-                        && !identity.projection_id.trim().is_empty())
-                    .then(|| identity.projection_id.clone())
-                })
-            });
-        if let Some(projection_id) = projection_id {
-            return self.open_content_on_active_pane(
-                crate::editor_pane_factories::placeholder_pane_type(
-                    crate::editor_pane_factories::WIKI_PAGE_PANE_LABEL,
-                ),
-                Some(projection_id),
-            );
-        }
-        self.open_quick_switcher();
-        crate::quick_switcher::prime_query(ctx, self.quick_switcher_open_count, "wiki");
-        self.quick_switcher_nav_status =
-            Some("No active wiki projection. Choose a wiki page from Quick Switcher.".to_owned());
-        true
-    }
-
     fn next_canvas_create_sequence(&mut self, workspace_id: &str, canvas_block_id: &str) -> u64 {
         self.canvas_create_sequence = self.canvas_create_sequence.wrapping_add(1).max(1);
         self.canvas_latest_create_sequence.insert(
@@ -8352,76 +8141,6 @@ impl HandshakeApp {
             self.active_pane = Some(pane_id);
         }
         true
-    }
-
-    fn block_collections_pane_type() -> PaneType {
-        crate::editor_pane_factories::placeholder_pane_type(
-            crate::editor_pane_factories::BLOCK_COLLECTIONS_PANE_LABEL,
-        )
-    }
-
-    fn block_collection_client(
-        &self,
-        runtime: tokio::runtime::Handle,
-    ) -> crate::backend_client::BlockViewClient {
-        // MT-109 C2 (diagnosis c): saved-view requests carry the account session.
-        crate::backend_client::BlockViewClient::new(self.rich_doc_base_url.clone(), runtime)
-            .with_authenticated_context(self.local_account.context().cloned())
-    }
-
-    fn bind_block_collection_view(&mut self, view_block_id: &str) {
-        let view_block_id = view_block_id.trim();
-        if view_block_id.is_empty() {
-            return;
-        }
-        let workspace = self.active_project_id.clone();
-        let sec = &self.editor_mounts.secondary;
-        // Invalidate the previous pair before acquiring/clearing either publication cell. The client
-        // checks this generation while holding the same cell lock, closing the check/publish race.
-        let generation = sec
-            .collection_load_generation
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-            .wrapping_add(1);
-        if let Ok(mut cell) = sec.collection_record_cell.lock() {
-            *cell = None;
-        }
-        if let Ok(mut cell) = sec.collection_results_cell.lock() {
-            *cell = None;
-        }
-        if let Ok(mut pending) = sec.collection_pending_results.lock() {
-            *pending = None;
-        }
-        if let Ok(mut cell) = sec.collection_op_cell.lock() {
-            *cell = None;
-        }
-        if let Ok(mut view) = sec.collection_view.lock() {
-            view.bind_loading_view(workspace.clone(), view_block_id.to_owned());
-        }
-        let Some(rt) = self.runtime_handle.clone() else {
-            if let Ok(mut view) = sec.collection_view.lock() {
-                view.set_error(
-                    "no runtime bound (headless shell): block collection load unavailable",
-                );
-            }
-            return;
-        };
-        let client = self.block_collection_client(rt);
-        client.fetch_view_for_generation(
-            &workspace,
-            view_block_id,
-            Arc::clone(&sec.collection_load_generation),
-            generation,
-            Arc::clone(&sec.collection_record_cell),
-        );
-        client.query_results_for_generation(
-            &workspace,
-            view_block_id,
-            200,
-            0,
-            Arc::clone(&sec.collection_load_generation),
-            generation,
-            Arc::clone(&sec.collection_results_cell),
-        );
     }
 
     /// Target pane for navigation-bus opens. If the operator has focused a pane, route there. If no
@@ -10338,8 +10057,7 @@ impl HandshakeApp {
                     return false;
                 }
                 self.settings.state.current.calendar_view_tzid = tzid;
-                self.sync_calendar_today_at(chrono::Utc::now());
-                self.invalidate_calendar_request();
+                self.sync_calendar_today();
                 self.settings.state.changed(Instant::now());
                 true
             }
@@ -14883,7 +14601,7 @@ impl HandshakeApp {
         let graph_events: Vec<crate::graph::graph_view::GraphEvent> = self
             .editor_mounts
             .secondary
-            .graph_events
+            .graph.events
             .lock()
             .map(|mut q| std::mem::take(&mut *q))
             .unwrap_or_default();
@@ -14904,7 +14622,7 @@ impl HandshakeApp {
         let journal_events: Vec<crate::graph::daily_journal_panel::DailyJournalEvent> = self
             .editor_mounts
             .secondary
-            .daily_journal_events
+            .calendar.events
             .lock()
             .map(|mut q| std::mem::take(&mut *q))
             .unwrap_or_default();
@@ -14965,13 +14683,13 @@ impl HandshakeApp {
             use crate::graph::daily_journal_panel::DailyJournalEvent;
             match event {
                 DailyJournalEvent::DateNavigated(date) => {
-                    self.show_journal_day(date, true);
+                    self.show_journal_day(date);
                     // The journal tabs take the new day first, so that no other one is opened for it.
                     self.name_journal_tabs();
                     if !self.is_shown(&PaneType::LoomDailyJournal) {
                         self.open_content_on_active_pane(
                             PaneType::LoomDailyJournal,
-                            Some(journal_content_id(date)),
+                            Some(calendar::journal_content_id(date)),
                         );
                         self.name_journal_tabs();
                     }
@@ -15000,7 +14718,7 @@ impl HandshakeApp {
                             // payload for the next frame; command registration makes dispatch failure
                             // transient too, and the one-shot bus slot prevents stale reuse.
                             if let Ok(mut queue) =
-                                self.editor_mounts.secondary.daily_journal_events.lock()
+                                self.editor_mounts.secondary.calendar.events.lock()
                             {
                                 queue.push(DailyJournalEvent::FocusCalendarEvent(event_id));
                             }
@@ -15335,1470 +15053,12 @@ impl HandshakeApp {
 
         self.drive_tags(ctx, &workspace);
         self.drive_sidebar(ctx, &workspace);
-        self.drive_folder_pane(ctx, &workspace);
-        self.drive_wiki_pane(ctx, &workspace);
-        self.drive_collections_pane(ctx, &workspace);
+        self.drive_folders(ctx, &workspace);
+        self.drive_wiki(ctx, &workspace);
+        self.drive_collection(ctx, &workspace);
         self.drive_flight_recorder_pane(ctx);
         self.drive_journal_and_calendar(ctx, &workspace);
         self.name_journal_tabs();
-    }
-
-    /// MT-022 REMEDIATION: initial folder fetch on first visibility, lazy child-block fetches on
-    /// expand, the recolor PATCH, and open routing.
-    fn drive_folder_pane(&mut self, ctx: &egui::Context, workspace: &str) {
-        use crate::diagnostics::gui_events::{
-            record_gui_observation, GuiDiagnosticOperation, GuiDiagnosticPhase as GuiPhase,
-        };
-        use crate::graph::folder_tree::FolderTreeEvent;
-
-        let record_child_read = |phase| {
-            record_gui_observation(GuiDiagnosticOperation::CabinetChildRead, phase);
-        };
-        let sec = &self.editor_mounts.secondary;
-        let folders_type = crate::editor_pane_factories::placeholder_pane_type(
-            crate::editor_pane_factories::FOLDER_TREE_PANE_LABEL,
-        );
-        let folders_visible = self.any_tab_of_type(&folders_type);
-        let folder_account = self.local_account.context().cloned();
-        let folder_client = |runtime| {
-            // MT-153 C3: Loom folder routes run as the account record user.
-            crate::backend_client::LoomFolderClient::production(runtime)
-                .with_authenticated_context(folder_account.clone())
-        };
-
-        // Workspace identity is product state, not pane-visibility state. Reset immediately even when
-        // Folders is hidden, and advance an epoch so an A request cannot apply after A -> B -> A.
-        let workspace_changed = sec
-            .folder_tree
-            .lock()
-            .map(|tree| tree.workspace_id != workspace)
-            .unwrap_or(false);
-        if workspace_changed {
-            next_async_sequence(&sec.folder_workspace_epoch);
-            next_async_sequence(&sec.folder_list_seq);
-            if let Ok(mut tree) = sec.folder_tree.lock() {
-                *tree = crate::graph::folder_tree::LoomFolderTree::new(workspace.to_owned());
-            }
-            sec.folder_fetched
-                .store(false, std::sync::atomic::Ordering::Relaxed);
-            if let Ok(mut cell) = sec.folder_list_cell.lock() {
-                cell.clear();
-            }
-            if let Ok(mut cells) = sec.folder_children_cells.lock() {
-                cells.clear();
-            }
-            if let Ok(mut latest) = sec.folder_child_latest_seq.lock() {
-                latest.clear();
-            }
-            if let Ok(mut cells) = sec.folder_recolor_cells.lock() {
-                cells.clear();
-            }
-            if let Ok(mut latest) = sec.folder_recolor_latest_seq.lock() {
-                latest.clear();
-            }
-            if let Ok(mut cells) = sec.folder_write_cells.lock() {
-                cells.clear();
-            }
-            if let Ok(mut latest) = sec.folder_write_latest_seq.lock() {
-                latest.clear();
-            }
-            if let Ok(mut events) = sec.folder_events.lock() {
-                events.clear();
-            }
-            ctx.request_repaint();
-        }
-
-        if let Ok(mut tree) = sec.folder_tree.lock() {
-            tree.cabinet_bind_scope(sec.folder_workspace_epoch.load(std::sync::atomic::Ordering::Relaxed), folder_account.as_deref());
-        }
-        // Poll create/rename/move/delete. Every successful write is followed by an authoritative list
-        // fetch so hierarchy/order/labels come from persisted backend state; failures stay visible.
-        {
-            let resolved: Vec<(String, String, crate::backend_client::FolderWriteDelivery)> = {
-                let mut cells = match sec.folder_write_cells.lock() {
-                    Ok(cells) => cells,
-                    Err(poisoned) => poisoned.into_inner(),
-                };
-                let mut done = Vec::new();
-                cells.retain(|(operation, mutation_target, cell)| {
-                    match cell.lock().ok().and_then(|mut cell| cell.take()) {
-                        Some(result) => {
-                            done.push((operation.clone(), mutation_target.clone(), result));
-                            false
-                        }
-                        None => true,
-                    }
-                });
-                done
-            };
-            let current_epoch = sec
-                .folder_workspace_epoch
-                .load(std::sync::atomic::Ordering::Relaxed);
-            let mut refetch = false;
-            for (
-                operation,
-                mutation_target,
-                (delivered_workspace, delivered_epoch, delivered_sequence, result),
-            ) in resolved
-            {
-                if delivered_workspace != workspace || delivered_epoch != current_epoch {
-                    continue;
-                }
-                let latest_key = (
-                    delivered_workspace.clone(),
-                    operation.clone(),
-                    mutation_target,
-                );
-                let is_latest = sec
-                    .folder_write_latest_seq
-                    .lock()
-                    .map(|latest| latest.get(&latest_key).copied() == Some(delivered_sequence))
-                    .unwrap_or(false);
-                if !is_latest {
-                    continue;
-                }
-                if let Ok(mut latest) = sec.folder_write_latest_seq.lock() {
-                    if latest.get(&latest_key).copied() == Some(delivered_sequence) {
-                        latest.remove(&latest_key);
-                    }
-                }
-                if let Ok(mut tree) = sec.folder_tree.lock() {
-                    tree.cabinet_terminal(delivered_epoch, delivered_sequence, result.as_ref().map(|_| ()).map_err(Clone::clone));
-                }
-                // Refetch after both success and failure: a transport failure can follow a committed
-                // write whose response was lost, and only the authoritative list resolves that state.
-                refetch = true;
-                if let Err(error) = result {
-                    if let Ok(mut tree) = sec.folder_tree.lock() {
-                        tree.loading = false;
-                        let message = format!("Folder {operation} failed: {error}");
-                        tree.operation_error = Some(message);
-                    }
-                }
-                ctx.request_repaint();
-            }
-            if refetch {
-                if let Some(runtime) = self.runtime_handle.clone() {
-                    if let Ok(mut tree) = sec.folder_tree.lock() {
-                        tree.loading = true;
-                    }
-                    if let Ok(mut cells) = sec.folder_children_cells.lock() {
-                        cells.clear();
-                    }
-                    if let Ok(mut latest) = sec.folder_child_latest_seq.lock() {
-                        latest.clear();
-                    }
-                    let sequence = next_async_sequence(&sec.folder_list_seq);
-                    folder_client(runtime).fetch_folders(
-                        workspace,
-                        current_epoch,
-                        sequence,
-                        Arc::clone(&sec.folder_list_cell),
-                    );
-                } else if let Ok(mut tree) = sec.folder_tree.lock() {
-                    tree.loading = false;
-                    let message = "Folder write persisted but authoritative reload could not start: runtime unavailable".to_owned();
-                    tree.operation_error = Some(message);
-                }
-            }
-        }
-
-        if folders_visible
-            && !sec
-                .folder_fetched
-                .swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            if let Some(rt) = self.runtime_handle.clone() {
-                if let Ok(mut t) = sec.folder_tree.lock() {
-                    t.workspace_id = workspace.to_owned();
-                    t.loading = true;
-                    t.error = None;
-                }
-                let epoch = sec
-                    .folder_workspace_epoch
-                    .load(std::sync::atomic::Ordering::Relaxed);
-                let sequence = next_async_sequence(&sec.folder_list_seq);
-                folder_client(rt).fetch_folders(
-                    workspace,
-                    epoch,
-                    sequence,
-                    Arc::clone(&sec.folder_list_cell),
-                );
-            } else {
-                sec.folder_fetched
-                    .store(false, std::sync::atomic::Ordering::Relaxed);
-            }
-        }
-
-        let list_deliveries: Vec<_> = sec
-            .folder_list_cell
-            .lock()
-            .map(|mut cell| cell.drain(..).collect())
-            .unwrap_or_default();
-        let current_epoch = sec
-            .folder_workspace_epoch
-            .load(std::sync::atomic::Ordering::Relaxed);
-        let current_list_sequence = sec
-            .folder_list_seq
-            .load(std::sync::atomic::Ordering::Relaxed);
-        for (delivered_workspace, delivered_epoch, delivered_sequence, result) in list_deliveries {
-            if delivered_workspace == workspace
-                && delivered_epoch == current_epoch
-                && delivered_sequence == current_list_sequence
-            {
-                if result.is_ok() {
-                    if let Ok(mut cells) = sec.folder_children_cells.lock() {
-                        cells.clear();
-                    }
-                    if let Ok(mut latest) = sec.folder_child_latest_seq.lock() {
-                        latest.clear();
-                    }
-                }
-                if let Ok(mut t) = sec.folder_tree.lock() {
-                    match result {
-                        Ok(rows) => t.set_folders(&rows),
-                        Err(e) => {
-                            t.loading = false;
-                            t.error = Some(e);
-                        }
-                    }
-                }
-            }
-            ctx.request_repaint();
-        }
-
-        // Poll in-flight lazy child-block fetches (retain unresolved).
-        {
-            let resolved: Vec<(String, crate::backend_client::FolderChildrenDelivery)> = {
-                let mut cells = match sec.folder_children_cells.lock() {
-                    Ok(c) => c,
-                    Err(p) => p.into_inner(),
-                };
-                let mut done = Vec::new();
-                cells.retain(|(folder_id, cell)| {
-                    match cell.lock().ok().and_then(|mut c| c.take()) {
-                        Some(result) => {
-                            done.push((folder_id.clone(), result));
-                            false
-                        }
-                        None => true,
-                    }
-                });
-                done
-            };
-            let current_epoch = sec
-                .folder_workspace_epoch
-                .load(std::sync::atomic::Ordering::Relaxed);
-            for (
-                expected_folder_id,
-                (delivered_workspace, folder_id, delivered_epoch, delivered_sequence, result),
-            ) in resolved
-            {
-                if delivered_workspace != workspace
-                    || delivered_epoch != current_epoch
-                    || folder_id != expected_folder_id
-                {
-                    continue;
-                }
-                let is_latest = sec
-                    .folder_child_latest_seq
-                    .lock()
-                    .map(|latest| latest.get(&folder_id).copied() == Some(delivered_sequence))
-                    .unwrap_or(false);
-                if !is_latest {
-                    continue;
-                }
-                if let Ok(mut latest) = sec.folder_child_latest_seq.lock() {
-                    if latest.get(&folder_id).copied() == Some(delivered_sequence) {
-                        latest.remove(&folder_id);
-                    }
-                }
-                let observation = if let Ok(mut t) = sec.folder_tree.lock() {
-                    match result {
-                        Ok(blocks) => {
-                            let accepted = t.find_folder_mut(&folder_id).is_some_and(|node| {
-                                if !node.complete_child_request(delivered_sequence) {
-                                    return false;
-                                }
-                                node.child_blocks = Some(blocks);
-                                node.child_error = None;
-                                node.reveal_loaded_children_once();
-                                true
-                            });
-                            if accepted {
-                                t.cabinet_child_terminal(delivered_epoch, delivered_sequence, Ok(()));
-                                t.refresh_child_error_banner();
-                            }
-                            accepted.then_some(GuiPhase::Completed)
-                        }
-                        Err(e) => {
-                            let accepted = t.find_folder_mut(&folder_id).is_some_and(|node| {
-                                if !node.complete_child_request(delivered_sequence) {
-                                    return false;
-                                }
-                                node.child_error = Some(e.clone());
-                                true
-                            });
-                            if accepted {
-                                t.cabinet_child_terminal(delivered_epoch, delivered_sequence, Err(e.clone()));
-                                t.refresh_child_error_banner();
-                            }
-                            accepted.then_some(GuiPhase::Failed)
-                        }
-                    }
-                } else {
-                    None
-                };
-                if let Some(phase) = observation {
-                    record_child_read(phase);
-                }
-                ctx.request_repaint();
-            }
-        }
-
-        // Poll in-flight recolor PATCHes (retain unresolved). Every current completion triggers an
-        // authoritative generation-stamped refetch. Requested colors are never painted directly, so
-        // out-of-order responses and response-loss cannot display an unpersisted swatch.
-        {
-            let resolved: Vec<crate::backend_client::FolderRecolorDelivery> = {
-                let mut cells = match sec.folder_recolor_cells.lock() {
-                    Ok(c) => c,
-                    Err(p) => p.into_inner(),
-                };
-                let mut done = Vec::new();
-                cells.retain(|cell| match cell.lock().ok().and_then(|mut c| c.take()) {
-                    Some(result) => {
-                        done.push(result);
-                        false
-                    }
-                    None => true,
-                });
-                done
-            };
-            let current_epoch = sec
-                .folder_workspace_epoch
-                .load(std::sync::atomic::Ordering::Relaxed);
-            let mut authoritative_refetch = false;
-            for (delivered_workspace, folder_id, delivered_epoch, delivered_sequence, result) in
-                resolved
-            {
-                if delivered_workspace != workspace || delivered_epoch != current_epoch {
-                    continue;
-                }
-                let latest_key = (delivered_workspace.clone(), folder_id);
-                let is_latest = sec
-                    .folder_recolor_latest_seq
-                    .lock()
-                    .map(|latest| latest.get(&latest_key).copied() == Some(delivered_sequence))
-                    .unwrap_or(false);
-                if !is_latest {
-                    continue;
-                }
-                if let Ok(mut latest) = sec.folder_recolor_latest_seq.lock() {
-                    if latest.get(&latest_key).copied() == Some(delivered_sequence) {
-                        latest.remove(&latest_key);
-                    }
-                }
-                if let Ok(mut tree) = sec.folder_tree.lock() {
-                    tree.cabinet_terminal(delivered_epoch, delivered_sequence, result.as_ref().map(|_| ()).map_err(Clone::clone));
-                }
-                authoritative_refetch = true;
-                if let Ok(mut t) = sec.folder_tree.lock() {
-                    t.loading = true;
-                    if let Err(e) = result {
-                        let message = format!(
-                            "Folder color was not saved; reloading authoritative color: {e}"
-                        );
-                        t.operation_error = Some(message);
-                    }
-                }
-                ctx.request_repaint();
-            }
-            if authoritative_refetch {
-                if let Some(rt) = self.runtime_handle.clone() {
-                    let sequence = next_async_sequence(&sec.folder_list_seq);
-                    folder_client(rt).fetch_folders(
-                        workspace,
-                        current_epoch,
-                        sequence,
-                        Arc::clone(&sec.folder_list_cell),
-                    );
-                } else {
-                    if let Ok(mut t) = sec.folder_tree.lock() {
-                        t.loading = false;
-                        let message =
-                            "Folder color result could not be reconciled: runtime unavailable"
-                                .to_owned();
-                        t.operation_error = Some(message);
-                    }
-                    sec.folder_fetched
-                        .store(false, std::sync::atomic::Ordering::Relaxed);
-                }
-            }
-        }
-
-        let events: Vec<FolderTreeEvent> = sec
-            .folder_events
-            .lock()
-            .map(|mut q| std::mem::take(&mut *q))
-            .unwrap_or_default();
-        let mut pending_open: Option<(PaneType, String)> = None;
-        for event in events {
-            let child_retry = if let FolderTreeEvent::RetryChildren { folder_id, request } = &event {
-                if folder_account.as_ref().is_some_and(|account| !account.is_active())
-                    || !sec.folder_tree.lock().map(|tree| tree.cabinet_accepts_child_retry(folder_id, request)).unwrap_or(false)
-                { continue; }
-                true
-            } else { false };
-            if self.runtime_handle.is_none() && matches!(&event, FolderTreeEvent::CreateFolder { .. } | FolderTreeEvent::RenameFolder { .. } | FolderTreeEvent::MoveFolder { .. } | FolderTreeEvent::DeleteFolder { .. } | FolderTreeEvent::ChangeColor { .. }) {
-                if let Ok(mut tree) = sec.folder_tree.lock() { tree.cabinet_fail_unstarted("Folder operation unavailable: runtime unavailable".to_owned()); }
-                continue;
-            }
-            match event {
-                FolderTreeEvent::ExpandFolder { folder_id } | FolderTreeEvent::RetryChildren { folder_id, .. } => {
-                    let sec = &self.editor_mounts.secondary;
-                    let epoch = sec
-                        .folder_workspace_epoch
-                        .load(std::sync::atomic::Ordering::Relaxed);
-                    let sequence = next_async_sequence(&sec.folder_operation_seq);
-
-                    if !sec.folder_tree.lock().map(|tree| tree.cabinet_accepts_disclosure(&folder_id)).unwrap_or(false) { continue; }
-                    let needs_fetch = sec
-                        .folder_tree
-                        .lock()
-                        .ok()
-                        .map(|mut t| {
-                            let Some(node) = t.find_folder_mut(&folder_id) else { return Ok(false); };
-                            if !child_retry { node.expanded = true; }
-                            if !(child_retry || node.child_blocks.is_none()) || node.loading { return Ok(false); }
-                            if child_retry && !t.cabinet_bind_request(epoch, sequence) {
-                                t.operation_error = Some("Folder retry did not start: current tree changed".to_owned());
-                                return Err(());
-                            }
-                            if let Some(node) = t.find_folder_mut(&folder_id) {
-                                node.expanded = true;
-                                node.bind_disclosure_request(sequence);
-                                Ok(true)
-                            } else { Ok(false) }
-                        })
-                        .unwrap_or(Ok(false));
-                    let needs_fetch = match needs_fetch {
-                        Ok(value) => value,
-                        Err(()) => { ctx.request_repaint(); continue; }
-                    };
-                    if needs_fetch {
-                        let admitted = child_retry || sec.folder_tree.lock().map(|mut tree| tree.cabinet_bind_request(epoch, sequence)).unwrap_or(false);
-                        if !admitted {
-                            if let Ok(mut tree) = sec.folder_tree.lock() {
-                                if let Some(node) = tree.find_folder_mut(&folder_id) {
-                                    if node.complete_child_request(sequence) { node.child_error = Some("Folder expansion did not start: current tree changed".to_owned()); }
-                                }
-                                tree.refresh_child_error_banner();
-                            }
-                            continue;
-                        }
-                        if let Some(rt) = self.runtime_handle.clone() {
-                            let cell: crate::backend_client::FolderChildrenCell =
-                                Arc::new(Mutex::new(None));
-                            let sequence_registered = sec
-                                .folder_child_latest_seq
-                                .lock()
-                                .map(|mut latest| latest.insert(folder_id.clone(), sequence))
-                                .is_ok();
-                            folder_client(rt).fetch_folder_blocks(
-                                workspace,
-                                &folder_id,
-                                epoch,
-                                sequence,
-                                Arc::clone(&cell),
-                            );
-                            let cell_registered = sec
-                                .folder_children_cells
-                                .lock()
-                                .map(|mut cells| cells.push((folder_id, cell)))
-                                .is_ok();
-                            if sequence_registered && cell_registered {
-                                record_child_read(GuiPhase::Pending);
-                            }
-                        } else {
-                            record_child_read(GuiPhase::Unavailable);
-                            if let Ok(mut t) = sec.folder_tree.lock() {
-                                // Headless: never a perpetual spinner.
-                                if let Some(node) = t.find_folder_mut(&folder_id) {
-                                    if node.complete_child_request(sequence) {
-                                        node.child_error = Some(
-                                            "Folder children unavailable: runtime unavailable"
-                                                .to_owned(),
-                                        );
-                                    }
-                                }
-                                t.refresh_child_error_banner();
-                                t.cabinet_child_terminal(epoch, sequence, Err("Folder children unavailable: runtime unavailable".to_owned()));
-                            }
-                        }
-                    }
-                    if !needs_fetch {
-                        if let Ok(mut tree) = sec.folder_tree.lock() { tree.cabinet_fail_unstarted("No additional read started while a folder read is pending".to_owned()); }
-                    }
-                    ctx.request_repaint();
-                }
-                FolderTreeEvent::CollapseFolder { folder_id } => {
-                    if let Ok(mut t) = self.editor_mounts.secondary.folder_tree.lock() {
-                        if let Some(node) = t.find_folder_mut(&folder_id) {
-                            node.collapse();
-                        }
-                    }
-                }
-                FolderTreeEvent::OpenFolder {
-                    folder_id,
-                    action_generation,
-                } => {
-                    // `loom_folders` are navigation overlays with LFD-* ids, not LoomBlocks. Keep the
-                    // selection in the mounted folder surface and reveal its real member blocks; only
-                    // a leaf block may open a LoomBlock pane. Every row Open revalidates even a populated
-                    // cache and binds this UI generation to one exact fresh backend request sequence.
-                    let epoch = sec
-                        .folder_workspace_epoch
-                        .load(std::sync::atomic::Ordering::Relaxed);
-                    let sequence = next_async_sequence(&sec.folder_operation_seq);
-                    if !sec.folder_tree.lock().map(|tree| tree.cabinet_accepts_open(&folder_id, action_generation)).unwrap_or(false) { continue; }
-                    let accepted = sec
-                        .folder_tree
-                        .lock()
-                        .ok()
-                        .map(|mut tree| {
-                            let accepted = tree.find_folder_mut(&folder_id).is_some_and(|node| {
-                                node.bind_open_request(action_generation, sequence)
-                            });
-                            if accepted {
-                                tree.selected_folder_id = Some(folder_id.clone());
-                                tree.refresh_child_error_banner();
-                            }
-                            accepted
-                        })
-                        .unwrap_or(false);
-                    if accepted {
-                        let admitted = sec.folder_tree.lock().map(|mut tree| tree.cabinet_bind_request(epoch, sequence)).unwrap_or(false);
-                        if !admitted {
-                            if let Ok(mut tree) = sec.folder_tree.lock() {
-                                if let Some(node) = tree.find_folder_mut(&folder_id) {
-                                    if node.complete_child_request(sequence) { node.child_error = Some("Folder activation did not start: current tree changed".to_owned()); }
-                                }
-                                tree.refresh_child_error_banner();
-                            }
-                            continue;
-                        }
-                        let sequence_registered = sec
-                            .folder_child_latest_seq
-                            .lock()
-                            .map(|mut latest| latest.insert(folder_id.clone(), sequence))
-                            .is_ok();
-                        if let Some(rt) = self.runtime_handle.clone() {
-                            let cell: crate::backend_client::FolderChildrenCell =
-                                Arc::new(Mutex::new(None));
-                            folder_client(rt).fetch_folder_blocks(
-                                workspace,
-                                &folder_id,
-                                epoch,
-                                sequence,
-                                Arc::clone(&cell),
-                            );
-                            let cell_registered = sec
-                                .folder_children_cells
-                                .lock()
-                                .map(|mut cells| cells.push((folder_id, cell)))
-                                .is_ok();
-                            if sequence_registered && cell_registered {
-                                record_child_read(GuiPhase::Pending);
-                            }
-                        } else {
-                            record_child_read(GuiPhase::Unavailable);
-                            if let Ok(mut tree) = sec.folder_tree.lock() {
-                                if let Some(node) = tree.find_folder_mut(&folder_id) {
-                                    if node.complete_child_request(sequence) {
-                                        node.child_error = Some(
-                                            "Folder children unavailable: runtime unavailable"
-                                                .to_owned(),
-                                        );
-                                    }
-                                }
-                                tree.refresh_child_error_banner();
-                                tree.cabinet_child_terminal(epoch, sequence, Err("Folder children unavailable: runtime unavailable".to_owned()));
-                            }
-                        }
-                    }
-                    if !accepted {
-                        if let Ok(mut tree) = sec.folder_tree.lock() { tree.cabinet_fail_unstarted("Folder activation was superseded before dispatch".to_owned()); }
-                    }
-                    ctx.request_repaint();
-                }
-                FolderTreeEvent::OpenBlock { block_id } => {
-                    pending_open = Some((PaneType::LoomBlock, block_id));
-                }
-                FolderTreeEvent::ChangeColor { folder_id, color } => {
-                    if let Ok(mut tree) = sec.folder_tree.lock() {
-                        tree.operation_error = None;
-                    }
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let sec = &self.editor_mounts.secondary;
-                        let hex = crate::graph::folder_tree::color_to_hex(color);
-                        let cell: crate::backend_client::FolderRecolorCell =
-                            Arc::new(Mutex::new(None));
-                        let epoch = sec
-                            .folder_workspace_epoch
-                            .load(std::sync::atomic::Ordering::Relaxed);
-                        let sequence = next_async_sequence(&sec.folder_operation_seq);
-                        if let Ok(mut tree) = sec.folder_tree.lock() { if !tree.cabinet_bind_request(epoch, sequence) { continue; } }
-                        if let Ok(mut latest) = sec.folder_recolor_latest_seq.lock() {
-                            latest.insert((workspace.to_owned(), folder_id.clone()), sequence);
-                        }
-                        folder_client(rt).recolor_folder(
-                            workspace,
-                            &folder_id,
-                            &hex,
-                            epoch,
-                            sequence,
-                            Arc::clone(&cell),
-                        );
-                        if let Ok(mut cells) = sec.folder_recolor_cells.lock() {
-                            cells.push(cell);
-                        }
-                    }
-                }
-                FolderTreeEvent::CreateFolder {
-                    parent_folder_id,
-                    name,
-                } => {
-                    if let Ok(mut tree) = sec.folder_tree.lock() {
-                        tree.operation_error = None;
-                    }
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let mutation_target = match parent_folder_id.as_deref() {
-                            Some(parent_id) => {
-                                format!("parent:{}:{parent_id}{name}", parent_id.len())
-                            }
-                            None => format!("root:{name}"),
-                        };
-                        let cell: crate::backend_client::FolderWriteCell =
-                            Arc::new(Mutex::new(None));
-                        let epoch = sec
-                            .folder_workspace_epoch
-                            .load(std::sync::atomic::Ordering::Relaxed);
-                        let sequence = next_async_sequence(&sec.folder_operation_seq);
-                        if let Ok(mut tree) = sec.folder_tree.lock() { if !tree.cabinet_bind_request(epoch, sequence) { continue; } }
-                        if let Ok(mut latest) = sec.folder_write_latest_seq.lock() {
-                            latest.insert(
-                                (
-                                    workspace.to_owned(),
-                                    "create".to_owned(),
-                                    mutation_target.clone(),
-                                ),
-                                sequence,
-                            );
-                        }
-                        folder_client(rt).create_folder(
-                            workspace,
-                            &name,
-                            parent_folder_id.as_deref(),
-                            None,
-                            epoch,
-                            sequence,
-                            Arc::clone(&cell),
-                        );
-                        if let Ok(mut cells) = sec.folder_write_cells.lock() {
-                            cells.push(("create".to_owned(), mutation_target, cell));
-                        }
-                    }
-                }
-                FolderTreeEvent::RenameFolder { folder_id, name } => {
-                    if let Ok(mut tree) = sec.folder_tree.lock() {
-                        tree.operation_error = None;
-                    }
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let cell: crate::backend_client::FolderWriteCell =
-                            Arc::new(Mutex::new(None));
-                        let epoch = sec
-                            .folder_workspace_epoch
-                            .load(std::sync::atomic::Ordering::Relaxed);
-                        let sequence = next_async_sequence(&sec.folder_operation_seq);
-                        if let Ok(mut tree) = sec.folder_tree.lock() { if !tree.cabinet_bind_request(epoch, sequence) { continue; } }
-                        if let Ok(mut latest) = sec.folder_write_latest_seq.lock() {
-                            latest.insert(
-                                (workspace.to_owned(), "rename".to_owned(), folder_id.clone()),
-                                sequence,
-                            );
-                        }
-                        folder_client(rt).rename_folder(
-                            workspace,
-                            &folder_id,
-                            &name,
-                            epoch,
-                            sequence,
-                            Arc::clone(&cell),
-                        );
-                        if let Ok(mut cells) = sec.folder_write_cells.lock() {
-                            cells.push(("rename".to_owned(), folder_id, cell));
-                        }
-                    }
-                }
-                FolderTreeEvent::MoveFolder {
-                    folder_id,
-                    parent_folder_id,
-                    sort_order,
-                } => {
-                    if let Ok(mut tree) = sec.folder_tree.lock() {
-                        tree.operation_error = None;
-                    }
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let cell: crate::backend_client::FolderWriteCell =
-                            Arc::new(Mutex::new(None));
-                        let epoch = sec
-                            .folder_workspace_epoch
-                            .load(std::sync::atomic::Ordering::Relaxed);
-                        let sequence = next_async_sequence(&sec.folder_operation_seq);
-                        if let Ok(mut tree) = sec.folder_tree.lock() { if !tree.cabinet_bind_request(epoch, sequence) { continue; } }
-                        if let Ok(mut latest) = sec.folder_write_latest_seq.lock() {
-                            latest.insert(
-                                (workspace.to_owned(), "move".to_owned(), folder_id.clone()),
-                                sequence,
-                            );
-                        }
-                        folder_client(rt).move_folder(
-                            workspace,
-                            &folder_id,
-                            parent_folder_id.as_deref(),
-                            sort_order,
-                            epoch,
-                            sequence,
-                            Arc::clone(&cell),
-                        );
-                        if let Ok(mut cells) = sec.folder_write_cells.lock() {
-                            cells.push(("move".to_owned(), folder_id, cell));
-                        }
-                    }
-                }
-                FolderTreeEvent::DeleteFolder { folder_id } => {
-                    if let Ok(mut tree) = sec.folder_tree.lock() {
-                        tree.operation_error = None;
-                    }
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let cell: crate::backend_client::FolderWriteCell =
-                            Arc::new(Mutex::new(None));
-                        let epoch = sec
-                            .folder_workspace_epoch
-                            .load(std::sync::atomic::Ordering::Relaxed);
-                        let sequence = next_async_sequence(&sec.folder_operation_seq);
-                        if let Ok(mut tree) = sec.folder_tree.lock() { if !tree.cabinet_bind_request(epoch, sequence) { continue; } }
-                        if let Ok(mut latest) = sec.folder_write_latest_seq.lock() {
-                            latest.insert(
-                                (workspace.to_owned(), "delete".to_owned(), folder_id.clone()),
-                                sequence,
-                            );
-                        }
-                        folder_client(rt).delete_folder(
-                            workspace,
-                            &folder_id,
-                            epoch,
-                            sequence,
-                            Arc::clone(&cell),
-                        );
-                        if let Ok(mut cells) = sec.folder_write_cells.lock() {
-                            cells.push(("delete".to_owned(), folder_id, cell));
-                        }
-                    }
-                }
-                FolderTreeEvent::Retry => {
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let sec = &self.editor_mounts.secondary;
-                        if let Ok(mut t) = sec.folder_tree.lock() {
-                            t.loading = true;
-                            t.error = None;
-                            t.operation_error = None;
-                        }
-                        if let Ok(mut cells) = sec.folder_children_cells.lock() {
-                            cells.clear();
-                        }
-                        if let Ok(mut latest) = sec.folder_child_latest_seq.lock() {
-                            latest.clear();
-                        }
-                        let epoch = sec
-                            .folder_workspace_epoch
-                            .load(std::sync::atomic::Ordering::Relaxed);
-                        let sequence = next_async_sequence(&sec.folder_list_seq);
-                        folder_client(rt).fetch_folders(
-                            workspace,
-                            epoch,
-                            sequence,
-                            Arc::clone(&sec.folder_list_cell),
-                        );
-                    }
-                }
-            }
-        }
-        if let Some((pane_type, content_id)) = pending_open {
-            let folder_tree = Arc::clone(&sec.folder_tree);
-            if self.open_content_on_active_pane(pane_type, Some(content_id)) {
-                if let Ok(mut tree) = folder_tree.lock() { tree.cabinet_acknowledge_read(); }
-            }
-            ctx.request_repaint();
-        }
-    }
-
-    fn wiki_client_for_runtime(
-        &self,
-        runtime: tokio::runtime::Handle,
-    ) -> crate::backend_client::LoomWikiClient {
-        // MT-153 C3: Loom wiki routes run as the account record user.
-        crate::backend_client::LoomWikiClient::production(runtime)
-            .with_authenticated_context(self.local_account.context().cloned())
-    }
-
-    /// MT-025/059 REMEDIATION: drain the wiki pane's load/save/regenerate requests onto the verified
-    /// `LoomWikiClient` routes and deliver only identity-current results back into the bound panel.
-    fn drive_wiki_pane(&mut self, ctx: &egui::Context, workspace: &str) {
-        use crate::editor_pane_factories::WikiPaneRequest;
-        let sec = &self.editor_mounts.secondary;
-
-        let requests: Vec<WikiPaneRequest> = sec
-            .wiki_requests
-            .lock()
-            .map(|mut q| std::mem::take(&mut *q))
-            .unwrap_or_default();
-        for request in requests {
-            let identity = match &request {
-                WikiPaneRequest::Load { identity }
-                | WikiPaneRequest::ReloadAfterSave { identity, .. }
-                | WikiPaneRequest::Save { identity, .. }
-                | WikiPaneRequest::Regenerate { identity } => identity,
-            };
-            let is_current = sec
-                .wiki_bound
-                .lock()
-                .ok()
-                .and_then(|bound| bound.as_ref().map(|(current, _)| current == identity))
-                .unwrap_or(false);
-            if !is_current || identity.workspace_id != workspace {
-                tracing::debug!(
-                    workspace = %identity.workspace_id,
-                    projection_id = %identity.projection_id,
-                    pane_generation = identity.pane_generation,
-                    "ignored stale wiki pane request"
-                );
-                continue;
-            }
-            let Some(rt) = self.runtime_handle.clone() else {
-                if let Ok(mut bound) = sec.wiki_bound.lock() {
-                    if let Some((current, panel)) = bound.as_mut() {
-                        if current == identity {
-                            match &request {
-                                WikiPaneRequest::Save {
-                                    action_generation, ..
-                                } => {
-                                    panel.apply_save_transport_error(
-                                        *action_generation,
-                                        "Wiki runtime unavailable; retry when the runtime is active.",
-                                    );
-                                }
-                                WikiPaneRequest::ReloadAfterSave {
-                                    action_generation, ..
-                                } => {
-                                    panel.apply_save_readback_error(
-                                        *action_generation,
-                                        "Wiki runtime unavailable; retry when the runtime is active.",
-                                    );
-                                }
-                                _ => panel.set_error(
-                                    "Wiki runtime unavailable; retry when the runtime is active.",
-                                ),
-                            }
-                        }
-                    }
-                }
-                continue;
-            };
-            let client = self.wiki_client_for_runtime(rt);
-            match request {
-                WikiPaneRequest::Load { identity } => {
-                    if let Ok(mut bound) = sec.wiki_bound.lock() {
-                        if let Some((current, panel)) = bound.as_mut() {
-                            if current == &identity {
-                                panel.loading = true;
-                                panel.error = None;
-                            }
-                        }
-                    }
-                    client.fetch_projection_stamped(
-                        identity,
-                        crate::backend_client::WikiProjectionOperation::Load,
-                        Arc::clone(&sec.wiki_cell),
-                    );
-                }
-                WikiPaneRequest::ReloadAfterSave {
-                    identity,
-                    action_generation,
-                } => {
-                    client.fetch_projection_stamped(
-                        identity,
-                        crate::backend_client::WikiProjectionOperation::ReloadAfterSave {
-                            action_generation,
-                        },
-                        Arc::clone(&sec.wiki_cell),
-                    );
-                }
-                WikiPaneRequest::Save {
-                    identity,
-                    action_generation,
-                    annotation,
-                } => {
-                    client.add_overlay_stamped(
-                        identity,
-                        action_generation,
-                        &annotation,
-                        None,
-                        Arc::clone(&sec.wiki_save_cell),
-                    );
-                }
-                WikiPaneRequest::Regenerate { identity } => {
-                    if let Ok(mut bound) = sec.wiki_bound.lock() {
-                        if let Some((current, panel)) = bound.as_mut() {
-                            if current == &identity {
-                                panel.loading = true;
-                            }
-                        }
-                    }
-                    client.regenerate_projection_stamped(identity, Arc::clone(&sec.wiki_cell));
-                }
-            }
-        }
-
-        // Drain every projection delivery. Each carries workspace + projection + pane generation, so an
-        // older A result cannot enter B or a later A generation.
-        let projection_deliveries = sec
-            .wiki_cell
-            .lock()
-            .map(|mut queue| std::mem::take(&mut *queue))
-            .unwrap_or_default();
-        for delivery in projection_deliveries {
-            if let Ok(mut bound) = sec.wiki_bound.lock() {
-                if let Some((current, panel)) = bound.as_mut() {
-                    if current != &delivery.identity || delivery.identity.workspace_id != workspace
-                    {
-                        tracing::debug!(
-                            workspace = %delivery.identity.workspace_id,
-                            projection_id = %delivery.identity.projection_id,
-                            pane_generation = delivery.identity.pane_generation,
-                            "ignored stale wiki projection delivery"
-                        );
-                        continue;
-                    }
-                    match (delivery.operation, delivery.result) {
-                        (
-                            crate::backend_client::WikiProjectionOperation::ReloadAfterSave {
-                                action_generation,
-                            },
-                            Ok(page),
-                        ) => {
-                            panel.complete_save_readback(action_generation, page);
-                        }
-                        (
-                            crate::backend_client::WikiProjectionOperation::ReloadAfterSave {
-                                action_generation,
-                            },
-                            Err(error),
-                        ) => {
-                            panel.apply_save_readback_error(action_generation, error);
-                        }
-                        (
-                            crate::backend_client::WikiProjectionOperation::Regenerate,
-                            Err(error),
-                        ) => panel.apply_rebuild_error(error),
-                        (_, Ok(page)) => panel.set_page(page),
-                        (_, Err(error)) => panel.set_error(error),
-                    }
-                }
-            }
-            ctx.request_repaint();
-        }
-
-        // Save success is not allowed to clear the edit buffer until its identity-matched reload also
-        // succeeds. A 5xx or reload failure stays inline and preserves the operator's annotation.
-        let save_deliveries = sec
-            .wiki_save_cell
-            .lock()
-            .map(|mut queue| std::mem::take(&mut *queue))
-            .unwrap_or_default();
-        for delivery in save_deliveries {
-            if let Ok(mut bound) = sec.wiki_bound.lock() {
-                if let Some((current, panel)) = bound.as_mut() {
-                    if current != &delivery.identity || delivery.identity.workspace_id != workspace
-                    {
-                        tracing::debug!(
-                            workspace = %delivery.identity.workspace_id,
-                            projection_id = %delivery.identity.projection_id,
-                            pane_generation = delivery.identity.pane_generation,
-                            "ignored stale wiki save delivery"
-                        );
-                        continue;
-                    }
-                    match delivery.result {
-                        Ok(overlay) => {
-                            if !panel.mark_persisted_overlay_awaiting_readback(
-                                delivery.action_generation,
-                                overlay,
-                            ) {
-                                tracing::debug!(
-                                    action_generation = delivery.action_generation,
-                                    "ignored stale or mismatched wiki save receipt"
-                                );
-                                continue;
-                            }
-                            if let Some(rt) = self.runtime_handle.clone() {
-                                self.wiki_client_for_runtime(rt).fetch_projection_stamped(
-                                    delivery.identity,
-                                    crate::backend_client::WikiProjectionOperation::ReloadAfterSave {
-                                        action_generation: delivery.action_generation,
-                                    },
-                                    Arc::clone(&sec.wiki_cell),
-                                );
-                            } else {
-                                panel.apply_save_readback_error(
-                                    delivery.action_generation,
-                                    "the runtime needed to reload the projection is unavailable",
-                                );
-                            }
-                        }
-                        Err(error) => {
-                            panel.apply_save_transport_error(delivery.action_generation, error);
-                        }
-                    }
-                }
-            }
-            ctx.request_repaint();
-        }
-    }
-
-    /// MT-027 REMEDIATION: route the block-collections events (open / sort / kind / card-move /
-    /// date-range / create-view) onto the verified `BlockViewClient` routes and deliver the definition +
-    /// results back into the mounted view.
-    fn drive_collections_pane(&mut self, ctx: &egui::Context, workspace: &str) {
-        use crate::graph::block_collection_view::BlockViewEvent;
-
-        // Extract the queued events with a SCOPED borrow (not a function-long `sec` binding): the
-        // OpenBlock arm below routes through `open_content_on_active_pane(&mut self)`, which must not
-        // overlap an outstanding immutable borrow of `self.editor_mounts` (E0502 otherwise).
-        let events: Vec<BlockViewEvent> = self
-            .editor_mounts
-            .secondary
-            .collection_events
-            .lock()
-            .map(|mut q| std::mem::take(&mut *q))
-            .unwrap_or_default();
-        for event in events {
-            if matches!(&event, BlockViewEvent::CardMove { .. })
-                && self.begin_dispatched_action("collection.kanban-move")
-                    == DispatchGate::RejectedStale
-            {
-                continue;
-            }
-            match event {
-                BlockViewEvent::Retry => {
-                    let (view_block_id, create_retry, busy) = self
-                        .editor_mounts
-                        .secondary
-                        .collection_view
-                        .lock()
-                        .map(|view| {
-                            (
-                                view.view_block_id.clone(),
-                                view.create_retry_intent(),
-                                view.in_flight || view.loading,
-                            )
-                        })
-                        .unwrap_or_default();
-                    if busy {
-                        continue;
-                    }
-                    if let (Some((block_id, title, kind)), Some(rt)) =
-                        (create_retry, self.runtime_handle.clone())
-                    {
-                        // A failed +New view retains its exact create intent even when an older saved
-                        // view remains bound. Retry must replay that failed POST; create success clears
-                        // the intent before its follow-up load, so later load failures correctly take
-                        // the reload branch below.
-                        let sec = &self.editor_mounts.secondary;
-                        let definition =
-                            crate::graph::block_collection_view::BlockViewDefinition::of_kind(kind);
-                        let op_generation = sec
-                            .collection_load_generation
-                            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-                            .wrapping_add(1);
-                        if let Ok(mut cell) = sec.collection_op_cell.lock() {
-                            *cell = None;
-                        }
-                        if let Ok(mut view) = sec.collection_view.lock() {
-                            view.error = None;
-                            view.in_flight = true;
-                            view.status = "Creating view…".to_owned();
-                        }
-                        self.block_collection_client(rt).create_view(
-                            workspace,
-                            &block_id,
-                            &title,
-                            &definition,
-                            crate::backend_client::BlockViewOperationSink {
-                                generation: Arc::clone(&sec.collection_load_generation),
-                                expected_generation: op_generation,
-                                cell: Arc::clone(&sec.collection_op_cell),
-                            },
-                        );
-                    } else if !view_block_id.is_empty() {
-                        // `bind_block_collection_view` clears every stale delivery/pending cell before
-                        // issuing exactly one bounded definition fetch and one bounded results query.
-                        self.bind_block_collection_view(&view_block_id);
-                    }
-                    ctx.request_repaint();
-                    continue;
-                }
-                BlockViewEvent::OpenBlock { block_id } => {
-                    self.open_content_on_active_pane(PaneType::LoomBlock, Some(block_id));
-                    ctx.request_repaint();
-                    continue;
-                }
-                other => {
-                    let Some(rt) = self.runtime_handle.clone() else {
-                        continue; // headless: mutations honestly do not dispatch (no fake write).
-                    };
-                    let sec = &self.editor_mounts.secondary;
-                    // The widget can drain several swarm actions in one frame. Re-check host state for
-                    // every queued event so only the first mutation dispatches against the single
-                    // authoritative op cell; later same-batch writes wait for a fresh backend re-query.
-                    if sec
-                        .collection_view
-                        .lock()
-                        .map(|view| view.in_flight || view.loading)
-                        .unwrap_or(true)
-                    {
-                        continue;
-                    }
-                    let client = self.block_collection_client(rt);
-                    let (view_block_id, mut definition) = match sec.collection_view.lock() {
-                        Ok(v) => (v.view_block_id.clone(), v.definition.clone()),
-                        Err(_) => continue,
-                    };
-                    if view_block_id.is_empty() {
-                        // No saved view bound: only CreateView is meaningful.
-                        if let BlockViewEvent::CreateView { title, kind } = other {
-                            let def =
-                                crate::graph::block_collection_view::BlockViewDefinition::of_kind(
-                                    kind,
-                                );
-                            let block_id = match sec.collection_view.lock() {
-                                Ok(mut view) => {
-                                    let block_id =
-                                        view.remember_create_attempt(title.clone(), kind);
-                                    view.in_flight = true;
-                                    view.status = "Creating view…".to_owned();
-                                    block_id
-                                }
-                                Err(_) => continue,
-                            };
-                            let op_generation = sec
-                                .collection_load_generation
-                                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-                                .wrapping_add(1);
-                            if let Ok(mut cell) = sec.collection_op_cell.lock() {
-                                *cell = None;
-                            }
-                            client.create_view(
-                                workspace,
-                                &block_id,
-                                &title,
-                                &def,
-                                crate::backend_client::BlockViewOperationSink {
-                                    generation: Arc::clone(&sec.collection_load_generation),
-                                    expected_generation: op_generation,
-                                    cell: Arc::clone(&sec.collection_op_cell),
-                                },
-                            );
-                        }
-                        continue;
-                    }
-                    match other {
-                        BlockViewEvent::CreateView { title, kind } => {
-                            let def =
-                                crate::graph::block_collection_view::BlockViewDefinition::of_kind(
-                                    kind,
-                                );
-                            let block_id = match sec.collection_view.lock() {
-                                Ok(mut view) => {
-                                    let block_id =
-                                        view.remember_create_attempt(title.clone(), kind);
-                                    view.in_flight = true;
-                                    view.status = "Creating view…".to_owned();
-                                    block_id
-                                }
-                                Err(_) => continue,
-                            };
-                            let op_generation = sec
-                                .collection_load_generation
-                                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-                                .wrapping_add(1);
-                            if let Ok(mut cell) = sec.collection_op_cell.lock() {
-                                *cell = None;
-                            }
-                            client.create_view(
-                                workspace,
-                                &block_id,
-                                &title,
-                                &def,
-                                crate::backend_client::BlockViewOperationSink {
-                                    generation: Arc::clone(&sec.collection_load_generation),
-                                    expected_generation: op_generation,
-                                    cell: Arc::clone(&sec.collection_op_cell),
-                                },
-                            );
-                        }
-                        other => {
-                            let spec = match other {
-                                BlockViewEvent::Sort { sort } => definition.as_mut().map(|def| {
-                                    def.sort = Some(sort);
-                                    client.update_view_request(workspace, &view_block_id, def)
-                                }),
-                                BlockViewEvent::KindChange { kind } => {
-                                    definition.as_mut().map(|def| {
-                                        def.kind = kind;
-                                        client.update_view_request(workspace, &view_block_id, def)
-                                    })
-                                }
-                                BlockViewEvent::DateRange { date_from, date_to } => {
-                                    definition.as_mut().map(|def| {
-                                        def.query.date_from = date_from;
-                                        def.query.date_to = date_to;
-                                        client.update_view_request(workspace, &view_block_id, def)
-                                    })
-                                }
-                                BlockViewEvent::CardMove {
-                                    block_id,
-                                    add_tags,
-                                    remove_tags,
-                                } => Some(client.card_move_request(
-                                    workspace,
-                                    &block_id,
-                                    &add_tags,
-                                    &remove_tags,
-                                )),
-                                BlockViewEvent::CreateView { .. }
-                                | BlockViewEvent::OpenBlock { .. }
-                                | BlockViewEvent::Retry => None,
-                            };
-                            if let Some(spec) = spec {
-                                if let Ok(mut v) = sec.collection_view.lock() {
-                                    v.in_flight = true;
-                                    v.status = "Applying…".to_owned();
-                                }
-                                let op_generation = sec
-                                    .collection_load_generation
-                                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-                                    .wrapping_add(1);
-                                if self
-                                    .observed.graph_action.target()
-                                    == Some("collection.kanban-move")
-                                {
-                                    self.observed.graph_action.progress.operation_generation =
-                                        Some(self.observed.graph_action.generation());
-                                    self.observed.graph_action.progress.backend_operation_generation = Some(op_generation);
-                                }
-                                if let Ok(mut cell) = sec.collection_op_cell.lock() {
-                                    *cell = None;
-                                }
-                                client.dispatch(
-                                    spec,
-                                    workspace,
-                                    view_block_id.clone(),
-                                    Arc::clone(&sec.collection_load_generation),
-                                    op_generation,
-                                    Arc::clone(&sec.collection_op_cell),
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // A resolved mutation re-queries the definition + results (the re-query is truth — the local
-        // lane/sort state is never mutated directly). Re-borrow AFTER the event loop (the loop above
-        // takes `&mut self` on OpenBlock).
-        let sec = &self.editor_mounts.secondary;
-        if let Some(delivery) = sec
-            .collection_op_cell
-            .lock()
-            .ok()
-            .and_then(|mut c| c.take())
-        {
-            let sec = &self.editor_mounts.secondary;
-            let current_view_block_id = sec
-                .collection_view
-                .lock()
-                .map(|v| v.view_block_id.clone())
-                .unwrap_or_default();
-            let identity_is_current = delivery.workspace_id == workspace
-                && delivery.generation
-                    == sec
-                        .collection_load_generation
-                        .load(std::sync::atomic::Ordering::Acquire)
-                && delivery
-                    .expected_bound_view_id
-                    .as_ref()
-                    .is_none_or(|expected| expected == &current_view_block_id);
-            let is_model_operation = self
-                .observed.graph_action.target()
-                == Some("collection.kanban-move")
-                && self
-                    .observed.graph_action.progress.backend_operation_generation
-                    == Some(delivery.generation);
-            if is_model_operation && !identity_is_current {
-                self.observed.graph_action.progress.operation_outcome = Some(Err(format!(
-                    "collection mutation delivery was stale: workspace={} generation={} bound_view={}",
-                    delivery.workspace_id, delivery.generation, current_view_block_id
-                )));
-            }
-            if identity_is_current {
-                match delivery.result {
-                    Ok(resolved_view_block_id) => {
-                        if is_model_operation {
-                            self.observed.graph_action.progress.operation_outcome = Some(Ok(()));
-                        }
-                        let view_block_id = if resolved_view_block_id.is_empty() {
-                            current_view_block_id
-                        } else {
-                            resolved_view_block_id
-                        };
-                        if let (false, Some(rt)) =
-                            (view_block_id.is_empty(), self.runtime_handle.clone())
-                        {
-                            if let Ok(mut v) = sec.collection_view.lock() {
-                                v.view_block_id = view_block_id.clone();
-                                v.loading = true;
-                                v.clear_create_attempt();
-                            }
-                            let generation = sec
-                                .collection_load_generation
-                                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-                                .wrapping_add(1);
-                            if let Ok(mut cell) = sec.collection_record_cell.lock() {
-                                *cell = None;
-                            }
-                            if let Ok(mut cell) = sec.collection_results_cell.lock() {
-                                *cell = None;
-                            }
-                            if let Ok(mut pending) = sec.collection_pending_results.lock() {
-                                *pending = None;
-                            }
-                            let client = self.block_collection_client(rt);
-                            client.fetch_view_for_generation(
-                                workspace,
-                                &view_block_id,
-                                Arc::clone(&sec.collection_load_generation),
-                                generation,
-                                Arc::clone(&sec.collection_record_cell),
-                            );
-                            client.query_results_for_generation(
-                                workspace,
-                                &view_block_id,
-                                200,
-                                0,
-                                Arc::clone(&sec.collection_load_generation),
-                                generation,
-                                Arc::clone(&sec.collection_results_cell),
-                            );
-                        } else if let Ok(mut v) = sec.collection_view.lock() {
-                            v.in_flight = false;
-                            v.status.clear();
-                        }
-                    }
-                    Err(e) => {
-                        if is_model_operation {
-                            self.observed.graph_action.progress.operation_outcome =
-                                Some(Err(e.clone()));
-                        }
-                        if let Ok(mut v) = sec.collection_view.lock() {
-                            v.set_error(e);
-                        }
-                    }
-                }
-            }
-            ctx.request_repaint();
-        }
-
-        // Deliver a resolved definition + results pair into the view (set_loaded clears in-flight).
-        // The two HTTP calls resolve independently, so hold either half until both are present.
-        let record = sec
-            .collection_record_cell
-            .lock()
-            .ok()
-            .and_then(|mut c| c.take());
-        if let Some(result) = record {
-            match result {
-                Ok(record) => {
-                    // Hold the definition until the results deliver (set_loaded wants both). Results
-                    // normally resolve right after; stash the definition on the view meanwhile.
-                    if let Ok(mut v) = sec.collection_view.lock() {
-                        v.view_block_id = record.view_block_id.clone();
-                        v.definition = Some(record.definition);
-                    }
-                }
-                Err(e) => {
-                    if let Ok(mut v) = sec.collection_view.lock() {
-                        v.set_error(e);
-                    }
-                }
-            }
-            ctx.request_repaint();
-        }
-        let results = sec
-            .collection_results_cell
-            .lock()
-            .ok()
-            .and_then(|mut c| c.take());
-        if let Some(result) = results {
-            match result {
-                Ok(results) => {
-                    if let Ok(mut pending) = sec.collection_pending_results.lock() {
-                        *pending = Some(results);
-                    }
-                }
-                Err(e) => {
-                    if let Ok(mut v) = sec.collection_view.lock() {
-                        v.set_error(e);
-                    }
-                    if let Ok(mut pending) = sec.collection_pending_results.lock() {
-                        *pending = None;
-                    }
-                }
-            }
-            ctx.request_repaint();
-        }
-        let pending_results = sec
-            .collection_pending_results
-            .lock()
-            .ok()
-            .and_then(|mut pending| pending.take());
-        if let Some(results) = pending_results {
-            let mut installed = false;
-            if let Ok(mut v) = sec.collection_view.lock() {
-                if let Some(def) = v.definition.clone() {
-                    v.set_loaded(def, results.clone());
-                    installed = true;
-                }
-            }
-            if !installed {
-                if let Ok(mut pending) = sec.collection_pending_results.lock() {
-                    *pending = Some(results);
-                }
-            }
-            ctx.request_repaint();
-        }
     }
 
     /// MT-036 REMEDIATION: fire ONE real `GET /flight_recorder` when the mounted pane first renders,
@@ -16972,571 +15232,6 @@ impl HandshakeApp {
         });
     }
 
-    fn apply_calendar_delivery(
-        state: &Arc<Mutex<crate::graph::daily_journal_panel::DailyJournalState>>,
-        current_generation: &std::sync::atomic::AtomicU64,
-        request_generation: u64,
-        requested_date: chrono::NaiveDate,
-        update: impl FnOnce(&mut crate::graph::daily_journal_panel::DailyJournalState),
-    ) -> bool {
-        if current_generation.load(std::sync::atomic::Ordering::Acquire) != request_generation {
-            return false;
-        }
-        let Ok(mut state) = state.lock() else {
-            return false;
-        };
-        if current_generation.load(std::sync::atomic::Ordering::Acquire) != request_generation
-            || state.nav.current != requested_date
-        {
-            return false;
-        }
-        update(&mut state);
-        true
-    }
-
-    fn calendar_request_is_current(
-        state: &Arc<Mutex<crate::graph::daily_journal_panel::DailyJournalState>>,
-        current_generation: &std::sync::atomic::AtomicU64,
-        request_generation: u64,
-        requested_date: chrono::NaiveDate,
-    ) -> bool {
-        current_generation.load(std::sync::atomic::Ordering::Acquire) == request_generation
-            && state
-                .lock()
-                .map(|state| state.nav.current == requested_date)
-                .unwrap_or(false)
-    }
-
-    fn calendar_failure(
-        error: &crate::interop::InteropError,
-    ) -> crate::graph::daily_journal_panel::CalendarReadFailure {
-        use crate::graph::daily_journal_panel::CalendarReadFailure;
-        match error {
-            crate::interop::InteropError::EndpointUnavailable { .. } => {
-                CalendarReadFailure::EndpointUnavailable
-            }
-            crate::interop::InteropError::Decode(_) => CalendarReadFailure::InvalidResponse,
-            error if error.is_retryable() => CalendarReadFailure::RetryExhausted,
-            _ => CalendarReadFailure::RequestFailed,
-        }
-    }
-
-    fn invalidate_calendar_request(&mut self) {
-        self.calendar_fetch_key = None;
-        self.calendar_request_generation
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    }
-
-    fn sync_calendar_today_at(&mut self, now_utc: chrono::DateTime<chrono::Utc>) -> bool {
-        let tzid = self.settings.state.current.calendar_view_tzid.clone();
-        let Ok(today) =
-            crate::rich_editor::daily_notes::date_nav::today_in_timezone_at(now_utc, &tzid)
-        else {
-            return false;
-        };
-        let mut updated = false;
-        if let Ok(mut calendar) = self.editor_mounts.secondary.daily_journal.lock() {
-            updated |= calendar.nav.today != today;
-            calendar.nav.today = today;
-        }
-        if let Ok(slot) = self.editor_mounts.secondary.journal_slot.lock() {
-            if let Some(journal) = slot.as_ref() {
-                if let Ok(mut journal) = journal.lock() {
-                    updated |= journal.nav.today != today;
-                    journal.nav.today = today;
-                }
-            }
-        }
-        updated
-    }
-
-    /// Keep the MT-019 editing surface on the SAME selected date as the MT-067 Calendar chrome. The
-    /// editor is moved only when `editor` says so: it may still belong to another workspace.
-    fn show_journal_day(&mut self, date: chrono::NaiveDate, editor: bool) {
-        if editor {
-            if let Some(journal) = self.mounted_journal() {
-                let mut journal = journal.lock().unwrap_or_else(|e| e.into_inner());
-                journal.nav.navigate_to(date);
-                journal.open_current();
-            }
-        }
-        if let Ok(mut state) = self.editor_mounts.secondary.daily_journal.lock() {
-            state.prepare_date(date);
-        }
-        // Supersede any request for the previous day before it can publish a late event,
-        // span list, or Flight Recorder success receipt.
-        self.calendar_fetch_key = None;
-        self.calendar_request_generation
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    }
-
-    /// The journal tabs name the day that is shown, so that a kept tab shows it again. There is one day for
-    /// all of them, so a pane has one journal tab.
-    fn name_journal_tabs(&mut self) {
-        let Ok(day) = self.editor_mounts.secondary.daily_journal.lock().map(|state| state.nav.current) else {
-            return;
-        };
-        let content = journal_content_id(day);
-        let label = format!("Journal {}", day.format("%Y-%m-%d"));
-        for bar in self.tab_bar_states.values_mut() {
-            let mut renamed = false;
-            for tab in &mut bar.tabs {
-                // A journal tab that shows something else by its id is left as it is.
-                if tab.pane_type == PaneType::LoomDailyJournal
-                    && tab.content_id.as_deref().map_or(true, |id| id.starts_with(JOURNAL_CONTENT))
-                    && (tab.content_id.as_deref() != Some(content.as_str())
-                        || tab.label_override.as_deref() != Some(label.as_str()))
-                {
-                    tab.content_id = Some(content.clone());
-                    tab.label_override = Some(label.clone());
-                    renamed = true;
-                }
-            }
-            if renamed {
-                bar.retype_tabs(page_of);
-            }
-        }
-    }
-
-    /// The day of the journal tab of a restored layout: the one in front counts.
-    fn kept_journal_day(&self) -> Option<chrono::NaiveDate> {
-        let day_of = |tab: &TabState| -> Option<chrono::NaiveDate> {
-            let day = tab.content_id.as_deref()?.strip_prefix(JOURNAL_CONTENT)?;
-            chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()
-                .filter(|_| tab.pane_type == PaneType::LoomDailyJournal)
-        };
-        let in_front = |bar: &TabBarState| bar.tabs.get(bar.active_index).and_then(day_of);
-        self.active_pane.as_ref().and_then(|pane| self.tab_bar_states.get(pane)).and_then(in_front)
-            .or_else(|| self.tab_bar_states.values().find_map(in_front))
-            .or_else(|| self.tab_bar_states.values().flat_map(|bar| &bar.tabs).find_map(day_of))
-    }
-
-    /// MT-019/067 REMEDIATION: bind the journal EDITING surface (production `JournalStore` +
-    /// `JournalPanelState`) once a runtime + workspace are live, and fetch CalendarEvent + ActivitySpan
-    /// data for the exact selected date. The request cache is `(workspace, date)` and every asynchronous
-    /// delivery is generation/date checked before it can update the mounted state.
-    fn drive_journal_and_calendar(&mut self, ctx: &egui::Context, workspace: &str) {
-        if let Some(journal) = self.mounted_journal() {
-            journal.lock().unwrap_or_else(|e| e.into_inner()).save_when_hidden();
-        }
-        // Opening the day creates its Loom block, so a tab behind another one opens nothing.
-        if !self.is_shown(&PaneType::LoomDailyJournal) {
-            return;
-        }
-        let Some(rt) = self.runtime_handle.clone() else {
-            return; // headless: the pane renders its honest unbound disclosure.
-        };
-        let journal_slot = Arc::clone(&self.editor_mounts.secondary.journal_slot);
-        let daily_journal_state = Arc::clone(&self.editor_mounts.secondary.daily_journal);
-        self.sync_calendar_today_at(chrono::Utc::now());
-        let fallback_today = crate::rich_editor::daily_notes::date_nav::today_in_timezone_at(
-            chrono::Utc::now(),
-            &self.settings.state.current.calendar_view_tzid,
-        )
-        .unwrap_or_else(|_| chrono::Utc::now().date_naive());
-        let mut selected_date = daily_journal_state
-            .lock()
-            .map(|state| state.nav.current)
-            .unwrap_or(fallback_today);
-
-        // The mounted pane contains the MT-067 Calendar header above the reused MT-019 editor, whose
-        // own header also changes its JournalPanelState date. Treat either control as an input to the
-        // SAME selected-date state: when the already-bound editor moved independently, mirror that date
-        // into the Calendar state and supersede the previous request before deriving the request key.
-        // On workspace rebind the Calendar selection remains authoritative so a stale prior-workspace
-        // editor cannot pull the new workspace back to its old date.
-        if self.journal_bound_ws.as_deref() == Some(workspace) {
-            let editor_selected_date = journal_slot.lock().ok().and_then(|slot| {
-                slot.as_ref()
-                    .and_then(|journal| journal.lock().ok().map(|journal| journal.nav.current))
-            });
-            if let Some(editor_selected_date) = editor_selected_date {
-                if editor_selected_date != selected_date {
-                    selected_date = editor_selected_date;
-                    if let Ok(mut state) = daily_journal_state.lock() {
-                        state.prepare_date(selected_date);
-                    }
-                    self.calendar_fetch_key = None;
-                    self.calendar_request_generation
-                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-                }
-            }
-        }
-
-        // Bind the MT-019 editing surface (open/create today's note through the production store).
-        // WORKSPACE-REBIND (MT-036 staleness remediation): keyed by the ACTIVE workspace, not a
-        // one-shot `is_none()` latch — a workspace switch drifts `journal_bound_ws` from `workspace`
-        // and the store is re-bound so the journal never keeps writing into the stale workspace.
-        let needs_bind = journal_slot
-            .lock()
-            .map(|slot| slot.is_none())
-            .unwrap_or(false)
-            || self.journal_bound_ws.as_deref() != Some(workspace);
-        if needs_bind {
-            // Invalidate the old workspace/date projection before replacing the mounted JournalStore.
-            // A late workspace-A worker can therefore never publish while workspace B is still opening.
-            self.invalidate_calendar_request();
-            if let Ok(mut calendar) = daily_journal_state.lock() {
-                calendar.prepare_date(selected_date);
-            }
-            let journal = self.journals_left.remove(workspace).unwrap_or_else(|| {
-                let store =
-                    crate::rich_editor::daily_notes::journal_store::production_with_account(
-                        workspace.to_owned(),
-                        rt.clone(),
-                        &self.rich_doc_base_url,
-                        self.local_account.context().cloned(),
-                    );
-                let nav = crate::rich_editor::daily_notes::date_nav::DateNav::new(
-                    selected_date,
-                    fallback_today,
-                );
-                Arc::new(Mutex::new(
-                    crate::rich_editor::daily_notes::journal_panel::JournalPanelState::new(store, nav),
-                ))
-            });
-            {
-                let mut state = journal.lock().unwrap_or_else(|e| e.into_inner());
-                state.nav.navigate_to(selected_date);
-                state.open_current();
-                // Texts of a workspace that was closed meanwhile were refused; now they can be stored.
-                state.store.save_kept_texts();
-            }
-            let left = journal_slot.lock().ok().and_then(|mut slot| slot.replace(journal));
-            if let (Some(left), Some(left_workspace)) = (left, self.journal_bound_ws.take()) {
-                // Without a separate opening of the workspace nothing has sent its last text yet.
-                left.lock().unwrap_or_else(|e| e.into_inner()).send_unsaved_text();
-                self.journals_left.insert(left_workspace, left);
-            }
-            self.journal_bound_ws = Some(workspace.to_owned());
-            ctx.request_repaint();
-            return;
-        }
-
-        self.wire_journal_editor(ctx, &rt);
-
-        let selected_date_label = selected_date.format("%Y-%m-%d").to_string();
-        let journal_status = journal_slot.lock().ok().and_then(|slot| {
-            let journal = slot.as_ref()?.lock().ok()?;
-            match &journal.store.state {
-                crate::rich_editor::daily_notes::journal_store::JournalState::Ready(ready)
-                    if ready.date == selected_date_label =>
-                {
-                    Some(Ok(Some((
-                        crate::interop::DocId(
-                            ready
-                                .block
-                                .document_id
-                                .clone()
-                                .unwrap_or_else(|| ready.block.block_id.clone()),
-                        ),
-                        journal.store.generation,
-                    ))))
-                }
-                crate::rich_editor::daily_notes::journal_store::JournalState::Error { .. } => {
-                    Some(Err(()))
-                }
-                _ => Some(Ok(None)),
-            }
-        });
-        let (journal_binding, journal_generation) = match journal_status {
-            Some(Ok(Some(binding))) => binding,
-            Some(Err(())) => {
-                if let Ok(mut calendar) = daily_journal_state.lock() {
-                    calendar.set_daily_note_error();
-                }
-                ctx.request_repaint();
-                return;
-            }
-            _ => {
-                if let Ok(mut calendar) = daily_journal_state.lock() {
-                    if calendar.nav.current != selected_date
-                        || calendar.projection
-                            != crate::graph::daily_journal_panel::CalendarProjectionState::WaitingForDailyNote
-                    {
-                        calendar.prepare_date(selected_date);
-                    }
-                }
-                ctx.request_repaint();
-                return;
-            }
-        };
-
-        // MT-067: one calendar-interop request per exact mounted journal identity. The store generation
-        // participates in the key so a same-date reopen cannot reuse a projection bound to an older
-        // journal open.
-        let view_tzid = self.settings.state.current.calendar_view_tzid.clone();
-        let request_key = (
-            workspace.to_owned(),
-            selected_date,
-            journal_generation,
-            view_tzid.clone(),
-        );
-        if self.calendar_fetch_key.as_ref() != Some(&request_key) {
-            self.calendar_fetch_key = Some(request_key);
-            let request_generation = self
-                .calendar_request_generation
-                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-                .wrapping_add(1);
-            let current_generation = Arc::clone(&self.calendar_request_generation);
-            if let Ok(mut state) = daily_journal_state.lock() {
-                state.begin_calendar_load(selected_date);
-            }
-            let state = daily_journal_state;
-            let ws = workspace.to_owned();
-            let backend_base = self.rich_doc_base_url.clone();
-            let binding_doc_id = journal_binding;
-            let repaint = ctx.clone();
-            let account = self.local_account.context().cloned();
-            rt.spawn(async move {
-                let backend = std::sync::Arc::new(
-                    crate::rich_editor::daily_notes::journal_store::ReqwestJournalBackend::new(
-                        backend_base.clone(),
-                    ).with_authenticated_context(account.clone()),
-                );
-                // MT-154: the Calendar reads carry the same account session as the journal PUT.
-                let service =
-                    crate::interop::calendar_interop::CalendarInteropService::with_base_url(
-                        backend_base,
-                        ws.clone(),
-                        backend,
-                    )
-                    .with_view_tzid(view_tzid)
-                    .with_authenticated_context(account);
-                const MAX_ATTEMPTS: usize = 3;
-                let events_result = {
-                    let mut attempt = 1usize;
-                    loop {
-                        if !Self::calendar_request_is_current(
-                            &state,
-                            &current_generation,
-                            request_generation,
-                            selected_date,
-                        ) {
-                            return;
-                        }
-                        let result = service.events_for_range(selected_date, selected_date).await;
-                        if !Self::calendar_request_is_current(
-                            &state,
-                            &current_generation,
-                            request_generation,
-                            selected_date,
-                        ) {
-                            return;
-                        }
-                        match result {
-                            Err(ref error)
-                                if error.is_retryable() && attempt < MAX_ATTEMPTS =>
-                            {
-                                tracing::warn!(
-                                    ?error,
-                                    attempt,
-                                    "retrying transient calendar event read"
-                                );
-                                tokio::time::sleep(std::time::Duration::from_millis(
-                                    25 * attempt as u64,
-                                ))
-                                .await;
-                                attempt += 1;
-                            }
-                            _ => break result,
-                        }
-                    }
-                };
-                match events_result {
-                    Ok(events) => {
-                        let picked = crate::interop::calendar_interop::pick_event_for_date(
-                            &events,
-                            selected_date,
-                        );
-                        if let Some(mut event) = picked {
-                            // The backend event projection is start-date based. A multi-day event may
-                            // therefore carry date A's journal id while this mounted session is displaying
-                            // date B. The exact selected-date binding is authoritative for this session.
-                            event.daily_note_doc_id = Some(binding_doc_id.clone());
-                            let activity_result = {
-                                let mut attempt = 1usize;
-                                loop {
-                                    if !Self::calendar_request_is_current(
-                                        &state,
-                                        &current_generation,
-                                        request_generation,
-                                        selected_date,
-                                    ) {
-                                        return;
-                                    }
-                                    let result = service.activity_spans_for_event(&event.id).await;
-                                    if !Self::calendar_request_is_current(
-                                        &state,
-                                        &current_generation,
-                                        request_generation,
-                                        selected_date,
-                                    ) {
-                                        return;
-                                    }
-                                    match result {
-                                        Ok(spans) => break Ok(spans),
-                                        Err(error)
-                                            if error.is_retryable() && attempt < MAX_ATTEMPTS =>
-                                        {
-                                            tracing::warn!(
-                                                calendar_event_id = %event.id,
-                                                ?error,
-                                                attempt,
-                                                "retrying transient calendar activity-span read"
-                                            );
-                                            tokio::time::sleep(std::time::Duration::from_millis(
-                                                25 * attempt as u64,
-                                            ))
-                                            .await;
-                                            attempt += 1;
-                                        }
-                                        Err(error) => {
-                                            // An ActivitySpan failure is not a CalendarEvent failure. Preserve the
-                                            // exact event/daily-note binding and expose only the typed activity
-                                            // empty-state. The event binding receipt remains valid; no activity
-                                            // correlation receipt is emitted.
-                                            tracing::warn!(
-                                                calendar_event_id = %event.id,
-                                                ?error,
-                                                attempt,
-                                                "calendar activity-span correlation failed"
-                                            );
-                                            break Err(Self::calendar_failure(&error));
-                                        }
-                                    }
-                                }
-                            };
-                            let delivered = match &activity_result {
-                                Ok(spans) => Self::apply_calendar_delivery(
-                                    &state,
-                                    &current_generation,
-                                    request_generation,
-                                    selected_date,
-                                    |state| {
-                                        state.set_event_with_spans(event.clone(), spans.clone())
-                                    },
-                                ),
-                                Err(failure) => Self::apply_calendar_delivery(
-                                    &state,
-                                    &current_generation,
-                                    request_generation,
-                                    selected_date,
-                                    |state| {
-                                        state.set_activity_failure(event.clone(), failure.clone())
-                                    },
-                                ),
-                            };
-                            if !delivered {
-                                return;
-                            }
-                            if current_generation.load(std::sync::atomic::Ordering::Acquire)
-                                != request_generation
-                            {
-                                return;
-                            }
-                            let pane_id = "pane-daily-journal";
-                            let document_id = event
-                                .daily_note_doc_id
-                                .as_ref()
-                                .unwrap_or(&binding_doc_id)
-                                .as_str()
-                                .to_owned();
-                            let bound =
-                                crate::event_emitter::NativeEditorEvent::calendar_event_bound(
-                                    selected_date.format("%Y-%m-%d").to_string(),
-                                    document_id,
-                                    event.id.clone(),
-                                    pane_id,
-                                    crate::event_emitter::native_editor_actor_id(pane_id),
-                                    ws.clone(),
-                                );
-                            crate::event_emitter::dispatch_generation_event_from_frame(
-                                &repaint,
-                                bound,
-                                Arc::clone(&current_generation),
-                                request_generation,
-                            );
-                            let Ok(spans) = activity_result else {
-                                repaint.request_repaint();
-                                return;
-                            };
-                            for span in spans {
-                                if current_generation.load(std::sync::atomic::Ordering::Acquire)
-                                    != request_generation
-                                {
-                                    return;
-                                }
-                                let edited_document_ids = span
-                                    .edited_doc_ids
-                                    .into_iter()
-                                    .map(|id| id.0)
-                                    .filter(|id| !id.trim().is_empty())
-                                    .collect::<Vec<_>>();
-                                if edited_document_ids.is_empty() {
-                                    continue;
-                                }
-                                let correlated = crate::event_emitter::NativeEditorEvent::activity_span_correlated(
-                                    event.id.clone(),
-                                    span.span_id,
-                                    edited_document_ids,
-                                    pane_id,
-                                    crate::event_emitter::native_editor_actor_id(pane_id),
-                                    ws.clone(),
-                                );
-                                crate::event_emitter::dispatch_generation_event_from_frame(
-                                    &repaint,
-                                    correlated,
-                                    Arc::clone(&current_generation),
-                                    request_generation,
-                                );
-                            }
-                        } else {
-                            Self::apply_calendar_delivery(
-                                &state,
-                                &current_generation,
-                                request_generation,
-                                selected_date,
-                                |state| state.set_no_event(),
-                            );
-                        }
-                    }
-                    Err(e) if e.is_endpoint_unavailable() => {
-                        Self::apply_calendar_delivery(
-                            &state,
-                            &current_generation,
-                            request_generation,
-                            selected_date,
-                            |state| {
-                                state.set_calendar_failure(
-                                    crate::graph::daily_journal_panel::CalendarReadFailure::EndpointUnavailable,
-                                )
-                            },
-                        );
-                    }
-                    Err(e) => {
-                        // A transport failure is ALSO an unavailable calendar this session (typed
-                        // empty-state, never a spinner); logged for diagnosis.
-                        tracing::warn!("calendar interop fetch failed: {e:?}");
-                        let failure = Self::calendar_failure(&e);
-                        Self::apply_calendar_delivery(
-                            &state,
-                            &current_generation,
-                            request_generation,
-                            selected_date,
-                            |state| state.set_calendar_failure(failure),
-                        );
-                    }
-                }
-                if current_generation.load(std::sync::atomic::Ordering::Acquire)
-                    == request_generation
-                {
-                    repaint.request_repaint();
-                }
-            });
-        }
-    }
-
     /// Host routing decision for [`crate::graph::canvas_board::CanvasEvent::RemoveEdge`]
     /// (WP-KERNEL-012 W4 review MAJOR — pin the visual-vs-semantic split). A board-local visual
     /// edge (the id is present in the board's own `visual_edges` projection) deletes via the canvas
@@ -17612,11 +15307,10 @@ impl HandshakeApp {
                     action,
                     ..
                 } => {
-                    let _ = self.route_node_menu_action(
+                    self.route_node_menu_action(
                         ctx,
                         action,
                         &block_id,
-                        Some(block_id.as_str()),
                         NodeMenuSource::Canvas {
                             pane_id: source_pane_id,
                             workspace_id: source_workspace_id,
@@ -18100,693 +15794,6 @@ impl HandshakeApp {
         }
     }
 
-    /// WP-KERNEL-012 MT-080 (AC-080-3) + MT-021/060 REMEDIATION: map each drained
-    /// [`crate::graph::graph_view::GraphEvent`] to the EXISTING graph paths, now with a LIVE deliver
-    /// loop. A `DepthChanged { depth }` re-fires the depth-parameterized `graph/local`
-    /// (`fetch_local_with_depth`) carrying the NEW `max_depth` into the SHARED
-    /// `graph_data_cell` the per-frame feed drain (`drive_graph_and_canvas_feeds`) applies via
-    /// [`crate::graph::graph_view::LoomGraphView::set_graph_projection`] — the deliver path that was previously an
-    /// explicit typed carry (results were dispatched into throwaway cells and discarded). Because the
-    /// deliver path now clears `loading`, the host DOES set `graph_view.loading = true` on each
-    /// dispatched re-query (the widget's loading overlay is no longer a perpetual-repaint trap).
-    /// `ModeChanged` re-fetches for the new mode (`graph/global` for Global; the focused/selected block's
-    /// `graph/local` neighbourhood for Local); `AddEdge`/`RemoveEdge` run the REAL semantic-edge
-    /// mutations (`POST /loom/edges` / `DELETE /loom/edges/:id`) with result cells the feed drain reads
-    /// (Ok AND Err both re-fetch the graph — reconcile/rollback to server truth). An
-    /// `OpenNode`/`SelectNode` opens the block on the active pane. The live SurrealDB round-trips remain
-    /// `NEEDS_MANAGED_RESOURCE_PROOF` (they need a live board/graph in SurrealDB); the host wiring is
-    /// the proven part.
-    /// Dispatch one graph projection and make its full identity the only completion allowed to mutate
-    /// the mounted view. The shared HTTP client applies finite connect/request timeouts, so Retry cannot
-    /// leave this mounted surface in an unbounded in-flight state.
-    fn dispatch_graph_fetch(
-        &mut self,
-        workspace_id: String,
-        mode: crate::graph::graph_view::GraphMode,
-        depth: u32,
-        ctx: &egui::Context,
-    ) -> bool {
-        use crate::backend_client::LoomGraphRequestIdentity;
-        use crate::graph::graph_view::GraphMode;
-
-        let Some(rt) = self.runtime_handle.clone() else {
-            return false;
-        };
-        if workspace_id.is_empty() {
-            return false;
-        }
-
-        self.graph_request_generation = self.graph_request_generation.wrapping_add(1).max(1);
-        let generation = self.graph_request_generation;
-        let request = match &mode {
-            GraphMode::Global => LoomGraphRequestIdentity::global(generation, &workspace_id),
-            GraphMode::Local { block_id, .. } => {
-                LoomGraphRequestIdentity::local(generation, &workspace_id, block_id, depth)
-            }
-        };
-        self.graph_expected_request = Some(request);
-        if let Ok(mut view) = self.editor_mounts.secondary.graph_view.lock() {
-            view.workspace_id = workspace_id.clone();
-            view.mode = mode.clone();
-            view.loading = true;
-            view.error = None;
-        }
-
-        // MT-153 C3: Loom graph routes run as the account record user.
-        let client = crate::backend_client::LoomGraphClient::new(&self.rich_doc_base_url, rt)
-            .with_authenticated_context(self.local_account.context().cloned());
-        match mode {
-            GraphMode::Global => {
-                client.fetch_global(&workspace_id, generation, Arc::clone(&self.graph_data_cell))
-            }
-            GraphMode::Local { block_id, title } => client.fetch_local_with_depth(
-                &workspace_id,
-                &block_id,
-                &title,
-                depth,
-                generation,
-                Arc::clone(&self.graph_data_cell),
-            ),
-        }
-        ctx.request_repaint();
-        true
-    }
-
-    fn route_graph_events(
-        &mut self,
-        events: Vec<crate::graph::graph_view::GraphEvent>,
-        ctx: &egui::Context,
-    ) {
-        use crate::graph::graph_view::{GraphEvent, GraphMode};
-        for event in events {
-            match event {
-                GraphEvent::DepthChanged { depth } => {
-                    // Re-query the focused block's neighbourhood at the new depth. The focus + title come
-                    // from the live graph-view mode (Local); a Global-mode depth change never fires.
-                    let focus = self
-                        .editor_mounts
-                        .secondary
-                        .graph_view
-                        .lock()
-                        .ok()
-                        .and_then(|v| match &v.mode {
-                            GraphMode::Local { block_id, title } => {
-                                Some((v.workspace_id.clone(), block_id.clone(), title.clone()))
-                            }
-                            GraphMode::Global => None,
-                        });
-                    if let Some((ws, block_id, title)) = focus {
-                        self.dispatch_graph_fetch(
-                            ws,
-                            GraphMode::Local { block_id, title },
-                            depth,
-                            ctx,
-                        );
-                    }
-                }
-                GraphEvent::ModeChanged { to_global } => {
-                    // MT-021 REMEDIATION: the mode toggle re-fetches for the NEW mode (previously
-                    // consumed by the catch-all — the toggle never re-fed the graph).
-                    if to_global {
-                        let ws = self
-                            .editor_mounts
-                            .secondary
-                            .graph_view
-                            .lock()
-                            .map(|v| v.workspace_id.clone())
-                            .unwrap_or_default();
-                        if ws.is_empty() {
-                            continue; // not yet bound to a workspace: nothing addressable to fetch.
-                        }
-                        self.dispatch_graph_fetch(ws, GraphMode::Global, 2, ctx);
-                    } else {
-                        // Entering Local needs a focused block: the SELECTED node supplies it (the
-                        // widget stays Global when no focus exists — its own documented no-op contract;
-                        // the host surfaces nothing fake).
-                        let focus = self
-                            .editor_mounts
-                            .secondary
-                            .graph_view
-                            .lock()
-                            .ok()
-                            .and_then(|v| {
-                                let selected = v.selected.clone()?;
-                                let title = v
-                                    .nodes
-                                    .iter()
-                                    .find(|n| n.block_id == selected)
-                                    .map(|n| n.title.clone())?;
-                                Some((v.workspace_id.clone(), selected, title))
-                            });
-                        if let Some((ws, block_id, title)) = focus {
-                            self.dispatch_graph_fetch(
-                                ws,
-                                GraphMode::Local { block_id, title },
-                                crate::backend_client::DEFAULT_BACKLINK_DEPTH,
-                                ctx,
-                            );
-                        }
-                    }
-                }
-                GraphEvent::Retry => {
-                    let gate = self
-                        .begin_dispatched_action(crate::graph::graph_view::RETRY_AUTHOR_ID);
-                    if gate == DispatchGate::RejectedStale {
-                        continue;
-                    }
-                    let retry = self
-                        .editor_mounts
-                        .secondary
-                        .graph_view
-                        .lock()
-                        .ok()
-                        .map(|view| {
-                            (
-                                view.workspace_id.clone(),
-                                view.mode.clone(),
-                                view.controls.link_depth,
-                            )
-                        });
-                    let dispatched = retry.is_some_and(|(ws, mode, depth)| {
-                        self.dispatch_graph_fetch(ws, mode, depth, ctx)
-                    });
-                    if gate == DispatchGate::Accepted && !dispatched {
-                        self.observed.graph_action.complete_failed(
-                            "graph Retry could not launch the exact recovery request".to_owned(),
-                            serde_json::json!({
-                                "runtime_available": self.runtime_handle.is_some(),
-                                "action_generation": self.observed.graph_action.generation(),
-                            })
-                            .to_string(),
-                        );
-                    }
-                }
-                GraphEvent::AddEdge {
-                    source_block_id,
-                    target_block_id,
-                } => {
-                    if self.begin_dispatched_action("graph.add-edge")
-                        == DispatchGate::RejectedStale
-                    {
-                        continue;
-                    }
-                    // MT-042/021 REMEDIATION: a swarm `graph.add-edge` runs the REAL semantic-edge
-                    // create (`POST /loom/edges`); the result cell is read by the feed drain, which
-                    // re-fetches the graph on resolve (reconcile on Ok, rollback-to-server-truth on Err).
-                    self.dispatch_graph_edge_create(ctx, &source_block_id, &target_block_id);
-                }
-                GraphEvent::RemoveEdge { edge_id } => {
-                    if self.begin_dispatched_action("graph.remove-edge")
-                        == DispatchGate::RejectedStale
-                    {
-                        continue;
-                    }
-                    self.dispatch_graph_edge_mutation(ctx, |client, ws| {
-                        client.remove_semantic_edge_request(ws, &edge_id)
-                    });
-                }
-                GraphEvent::OpenNode { block_id } => {
-                    // MT-042 V4: bind the canonical graph-node activation before navigation replaces
-                    // the graph surface and before the exact Notes GET generation is scheduled. This
-                    // makes the later observer completion causal to this click rather than to a
-                    // previously loaded or later retried document.
-                    let expected_author = crate::graph::graph_view::node_author_id(&block_id);
-                    if self.begin_dispatched_action(&expected_author)
-                        == DispatchGate::RejectedStale
-                    {
-                        continue;
-                    }
-                    let opens_document = self
-                        .editor_mounts
-                        .secondary
-                        .graph_view
-                        .lock()
-                        .ok()
-                        .and_then(|graph| {
-                            graph
-                                .nodes
-                                .iter()
-                                .find(|node| node.block_id == block_id)
-                                .map(|node| node.content_type == "note")
-                        })
-                        .unwrap_or(false);
-                    self.open_content_on_active_pane(
-                        if opens_document {
-                            PaneType::LoomWikiPage
-                        } else {
-                            PaneType::LoomBlock
-                        },
-                        Some(block_id),
-                    );
-                    ctx.request_repaint();
-                }
-                GraphEvent::SelectNode { .. } => {
-                    // Selection is already authoritative in LoomGraphView; it must not navigate.
-                }
-                GraphEvent::NodeMenu {
-                    block_id,
-                    source_pane_id,
-                    source_workspace_id,
-                    action,
-                } => {
-                    // WP-KERNEL-012 MT-070: a confirmed graph-node context-menu entry routes through
-                    // the MT-070 navigation bus (`node_navigation_target` -> `dispatch`). FIX E: pass the
-                    // node's block id as the note id so an ENABLED Open Note (a `note` node) resolves to a
-                    // real OpenNote navigation target instead of a no-op.
-                    let _ = self.route_node_menu_action(
-                        ctx,
-                        action,
-                        &block_id,
-                        Some(block_id.as_str()),
-                        NodeMenuSource::Graph {
-                            pane_id: source_pane_id,
-                            workspace_id: source_workspace_id,
-                        },
-                        None,
-                    );
-                }
-                // Relayout is owned by the widget (positions reset in place); no host route needed.
-                GraphEvent::Relayout => {}
-            }
-        }
-    }
-
-    /// WP-KERNEL-012 MT-070 REMEDIATION: the LIVE `navigation_bus::dispatch` consumer — feed a
-    /// confirmed canvas/loom node context-menu action through
-    /// [`crate::context_menu_surfaces::node_navigation_target`] into
-    /// [`crate::navigation_bus::dispatch`] on the live shell (the `HandshakeApp` IS the
-    /// `ShellNavigator`, so the blanket `NavHandler` impl reveals through the real mounted panes).
-    /// Previously both the MT-070 node menus and `navigation_bus::dispatch` had ZERO product call
-    /// sites. A typed [`crate::navigation_bus::NavError`] lands on the SAME nav-status surface the
-    /// quick switcher uses (no second status mechanism); it never panics.
-    fn route_node_menu_action(
-        &mut self,
-        ctx: &egui::Context,
-        action: crate::context_menu_surfaces::NodeMenuAction,
-        node_id: &str,
-        note_id: Option<&str>,
-        source: NodeMenuSource,
-        unresolved_link_title: Option<&str>,
-    ) -> Result<(), crate::navigation_bus::NavError> {
-        let (pane_id, canvas_context) = match &source {
-            NodeMenuSource::Canvas {
-                pane_id,
-                workspace_id,
-                canvas_block_id,
-            } => {
-                let Some(pane_id) = pane_id.clone() else {
-                    let error = crate::navigation_bus::NavError::PaneNotFound {
-                        pane_id: "<unattributed-canvas-pane>".to_owned(),
-                    };
-                    self.quick_switcher_nav_status = Some(error.message());
-                    ctx.request_repaint();
-                    return Err(error);
-                };
-                let pane_live = self.tab_bar_states.get(&pane_id).is_some_and(|bar| {
-                    bar.tabs.iter().any(|tab| {
-                        tab.pane_type == PaneType::AtelierEditor
-                            && tab
-                                .content_id
-                                .as_deref()
-                                .is_none_or(|content_id| content_id == canvas_block_id)
-                    })
-                });
-                if !pane_live {
-                    let error = crate::navigation_bus::NavError::PaneNotFound {
-                        pane_id: pane_id.to_string(),
-                    };
-                    self.quick_switcher_nav_status = Some(error.message());
-                    ctx.request_repaint();
-                    return Err(error);
-                }
-                let projection_live = self
-                    .editor_mounts
-                    .secondary
-                    .canvas_board
-                    .lock()
-                    .map(|board| {
-                        board.workspace_id == *workspace_id
-                            && board.canvas_block_id == *canvas_block_id
-                            && board.projection_is_confirmed()
-                    })
-                    .unwrap_or(false);
-                if !projection_live {
-                    self.quick_switcher_nav_status = Some(
-                        "node menu: source Canvas projection is pending, failed, or stale"
-                            .to_owned(),
-                    );
-                    ctx.request_repaint();
-                    return Ok(());
-                }
-                (
-                    pane_id,
-                    Some((workspace_id.as_str(), canvas_block_id.as_str())),
-                )
-            }
-            NodeMenuSource::Graph {
-                pane_id,
-                workspace_id,
-            } => {
-                let Some(pane_id) = pane_id.clone() else {
-                    let error = crate::navigation_bus::NavError::PaneNotFound {
-                        pane_id: "<unattributed-graph-pane>".to_owned(),
-                    };
-                    self.quick_switcher_nav_status = Some(error.message());
-                    ctx.request_repaint();
-                    return Err(error);
-                };
-                let pane_live = self.tab_bar_states.get(&pane_id).is_some_and(|bar| {
-                    bar.tabs.iter().any(|tab| {
-                        tab.pane_type
-                            == PaneType::Placeholder(
-                                crate::editor_pane_factories::GRAPH_VIEW_PANE_LABEL.to_owned(),
-                            )
-                    })
-                });
-                let workspace_live = self
-                    .editor_mounts
-                    .secondary
-                    .graph_view
-                    .lock()
-                    .map(|graph| graph.workspace_id == *workspace_id)
-                    .unwrap_or(false);
-                if !pane_live || !workspace_live {
-                    let error = crate::navigation_bus::NavError::PaneNotFound {
-                        pane_id: pane_id.to_string(),
-                    };
-                    self.quick_switcher_nav_status = Some(error.message());
-                    ctx.request_repaint();
-                    return Err(error);
-                }
-                (pane_id, None)
-            }
-        };
-        // MT-033: the card behind a canvas menu entry, and the Atelier items it stands for.
-        let card = canvas_context.and_then(|_| {
-            let board = self.editor_mounts.secondary.canvas_board.lock().ok()?;
-            let card = board
-                .placements
-                .iter()
-                .find(|card| card.placed_block_id == node_id)
-                .cloned();
-            card
-        });
-        let atelier_item = |index: usize| {
-            let card = card.as_ref()?;
-            let target = crate::interop::drag_payload::atelier_open_targets(&card.atelier_refs)
-                .into_iter()
-                .nth(index)?;
-            crate::interop::AtelierRef::from_stored_ref(&target, card.display_title())
-        };
-        if let crate::context_menu_surfaces::NodeMenuAction::OpenInAtelier(index) = action {
-            match atelier_item(index) {
-                Some(item) => {
-                    self.quick_switcher_nav_status = None;
-                    self.open_atelier_item(&item);
-                }
-                None => {
-                    self.quick_switcher_nav_status =
-                        Some("node menu: this card names no Atelier item".to_owned());
-                }
-            }
-            ctx.request_repaint();
-            return Ok(());
-        }
-        if action == crate::context_menu_surfaces::NodeMenuAction::RouteToStage {
-            let Some((workspace_id, canvas_id)) = canvas_context else {
-                self.quick_switcher_nav_status = Some(
-                    "Route to Stage unavailable: this node has no live Canvas context.".to_owned(),
-                );
-                ctx.request_repaint();
-                return Ok(());
-            };
-            let node = crate::interop::CanvasNodeRef {
-                workspace_id: workspace_id.to_owned(),
-                canvas_id: canvas_id.to_owned(),
-                node_id: node_id.to_owned(),
-                node_kind: "loom_block".to_owned(),
-                pane_id: pane_id.to_string(),
-            };
-            // Production must validate the exact source against current mounted tab state. The pure
-            // builder is intentionally insufficient here because a queued menu event can outlive a
-            // closed Canvas tab.
-            let routed =
-                crate::interop::build_from_canvas_node_live(&node, std::slice::from_ref(&pane_id));
-            match routed {
-                Ok(payload) => {
-                    // The Stage gets what the card stands for: its Atelier item, or its document. A
-                    // card with neither is named by its node.
-                    let content = match atelier_item(0) {
-                        Some(item) => StageContent::AtelierItem(crate::interop::AtelierRef {
-                            loom_block_id: Some(node_id.to_owned()),
-                            ..item
-                        }),
-                        None if page_of(PaneType::LoomBlock, Some(node_id))
-                            == PaneType::LoomWikiPage =>
-                        {
-                            StageContent::Document(
-                                crate::rich_editor::save::save_manager::RichDocLoad {
-                                    rich_document_id: node_id.to_owned(),
-                                    doc_version: 0,
-                                    title: card
-                                        .as_ref()
-                                        .map(|card| card.display_title().to_owned())
-                                        .unwrap_or_default(),
-                                    content_json: None,
-                                    updated_at: None,
-                                },
-                            )
-                        }
-                        None => StageContent::Selection(
-                            format!("canvas node {node_id}"),
-                            format!("node://{canvas_id}/{node_id}"),
-                        ),
-                    };
-                    let retained_route = crate::interop::PendingStageRoute::new(
-                        content.clone(),
-                        "canvas_node",
-                        Some(payload.correlation_id.clone()),
-                        pane_id.to_string(),
-                        workspace_id,
-                    );
-                    let bus = crate::interop::InteractionBus::get_or_init(ctx);
-                    match crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                        bus.register_route_to_stage_command();
-                        bus.route_to_stage_correlated_with_kind(
-                            ctx,
-                            content,
-                            "canvas_node",
-                            Some(&payload.correlation_id),
-                        )
-                    }) {
-                        Some(true) => self.quick_switcher_nav_status = None,
-                        Some(false) | None => {
-                            if let Ok(mut stage) = self.stage_pane.lock() {
-                                stage.set_route_busy(retained_route);
-                            }
-                            self.quick_switcher_nav_status = Some(
-                                "Route to Stage is busy; the exact Canvas request was retained in Stage."
-                                    .to_owned(),
-                            );
-                            self.open_stage_surface(ctx);
-                        }
-                    }
-                }
-                Err(error) => self.quick_switcher_nav_status = Some(error.to_string()),
-            }
-            ctx.request_repaint();
-            return Ok(());
-        }
-        match crate::context_menu_surfaces::node_navigation_target(
-            action, &pane_id, node_id, note_id,
-        ) {
-            Some(target) => match crate::navigation_bus::dispatch(self, &target) {
-                Ok(()) => self.quick_switcher_nav_status = None,
-                Err(err) => self.quick_switcher_nav_status = Some(err.message()),
-            },
-            None if action == crate::context_menu_surfaces::NodeMenuAction::CreateNoteFromLink => {
-                // Create-note is not an existing-document navigation. Route it through the same
-                // MT-057 WikilinkRuntime path used by rich/code editor links; the node id is the
-                // authoritative unresolved-link title available on this event boundary.
-                let Some(title) = unresolved_link_title
-                    .map(str::trim)
-                    .filter(|title| !title.is_empty())
-                else {
-                    self.quick_switcher_nav_status = Some(
-                        "node menu: create-note requires a confirmed unresolved-link title"
-                            .to_owned(),
-                    );
-                    ctx.request_repaint();
-                    return Ok(());
-                };
-                let accepted = self
-                    .active_rich_state()
-                    .lock()
-                    .map(|mut state| state.wikilinks.dispatch_create_note(title))
-                    .unwrap_or(false);
-                self.quick_switcher_nav_status = if accepted {
-                    None
-                } else {
-                    Some(
-                        "node menu: create-note intent was rejected by the live resolver"
-                            .to_owned(),
-                    )
-                };
-            }
-            None => {
-                self.quick_switcher_nav_status =
-                    Some("node menu: no navigable target for this entry".to_owned());
-            }
-        }
-        ctx.request_repaint();
-        Ok(())
-    }
-
-    /// WP-KERNEL-012 MT-080 FIX B: drive [`crate::graph::graph_view::LoomGraphView::apply_group_identity`]
-    /// from the host after each graph (re)load, so tag/folder GROUP colouring is LIVE in the shipped app.
-    /// Before this wiring `apply_group_identity` had ZERO product callers (dead code); it is now called from
-    /// the graph feed drain right after `set_graph`.
-    ///
-    /// Builds the `{identity -> member block_ids}` maps from membership the host ALREADY holds — the mounted
-    /// folder tree's lazily-loaded `child_blocks` (keyed by the folder PATH built from the tree) and the
-    /// single OPEN tag hub's members (keyed by hub title) — reusing payloads the Folders/Tags panels already
-    /// fetched (NO extra endpoint, NO network call of its own). HONEST partiality: only folders the operator
-    /// has EXPANDED and the one OPEN tag hub contribute members (the client does not know memberships it has
-    /// not loaded); a node in no loaded membership list falls back to its content_type colour, exactly as
-    /// before. When nothing is loaded yet the maps are empty and identity is left as-is (the fresh
-    /// `set_graph` already reset it).
-    fn apply_graph_group_identity(&mut self) {
-        use std::collections::{HashMap, HashSet};
-
-        // Folder membership: {folder path -> member block_ids} from the mounted folder tree's loaded
-        // children. The path is the "/"-joined title chain (matching the graph controls' prefix match).
-        fn collect_folder_membership(
-            nodes: &[crate::graph::folder_tree::FolderNode],
-            prefix: &str,
-            out: &mut HashMap<String, HashSet<String>>,
-        ) {
-            for node in nodes {
-                let path = if prefix.is_empty() {
-                    node.title.clone()
-                } else {
-                    format!("{prefix}/{}", node.title)
-                };
-                if let Some(blocks) = &node.child_blocks {
-                    if !blocks.is_empty() {
-                        out.entry(path.clone())
-                            .or_default()
-                            .extend(blocks.iter().map(|b| b.block_id.clone()));
-                    }
-                }
-                collect_folder_membership(&node.child_folders, &path, out);
-            }
-        }
-        let mut folder_membership: HashMap<String, HashSet<String>> = HashMap::new();
-        if let Ok(tree) = self.editor_mounts.secondary.folder_tree.lock() {
-            collect_folder_membership(&tree.root_nodes, "", &mut folder_membership);
-        }
-
-        // Tag membership: {hub title -> member block_ids} from the single OPEN tag hub page (its members).
-        let mut tag_membership: HashMap<String, HashSet<String>> = HashMap::new();
-        {
-            let page = self.editor_mounts.secondary.tags.page.lock().unwrap_or_else(|error| error.into_inner());
-            if let Some(hub) = &page.state.hub {
-                if !hub.members.is_empty() {
-                    tag_membership.insert(
-                        hub.title.clone(),
-                        hub.members.iter().map(|member| member.id.clone()).collect(),
-                    );
-                }
-            }
-        }
-
-        if folder_membership.is_empty() && tag_membership.is_empty() {
-            return; // Nothing loaded to colour by yet — leave the content_type colours (honest).
-        }
-        if let Ok(mut view) = self.editor_mounts.secondary.graph_view.lock() {
-            view.apply_group_identity(&tag_membership, &folder_membership);
-        }
-    }
-
-    fn dispatch_graph_edge_create(
-        &mut self,
-        ctx: &egui::Context,
-        source_block_id: &str,
-        target_block_id: &str,
-    ) {
-        let Some(rt) = self.runtime_handle.clone() else {
-            self.observed.graph_action.refuse("graph edge create runtime is unavailable".to_owned());
-            return;
-        };
-        let workspace_id = self
-            .editor_mounts
-            .secondary
-            .graph_view
-            .lock()
-            .map(|view| view.workspace_id.clone())
-            .unwrap_or_default();
-        if workspace_id.is_empty() {
-            self.observed.graph_action.refuse("graph edge create has no bound workspace".to_owned());
-            return;
-        }
-        let client = crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-            .with_authenticated_context(self.local_account.context().cloned());
-        let spec = client.semantic_edge_request(&workspace_id, source_block_id, target_block_id);
-        let cell: crate::backend_client::SemanticEdgeCreateCell =
-            Arc::new(std::sync::Mutex::new(None));
-        client.dispatch_created_semantic_edge(spec, Arc::clone(&cell));
-        if self
-            .observed.graph_action.target()
-            == Some("graph.add-edge")
-        {
-            self.observed.graph_action.await_cell(Arc::as_ptr(&cell) as usize);
-        }
-        self.graph_edge_create_cells.push(cell);
-        ctx.request_repaint();
-    }
-
-    /// WP-KERNEL-012 MT-021/042 REMEDIATION: dispatch one semantic-edge mutation built by `build`
-    /// against the graph's workspace, tracking the result cell in `graph_op_cells` so the feed drain
-    /// reads the outcome (never a throwaway cell).
-    fn dispatch_graph_edge_mutation(
-        &mut self,
-        ctx: &egui::Context,
-        build: impl FnOnce(
-            &crate::backend_client::CanvasBoardClient,
-            &str,
-        ) -> crate::backend_client::RequestSpec,
-    ) {
-        let Some(rt) = self.runtime_handle.clone() else {
-            self.observed.graph_action.refuse("graph edge mutation runtime is unavailable".to_owned());
-            return;
-        };
-        let ws = self
-            .editor_mounts
-            .secondary
-            .graph_view
-            .lock()
-            .map(|v| v.workspace_id.clone())
-            .unwrap_or_default();
-        if ws.is_empty() {
-            self.observed.graph_action.refuse("graph edge mutation has no bound workspace".to_owned());
-            return;
-        }
-        let client = crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-            .with_authenticated_context(self.local_account.context().cloned());
-        let spec = build(&client, &ws);
-        let cell: crate::backend_client::CanvasBoardOpCell =
-            std::sync::Arc::new(std::sync::Mutex::new(None));
-        client.dispatch(spec, std::sync::Arc::clone(&cell));
-        if self
-            .observed.graph_action.target()
-            .is_some_and(|author| matches!(author, "graph.add-edge" | "graph.remove-edge"))
-        {
-            self.observed.graph_action.await_cell(std::sync::Arc::as_ptr(&cell) as usize);
-        }
-        self.graph_op_cells.push(cell);
-        ctx.request_repaint();
-    }
-
     fn queue_canvas_board_fetch(
         &mut self,
         client: &crate::backend_client::CanvasBoardClient,
@@ -18899,33 +15906,6 @@ impl HandshakeApp {
         }
     }
 
-    /// Rebind graph-owned state as soon as the active workspace changes, even when no Graph View tab is
-    /// currently hosted. Visibility controls fetch dispatch only; it must never control invalidation.
-    /// Advancing the request epoch on every A -> B transition (including B -> A) prevents an older A
-    /// completion from becoming current again merely because the workspace text matches.
-    fn rebind_graph_workspace_if_needed(&mut self, workspace: &str) {
-        let changed = self
-            .editor_mounts
-            .secondary
-            .graph_view
-            .lock()
-            .map(|view| view.workspace_id != workspace)
-            .unwrap_or(false);
-        if !changed {
-            return;
-        }
-
-        self.graph_request_generation = self.graph_request_generation.wrapping_add(1).max(1);
-        self.graph_expected_request = None;
-        self.graph_fetched_ws = None;
-        if let Ok(mut queue) = self.graph_data_cell.lock() {
-            queue.clear();
-        }
-        if let Ok(mut view) = self.editor_mounts.secondary.graph_view.lock() {
-            view.reset_for_workspace(workspace.to_owned());
-        }
-    }
-
     /// MT-033: finalize async Canvas compensation results without blocking the frame. A failed backend
     /// operation restores the provisional undo/redo record before it is surfaced; a successful operation
     /// commits the transition. Either outcome reloads the affected board when it is still the mounted
@@ -19029,32 +16009,7 @@ impl HandshakeApp {
         }
     }
 
-    /// WP-KERNEL-012 MT-021/026/060/062 REMEDIATION: the per-frame DATA FEED for the mounted graph +
-    /// canvas panes and the outgoing-links panel — the deliver half that was previously an explicit
-    /// typed carry (fetches were dispatched into throwaway cells; the mounted widgets never received a
-    /// byte of backend data).
-    ///
-    /// - **Graph** (MT-021/060): fires the INITIAL `graph/global` fetch (per-workspace, on first Graph-View
-    ///   pane visibility with a live runtime), drains the shared `graph_data_cell` into
-    ///   [`LoomGraphView::set_graph_projection`](crate::graph::graph_view::LoomGraphView::set_graph_projection) (Ok) or the
-    ///   view's typed error label (Err), and reads resolved edge-mutation results (re-fetching the graph
-    ///   for the current mode — reconcile on Ok, rollback-to-server-truth on Err).
-    /// - **Canvas** (MT-026): fires the INITIAL `getCanvasBoard` fetch (per-workspace, on first canvas
-    ///   pane visibility), drains the board cell into
-    ///   [`LoomCanvasBoard::set_board`](crate::graph::canvas_board::LoomCanvasBoard::set_board) (which
-    ///   also reconciles optimistic resize/move state), and reads resolved PATCH/POST results —
-    ///   re-fetching the board on BOTH Ok (persisted values replace optimistic ones) and Err (the
-    ///   ROLLBACK: server truth replaces the optimistic value; the typed failure lands on the board's
-    ///   error surface).
-    /// - **Outgoing links** (MT-062): re-buckets the load-path-extracted raw links against the live
-    ///   wikilink resolver index whenever the index grows (the MT-057 seed enumeration landing), so
-    ///   links resolve without any per-frame extraction walk.
-    ///
-    /// The live SurrealDB round-trips remain `NEEDS_MANAGED_RESOURCE_PROOF` (they need a live
-    /// workspace/graph/board); this host wiring is the proven part. HBR-QUIET: all IO is off-thread;
-    /// this drain only takes locks + swaps cells.
     fn drive_graph_and_canvas_feeds(&mut self, ctx: &egui::Context) {
-        use crate::graph::graph_view::GraphMode;
         if self.capturing_snapshot {
             return;
         }
@@ -19065,219 +16020,7 @@ impl HandshakeApp {
             self.active_project_id.clone()
         };
 
-        // ── Graph: INITIAL fetch (per-workspace) when the Graph View pane is visible ─────────────────
-        let graph_type = crate::editor_pane_factories::placeholder_pane_type(
-            crate::editor_pane_factories::GRAPH_VIEW_PANE_LABEL,
-        );
-        if self.any_tab_of_type(&graph_type)
-            && self.graph_fetched_ws.as_deref() != Some(workspace.as_str())
-            && self.runtime_handle.is_some()
-        {
-            let depth = self
-                .editor_mounts
-                .secondary
-                .graph_view
-                .lock()
-                .map(|view| view.controls.link_depth)
-                .unwrap_or(crate::backend_client::DEFAULT_BACKLINK_DEPTH);
-            if self.dispatch_graph_fetch(workspace.clone(), GraphMode::Global, depth, ctx) {
-                self.graph_fetched_ws = Some(workspace.clone());
-                self.graph_links_revision =
-                    Some(crate::rich_editor::wikilinks::runtime::backlinks_revision(ctx, &workspace));
-            }
-        }
-
-        // ── Graph: load a visible page again when it comes into view and after a note was saved ──────
-        if !self.is_shown(&graph_type) {
-            self.graph_links_revision = None;
-        } else if self.graph_fetched_ws.as_deref() == Some(workspace.as_str()) && self.graph_expected_request.is_none()
-        {
-            let revision = crate::rich_editor::wikilinks::runtime::backlinks_revision(ctx, &workspace);
-            // A page that comes into view does not wait.
-            let last = self.graph_refreshed_at.filter(|_| self.graph_links_revision.is_some());
-            let wait = last.and_then(links_refresh_wait);
-            if self.graph_links_revision == Some(revision) {
-                // Nothing was saved since.
-            } else if let Some(wait) = wait {
-                ctx.request_repaint_after(wait);
-            } else {
-                let (mode, depth) = {
-                    let view = self.editor_mounts.secondary.graph_view.lock().unwrap_or_else(|e| e.into_inner());
-                    (view.mode.clone(), view.controls.link_depth)
-                };
-                if self.dispatch_graph_fetch(workspace.clone(), mode, depth, ctx) {
-                    self.graph_links_revision = Some(revision);
-                    self.graph_refresh_generation = Some(self.graph_request_generation);
-                    self.graph_refreshed_at = Some(std::time::Instant::now());
-                    // The picture stays as it is until the answer is there.
-                    if let Ok(mut view) = self.editor_mounts.secondary.graph_view.lock() {
-                        view.loading = view.nodes.is_empty();
-                    }
-                }
-            }
-        }
-
-        // ── Graph: drain the shared data cell -> set_graph (the deliver loop) ────────────────────────
-        let delivered = self
-            .graph_data_cell
-            .lock()
-            .map(|mut queue| queue.drain(..).collect::<Vec<_>>())
-            .unwrap_or_default();
-        for delivery in delivered {
-            if self.graph_expected_request.as_ref() != Some(&delivery.request) {
-                tracing::debug!(
-                    generation = delivery.request.generation,
-                    workspace_id = %delivery.request.workspace_id,
-                    "discarding stale Loom graph delivery"
-                );
-                continue;
-            }
-            self.graph_expected_request = None;
-            let is_refresh = self.graph_refresh_generation == Some(delivery.request.generation);
-            let mut graph_set = false;
-            if let Ok(mut view) = self.editor_mounts.secondary.graph_view.lock() {
-                match delivery.result {
-                    Ok(data) if is_refresh && view.is_showing(&data.nodes, &data.edges) => {
-                        view.loading = false;
-                        view.refresh_failed = false;
-                    }
-                    Ok(data) if is_refresh => {
-                        view.refresh_graph_projection(
-                            data.nodes,
-                            data.edges,
-                            data.truncated,
-                            data.suppressed_hub_ids.len(),
-                        );
-                        graph_set = true;
-                    }
-                    Err(msg) if is_refresh && !view.nodes.is_empty() => {
-                        tracing::warn!("graph refresh failed: {msg}");
-                        view.loading = false;
-                        view.refresh_failed = true;
-                    }
-                    Ok(data) => {
-                        view.set_graph_projection(
-                            data.nodes,
-                            data.edges,
-                            data.truncated,
-                            data.suppressed_hub_ids.len(),
-                        );
-                        graph_set = true;
-                    }
-                    Err(msg) => {
-                        view.loading = false;
-                        view.error = Some(msg);
-                    }
-                }
-            }
-            // WP-KERNEL-012 MT-080 FIX B: after the graph is (re)populated, drive
-            // `LoomGraphView::apply_group_identity` from the loaded folder/tag membership the host holds,
-            // so tag/folder GROUP colouring is LIVE in the shipped app (the method previously had zero
-            // product callers — dead code). Done OUTSIDE the view lock above (the method re-locks the view
-            // after reading the folder tree / tag hub).
-            if graph_set {
-                self.apply_graph_group_identity();
-            }
-            ctx.request_repaint();
-        }
-
-        // Graph edge creation retains the backend-minted edge id and reconciles only that identity.
-        if !self.graph_edge_create_cells.is_empty() {
-            let mut unresolved = Vec::new();
-            let mut resolved_any = false;
-            for cell in std::mem::take(&mut self.graph_edge_create_cells) {
-                let is_model_cell = self.observed.graph_action.owns_cell(Arc::as_ptr(&cell) as usize);
-                match cell.lock().ok().and_then(|mut value| value.take()) {
-                    Some(Ok(created)) => {
-                        if is_model_cell {
-                            self.observed.graph_action.progress.operation_result_identity =
-                                Some(created.edge_id);
-                            self.observed.graph_action.progress.operation_outcome = Some(Ok(()));
-                        }
-                        resolved_any = true;
-                    }
-                    Some(Err(error)) => {
-                        if is_model_cell {
-                            self.observed.graph_action.progress.operation_outcome =
-                                Some(Err(error.clone()));
-                        }
-                        tracing::warn!("graph edge create failed: {error}");
-                        resolved_any = true;
-                    }
-                    None => unresolved.push(cell),
-                }
-            }
-            self.graph_edge_create_cells = unresolved;
-            if resolved_any && self.runtime_handle.is_some() {
-                let refetch = self
-                    .editor_mounts
-                    .secondary
-                    .graph_view
-                    .lock()
-                    .ok()
-                    .map(|view| {
-                        (
-                            view.workspace_id.clone(),
-                            view.mode.clone(),
-                            view.controls.link_depth,
-                        )
-                    });
-                if let Some((workspace_id, mode, depth)) = refetch {
-                    if !workspace_id.is_empty() {
-                        self.dispatch_graph_fetch(workspace_id, mode, depth, ctx);
-                    }
-                }
-            }
-        }
-
-        // ── Graph: read resolved edge-mutation results -> re-fetch (reconcile / rollback) ────────────
-        if !self.graph_op_cells.is_empty() {
-            let mut unresolved = Vec::new();
-            let mut resolved_any = false;
-            for cell in std::mem::take(&mut self.graph_op_cells) {
-                let is_model_cell = self.observed.graph_action.owns_cell(std::sync::Arc::as_ptr(&cell) as usize);
-                match cell.lock().ok().and_then(|mut c| c.take()) {
-                    Some(Ok(())) => {
-                        if is_model_cell {
-                            self.observed.graph_action.progress.operation_outcome = Some(Ok(()));
-                        }
-                        resolved_any = true;
-                    }
-                    Some(Err(msg)) => {
-                        if is_model_cell {
-                            self.observed.graph_action.progress.operation_outcome =
-                                Some(Err(msg.clone()));
-                        }
-                        tracing::warn!(
-                            "graph edge mutation failed (re-fetching = rollback to server truth): {msg}"
-                        );
-                        resolved_any = true;
-                    }
-                    None => unresolved.push(cell),
-                }
-            }
-            self.graph_op_cells = unresolved;
-            if resolved_any && self.runtime_handle.is_some() {
-                let refetch = self
-                    .editor_mounts
-                    .secondary
-                    .graph_view
-                    .lock()
-                    .ok()
-                    .map(|v| {
-                        (
-                            v.workspace_id.clone(),
-                            v.mode.clone(),
-                            v.controls.link_depth,
-                        )
-                    });
-                if let Some((ws, mode, depth)) = refetch {
-                    if !ws.is_empty() {
-                        self.dispatch_graph_fetch(ws, mode, depth, ctx);
-                    }
-                }
-            }
-        }
+        self.drive_graph(ctx, &workspace);
 
         // ── Canvas: INITIAL getCanvasBoard fetch (per-workspace) when the canvas pane is visible ─────
         if self.any_tab_of_type(&PaneType::AtelierEditor) {
@@ -20421,7 +17164,7 @@ impl HandshakeApp {
             self.editor_mounts.secondary.sidebar.show_block(block_id);
         }
         if let Some(view_block_id) = collection_to_bind.as_deref() {
-            self.bind_block_collection_view(view_block_id);
+            self.editor_mounts.secondary.collection.show(view_block_id);
         }
         true
     }
@@ -20483,7 +17226,7 @@ impl HandshakeApp {
     fn send_unsaved_text(&self) -> Vec<tokio::task::JoinHandle<()>> {
         let mounted = self.editor_mounts.secondary.journal_slot.lock().ok().and_then(|slot| slot.clone());
         let mut sent = Vec::new();
-        for journal in mounted.iter().chain(self.journals_left.values()) {
+        for journal in mounted.iter().chain(self.editor_mounts.secondary.calendar.left.values()) {
             sent.extend(journal.lock().unwrap_or_else(|e| e.into_inner()).send_unsaved_text());
         }
         for state in self.editor_mounts.rich_documents.states() {
@@ -20802,8 +17545,7 @@ impl HandshakeApp {
             owner.shutdown();*owner=prepared;
         } else {self.kumihimo_host=Some(Arc::new(Mutex::new(prepared)));}
         if let Some(day) = self.kept_journal_day() {
-            let bound_here = self.journal_bound_ws.as_deref() == Some(self.active_project_id.as_str());
-            self.show_journal_day(day, bound_here);
+            self.show_journal_day(day);
         }
         Ok(())
     }
@@ -21719,7 +18461,7 @@ impl HandshakeApp {
             } else {
                 self.active_project_id.clone()
             };
-            self.rebind_graph_workspace_if_needed(&graph_workspace);
+            self.bind_graph(&graph_workspace);
         }
         // Apply a pending theme flip (MT-018, red-team R4/MC4) at the very TOP of the frame, BEFORE any
         // panel renders, so a settings/menu theme change never leaves widgets on mixed visuals for a
@@ -22337,15 +19079,12 @@ impl HandshakeApp {
             .and_then(|pane| self.tab_bar_states.get(pane))
             .and_then(|bar| bar.tabs.get(bar.active_index))
             .and_then(|tab| tab.content_id.as_deref().and_then(|id| match &tab.pane_type {
-                PaneType::Workspace | PaneType::LoomWikiPage => Some((format!("rich-document:{id}"), None)),
-                PaneType::AtelierEditor => Some((format!("canvas:{id}"), None)),
-                PaneType::LoomBlock => Some((format!("loom-block:{id}"), Some(id.to_owned()))),
+                PaneType::Workspace | PaneType::LoomWikiPage => Some(format!("rich-document:{id}")),
+                PaneType::AtelierEditor => Some(format!("canvas:{id}")),
+                PaneType::LoomBlock => Some(format!("loom-block:{id}")),
                 _ => None,
             }));
-        self.left_rail.project_tree.cabinet_reveal_resource(active_tree_resource.as_ref().map(|(key, _)| key.as_str()));
-        if let Ok(mut tree) = self.editor_mounts.secondary.folder_tree.lock() {
-            tree.cabinet_reveal_resource(active_tree_resource.as_ref().and_then(|(_, id)| id.as_deref()));
-        }
+        self.left_rail.project_tree.cabinet_reveal_resource(active_tree_resource.as_deref());
 
         let rail_palette = self.current_theme.palette();
         let left_rail_colors = LeftRailColors {
@@ -23341,7 +20080,7 @@ impl crate::quick_switcher::ShellNavigator for HandshakeApp {
             &label,
         ) {
             Some(surface) => {
-                self.bind_block_collection_view(view_block_id);
+                self.editor_mounts.secondary.collection.show(view_block_id);
                 crate::quick_switcher::NavDispatchOutcome::Opened { surface }
             }
             None => crate::quick_switcher::NavDispatchOutcome::NoTargetPane,
@@ -23394,25 +20133,7 @@ impl crate::quick_switcher::ShellNavigator for HandshakeApp {
     }
 
     fn open_wiki_page(&mut self, projection_id: &str) -> crate::quick_switcher::NavDispatchOutcome {
-        // WP-KERNEL-012 MT-025/059 REMEDIATION: route wiki projection ids to the DEDICATED wiki-page
-        // pane (Placeholder "Wiki Page" -> WikiPagePaneMount -> LoomWikiPagePanel), NOT to
-        // PaneType::LoomWikiPage — that key is the mounted RICH-DOCUMENT editor, and feeding a wiki
-        // projection id into the rich-document loader was the audited live nav misroute (the rich
-        // loader GETs `/knowledge/documents/{projection_id}` and fails).
-        let label = self
-            .nav_pending_label
-            .clone()
-            .unwrap_or_else(|| projection_id.to_owned());
-        match self.open_navigator_tab(
-            crate::editor_pane_factories::placeholder_pane_type(
-                crate::editor_pane_factories::WIKI_PAGE_PANE_LABEL,
-            ),
-            projection_id.to_owned(),
-            &label,
-        ) {
-            Some(surface) => crate::quick_switcher::NavDispatchOutcome::Opened { surface },
-            None => crate::quick_switcher::NavDispatchOutcome::NoTargetPane,
-        }
+        self.open_wiki_tab(projection_id)
     }
 }
 
@@ -23684,13 +20405,6 @@ impl eframe::App for HandshakeApp {
             }
         }
     }
-}
-
-/// A journal tab's content id is this and the day it shows.
-const JOURNAL_CONTENT: &str = "journal:";
-
-fn journal_content_id(day: chrono::NaiveDate) -> String {
-    format!("{JOURNAL_CONTENT}{}", day.format("%Y-%m-%d"))
 }
 
 /// Wait until every one of these tasks has ended.

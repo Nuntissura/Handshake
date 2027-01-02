@@ -7,8 +7,8 @@
 //!
 //! ~25 of the 46 loom routes are ALREADY bound + verified by prior MTs (MT-021..032) through the WP-011
 //! egui-thread `RequestSpec` / `GetRequestSpec` + delivery-`cell` builder clients in
-//! [`crate::backend_client`] (`LoomBlockClient`, `LoomFolderClient`, 
-//! `LoomGraphClient`, `CanvasBoardClient`, `LoomWikiClient`, `BlockViewClient`,
+//! [`crate::backend_client`] (`LoomBlockClient`, 
+//! `LoomGraphClient`, `CanvasBoardClient`, 
 //! `LoomSearchV2Client`, `LoomGraphSearchClient`, `WorkspaceSearchClient`) plus the dedicated UI modules
 //! ([`crate::loom_graph`], [`crate::loom_search_v2`], [`crate::quick_switcher`]). Those builder clients
 //! are the egui-thread render/dispatch surface MT-021..032 call sites depend on; MOVING them would break
@@ -113,15 +113,12 @@ use crate::backend_client::{BACKEND_BASE_URL};
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 
 pub use crate::backend_client::{
-    BlockViewClient, BlockViewRecordData, CanvasBoardClient, CanvasBoardData, CanvasClient,
-    LoomBlockClient, LoomBlockFlag, LoomFolderClient, LoomGraphClient, LoomGraphData,
+    CanvasBoardClient, CanvasBoardData, CanvasClient,
+    LoomBlockClient, LoomBlockFlag,
     LoomGraphSearchHit, LoomSearchBlock, LoomSearchV2Body, LoomSearchV2Client, LoomSearchV2Hit,
-    LoomSearchV2Response, LoomWikiClient, WikiProjection,
+    LoomSearchV2Response,
     WorkspaceSearchClient,
 };
-// The BlockCollectionView (MT-262) model types live in their canonical module; re-export them here so
-// the unified `handshake_native::backend::loom` namespace also surfaces them (NOT re-defined).
-pub use crate::graph::block_collection_view::{BlockViewDefinition, BlockViewResults};
 
 /// Per-request timeout. A loom call must not hang the caller's worker; on timeout the client returns a
 /// [`LoomError::Transport`] the navigator/editor surfaces as a transient error.

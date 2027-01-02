@@ -1,0 +1,14 @@
+[package]
+name = "handshake_backend_collections"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The calls for saved views over blocks."
+
+[dependencies]
+handshake_app_state_collections = { path = "../../handshake_app_state/collections" }
+handshake_backend_loom = { path = "../loom" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["macros"] }

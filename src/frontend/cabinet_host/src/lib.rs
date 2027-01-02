@@ -1,4 +1,4 @@
-//! Handshake tree presentation and asynchronous request custody over the pinned Cabinet core.
+//! Handshake tree state and asynchronous request custody over the pinned Cabinet core.
 
 use cabinet::{Cabinet, Completion, Context, Entry, Operation, Request, Snapshot};
 use cabinet::interaction::InteractionState;
@@ -294,62 +294,39 @@ impl State {
         Ok(request)
     }
 
-    pub fn row_navigation(&mut self, ui: &egui::Ui, response: &egui::Response, id: &str) {
-        if let Some(model) = &self.model { ui.ctx().accesskit_node_builder(response.id, |node| node.set_selected(model.is_selected(id))); }
-        if self.scroll_target.as_deref() == Some(id) {
-            response.scroll_to_me(None);
-            self.scroll_target = None;
+    /// Whether this row is to get the keyboard. Only the first call says yes.
+    pub fn take_focus_target(&mut self, id: &str) -> bool {
+        self.focus_target.take_if(|target| target == id).is_some()
+    }
+
+    pub fn take_scroll_target(&mut self, id: &str) -> bool {
+        self.scroll_target.take_if(|target| target == id).is_some()
+    }
+
+    /// Moves on from this row with the keyboard. `false` when the tree refuses; `last_error` then tells why.
+    pub fn navigate(&mut self, id: &str, direction: cabinet::Navigation, selection: cabinet::SelectionModifiers) -> bool {
+        if self.interaction.edit.is_some() || !self.navigation_available() { return true; }
+        let Some(model) = &mut self.model else { return true; };
+        if model.focused() != Some(id) { let _ = model.select(id, cabinet::SelectionModifiers::default()); }
+        let before = model.entry(id).filter(|entry| entry.kind == cabinet::EntryKind::Folder).map(|_| model.expanded(id));
+        let navigated = if direction == cabinet::Navigation::Right && before == Some(false) {
+            // The model alone would unfold the row without asking for its children.
+            self.expand(id, true).and_then(|()| self.select(id, selection))
+        } else {
+            model.navigate(direction, selection).map_err(|error| error.to_string())
+        };
+        if let Err(error) = navigated {
+            self.interaction.last_error = Some(error);
+            return false;
         }
-        if self.focus_target.as_deref() == Some(id) {
-            response.request_focus();
-            response.scroll_to_me(None);
-            self.focus_target = None;
+        if let Some(model) = &self.model {
+            if before.is_some_and(|expanded| expanded != model.expanded(id)) { self.navigation_changes.push((id.to_owned(), model.expanded(id))); }
+            self.focus_target = model.focused().map(str::to_owned);
         }
-        if !response.has_focus() || self.interaction.edit.is_some() || !self.navigation_available() { return; }
-        let modifiers = ui.input(|input| input.modifiers);
-        for (key, direction) in [
-            (egui::Key::ArrowUp, cabinet::Navigation::Up),
-            (egui::Key::ArrowDown, cabinet::Navigation::Down),
-            (egui::Key::ArrowLeft, cabinet::Navigation::Left),
-            (egui::Key::ArrowRight, cabinet::Navigation::Right),
-            (egui::Key::Home, cabinet::Navigation::Home),
-            (egui::Key::End, cabinet::Navigation::End),
-        ] {
-            if ui.input_mut(|input| input.consume_key(modifiers, key)) {
-                let selection = cabinet::SelectionModifiers { toggle: modifiers.command, range: modifiers.shift };
-                if let Some(model) = &mut self.model {
-                    if model.focused() != Some(id) { let _ = model.select(id, cabinet::SelectionModifiers::default()); }
-                }
-                let before = self.model.as_ref().and_then(|model| model.entry(id).filter(|entry| entry.kind == cabinet::EntryKind::Folder).map(|_| model.expanded(id)));
-                let expanding = direction == cabinet::Navigation::Right && before == Some(false);
-                let navigated = if expanding {
-                    // InteractionState owns lazy-load request creation; Cabinet::navigate alone
-                    // changes expansion without producing the host's required read intention.
-                    self.expand(id, true).and_then(|()| self.model.as_mut().ok_or("Tree is not loaded")?.select(id, selection).map_err(|error| error.to_string()))
-                } else {
-                    self.model.as_mut().ok_or_else(|| "Tree is not loaded".to_owned()).and_then(|model| model.navigate(direction, selection).map_err(|error| error.to_string()))
-                };
-                if navigated.is_ok() {
-                    if let Some(model) = &mut self.model {
-                        if before.is_some_and(|expanded| expanded != model.expanded(id)) { self.navigation_changes.push((id.to_owned(), model.expanded(id))); }
-                        self.focus_target = model.focused().map(str::to_owned);
-                    }
-                    ui.ctx().request_repaint();
-                } else if let Err(error) = navigated { self.interaction.last_error = Some(error); }
-                break;
-            }
-        }
+        true
     }
 
     pub fn take_navigation_changes(&mut self) -> Vec<(String, bool)> { std::mem::take(&mut self.navigation_changes) }
-
-    pub fn select_for_open(&mut self, ui: &egui::Ui, response: &egui::Response, id: &str) -> bool {
-        let modifiers = ui.input(|input| cabinet::SelectionModifiers { toggle: input.modifiers.command, range: input.modifiers.shift });
-        let Some(model) = &mut self.model else { return false; };
-        if model.select(id, modifiers).is_err() { return false; }
-        ui.ctx().accesskit_node_builder(response.id, |node| node.set_selected(model.is_selected(id)));
-        !modifiers.toggle && !modifiers.range
-    }
 
     pub fn reveal(&mut self, id: &str) -> Result<(), String> {
         self.model.as_mut().ok_or("Tree is not loaded")?.reveal(id).map_err(|e| e.to_string())?;

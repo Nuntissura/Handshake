@@ -756,6 +756,7 @@ fn main() -> eframe::Result<()> {
             // D3D12 device for it, for which Windows keeps a shader cache on disk per program: building that
             // cache, at the first start of a program file, waits for many forced disk writes.
             log_startup_step("renderer ready");
+            handshake_native::event_window::keep_alive();
             // Validate the actual existing renderer before constructing any application host.
             let renderer_binding = match cc.wgpu_render_state.as_ref() {
                 Some(render) => requested_backend

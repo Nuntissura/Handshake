@@ -1,0 +1,12 @@
+[package]
+name = "handshake_backend_wiki"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The calls for wiki pages."
+
+[dependencies]
+handshake_app_state_wiki = { path = "../../handshake_app_state/wiki" }
+handshake_backend_loom = { path = "../loom" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"

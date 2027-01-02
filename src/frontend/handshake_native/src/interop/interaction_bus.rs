@@ -1205,7 +1205,7 @@ impl InteractionBus {
     /// Register the named CalendarEvent focus command on the shared command substrate.
     pub fn register_focus_calendar_event_command(&mut self) {
         self.register_command(CommandDescriptor {
-            id: crate::interop::calendar_interop::CMD_FOCUS_CALENDAR_EVENT,
+            id: handshake_app_state_calendar::CMD_FOCUS_CALENDAR_EVENT,
             name: "FocusCalendarEvent",
             label: "Focus Calendar Event".to_owned(),
             keywords: vec![
@@ -1227,7 +1227,7 @@ impl InteractionBus {
         self.request_focus_calendar_event(event_id);
         self.dispatch_command(
             ctx,
-            crate::interop::calendar_interop::CMD_FOCUS_CALENDAR_EVENT,
+            handshake_app_state_calendar::CMD_FOCUS_CALENDAR_EVENT,
         )
     }
 

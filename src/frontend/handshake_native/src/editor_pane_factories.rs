@@ -2390,10 +2390,10 @@ impl PaneFactory for StagePaneMount {
 
 /// WP-KERNEL-012 MT-080 (GROUP A / MT-067): the live DAILY-JOURNAL pane. Registered over
 /// `PaneType::LoomDailyJournal`. Wraps the existing [`crate::graph::daily_journal_panel::DailyJournalPanel`]
-/// (stateless `show`) over a shared [`crate::graph::daily_journal_panel::DailyJournalState`]; a date-nav
+/// (stateless `show`) over a shared [`handshake_app_state_calendar::CalendarDay`]; a date-nav
 /// signal is pushed into a shared outbound queue the shell maps to `open_or_create_daily_note` (AC-080-5).
 pub struct DailyJournalPaneMount {
-    state: Arc<Mutex<crate::graph::daily_journal_panel::DailyJournalState>>,
+    state: Arc<Mutex<handshake_app_state_calendar::CalendarDay>>,
     palette: SharedPalette,
     events: Arc<Mutex<Vec<crate::graph::daily_journal_panel::DailyJournalEvent>>>,
     /// WP-KERNEL-012 MT-019 REMEDIATION (journal EDITING surface folded into the LoomDailyJournal pane
@@ -2414,7 +2414,7 @@ pub type SharedJournalPanel = Arc<
 
 impl DailyJournalPaneMount {
     pub fn new(
-        state: Arc<Mutex<crate::graph::daily_journal_panel::DailyJournalState>>,
+        state: Arc<Mutex<handshake_app_state_calendar::CalendarDay>>,
         palette: SharedPalette,
         events: Arc<Mutex<Vec<crate::graph::daily_journal_panel::DailyJournalEvent>>>,
         journal: SharedJournalPanel,
@@ -2476,16 +2476,16 @@ impl PaneFactory for DailyJournalPaneMount {
 
 /// MT-067: content-addressed CalendarEvent destination mounted over the same resolved journal state.
 pub struct CalendarEventPaneMount {
-    state: Arc<Mutex<crate::graph::daily_journal_panel::DailyJournalState>>,
+    state: Arc<Mutex<handshake_app_state_calendar::CalendarDay>>,
     palette: SharedPalette,
     events: Arc<Mutex<Vec<crate::graph::daily_journal_panel::DailyJournalEvent>>>,
     tabs: Mutex<BTreeMap<String, crate::graph::daily_journal_panel::CalendarEventDetailTab>>,
-    snapshots: Mutex<BTreeMap<String, crate::graph::daily_journal_panel::DailyJournalState>>,
+    snapshots: Mutex<BTreeMap<String, handshake_app_state_calendar::CalendarDay>>,
 }
 
 impl CalendarEventPaneMount {
     pub fn new(
-        state: Arc<Mutex<crate::graph::daily_journal_panel::DailyJournalState>>,
+        state: Arc<Mutex<handshake_app_state_calendar::CalendarDay>>,
         palette: SharedPalette,
         events: Arc<Mutex<Vec<crate::graph::daily_journal_panel::DailyJournalEvent>>>,
     ) -> Self {
@@ -2669,28 +2669,15 @@ impl PaneFactory for SidebarPaneMount {
 
 // ── MT-027: Block Collections (table / kanban / calendar) ────────────────────────────────────────────
 
-/// WP-KERNEL-012 MT-027 REMEDIATION: the live BLOCK-COLLECTIONS pane. Registered over
-/// `PaneType::Placeholder("Block Collections")`. Wraps the existing
-/// [`crate::graph::block_collection_view::BlockCollectionView`]; every
-/// [`crate::graph::block_collection_view::BlockViewEvent`] (from the `show` return AND the MT-042 swarm
-/// drain) is pushed into the shared outbound queue the shell routes to the `BlockViewClient`.
+/// A saved view over blocks. What is clicked waits in the page until the app reads it.
 pub struct BlockCollectionPaneMount {
-    view: Arc<Mutex<crate::graph::block_collection_view::BlockCollectionView>>,
+    page: crate::app::SharedCollectionPage,
     palette: SharedPalette,
-    events: Arc<Mutex<Vec<crate::graph::block_collection_view::BlockViewEvent>>>,
 }
 
 impl BlockCollectionPaneMount {
-    pub fn new(
-        view: Arc<Mutex<crate::graph::block_collection_view::BlockCollectionView>>,
-        palette: SharedPalette,
-        events: Arc<Mutex<Vec<crate::graph::block_collection_view::BlockViewEvent>>>,
-    ) -> Self {
-        Self {
-            view,
-            palette,
-            events,
-        }
+    pub(crate) fn new(page: crate::app::SharedCollectionPage, palette: SharedPalette) -> Self {
+        Self { page, palette }
     }
 }
 
@@ -2701,18 +2688,15 @@ impl PaneFactory for BlockCollectionPaneMount {
 
     fn render(&self, ui: &mut egui::Ui, _ctx: &PaneRenderContext) {
         let palette = palette_of(&self.palette);
-        let mut drained: Vec<crate::graph::block_collection_view::BlockViewEvent> = Vec::new();
-        if let Ok(mut view) = self.view.lock() {
-            if let Some(ev) = view.show(ui, &palette) {
-                drained.push(ev);
-            }
-            // MT-042 swarm dispatches the single Option return cannot carry.
-            drained.extend(view.drain_knowledge_events());
-        }
-        if !drained.is_empty() {
-            if let Ok(mut q) = self.events.lock() {
-                q.extend(drained);
-            }
+        let mut page = self.page.lock().unwrap_or_else(|error| error.into_inner());
+        let crate::app::CollectionPage { view, events } = &mut *page;
+        let before = events.len();
+        events.extend(view.show(ui, &palette));
+        // What a model clicked.
+        events.extend(view.drain_knowledge_events());
+        if events.len() > before {
+            // The next update reads it.
+            ui.ctx().request_repaint();
         }
     }
 }
@@ -2771,80 +2755,15 @@ impl PaneFactory for OutlinePaneMount {
 
 // ── MT-025/059: Loom wiki-projection page pane ───────────────────────────────────────────────────────
 
-/// A host request drained from the wiki pane: the shell maps each to the verified `LoomWikiClient`
-/// routes (GET load / POST overlays / POST regenerate) and re-delivers into the bound panel.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WikiPaneRequest {
-    /// A (re)load is needed for `projection_id` (first bind, Retry, or after a save/regenerate).
-    Load {
-        identity: crate::backend_client::WikiPaneIdentity,
-    },
-    /// The overlay is already committed; retry only the failed follow-up projection/overlay GET.
-    ReloadAfterSave {
-        identity: crate::backend_client::WikiPaneIdentity,
-        action_generation: u64,
-    },
-    /// The Save button was pressed with `annotation` (the verified overlay-annotation write).
-    Save {
-        identity: crate::backend_client::WikiPaneIdentity,
-        action_generation: u64,
-        annotation: String,
-    },
-    /// The Rebuild button was pressed (`POST /loom/wiki/{id}/regenerate`).
-    Regenerate {
-        identity: crate::backend_client::WikiPaneIdentity,
-    },
-}
-
-/// WP-KERNEL-012 MT-025/059 REMEDIATION: the live WIKI-PAGE pane. Registered over its OWN key
-/// `PaneType::Placeholder("Wiki Page")` — `open_wiki_page` now routes wiki projection ids HERE instead of
-/// feeding them into the rich-document loader (the audited nav misroute). The mount binds one
-/// [`crate::graph::wiki_page_panel::LoomWikiPagePanel`] per open projection id (rebinding when the tab's
-/// `content_id` changes) and pushes load/save/regenerate requests into the shared outbound queue.
+/// The wiki pages. What is clicked waits in `pages` until the app reads it.
 pub struct WikiPagePaneMount {
-    /// The bound panel + its projection id (`None` until a wiki tab with a content id renders).
-    bound: Arc<
-        Mutex<
-            Option<(
-                crate::backend_client::WikiPaneIdentity,
-                crate::graph::wiki_page_panel::LoomWikiPagePanel,
-            )>,
-        >,
-    >,
-    session: SharedSessionContext,
+    pages: crate::app::SharedWikiPages,
     palette: SharedPalette,
-    requests: Arc<Mutex<Vec<WikiPaneRequest>>>,
-    pane_generation: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl WikiPagePaneMount {
-    pub fn new(
-        bound: Arc<
-            Mutex<
-                Option<(
-                    crate::backend_client::WikiPaneIdentity,
-                    crate::graph::wiki_page_panel::LoomWikiPagePanel,
-                )>,
-            >,
-        >,
-        session: SharedSessionContext,
-        palette: SharedPalette,
-        requests: Arc<Mutex<Vec<WikiPaneRequest>>>,
-        pane_generation: Arc<std::sync::atomic::AtomicU64>,
-    ) -> Self {
-        Self {
-            bound,
-            session,
-            palette,
-            requests,
-            pane_generation,
-        }
-    }
-
-    fn push_request(&self, req: WikiPaneRequest) {
-        if let Ok(mut q) = self.requests.lock() {
-            q.push(req);
-        }
+    pub(crate) fn new(pages: crate::app::SharedWikiPages, palette: SharedPalette) -> Self {
+        Self { pages, palette }
     }
 }
 
@@ -2855,119 +2774,33 @@ impl PaneFactory for WikiPagePaneMount {
 
     fn render(&self, ui: &mut egui::Ui, ctx: &PaneRenderContext) {
         let palette = palette_of(&self.palette);
-        let projection_id = ctx
-            .record
-            .content_id
-            .as_deref()
-            .filter(|id| !id.trim().is_empty())
-            .map(|id| id.to_owned());
-        let Some(projection_id) = projection_id else {
-            // Honest empty state: a wiki pane with no projection bound (no fake page).
-            let empty = ui.label(
-                egui::RichText::new("No wiki page open. Open one via the quick switcher.")
-                    .color(palette.text_subtle),
-            );
-            ui.ctx().accesskit_node_builder(empty.id, |node| {
-                node.set_author_id("wiki-page.empty".to_owned());
-            });
+        let Some(id) = ctx.record.content_id.as_deref().filter(|id| !id.trim().is_empty()) else {
+            let empty = ui.colored_label(palette.text_subtle, "No wiki page open. Open one via the quick switcher.");
+            ui.ctx().accesskit_node_builder(empty.id, |node| node.set_author_id("wiki-page.empty".to_owned()));
             return;
         };
-        let workspace_id = self
-            .session
-            .lock()
-            .map(|s| s.workspace_id.clone())
-            .unwrap_or_default();
-        if let Ok(mut bound) = self.bound.lock() {
-            let needs_rebind = bound
-                .as_ref()
-                .map(|(identity, _)| {
-                    identity.projection_id != projection_id || identity.workspace_id != workspace_id
-                })
-                .unwrap_or(true);
-            if needs_rebind {
-                let pane_generation = self
-                    .pane_generation
-                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
-                    .wrapping_add(1);
-                let identity = crate::backend_client::WikiPaneIdentity {
-                    workspace_id: workspace_id.clone(),
-                    projection_id: projection_id.clone(),
-                    pane_generation,
-                };
-                let mut panel = crate::graph::wiki_page_panel::LoomWikiPagePanel::new(
-                    workspace_id,
-                    projection_id.clone(),
-                );
-                panel.bind_pane_generation(pane_generation);
-                *bound = Some((identity.clone(), panel));
-                // First bind: request the real GET load (the shell fires the LoomWikiClient fetch).
-                self.push_request(WikiPaneRequest::Load { identity });
-            }
-            if let Some((identity, panel)) = bound.as_mut() {
-                use crate::graph::wiki_page_panel::WikiPageEvent;
-                if let Some(event) = panel.show(ui, &palette) {
-                    match event {
-                        WikiPageEvent::Save {
-                            action_generation,
-                            annotation,
-                        } => {
-                            self.push_request(WikiPaneRequest::Save {
-                                identity: identity.clone(),
-                                action_generation,
-                                annotation,
-                            });
-                        }
-                        WikiPageEvent::Rebuild => {
-                            self.push_request(WikiPaneRequest::Regenerate {
-                                identity: identity.clone(),
-                            });
-                        }
-                        WikiPageEvent::Retry => {
-                            self.push_request(WikiPaneRequest::Load {
-                                identity: identity.clone(),
-                            });
-                        }
-                        WikiPageEvent::RetryReloadAfterSave => {
-                            if let Some(action_generation) = panel.pending_save_action_generation()
-                            {
-                                self.push_request(WikiPaneRequest::ReloadAfterSave {
-                                    identity: identity.clone(),
-                                    action_generation,
-                                });
-                            }
-                        }
-                        // Edit/Cancel are local panel state (observability-only events).
-                        WikiPageEvent::EditBegan | WikiPageEvent::Cancel => {}
-                    }
-                }
-            }
+        let mut pages = self.pages.lock().unwrap_or_else(|error| error.into_inner());
+        let crate::app::WikiPages { state, view, acts, drawn } = &mut *pages;
+        drawn.push(id.to_owned());
+        if let Some(act) = view.show(ui, &palette, state, id) {
+            // The next update reads it.
+            ui.ctx().request_repaint();
+            acts.push(act);
         }
     }
 }
 
-// ── MT-022: Loom folder tree pane ────────────────────────────────────────────────────────────────────
+// ── MT-022: Folders ──────────────────────────────────────────────────────────────────────────────────
 
-/// WP-KERNEL-012 MT-022 REMEDIATION: the live FOLDER-TREE pane. Registered over
-/// `PaneType::Placeholder("Folders")`. Wraps the existing [`crate::graph::folder_tree::LoomFolderTree`];
-/// every [`crate::graph::folder_tree::FolderTreeEvent`] (lazy-fetch expand, recolor, open, retry) is
-/// pushed into the shared outbound queue the shell routes to the `LoomFolderClient`.
+/// The folders. What is clicked waits in the page until the app reads it.
 pub struct FolderTreePaneMount {
-    tree: Arc<Mutex<crate::graph::folder_tree::LoomFolderTree>>,
+    page: crate::app::SharedFoldersPage,
     palette: SharedPalette,
-    events: Arc<Mutex<Vec<crate::graph::folder_tree::FolderTreeEvent>>>,
 }
 
 impl FolderTreePaneMount {
-    pub fn new(
-        tree: Arc<Mutex<crate::graph::folder_tree::LoomFolderTree>>,
-        palette: SharedPalette,
-        events: Arc<Mutex<Vec<crate::graph::folder_tree::FolderTreeEvent>>>,
-    ) -> Self {
-        Self {
-            tree,
-            palette,
-            events,
-        }
+    pub(crate) fn new(page: crate::app::SharedFoldersPage, palette: SharedPalette) -> Self {
+        Self { page, palette }
     }
 }
 
@@ -2978,21 +2811,12 @@ impl PaneFactory for FolderTreePaneMount {
 
     fn render(&self, ui: &mut egui::Ui, _ctx: &PaneRenderContext) {
         let palette = palette_of(&self.palette);
-        let event = match self.tree.lock() {
-            Ok(mut t) => {
-                egui::ScrollArea::vertical()
-                    .id_salt("mounted-folder-tree-scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| t.show(ui, &palette))
-                    .inner
-            }
-            Err(_) => None,
-        };
-        if let Some(ev) = event {
-            if let Ok(mut q) = self.events.lock() {
-                q.push(ev);
-            }
-        }
+        let mut page = self.page.lock().unwrap_or_else(|error| error.into_inner());
+        let crate::app::FoldersPage { state, view, events } = &mut *page;
+        egui::ScrollArea::vertical()
+            .id_salt("mounted-folder-tree-scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| events.extend(view.show(ui, &palette, state)));
     }
 }
 

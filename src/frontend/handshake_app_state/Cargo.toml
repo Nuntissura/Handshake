@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["motion", "layout_state", "navigation", "document_lifecycle", "operations", "session", "settings", "background", "workspace", "newest", "tags", "sidebar"]
+members = ["motion", "layout_state", "navigation", "document_lifecycle", "operations", "session", "settings", "background", "workspace", "newest", "tags", "sidebar", "folders", "wiki", "collections", "calendar", "graph", "start_page", "health", "debug_export"]
 
 [profile.dev]
 debug = "line-tables-only"

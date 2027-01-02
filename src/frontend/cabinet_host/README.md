@@ -1,7 +1,7 @@
 ---
 file_id: cabinet-host-readme
 file_kind: product-module-readme
-updated_at: 2026-10-28
+updated_at: 2027-01-02
 ---
 
 <topic id="cabinet-host">
@@ -16,6 +16,6 @@ A failed `Open`, `LoadChildren` or `LoadPage` terminal locally retires its match
 
 `expand` preserves Cabinet's lazy `LoadPage` intention for keyboard/disclosure navigation. `projection_expand` restores local disclosure without requesting I/O. `load_children_and_expand` preserves the separate label-click `LoadChildren` operation. Immutable `model()` reads expose presentation; controlled selection, draft and error methods handle mutation. Cloning resets local state and transfers no request ownership. A scope or generation change resets the local projection; backend work remains separately owned by its dispatcher.
 
-The standalone sibling manifest owns this crate's dependency graph. It depends only on pinned Cabinet, egui with AccessKit support, and the standard library. Native consumes the relative path dependency. Canonical authentication, storage, backend dispatch and rendering remain in their existing owners.
+The standalone sibling manifest owns this crate's dependency graph. It depends only on pinned Cabinet and the standard library; keys reach it as plain values, so it holds no screen toolkit. Native consumes the relative path dependency. Canonical authentication, storage, backend dispatch and rendering remain in their existing owners.
 
 </topic>

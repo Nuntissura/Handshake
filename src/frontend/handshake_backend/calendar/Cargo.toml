@@ -1,0 +1,15 @@
+[package]
+name = "handshake_backend_calendar"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The calls for calendar events and what was edited during them."
+
+[dependencies]
+handshake_app_state_calendar = { path = "../../handshake_app_state/calendar" }
+handshake_app_state_session = { path = "../../handshake_app_state/session" }
+handshake_backend_connection = { path = "../connection" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = "1"
+tokio = { version = "1", features = ["time"] }

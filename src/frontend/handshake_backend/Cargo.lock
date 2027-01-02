@@ -80,6 +80,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ae3f5d315924270530207e2a68396c3cc547f6dca3fbdca317cfb1a51edb593"
 
 [[package]]
+name = "cabinet"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+dependencies = [
+ "cabinet-peak",
+]
+
+[[package]]
+name = "cabinet-peak"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+
+[[package]]
+name = "cabinet_host"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
+]
+
+[[package]]
 name = "cc"
 version = "1.2.65"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -300,6 +320,41 @@ name = "handshake_app_state_background"
 version = "0.1.0"
 
 [[package]]
+name = "handshake_app_state_calendar"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "handshake_app_state_newest",
+ "handshake_rich_editor_daily_notes",
+ "serde",
+]
+
+[[package]]
+name = "handshake_app_state_collections"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_newest",
+ "serde",
+]
+
+[[package]]
+name = "handshake_app_state_folders"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
+ "cabinet_host",
+ "handshake_app_state_newest",
+]
+
+[[package]]
+name = "handshake_app_state_graph"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_newest",
+]
+
+[[package]]
 name = "handshake_app_state_layout"
 version = "0.1.0"
 dependencies = [
@@ -348,6 +403,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_wiki"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_newest",
+]
+
+[[package]]
 name = "handshake_app_state_workspace"
 version = "0.1.0"
 dependencies = [
@@ -367,11 +429,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_backend_calendar"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "handshake_app_state_calendar",
+ "handshake_app_state_session",
+ "handshake_backend_connection",
+ "reqwest",
+ "serde",
+ "tokio",
+]
+
+[[package]]
+name = "handshake_backend_collections"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_collections",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "handshake_backend_connection"
 version = "0.1.0"
 dependencies = [
  "handshake_app_state_session",
  "reqwest",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_folders"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_folders",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_graph"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_graph",
+ "handshake_backend_loom",
  "serde_json",
 ]
 
@@ -440,6 +546,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_backend_wiki"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_wiki",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_backend_workspaces"
 version = "0.1.0"
 dependencies = [
@@ -460,6 +576,19 @@ name = "handshake_rich_editor_account"
 version = "0.1.0"
 
 [[package]]
+name = "handshake_rich_editor_daily_notes"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "handshake_text_mechanics",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "handshake_runtime_instance"
 version = "0.1.0"
 dependencies = [
@@ -468,6 +597,17 @@ dependencies = [
  "thiserror",
  "uuid",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "handshake_text_mechanics"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=cd2acf846766b3af8ab36b2538369c269047ea28#cd2acf846766b3af8ab36b2538369c269047ea28"
+dependencies = [
+ "ropey",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -1006,6 +1146,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ropey"
+version = "1.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93411e420bcd1a75ddd1dc3caf18c23155eda2c090631a85af21ba19e97093b5"
+dependencies = [
+ "smallvec",
+ "str_indices",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "2.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1175,6 +1325,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
+name = "str_indices"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d08889ec5408683408db66ad89e0e1f93dff55c73a4ccc71c427d5b277ee47e6"
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1278,7 +1434,19 @@ dependencies = [
  "mio",
  "pin-project-lite",
  "socket2",
+ "tokio-macros",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tokio-macros"
+version = "2.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "385a6cb71ab9ab790c5fe8d67f1645e6c450a7ce006a33de03daa956cf70a496"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.118",
 ]
 
 [[package]]
@@ -1368,10 +1536,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
+name = "unicode-bidi"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+
+[[package]]
+name = "unicode-linebreak"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
+
+[[package]]
+name = "unicode-segmentation"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
 
 [[package]]
 name = "untrusted"

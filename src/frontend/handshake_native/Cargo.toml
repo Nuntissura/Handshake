@@ -88,7 +88,16 @@ kumihimo-content = { git = "https://github.com/Nuntissura/assets.git", rev = "8e
 kumihimo-layout-json = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8", version = "=0.1.0", default-features = false }
 kumihimo-egui = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8", version = "=0.2.0", default-features = false, features = ["native-eframe"] }
 handshake-account-activation = { path = "../../shared/handshake_account_activation" }
-handshake_folder_tree = { path = "../handshake_folder_tree" }
+handshake_app_state_folders = { path = "../handshake_app_state/folders" }
+handshake_backend_folders = { path = "../handshake_backend/folders" }
+handshake_app_state_wiki = { path = "../handshake_app_state/wiki" }
+handshake_backend_wiki = { path = "../handshake_backend/wiki" }
+handshake_app_state_collections = { path = "../handshake_app_state/collections" }
+handshake_backend_collections = { path = "../handshake_backend/collections" }
+handshake_app_state_graph = { path = "../handshake_app_state/graph" }
+handshake_backend_graph = { path = "../handshake_backend/graph" }
+handshake_app_state_calendar = { path = "../handshake_app_state/calendar" }
+handshake_backend_calendar = { path = "../handshake_backend/calendar" }
 handshake_code_structure = { git = "https://github.com/Nuntissura/assets.git", rev = "a7938150463bf4d62e2830fb3c2fa08eb63a4875" }
 handshake_diff_merge = { git = "https://github.com/Nuntissura/assets.git", rev = "7e6c64c529575b69ea3f30bc5bab42a133e5ee66" }
 handshake_find_replace = { git = "https://github.com/Nuntissura/assets.git", rev = "cf676f2422aedcfef1e213f3a18118ad4f8c441a" }
@@ -278,7 +287,6 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # feature ADD on the already-present `chrono`, NOT a new dependency family.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 chrono-tz = "0.10"
-iana-time-zone = "0.1"
 # WP-KERNEL-012 MT-036 (E5 — one event ledger): `uuid` (v4) generates the per-event `event_id` and the
 # per-session `session_id` (a non-nil UUID the verified Flight Recorder `runtime_chat_event` endpoint
 # REQUIRES). uuid 1.23.x is ALREADY in the locked graph transitively (Cargo.lock pins 1.23.3 via the egui/
@@ -397,6 +405,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
     "Win32_UI_Accessibility",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_Diagnostics_Debug",

@@ -1,0 +1,9 @@
+[package]
+name = "handshake_app_state_graph"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Which graph is shown, when it is loaded again, and the links a person adds or removes in it."
+
+[dependencies]
+handshake_app_state_newest = { path = "../newest" }

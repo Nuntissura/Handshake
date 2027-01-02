@@ -628,7 +628,7 @@ fn show_tag(tag: &Tag, ui: &mut egui::Ui, palette: &HsPalette, click_completion_
 
 /// Returns whether the person opened it.
 fn show_member(member: &Member, ui: &mut egui::Ui, palette: &HsPalette) -> bool {
-    let label = format!("{} {}", handshake_folder_tree::content_icon(&member.content_type), member.title);
+    let label = format!("{} {}", crate::graph::folder_tree::content_icon(&member.content_type), member.title);
     let row = ui.add(egui::Label::new(egui::RichText::new(label).color(palette.text)).sense(Sense::click()));
     emit_list_item_accesskit(
         ui, row.id, &hub_member_author_id(&member.id), &member.title, &member.content_type, true, None,

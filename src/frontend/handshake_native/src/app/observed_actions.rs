@@ -612,7 +612,7 @@ impl HandshakeApp {
     }
 
     pub(super) fn graph_open_semantic(&self, author_id: &str) -> Option<(String, String)> {
-        let graph = self.editor_mounts.secondary.graph_view.lock().ok()?;
+        let graph = self.editor_mounts.secondary.graph.view.lock().ok()?;
         let node = graph
             .nodes
             .iter()
@@ -623,8 +623,8 @@ impl HandshakeApp {
             "target_author_id": author_id,
             "raw_block_id": raw_block_id,
             "content_type": node.content_type,
-            "workspace_id": graph.workspace_id,
-            "graph_request_generation": self.graph_request_generation,
+            "workspace_id": graph.state.workspace,
+            "graph_request_generation": graph.state.generation(),
             "source_pane_id": self.active_pane.as_ref().map(ToString::to_string),
         })
         .to_string();
@@ -637,7 +637,7 @@ impl HandshakeApp {
         }
         match author_id {
             "graph.add-edge" | "graph.remove-edge" => {
-                let graph = self.editor_mounts.secondary.graph_view.lock().ok()?;
+                let graph = self.editor_mounts.secondary.graph.view.lock().ok()?;
                 let edges = graph
                     .edges
                     .iter()
@@ -653,8 +653,8 @@ impl HandshakeApp {
                     None,
                     serde_json::json!({
                         "action": author_id,
-                        "workspace_id": graph.workspace_id,
-                        "graph_request_generation": self.graph_request_generation,
+                        "workspace_id": graph.state.workspace,
+                        "graph_request_generation": graph.state.generation(),
                         "edges_before": edges,
                     })
                     .to_string(),
@@ -688,7 +688,8 @@ impl HandshakeApp {
                 ))
             }
             "collection.kanban-move" => {
-                let view = self.editor_mounts.secondary.collection_view.lock().ok()?;
+                let page = self.editor_mounts.secondary.collection.page.lock().ok()?;
+                let view = &page.view.state;
                 let lanes = view
                     .results
                     .as_ref()
@@ -711,26 +712,22 @@ impl HandshakeApp {
                         "action": author_id,
                         "workspace_id": view.workspace_id,
                         "view_block_id": view.view_block_id,
-                        "collection_load_generation": self
-                            .editor_mounts
-                            .secondary
-                            .collection_load_generation
-                            .load(std::sync::atomic::Ordering::Acquire),
+                        "collection_load_generation": view.load_generation,
                         "lanes_before": lanes,
                     })
                     .to_string(),
                 ))
             }
             crate::graph::graph_view::RETRY_AUTHOR_ID => {
-                let graph = self.editor_mounts.secondary.graph_view.lock().ok()?;
-                graph.error.as_ref()?;
+                let graph = self.editor_mounts.secondary.graph.view.lock().ok()?;
+                graph.state.error.as_ref()?;
                 Some((
                     None,
                     serde_json::json!({
                         "action": author_id,
-                        "workspace_id": graph.workspace_id,
-                        "graph_request_generation": self.graph_request_generation,
-                        "error_before": graph.error,
+                        "workspace_id": graph.state.workspace,
+                        "graph_request_generation": graph.state.generation(),
+                        "error_before": graph.state.error,
                     })
                     .to_string(),
                 ))
@@ -860,25 +857,25 @@ impl HandshakeApp {
             return;
         }
         if author_id == crate::graph::graph_view::RETRY_AUTHOR_ID {
-            let graph = self.editor_mounts.secondary.graph_view.lock();
+            let graph = self.editor_mounts.secondary.graph.view.lock();
             let Ok(graph) = graph else { return };
             let baseline = self
                 .observed.graph_action.semantic()
                 .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
                 .and_then(|value| value["graph_request_generation"].as_u64())
                 .unwrap_or_default();
-            if self.graph_request_generation <= baseline || graph.loading {
+            if graph.state.generation() <= baseline || graph.state.loading {
                 return;
             }
             let detail = serde_json::json!({
-                "workspace_id": graph.workspace_id,
+                "workspace_id": graph.state.workspace,
                 "request_generation_before": baseline,
-                "request_generation_after": self.graph_request_generation,
+                "request_generation_after": graph.state.generation(),
                 "node_count": graph.nodes.len(),
-                "terminal_error": graph.error,
+                "terminal_error": graph.state.error,
             })
             .to_string();
-            if let Some(error) = graph.error.clone() {
+            if let Some(error) = graph.state.error.clone() {
                 drop(graph);
                 self.observed.graph_action
                     .complete_failed(error, detail);
@@ -911,7 +908,7 @@ impl HandshakeApp {
             .and_then(|value| value["source_pane_id"].as_str())
             .unwrap_or_default();
         if self.active_project_id != expected_workspace
-            || self.graph_request_generation != expected_graph_generation
+            || self.editor_mounts.secondary.graph.generation() != expected_graph_generation
         {
             self.observed.graph_action.complete_failed(
                 "graph open context changed before the exact document load terminalized".to_owned(),
@@ -920,7 +917,7 @@ impl HandshakeApp {
                     "expected_workspace_id": expected_workspace,
                     "current_workspace_id": self.active_project_id,
                     "expected_graph_request_generation": expected_graph_generation,
-                    "current_graph_request_generation": self.graph_request_generation,
+                    "current_graph_request_generation": self.editor_mounts.secondary.graph.generation(),
                 })
                 .to_string(),
             );
@@ -1248,22 +1245,22 @@ impl HandshakeApp {
                     );
                     return;
                 }
-                let graph = self.editor_mounts.secondary.graph_view.lock();
+                let graph = self.editor_mounts.secondary.graph.view.lock();
                 let Ok(graph) = graph else { return };
-                if let Some(error) = graph.error.clone() {
+                if let Some(error) = graph.state.error.clone() {
                     drop(graph);
                     self.observed.graph_action
                         .complete_failed(error, payload.to_string());
                     return;
                 }
-                if graph.workspace_id != expected_workspace
-                    || graph.loading
-                    || self.graph_request_generation <= baseline_generation
+                if graph.state.workspace != expected_workspace
+                    || graph.state.loading
+                    || graph.state.generation() <= baseline_generation
                 {
                     return;
                 }
                 let created = graph.edges.iter().find(|edge| {
-                    edge.edge_id.as_deref() == Some(created_edge_id.as_str())
+                    edge.edge_id == created_edge_id
                         && edge.source == source_id
                         && edge.target == target_id
                 });
@@ -1288,7 +1285,7 @@ impl HandshakeApp {
                     "baseline_edge_ids": baseline_edge_ids,
                     "backend_minted_edge_absent_from_baseline": true,
                     "request_generation_before": baseline_generation,
-                    "request_generation_after": self.graph_request_generation,
+                    "request_generation_after": graph.state.generation(),
                 })
                 .to_string();
                 drop(graph);
@@ -1310,24 +1307,24 @@ impl HandshakeApp {
                     );
                     return;
                 }
-                let graph = self.editor_mounts.secondary.graph_view.lock();
+                let graph = self.editor_mounts.secondary.graph.view.lock();
                 let Ok(graph) = graph else { return };
-                if let Some(error) = graph.error.clone() {
+                if let Some(error) = graph.state.error.clone() {
                     drop(graph);
                     self.observed.graph_action
                         .complete_failed(error, payload.to_string());
                     return;
                 }
-                if graph.workspace_id != expected_workspace
-                    || graph.loading
-                    || self.graph_request_generation <= baseline_generation
+                if graph.state.workspace != expected_workspace
+                    || graph.state.loading
+                    || graph.state.generation() <= baseline_generation
                 {
                     return;
                 }
                 if graph
                     .edges
                     .iter()
-                    .any(|edge| edge.edge_id.as_deref() == Some(edge_id))
+                    .any(|edge| edge.edge_id == edge_id)
                 {
                     drop(graph);
                     self.observed.graph_action.complete_failed(
@@ -1340,7 +1337,7 @@ impl HandshakeApp {
                     "workspace_id": expected_workspace,
                     "removed_edge_id": edge_id,
                     "request_generation_before": baseline_generation,
-                    "request_generation_after": self.graph_request_generation,
+                    "request_generation_after": graph.state.generation(),
                 })
                 .to_string();
                 drop(graph);
@@ -1510,15 +1507,12 @@ impl HandshakeApp {
                 let baseline_generation = semantic["collection_load_generation"]
                     .as_u64()
                     .unwrap_or_default();
-                let current_generation = self
-                    .editor_mounts
-                    .secondary
-                    .collection_load_generation
-                    .load(std::sync::atomic::Ordering::Acquire);
-                let view = self.editor_mounts.secondary.collection_view.lock();
-                let Ok(view) = view else { return };
+                let page = self.editor_mounts.secondary.collection.page.lock();
+                let Ok(page) = page else { return };
+                let view = &page.view.state;
+                let current_generation = view.load_generation;
                 if let Some(error) = view.error.clone() {
-                    drop(view);
+                    drop(page);
                     self.observed.graph_action
                         .complete_failed(error, payload.to_string());
                     return;
@@ -1532,7 +1526,7 @@ impl HandshakeApp {
                     return;
                 }
                 let Some(results) = view.results.as_ref() else {
-                    drop(view);
+                    drop(page);
                     self.observed.graph_action.complete_failed(
                         "authoritative collection refresh returned no grouped results".to_owned(),
                         payload.to_string(),
@@ -1548,7 +1542,7 @@ impl HandshakeApp {
                         && lane.blocks.iter().any(|block| block.block_id == block_id)
                 });
                 if !in_target || in_source {
-                    drop(view);
+                    drop(page);
                     self.observed.graph_action.complete_failed(
                         "authoritative collection refresh did not apply the exact lane move"
                             .to_owned(),
@@ -1566,7 +1560,7 @@ impl HandshakeApp {
                     "request_generation_after": current_generation,
                 })
                 .to_string();
-                drop(view);
+                drop(page);
                 self.observed.graph_action.complete_applied(detail);
             }
             _ => {}
@@ -3457,7 +3451,7 @@ impl HandshakeApp {
             {
                 // The baseline is the CURRENTLY displayed date. Navigation is what this click must
                 // durably produce, so the header still reading this value means it has not happened.
-                let journal = self.editor_mounts.secondary.daily_journal.lock().ok()?;
+                let journal = self.editor_mounts.secondary.calendar.day.lock().ok()?;
                 serde_json::json!({
                     "action": "journal-date-nav",
                     "target": author_id,
@@ -3465,7 +3459,7 @@ impl HandshakeApp {
                 })
             }
             crate::graph::daily_journal_panel::DAILY_JOURNAL_CALENDAR_EVENT_CHIP_AUTHOR_ID => {
-                let journal = self.editor_mounts.secondary.daily_journal.lock().ok()?;
+                let journal = self.editor_mounts.secondary.calendar.day.lock().ok()?;
                 let event = journal.event.as_ref()?;
                 // MT-130: the chip's structured DOMAIN identity travels inside this semantic.
                 //
@@ -3488,14 +3482,14 @@ impl HandshakeApp {
                     "daily_note_doc_id": event
                         .daily_note_doc_id
                         .as_ref()
-                        .map(crate::interop::DocId::as_str),
+                        .map(handshake_app_state_calendar::DocId::as_str),
                 })
             }
             crate::graph::daily_journal_panel::CALENDAR_EVENT_ACTIVITY_TAB_AUTHOR_ID => {
-                let journal = self.editor_mounts.secondary.daily_journal.lock().ok()?;
+                let journal = self.editor_mounts.secondary.calendar.day.lock().ok()?;
                 let event = journal.event.as_ref()?;
                 let spans = match &journal.activity {
-                    crate::graph::daily_journal_panel::ActivityCorrelation::Spans(spans) => spans,
+                    handshake_app_state_calendar::ActivityCorrelation::Spans(spans) => spans,
                     _ => return None,
                 };
                 // Bind the EXACT span already correlated to this event, plus the exact documents it
@@ -3778,7 +3772,7 @@ impl HandshakeApp {
                     .iter()
                     .filter(|doc_id| {
                         let author = crate::graph::daily_journal_panel::activity_item_author_id(
-                            &crate::interop::DocId::from((*doc_id).clone()),
+                            &handshake_app_state_calendar::DocId::from((*doc_id).clone()),
                         );
                         snapshot.find_by_author_id(&author).is_some()
                     })

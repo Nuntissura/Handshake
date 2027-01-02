@@ -1,51 +1,12 @@
-//! Daily journal panel — the editors <-> Calendar (Pillar 2) host surface (WP-KERNEL-012 MT-067, E10).
-//!
-//! ## What this is (the native port of `app/src/components/LoomDailyJournalPanel.tsx`)
-//!
-//! A native egui panel (no web view) that hosts the daily note view and its Calendar interop chrome:
-//!
-//! - a **date header with prev/next-day nav** — REUSES the MT-019 [`crate::rich_editor::daily_notes::date_nav::DateNavWidget`]
-//!   (it does NOT build a second calendar/date-picker, RISK-4/MC-4),
-//! - the linked **CalendarEvent chip** — clickable; a click emits [`DailyJournalEvent::FocusCalendarEvent`]
-//!   (the host dispatches the [`crate::interop::CMD_FOCUS_CALENDAR_EVENT`] bus command targeting MT-030's
-//!   calendar pane, bus-only — no calendar-pane internal import), and
-//! - a read-only **"Edited during this block" correlation strip** — lists the
-//!   [`crate::interop::ActivitySpan::edited_doc_ids`] as READ-ONLY document chips (RISK-5/MC-5: clicking a
-//!   chip emits [`DailyJournalEvent::OpenDocument`] navigation ONLY — the panel never writes ActivitySpan
-//!   data).
-//!
-//! ## Typed-blocker empty-states
-//!
-//! The live Calendar routes normally populate the event chip and activity strip. If either route is
-//! unavailable, [`crate::interop::CalendarInteropService`] returns
-//! [`crate::interop::InteropError::EndpointUnavailable`], and this panel renders typed empty-states for
-//! both the CalendarEvent chip ([`crate::interop::InteropError::EVENT_UNAVAILABLE_MSG`]) and the activity
-//! strip ([`crate::interop::InteropError::ACTIVITY_UNAVAILABLE_MSG`]) while the daily-note header + nav stay
-//! functional (AC-4). It never fabricates an event or a span.
-//!
-//! ## AccessKit (HBR-SWARM) — the contract-named author_ids
-//!
-//! Each control carries a stable AccessKit author_id so a swarm agent drives the panel by id:
-//! - [`DAILY_JOURNAL_PANEL_AUTHOR_ID`] (`daily-journal-panel`, `Role::GenericContainer`) — the outer container,
-//! - [`DAILY_JOURNAL_DATE_HEADER_AUTHOR_ID`] (`daily-journal-date-header`, `Role::Label`) — the date heading,
-//! - the prev/next-day buttons are the MT-019 `journal-prev-day` / `journal-next-day` ids (the date nav is
-//!   REUSED, so the contract's `daily-journal-prev-day`/`daily-journal-next-day` map to the existing nav),
-//! - [`DAILY_JOURNAL_CALENDAR_EVENT_CHIP_AUTHOR_ID`] (`daily-journal-calendar-event-chip`, `Role::Button`) —
-//!   present only when an event resolves (else the unavailable empty-state),
-//! - [`DAILY_JOURNAL_ACTIVITY_STRIP_AUTHOR_ID`] (`daily-journal-activity-strip`, `Role::List`) — the strip, and
-//! - per item [`activity_item_author_id`] (`daily-journal-activity-item-{doc_id}`, `Role::Button`).
-//!
-//! ## No hardcoded color (theme reuse)
-//!
-//! Every color is a [`crate::theme::HsPalette`] semantic token — NO `Color32` literal (the no-hardcode
-//! invariant), so the panel tracks dark/light like every other surface.
+//! Draws the calendar event of the day above the journal, and its own page. The state is in
+//! `handshake_app_state_calendar`; the editor of the journal is drawn below it by the pane.
 
 use egui::accesskit;
 
 use crate::accessibility;
-use crate::interop::{ActivitySpan, CalendarEvent, DocId, InteropError};
+use handshake_app_state_calendar::{ActivityCorrelation, ActivitySpan, CalendarDay, CalendarProjectionState, DocId};
 use crate::rich_editor::daily_notes::date_nav::{
-    DateNav, DateNavOutcome, DateNavWidget, DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS,
+    DateNavOutcome, DateNavWidget, DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS,
 };
 use crate::theme::HsPalette;
 
@@ -111,150 +72,6 @@ pub fn activity_item_author_id(doc_id: &DocId) -> String {
     )
 }
 
-/// The read-only correlation state the panel renders for the activity strip: either the spans (read-only),
-/// or the typed-blocker empty-state, or "not yet resolved". The panel NEVER holds a mutation path on this
-/// (RISK-5/MC-5) — it is a render-only view of what the interop read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ActivityCorrelation {
-    /// No event resolved yet, so there is nothing to correlate (the chip is unavailable too).
-    NoEvent,
-    /// The spans were read (read-only). May be empty (an event with no edits).
-    Spans(Vec<ActivitySpan>),
-    /// The typed failure: the `/calendar/activity-spans` read failed — show the exact activity-only
-    /// recovery state without changing the already-resolved calendar event.
-    Failed(CalendarReadFailure),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CalendarProjectionState {
-    Idle,
-    WaitingForDailyNote,
-    DailyNoteError,
-    Loading,
-    NoEvent,
-    Event,
-    Failed(CalendarReadFailure),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CalendarReadFailure {
-    EndpointUnavailable,
-    RetryExhausted,
-    InvalidResponse,
-    RequestFailed,
-}
-
-impl CalendarReadFailure {
-    pub fn event_message(&self) -> &'static str {
-        match self {
-            Self::EndpointUnavailable => InteropError::EVENT_UNAVAILABLE_MSG,
-            Self::RetryExhausted => "Calendar event request failed after bounded retries",
-            Self::InvalidResponse => "Calendar event response was invalid",
-            Self::RequestFailed => "Calendar event request failed",
-        }
-    }
-
-    pub fn activity_message(&self) -> &'static str {
-        match self {
-            Self::EndpointUnavailable => InteropError::ACTIVITY_UNAVAILABLE_MSG,
-            Self::RetryExhausted => "Activity correlation request failed after bounded retries",
-            Self::InvalidResponse => "Activity correlation response was invalid",
-            Self::RequestFailed => "Activity correlation request failed",
-        }
-    }
-}
-
-/// The state the daily journal panel renders (set by the host from the [`crate::interop::CalendarInteropService`]
-/// reads). The panel is a pure VIEW over this — it performs NO IO and holds NO mutation path.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DailyJournalState {
-    /// The date navigation (REUSED MT-019 [`DateNav`] — prev/next/today + calendar popup).
-    pub nav: DateNav,
-    /// The resolved CalendarEvent for the date, when one resolves. `None` means either no event exists
-    /// for the selected day or the typed unavailable state is active (distinguished below).
-    pub event: Option<CalendarEvent>,
-    /// One closed projection state. Contradictory combinations such as loading + failed or no-event +
-    /// unavailable cannot be represented.
-    pub projection: CalendarProjectionState,
-    /// The read-only activity correlation for the resolved event.
-    pub activity: ActivityCorrelation,
-}
-
-impl DailyJournalState {
-    /// Build a state for `nav` with no event resolved yet (the initial state before the interop reads).
-    pub fn new(nav: DateNav) -> Self {
-        Self {
-            nav,
-            event: None,
-            projection: CalendarProjectionState::Idle,
-            activity: ActivityCorrelation::NoEvent,
-        }
-    }
-
-    /// Select `date` and clear Calendar-derived rows from the previously selected day. The host calls
-    /// this before issuing the new `(workspace, date)` request, so rapid navigation never displays a
-    /// previous day's event or ActivitySpans while the current request is in flight.
-    pub fn prepare_date(&mut self, date: chrono::NaiveDate) {
-        self.nav.navigate_to(date);
-        self.event = None;
-        self.projection = CalendarProjectionState::WaitingForDailyNote;
-        self.activity = ActivityCorrelation::NoEvent;
-    }
-
-    pub fn begin_calendar_load(&mut self, date: chrono::NaiveDate) {
-        self.nav.navigate_to(date);
-        self.event = None;
-        self.projection = CalendarProjectionState::Loading;
-        self.activity = ActivityCorrelation::NoEvent;
-    }
-
-    pub fn set_daily_note_error(&mut self) {
-        self.event = None;
-        self.projection = CalendarProjectionState::DailyNoteError;
-        self.activity = ActivityCorrelation::NoEvent;
-    }
-
-    /// Apply a successful empty event list for the selected day. This is terminal success, not a
-    /// failure and not an in-flight state.
-    pub fn set_no_event(&mut self) {
-        self.event = None;
-        self.projection = CalendarProjectionState::NoEvent;
-        self.activity = ActivityCorrelation::NoEvent;
-    }
-
-    /// Apply the typed-blocker outcome for the CalendarEvent read: the event chip + activity strip both
-    /// show unavailable empty-states, while the daily-note header + nav stay functional.
-    pub fn set_calendar_unavailable(&mut self) {
-        self.set_calendar_failure(CalendarReadFailure::EndpointUnavailable);
-    }
-
-    pub fn set_calendar_failure(&mut self, failure: CalendarReadFailure) {
-        self.event = None;
-        self.projection = CalendarProjectionState::Failed(failure.clone());
-        self.activity = ActivityCorrelation::Failed(failure);
-    }
-
-    /// Apply an ActivitySpan-only typed blocker without discarding the already resolved CalendarEvent.
-    /// The event-to-daily-note binding and its navigation chip remain usable while only the correlation
-    /// strip reports that activity data is unavailable.
-    pub fn set_activity_unavailable(&mut self, event: CalendarEvent) {
-        self.set_activity_failure(event, CalendarReadFailure::EndpointUnavailable);
-    }
-
-    pub fn set_activity_failure(&mut self, event: CalendarEvent, failure: CalendarReadFailure) {
-        self.event = Some(event);
-        self.projection = CalendarProjectionState::Event;
-        self.activity = ActivityCorrelation::Failed(failure);
-    }
-
-    /// Apply a resolved event + its read-only spans from the live `/calendar/` routes.
-    pub fn set_event_with_spans(&mut self, event: CalendarEvent, spans: Vec<ActivitySpan>) {
-        self.event = Some(event);
-        self.projection = CalendarProjectionState::Event;
-        self.activity = ActivityCorrelation::Spans(spans);
-    }
-}
-
 /// One typed outcome of a panel frame: the host drains it to dispatch the matching WP-011 command-bus
 /// command (the panel never imports calendar-pane internals — bus-only, RISK-4/MC-4). `None` means no
 /// action this frame.
@@ -270,14 +87,14 @@ pub enum DailyJournalEvent {
     /// [`crate::interop::CMD_FOCUS_CALENDAR_EVENT`] targeting MT-030's calendar pane. Carries the event id.
     FocusCalendarEvent(String),
     /// A read-only activity document chip was clicked — the host emits
-    /// [`crate::interop::calendar_interop::CMD_OPEN_DOCUMENT`] navigation (RISK-5/MC-5: navigation only,
+    /// navigation to it (RISK-5/MC-5: navigation only,
     /// never a write).
     /// Carries the doc id.
     OpenDocument(DocId),
 }
 
 /// The daily journal panel (the contract's `DailyJournalPanel`). A thin egui VIEW over a
-/// [`DailyJournalState`] — it renders the date header + nav (reused MT-019), the linked-event chip, and the
+/// [`CalendarDay`] — it renders the date header + nav (reused MT-019), the linked-event chip, and the
 /// read-only activity strip, and returns the [`DailyJournalEvent`] the host drains to the command bus. It
 /// holds NO IO and NO mutation path on calendar/activity data.
 pub struct DailyJournalPanel;
@@ -298,7 +115,7 @@ impl CalendarEventDetailPanel {
     pub fn show(
         ui: &mut egui::Ui,
         event_id: &str,
-        state: &DailyJournalState,
+        state: &CalendarDay,
         active_tab: &mut CalendarEventDetailTab,
         palette: &HsPalette,
     ) -> DailyJournalEvent {
@@ -533,7 +350,7 @@ impl DailyJournalPanel {
     /// pure); the host owns the [`crate::interop::CalendarInteropService`] reads.
     pub fn show(
         ui: &mut egui::Ui,
-        state: &mut DailyJournalState,
+        state: &mut CalendarDay,
         palette: &HsPalette,
     ) -> DailyJournalEvent {
         let mut event = DailyJournalEvent::None;

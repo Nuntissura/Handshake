@@ -1,5 +1,7 @@
 //! What the calls about blocks of a workspace share: one JSON call for an account, and the form of a block.
 
+pub mod links;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -66,13 +68,34 @@ impl LoomBackend {
         response.text().await.map(|text| (status, text)).map_err(|error| error.to_string())
     }
 
-    /// For a call whose answer says nothing more than that it is done.
-    pub async fn change(&self, method: Method, workspace: &str, route: &str, body: Option<&Value>) -> Result<(), String> {
+    async fn sent(
+        &self,
+        method: Method,
+        workspace: &str,
+        route: &str,
+        body: Option<&Value>,
+    ) -> Result<reqwest::Response, String> {
         let mut request = self.request(method.clone(), workspace, route);
         if let Some(body) = body {
             request = request.json(body);
         }
-        self.send(&method, request).await.map(drop)
+        self.send(&method, request).await
+    }
+
+    /// For a call whose answer says nothing more than that it is done.
+    pub async fn change(&self, method: Method, workspace: &str, route: &str, body: Option<&Value>) -> Result<(), String> {
+        self.sent(method, workspace, route, body).await.map(drop)
+    }
+
+    pub async fn send_json(
+        &self,
+        method: Method,
+        workspace: &str,
+        route: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, String> {
+        let response = self.sent(method, workspace, route, body).await?;
+        self.body(response).await
     }
 }
 

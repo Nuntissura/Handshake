@@ -75,7 +75,7 @@ impl ActionHost for EguiHost {
                 .map(|_| ())
                 .map_err(|error| format!("expected a valid key chord: {error}"));
         }
-        if author_id.starts_with("wiki.edit-area.") && value.len() > crate::graph::wiki_page_panel::OVERLAY_INPUT_CAP {
+        if author_id.starts_with("wiki.edit-area.") && value.len() > crate::graph::wiki_page_panel::NOTE_CAP {
             return Err("expected a UTF-8 value at most 51200 bytes".to_owned());
         }
         Ok(())

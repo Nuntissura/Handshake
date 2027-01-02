@@ -756,8 +756,8 @@ impl ProjectTree {
                     .entry(author_id.clone())
                     .or_insert_with(|| measure_label(ui, &doc.title));
                 let row_resp = ui.add_enabled_ui(self.cabinet.navigation_available(), |ui| paper_strip_row(ui, &doc.title, &author_id, width, colors)).inner;
-                self.cabinet.row_navigation(ui, &row_resp, &entry_id);
-                if row_resp.clicked() && self.cabinet.select_for_open(ui, &row_resp, &entry_id) && self.cabinet.request(cabinet::Operation::Open { id: entry_id.clone() }).is_ok() {
+                crate::tree_rows::row_navigation(&mut self.cabinet, ui, &row_resp, &entry_id);
+                if row_resp.clicked() && crate::tree_rows::select_for_open(&mut self.cabinet, ui, &row_resp, &entry_id) && self.cabinet.request(cabinet::Operation::Open { id: entry_id.clone() }).is_ok() {
                     row_resp.request_focus();
                     event = Some(ProjectTreeEvent::OpenDocument(doc.id.clone()));
                 }
@@ -806,8 +806,8 @@ impl ProjectTree {
                     .entry(author_id.clone())
                     .or_insert_with(|| measure_label(ui, &label_text));
                 let row_resp = ui.add_enabled_ui(self.cabinet.navigation_available(), |ui| paper_strip_row(ui, &label_text, &author_id, width, colors)).inner;
-                self.cabinet.row_navigation(ui, &row_resp, &entry_id);
-                if row_resp.clicked() && self.cabinet.select_for_open(ui, &row_resp, &entry_id) && self.cabinet.request(cabinet::Operation::Open { id: entry_id.clone() }).is_ok() {
+                crate::tree_rows::row_navigation(&mut self.cabinet, ui, &row_resp, &entry_id);
+                if row_resp.clicked() && crate::tree_rows::select_for_open(&mut self.cabinet, ui, &row_resp, &entry_id) && self.cabinet.request(cabinet::Operation::Open { id: entry_id.clone() }).is_ok() {
                     row_resp.request_focus();
                     event = Some(ProjectTreeEvent::OpenBookmark {
                         document_id: bookmark.document_id.clone(),
@@ -895,7 +895,7 @@ impl ProjectTree {
             egui::Sense::hover(),
         );
         let resp = ui.interact(rect, id, egui::Sense::click());
-        cabinet.row_navigation(ui, &resp, &author_id);
+        crate::tree_rows::row_navigation(cabinet, ui, &resp, &author_id);
         let mut expanded = cabinet
             .take_navigation_changes()
             .into_iter()

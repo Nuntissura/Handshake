@@ -13,7 +13,7 @@ pub mod canvas_board;
 pub mod canvas_sections;
 // WP-KERNEL-012 MT-067 (E10 — Calendar/Pillar 2 interop): the daily journal panel host surface that melts
 // the MT-019 daily-note system together with the Calendar. It REUSES the MT-019 date nav (no second
-// date-picker) and the `crate::interop::CalendarInteropService` reads, renders a clickable CalendarEvent
+// date-picker) and the `handshake_backend_calendar` reads, renders a clickable CalendarEvent
 // chip (bus-only focus, no calendar-pane import) and a read-only "Edited during this block" activity strip,
 // and shows the typed-blocker empty-states for the absent `/calendar/` routes. The loom surface is `graph/`
 // (the contract's `loom/` path is fictional — VERIFIED), so the panel lives here alongside the graph views.
@@ -47,7 +47,7 @@ pub use canvas_sections::{
 };
 
 pub use graph_view::{
-    content_type_color, node_author_id, GraphEdge, GraphEvent, GraphMode, GraphNode, LoomGraphView,
+    content_type_color, node_author_id, GraphEvent, LoomGraphView,
     MAX_LAYOUT_ITERS, MODE_GLOBAL_AUTHOR_ID, MODE_LOCAL_AUTHOR_ID, NODE_AUTHOR_ID_PREFIX, NODE_CAP,
     RELAYOUT_AUTHOR_ID, ZOOM_IN_AUTHOR_ID, ZOOM_OUT_AUTHOR_ID,
 };
@@ -63,46 +63,6 @@ pub use graph_controls::{
 
 // WP-KERNEL-012 MT-067 (E10): the daily journal panel + its state/event types + AccessKit author_ids,
 // re-exported flat for the host pane + the proof tests.
-pub use daily_journal_panel::{
-    activity_item_author_id, collect_edited_doc_ids, ActivityCorrelation, DailyJournalEvent,
-    DailyJournalPanel, DailyJournalState, DAILY_JOURNAL_ACTIVITY_ITEM_AUTHOR_ID_PREFIX,
-    DAILY_JOURNAL_ACTIVITY_STRIP_AUTHOR_ID, DAILY_JOURNAL_CALENDAR_EVENT_CHIP_AUTHOR_ID,
-    DAILY_JOURNAL_DATE_HEADER_AUTHOR_ID, DAILY_JOURNAL_PANEL_AUTHOR_ID,
-};
-
-pub use folder_tree::{
-    build_tree, color_author_id, color_to_hex, parse_hex_color, FolderNode, FolderRow,
-    FolderTreeEvent, LeafBlock, LoomFolderTree, COLOR_AUTHOR_ID_PREFIX,
-    NODE_AUTHOR_ID_PREFIX as FOLDER_TREE_NODE_AUTHOR_ID_PREFIX, RETRY_AUTHOR_ID,
-};
-
-pub use wiki_page_panel::{
-    cancel_author_id, content_author_id, edit_area_author_id, edit_author_id, rebuild_author_id,
-    retry_author_id, save_author_id, title_author_id, verdict_is_stale, LoomWikiPagePanel,
-    WikiPageEvent, CANCEL_AUTHOR_ID_PREFIX, CONTENT_AUTHOR_ID_PREFIX, CONTENT_DISPLAY_CAP,
-    EDIT_AREA_AUTHOR_ID_PREFIX, EDIT_AUTHOR_ID_PREFIX, OVERLAY_INPUT_CAP, SAVE_AUTHOR_ID_PREFIX,
-    TITLE_AUTHOR_ID_PREFIX,
-};
-
-// MT-027 BlockCollectionViews (table / Kanban / calendar saved-view host). The author-id helpers and
-// host/sub-view types re-export flat for the host pane + the proof tests. The `bcv.*` author-id
-// namespace is unique, so `STATUS_AUTHOR_ID` is re-exported under an aliased name to avoid colliding
-// with `canvas_board::STATUS_AUTHOR_ID` (which is NOT re-exported flat) at the module path level.
-pub use block_collection_view::STATUS_AUTHOR_ID as BCV_STATUS_AUTHOR_ID;
-pub use block_collection_view::{
-    bucket_key, calendar_day_author_id, calendar_entry_author_id, card_move_tags, flip_direction,
-    is_iso_date, kanban_card_author_id, kanban_lane_author_id, table_row_author_id,
-    table_sort_author_id, BlockCollectionView, BlockViewDefinition, BlockViewEvent, BlockViewField,
-    BlockViewKind, BlockViewLane, BlockViewQuery, BlockViewResults, BlockViewSort,
-    BlockViewSortDirection, CalendarSubView, KanbanDragState, KanbanSubView, LoomBlockRow,
-    TableSubView, BLOCK_VIEW_UNTAGGED_LANE, CALENDAR_DATE_FROM_AUTHOR_ID,
-    CALENDAR_DATE_TO_AUTHOR_ID, CALENDAR_DAY_AUTHOR_ID_PREFIX, CALENDAR_ENTRY_AUTHOR_ID_PREFIX,
-    KANBAN_CARD_AUTHOR_ID_PREFIX, KANBAN_DRAG_MIME, KANBAN_LANE_AUTHOR_ID_PREFIX,
-    KIND_CALENDAR_AUTHOR_ID, KIND_KANBAN_AUTHOR_ID, KIND_TABLE_AUTHOR_ID, NEW_VIEW_AUTHOR_ID,
-    NEW_VIEW_CONFIRM_AUTHOR_ID, NEW_VIEW_KIND_TABLE_AUTHOR_ID, NEW_VIEW_TITLE_AUTHOR_ID,
-    TABLE_ROW_AUTHOR_ID_PREFIX, TABLE_SORT_AUTHOR_ID_PREFIX,
-};
-
 /// MT-031 (E5 melt-together): the graph + canvas surfaces' thin adapter into the shared
 /// [`crate::interop::InteractionBus`]. A graph node / canvas card selection feeds the ONE
 /// [`crate::interop::interaction_bus::SharedSelection`], and a node copy goes to the ONE shared

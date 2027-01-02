@@ -22,7 +22,6 @@ pub struct Progress {
     pub rich_load_generation: Option<u64>,
     pub operation_outcome: Option<Result<(), String>>,
     pub operation_cell_identity: Option<usize>,
-    pub backend_operation_generation: Option<u64>,
     /// The action's generation when its request was sent or refused.
     pub operation_generation: Option<u64>,
     pub operation_result_identity: Option<String>,

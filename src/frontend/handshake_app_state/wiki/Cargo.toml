@@ -1,0 +1,9 @@
+[package]
+name = "handshake_app_state_wiki"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Generated wiki pages and the notes on them."
+
+[dependencies]
+handshake_app_state_newest = { path = "../newest" }

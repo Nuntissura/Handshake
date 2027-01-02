@@ -32,9 +32,9 @@
 //! ## Group identity (RISK-1 / MC-1)
 //!
 //! A tag GROUP matches a node by the SAME tag identity the MT-023 tag tree uses (a tag-hub `title`,
-//! carried on [`crate::graph::graph_view::GraphNode::tags`]); a folder GROUP matches by the SAME folder
+//! carried on [`handshake_app_state_graph::GraphNode::tags`]); a folder GROUP matches by the SAME folder
 //! path identity the MT-022 folder tree uses (the `loom_folders` path string on
-//! [`crate::graph::graph_view::GraphNode::folder_path`], prefix-matched). Group keys are sanitized to
+//! [`handshake_app_state_graph::GraphNode::folder_path`], prefix-matched). Group keys are sanitized to
 //! `[a-z0-9-]` via [`crate::project_tree::stable_part`] — the SAME slugger the graph nodes and trees use
 //! — so a raw tag/folder string with slashes, colons, or spaces can never inject an unsafe AccessKit
 //! author_id (RISK-5 / MC-5).
@@ -49,7 +49,7 @@ use std::collections::HashMap;
 use egui::accesskit;
 use egui::Color32;
 
-use crate::graph::graph_view::{GraphEdge, GraphNode};
+use handshake_app_state_graph::{GraphEdge, GraphNode};
 
 /// AccessKit author_id for the panel collapse/expand toggle button.
 pub const TOGGLE_AUTHOR_ID: &str = "graph.controls.toggle";
@@ -98,10 +98,10 @@ pub fn group_author_id(key: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GroupKind {
     /// A tag group; the inner string is the tag-hub title a node must carry in
-    /// [`GraphNode::tags`](crate::graph::graph_view::GraphNode::tags) to match.
+    /// [`GraphNode::tags`](handshake_app_state_graph::GraphNode::tags) to match.
     Tag(String),
     /// A folder group; the inner string is the folder path a node's
-    /// [`GraphNode::folder_path`](crate::graph::graph_view::GraphNode::folder_path) must START WITH to
+    /// [`GraphNode::folder_path`](handshake_app_state_graph::GraphNode::folder_path) must START WITH to
     /// match (so a parent folder group colours its whole subtree).
     Folder(String),
 }
@@ -543,10 +543,10 @@ pub fn compute_visibility(
 ///
 /// Matching (RISK-1 / MC-1 — reuses the SAME identity the trees use, NOT re-derived from raw strings):
 /// - a [`GroupKind::Tag`] group matches when the node carries that tag identity in
-///   [`GraphNode::tags`](crate::graph::graph_view::GraphNode::tags) (exact tag-title match, the MT-023
+///   [`GraphNode::tags`](handshake_app_state_graph::GraphNode::tags) (exact tag-title match, the MT-023
 ///   identity the tag tree uses);
 /// - a [`GroupKind::Folder`] group matches when the node's
-///   [`GraphNode::folder_path`](crate::graph::graph_view::GraphNode::folder_path) equals the folder key OR
+///   [`GraphNode::folder_path`](handshake_app_state_graph::GraphNode::folder_path) equals the folder key OR
 ///   lies inside its subtree (the MT-022 identity the folder tree uses), so a parent-folder group colours
 ///   its whole subtree — but a sibling folder that merely shares a string prefix does NOT bleed in. The
 ///   match is at a PATH-SEGMENT boundary: `src/front` colours `src/front` and `src/front/x` but NEVER

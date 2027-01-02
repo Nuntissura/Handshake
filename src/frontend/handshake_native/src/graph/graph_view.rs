@@ -8,13 +8,7 @@
 //! knowledge layer: every other E3 MT (folder tree, tags, breadcrumbs, canvas) hangs navigation off
 //! this graph.
 //!
-//! It binds the REAL SurrealDB/EventLedger backend through the WP-011
-//! [`crate::backend_client::LoomGraphClient`] (added by this MT alongside the widget): Global mode
-//! loads `GET /workspaces/{id}/loom/graph/global`; Local mode loads the focused block's authoritative
-//! neighbourhood via `GET /workspaces/{id}/loom/graph/local?start_block_id={id}&max_depth=2`.
-//! There is NO Tauri command anywhere (the contract's step-3 "Tauri" reference is the LEGACY
-//! React/webview stack; the KERNEL_BUILDER gate corrected it to backend_client.rs — the same client
-//! MT-008/014/015/017 used).
+//! Which graph is shown and when it is loaded is in `handshake_app_state_graph`.
 //!
 //! ## Repaint discipline (the MT-015 idle-repaint lesson applied to the animation)
 //!
@@ -41,6 +35,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::accesskit;
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use handshake_app_state_graph::{Act, Graph, GraphEdge, GraphMode, GraphNode, Picture};
 use sha2::{Digest, Sha256};
 
 use crate::accessibility::knowledge_action_registry::{
@@ -137,104 +132,8 @@ fn compact_graph_label(title: &str, shared_prefix: Option<&str>, narrow: bool) -
     )
 }
 
-/// Which graph the view is showing. `Local` is the canonical neighbourhood of a focused block;
-/// `Global` is the canonical full workspace graph. Switching modes triggers a re-fetch + re-layout.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GraphMode {
-    /// Neighbourhood of one focused block. `block_id` drives the canonical traversal; `title` remains
-    /// available to the host as the operator-facing label.
-    Local { block_id: String, title: String },
-    /// The full workspace graph (all blocks).
-    Global,
-}
-
-impl GraphMode {
-    fn is_local(&self) -> bool {
-        matches!(self, GraphMode::Local { .. })
-    }
-}
-
-/// One graph node: a Loom block placed in WORLD space. Positions are EPHEMERAL UI state (re-run on
-/// open) and never persisted to the backend (the MT "do not store node positions in backend" rule).
-///
-/// ## Group-identity fields (WP-KERNEL-012 MT-060)
-///
-/// `tags` and `folder_path` are the group-identity the MT-060 control panel matches against for tag/folder
-/// GROUP colouring. They default EMPTY because the canonical `LoomGraph` payload the MT-021 backend
-/// client parses (`backend_client::block_to_node`) carries ONLY `block_id` / `title` / `content_type` — the
-/// backend `LoomBlock` row exposes NO per-node `tag_ids` or `folder_id` output field (verified against
-/// `src/backend/handshake_core/src/storage/loom.rs`: `tag_ids` exists only as a search *filter input*, never
-/// on the block payload). So a graph node's tag/folder identity is NOT carried inline.
-///
-/// Instead it is populated by a REAL CLIENT-SIDE CROSS-REFERENCE against the SAME membership surfaces the
-/// trees use, keyed by `block_id` (RISK-1 / MC-1 — the identity the trees use, NOT re-derived from raw
-/// strings): the MT-023 tag tree's `GET /loom/tags/{hub}/blocks` member lists and the MT-022 folder tree's
-/// `GET /loom/folders/{folder}/blocks` member lists. [`LoomGraphView::apply_group_identity`] takes those
-/// membership maps (the exact `{identity -> member block_ids}` shape those endpoints already yield) and
-/// fills each node's `tags`/`folder_path` by matching its `block_id`. This adds NO backend endpoint and NO
-/// network call of its own — it reuses payloads the folder/tag panels already fetch. When a node is in no
-/// folder/tag membership list, it matches no group and falls back to its `content_type` colour, as before.
-/// The [`GraphNode::with_tags`] / [`GraphNode::with_folder_path`] builders are the per-node setters that
-/// cross-reference (and direct unit-test seams). The host DRIVES this in the shipped app (WP-KERNEL-012
-/// MT-080 FIX B): `app.rs::apply_graph_group_identity` calls [`LoomGraphView::apply_group_identity`]
-/// right after every `set_graph`, building the membership maps from the mounted folder tree's loaded
-/// `child_blocks` and the open tag hub's members. HONEST partiality: only EXPANDED folders and the one
-/// OPEN tag hub contribute members (lazily-loaded membership), so a node in no loaded list keeps its
-/// content_type colour until its folder/hub is loaded.
-#[derive(Debug, Clone, PartialEq)]
-pub struct GraphNode {
-    pub block_id: String,
-    pub title: String,
-    /// Loom `content_type` string (note/file/tag_hub/journal/canvas/view_def/...). Drives the node
-    /// colour via [`content_type_color`].
-    pub content_type: String,
-    /// The tag-hub identities this node carries (MT-023 tag identity = the hub title). Empty by default;
-    /// host-populated. Used by [`graph_controls::assign_group_color`] for tag GROUP matching.
-    pub tags: Vec<String>,
-    /// The node's folder-path identity (MT-022 folder identity, the `loom_folders` path string). `None`
-    /// by default; host-populated. Used by [`graph_controls::assign_group_color`] for folder GROUP
-    /// matching (a folder group matches when this path starts with the folder key).
-    pub folder_path: Option<String>,
-    pub x: f32,
-    pub y: f32,
-}
-
-impl GraphNode {
-    pub fn new(
-        block_id: impl Into<String>,
-        title: impl Into<String>,
-        content_type: impl Into<String>,
-    ) -> Self {
-        Self {
-            block_id: block_id.into(),
-            title: title.into(),
-            content_type: content_type.into(),
-            tags: Vec::new(),
-            folder_path: None,
-            x: 0.0,
-            y: 0.0,
-        }
-    }
-
-    /// Builder: attach the node's tag-hub identities (MT-023 identity surface). The host calls this when
-    /// it knows a node's tags so a tag GROUP can colour it (RISK-1 / MC-1 — same identity the tag tree
-    /// uses). Chainable; replaces any prior tags.
-    pub fn with_tags(mut self, tags: Vec<String>) -> Self {
-        self.tags = tags;
-        self
-    }
-
-    /// Builder: attach the node's folder-path identity (MT-022 identity surface). The host calls this
-    /// when it knows a node's folder so a folder GROUP can colour it (RISK-1 / MC-1 — same path identity
-    /// the folder tree uses). Chainable.
-    pub fn with_folder_path(mut self, folder_path: impl Into<String>) -> Self {
-        self.folder_path = Some(folder_path.into());
-        self
-    }
-
-    fn pos(&self) -> Pos2 {
-        Pos2::new(self.x, self.y)
-    }
+fn pos(node: &GraphNode) -> Pos2 {
+    Pos2::new(node.x, node.y)
 }
 
 /// WP-KERNEL-012 MT-080 FIX E: the honest node context-menu availability for a graph node, read from the
@@ -254,48 +153,6 @@ pub fn graph_node_menu_availability(
         can_route_to_stage: false,
         unresolved_link: false,
         atelier_targets: 0,
-    }
-}
-
-/// One graph edge between two block ids. `edge_type` is the Loom edge type string (mention/tag/...);
-/// kept for future colour-by-edge-type but not yet rendered distinctly.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GraphEdge {
-    /// Canonical persisted Loom edge identity. Synthetic/layout-only edges created with [`Self::new`]
-    /// intentionally leave this absent and are never exposed as actionable `graph.edge.*` nodes.
-    pub edge_id: Option<String>,
-    pub source: String,
-    pub target: String,
-    pub edge_type: String,
-}
-
-impl GraphEdge {
-    pub fn new(
-        source: impl Into<String>,
-        target: impl Into<String>,
-        edge_type: impl Into<String>,
-    ) -> Self {
-        Self {
-            edge_id: None,
-            source: source.into(),
-            target: target.into(),
-            edge_type: edge_type.into(),
-        }
-    }
-
-    /// Construct an edge returned by the production Loom graph API with its persisted identity.
-    pub fn with_id(
-        edge_id: impl Into<String>,
-        source: impl Into<String>,
-        target: impl Into<String>,
-        edge_type: impl Into<String>,
-    ) -> Self {
-        Self {
-            edge_id: Some(edge_id.into()),
-            source: source.into(),
-            target: target.into(),
-            edge_type: edge_type.into(),
-        }
     }
 }
 
@@ -330,30 +187,9 @@ pub fn content_type_color(content_type: &str, palette: &HsPalette) -> Color32 {
 pub enum GraphEvent {
     /// A node was clicked: open the block in the active pane (the cross-pane open the MT names).
     OpenNode { block_id: String },
-    /// The Local/Global toggle changed; host should re-fetch for the new mode.
-    ModeChanged { to_global: bool },
+    Act(Act),
     /// The Re-layout button was pressed; positions were reset and layout restarts.
     Relayout,
-    /// Retry the exact workspace/mode/focus/depth projection after a bounded backend failure.
-    Retry,
-    /// WP-KERNEL-012 MT-060: the link-depth slider was released at a new value in Local mode. The host
-    /// re-fires the EXISTING `GET /loom/graph/local?start_block_id={id}&max_depth={depth}` and
-    /// replaces the node/edge set (then `set_graph` re-runs the force layout). NO new endpoint. In Global
-    /// mode the slider is disabled and this event never fires.
-    DepthChanged { depth: u32 },
-    /// WP-KERNEL-012 MT-042: a node was selected (not opened) — a swarm `graph.select-node` dispatch or
-    /// the host's selection sync. The host publishes the selection to the shared bus (E5).
-    SelectNode { block_id: String },
-    /// MT-042: create a real semantic Loom edge (`POST /loom/edges`) between two BLOCKS — a swarm
-    /// `graph.add-edge` dispatch. The host runs it through the E6 loom client (NEEDS_MANAGED_RESOURCE_PROOF
-    /// for the DB round-trip).
-    AddEdge {
-        source_block_id: String,
-        target_block_id: String,
-    },
-    /// MT-042: remove a Loom edge by id — a swarm `graph.remove-edge` dispatch. Host runs it via the E6
-    /// loom client.
-    RemoveEdge { edge_id: String },
     /// WP-KERNEL-012 MT-070: a CONFIRMED entry of the MT-070 node context menu
     /// ([`crate::context_menu_surfaces::show_node_menu`]) on a graph node. The host feeds the action
     /// through [`crate::context_menu_surfaces::node_navigation_target`] into
@@ -369,14 +205,11 @@ pub enum GraphEvent {
 
 /// The widget's full state. Held by the host (the pane), mutated in place by [`LoomGraphView::show`].
 /// Layout positions, pan, zoom, selection, and loading/error are ephemeral UI state.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct LoomGraphView {
-    pub workspace_id: String,
-    pub mode: GraphMode,
+    pub state: Graph,
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
-    /// Looking for changes after a save failed; the picture from before stays.
-    pub refresh_failed: bool,
     /// Total nodes the backend reported (>= `nodes.len()` when truncated to [`NODE_CAP`]). Drives the
     /// "showing N of M" notice (MC-2).
     pub total_available: usize,
@@ -389,8 +222,6 @@ pub struct LoomGraphView {
     pub pan: Vec2,
     pub zoom: f32,
     pub selected: Option<String>,
-    pub loading: bool,
-    pub error: Option<String>,
     /// Force-iterations consumed so far (across frames). Capped at [`MAX_LAYOUT_ITERS`].
     pub iters_done: usize,
     /// Largest single-node displacement (px) in the most recent iteration; `< CONVERGENCE_EPS` => stable.
@@ -465,19 +296,15 @@ pub struct LoomGraphView {
 impl Default for LoomGraphView {
     fn default() -> Self {
         Self {
-            workspace_id: String::new(),
-            mode: GraphMode::Global,
+            state: Graph::default(),
             nodes: Vec::new(),
             edges: Vec::new(),
-            refresh_failed: false,
             total_available: 0,
             backend_truncated: false,
             suppressed_hub_count: 0,
             pan: Vec2::ZERO,
             zoom: 1.0,
             selected: None,
-            loading: false,
-            error: None,
             iters_done: 0,
             last_max_step: f32::INFINITY,
             seeded: false,
@@ -520,31 +347,14 @@ impl LoomGraphView {
     ) -> Option<Pos2> {
         let rect = self.last_canvas_rect_by_pane.get(pane_id)?;
         let node = self.nodes.iter().find(|node| node.block_id == block_id)?;
-        Some(rect.center() + self.pan + node.pos().to_vec2() * self.zoom)
-    }
-
-    /// A fresh Global-mode view for `workspace_id`.
-    pub fn global(workspace_id: impl Into<String>) -> Self {
-        Self {
-            workspace_id: workspace_id.into(),
-            mode: GraphMode::Global,
-            ..Self::default()
-        }
-    }
-
-    /// Replace the node/edge set (e.g. after a backend fetch resolves), clamping to [`NODE_CAP`]
-    /// (MC-2) and recording the true total for the truncation notice. Resets layout so the new set
-    /// re-seeds + re-converges.
-    pub fn set_graph(&mut self, nodes: Vec<GraphNode>, edges: Vec<GraphEdge>) {
-        self.set_graph_projection(nodes, edges, false, 0);
+        Some(rect.center() + self.pan + pos(node).to_vec2() * self.zoom)
     }
 
     /// Clear every workspace-owned projection surface before binding a different workspace. A Local
     /// focus is workspace-local and cannot be carried forward without an affirmative lookup in the new
     /// workspace, so the safe initial mode is Global.
-    pub fn reset_for_workspace(&mut self, workspace_id: impl Into<String>) {
-        self.workspace_id = workspace_id.into();
-        self.mode = GraphMode::Global;
+    pub fn reset_for_workspace(&mut self, workspace: &str) {
+        self.state.bind(workspace);
         self.nodes.clear();
         self.edges.clear();
         self.total_available = 0;
@@ -553,9 +363,6 @@ impl LoomGraphView {
         self.pan = Vec2::ZERO;
         self.zoom = 1.0;
         self.selected = None;
-        self.loading = false;
-        self.error = None;
-        self.refresh_failed = false;
         self.visibility.clear();
         self.group_colors.clear();
         self.node_degrees.clear();
@@ -569,8 +376,29 @@ impl LoomGraphView {
         self.relayout_action_generation = None;
     }
 
+    /// Id and title of the selected node, as long as it is in the picture.
+    pub fn selection(&self) -> Option<(String, String)> {
+        let id = self.selected.as_ref()?;
+        let node = self.nodes.iter().find(|node| node.block_id == *id)?;
+        Some((node.block_id.clone(), node.title.clone()))
+    }
+
+    /// Returns whether anything in the picture is new.
+    pub fn take(&mut self, picture: Picture, refresh: bool) -> bool {
+        let Picture { nodes, edges, truncated, suppressed_hubs } = picture;
+        if refresh && self.is_showing(&nodes, &edges) {
+            return false;
+        }
+        if refresh {
+            self.refresh_graph_projection(nodes, edges, truncated, suppressed_hubs);
+        } else {
+            self.set_graph_projection(nodes, edges, truncated, suppressed_hubs);
+        }
+        true
+    }
+
     /// Whether these are the nodes and edges already on screen, so that loading them again need not move anything.
-    pub fn is_showing(&self, nodes: &[GraphNode], edges: &[GraphEdge]) -> bool {
+    fn is_showing(&self, nodes: &[GraphNode], edges: &[GraphEdge]) -> bool {
         use std::collections::BTreeSet;
         fn node_keys(nodes: &[GraphNode]) -> BTreeSet<(&str, &str, &str)> {
             nodes
@@ -578,11 +406,11 @@ impl LoomGraphView {
                 .map(|node| (node.block_id.as_str(), node.title.as_str(), node.content_type.as_str()))
                 .collect()
         }
-        fn edge_keys(edges: &[GraphEdge]) -> BTreeSet<(Option<&str>, &str, &str, &str)> {
+        fn edge_keys(edges: &[GraphEdge]) -> BTreeSet<(&str, &str, &str, &str)> {
             edges
                 .iter()
                 .map(|edge| {
-                    (edge.edge_id.as_deref(), edge.source.as_str(), edge.target.as_str(), edge.edge_type.as_str())
+                    (edge.edge_id.as_str(), edge.source.as_str(), edge.target.as_str(), edge.edge_type.as_str())
                 })
                 .collect()
         }
@@ -591,7 +419,7 @@ impl LoomGraphView {
 
     /// Take over what changed since the graph was loaded: known nodes, zoom, pan and selection stay, and a new node
     /// starts beside the one it is linked to.
-    pub fn refresh_graph_projection(
+    fn refresh_graph_projection(
         &mut self,
         nodes: Vec<GraphNode>,
         edges: Vec<GraphEdge>,
@@ -599,7 +427,7 @@ impl LoomGraphView {
         suppressed_hub_count: usize,
     ) {
         let placed: HashMap<String, Pos2> = if self.seeded {
-            self.nodes.iter().map(|node| (node.block_id.clone(), node.pos())).collect()
+            self.nodes.iter().map(|node| (node.block_id.clone(), pos(node))).collect()
         } else {
             HashMap::new()
         };
@@ -642,7 +470,7 @@ impl LoomGraphView {
     /// Replace the graph while preserving the backend's bounded-projection metadata. A capped response
     /// is useful runtime data, not a transport failure; this method makes the partiality visible without
     /// claiming a total the backend did not provide.
-    pub fn set_graph_projection(
+    fn set_graph_projection(
         &mut self,
         mut nodes: Vec<GraphNode>,
         edges: Vec<GraphEdge>,
@@ -696,9 +524,6 @@ impl LoomGraphView {
         }
         self.reset_layout();
         self.relayout_action_generation = None;
-        self.loading = false;
-        self.error = None;
-        self.refresh_failed = false;
         // MT-060: discover groups from the freshly-loaded nodes (idempotent — user state survives a
         // depth-change reload, RISK-7 / MC-7) and recompute the visibility/colour overlay over the new
         // vecs. Discovery is keyed on the stable group key so it never duplicates or resets enabled/colour.
@@ -874,8 +699,8 @@ impl LoomGraphView {
 
         let mut hasher = Sha256::new();
         hasher.update(b"handshake.graph.layout-state.v1");
-        put_str(&mut hasher, &self.workspace_id);
-        match &self.mode {
+        put_str(&mut hasher, &self.state.workspace);
+        match &self.state.mode {
             GraphMode::Global => hasher.update(b"global"),
             GraphMode::Local { block_id, title } => {
                 hasher.update(b"local");
@@ -927,13 +752,7 @@ impl LoomGraphView {
         });
         hasher.update((edges.len() as u64).to_be_bytes());
         for edge in edges {
-            match &edge.edge_id {
-                Some(edge_id) => {
-                    hasher.update([1]);
-                    put_str(&mut hasher, edge_id);
-                }
-                None => hasher.update([0]),
-            }
+            put_str(&mut hasher, &edge.edge_id);
             put_str(&mut hasher, &edge.source);
             put_str(&mut hasher, &edge.target);
             put_str(&mut hasher, &edge.edge_type);
@@ -969,10 +788,10 @@ impl LoomGraphView {
     }
 
     fn relayout_completion_context(&self) -> String {
-        match &self.mode {
-            GraphMode::Global => format!("{}:global", self.workspace_id),
+        match &self.state.mode {
+            GraphMode::Global => format!("{}:global", self.state.workspace),
             GraphMode::Local { block_id, .. } => {
-                format!("{}:local:{}", self.workspace_id, block_id)
+                format!("{}:local:{}", self.state.workspace, block_id)
             }
         }
     }
@@ -1064,7 +883,7 @@ impl LoomGraphView {
             // Repulsion (Coulomb): O(n^2).
             for i in 0..n {
                 for j in (i + 1)..n {
-                    let mut delta = self.nodes[i].pos() - self.nodes[j].pos();
+                    let mut delta = pos(&self.nodes[i]) - pos(&self.nodes[j]);
                     let mut dist = delta.length();
                     if dist < 0.01 {
                         // Coincident: nudge deterministically so the pair separates.
@@ -1080,7 +899,7 @@ impl LoomGraphView {
 
             // Attraction (spring toward 150px rest length) for connected pairs.
             for &(a, b) in &edge_pairs {
-                let delta = self.nodes[a].pos() - self.nodes[b].pos();
+                let delta = pos(&self.nodes[a]) - pos(&self.nodes[b]);
                 let dist = delta.length().max(0.01);
                 let dir = delta / dist;
                 let force = 0.05 * (dist - 150.0);
@@ -1217,7 +1036,7 @@ impl LoomGraphView {
             .enumerate()
             .rev()
             .find(|(_, n)| {
-                !self.is_hidden(&n.block_id) && (n.pos() - world).length() <= NODE_RADIUS
+                !self.is_hidden(&n.block_id) && (pos(n) - world).length() <= NODE_RADIUS
             })
             .map(|(i, _)| i)
     }
@@ -1248,20 +1067,19 @@ impl LoomGraphView {
 
         // ── Toolbar strip ────────────────────────────────────────────────────────────────────────
         ui.horizontal_wrapped(|ui| {
-            let is_local = self.mode.is_local();
+            let is_local = self.state.mode.is_local();
             // Mode toggle (two SelectableLabel widgets with stable author_ids).
             let local = ui.selectable_label(is_local, "Local");
             emit_toolbar_node(ui, local.id, MODE_LOCAL_AUTHOR_ID, "Local graph mode");
             if local.clicked() && !is_local {
                 // Cannot enter Local without a focused block; the host supplies one. If none is set,
                 // stay Global (no-op) — the host re-fetches on ModeChanged{to_global:false}.
-                event = Some(GraphEvent::ModeChanged { to_global: false });
+                event = Some(GraphEvent::Act(Act::Mode { to_global: false }));
             }
             let global = ui.selectable_label(!is_local, "Global");
             emit_toolbar_node(ui, global.id, MODE_GLOBAL_AUTHOR_ID, "Global graph mode");
             if global.clicked() && is_local {
-                self.mode = GraphMode::Global;
-                event = Some(GraphEvent::ModeChanged { to_global: true });
+                event = Some(GraphEvent::Act(Act::Mode { to_global: true }));
             }
 
             ui.separator();
@@ -1283,7 +1101,7 @@ impl LoomGraphView {
             if relayout.clicked() {
                 // A new layout is fitted anew.
                 for name in ["zoom", "pan-x", "pan-y"] {
-                    let at = if self.mode.is_local() { "graph.local" } else { "graph.global" };
+                    let at = if self.state.mode.is_local() { "graph.local" } else { "graph.global" };
                     crate::person_view::forget_number(ui.ctx(), &format!("{at}.{name}"));
                 }
                 self.reset_layout();
@@ -1305,14 +1123,14 @@ impl LoomGraphView {
                 self.layout_observation_value(),
             );
 
-            if self.refresh_failed {
+            if self.state.refresh_failed {
                 ui.colored_label(palette.text_subtle, "Not up to date");
             }
-            if self.error.is_some() || self.refresh_failed {
+            if self.state.error.is_some() || self.state.refresh_failed {
                 let retry = ui.button("Retry");
                 emit_toolbar_node(ui, retry.id, RETRY_AUTHOR_ID, "Retry graph request");
                 if retry.clicked() {
-                    event = Some(GraphEvent::Retry);
+                    event = Some(GraphEvent::Act(Act::Retry));
                 }
             }
 
@@ -1355,7 +1173,7 @@ impl LoomGraphView {
             self.groups_discovered = true;
             self.recompute_overlays();
         }
-        let is_local_mode = self.mode.is_local();
+        let is_local_mode = self.state.mode.is_local();
         // The graph is commonly mounted in one lane of the multi-pane editor. Keeping the full
         // 160px controls strip open in a narrow lane can leave too little canvas to display even a
         // four-node graph. Collapse it once on the first narrow render; this preserves the user's
@@ -1383,13 +1201,13 @@ impl LoomGraphView {
         // Apply the control event: a DepthChanged is a backend re-query (Local only); a FiltersChanged is a
         // pure client-side overlay recompute (NO network — AC7 / AC8).
         match controls_event {
-            GraphControlsEvent::DepthChanged(depth) if is_local_mode => {
+            GraphControlsEvent::DepthChanged(_) if is_local_mode => {
                 // Re-query SIGNAL only: the host re-fires the existing graph/local endpoint with the new
                 // depth and calls set_graph with the result. The host sets `loading=true` when it ACTUALLY
                 // dispatches the runtime-backed request (the MT-021 idle-repaint discipline: the spinner
                 // animates ONLY during a genuine in-flight fetch, never merely because a control changed) —
                 // the view does NOT set loading here, so a headless/no-host render never spins forever.
-                event = Some(GraphEvent::DepthChanged { depth });
+                event = Some(GraphEvent::Act(Act::Depth));
             }
             GraphControlsEvent::DepthChanged(_) => { /* Global: slider is disabled; unreachable no-op. */
             }
@@ -1423,7 +1241,7 @@ impl LoomGraphView {
         let view_at = if is_local_mode { "graph.local" } else { "graph.global" };
         if is_stable && self.fit_to_view_pending {
             // The kept view of a local graph is that of one note; another note's graph is fitted.
-            let kept = kept_graph_view(ui.ctx(), view_at).filter(|_| match &self.mode {
+            let kept = kept_graph_view(ui.ctx(), view_at).filter(|_| match &self.state.mode {
                 GraphMode::Local { block_id, .. } => {
                     crate::person_view::kept_text(ui.ctx(), LOCAL_VIEW_OF).as_deref() == Some(block_id.as_str())
                 }
@@ -1472,7 +1290,7 @@ impl LoomGraphView {
         }
         if std::mem::take(&mut self.view_chosen) {
             keep_graph_view(ui.ctx(), view_at, self.zoom, self.pan);
-            if let GraphMode::Local { block_id, .. } = &self.mode {
+            if let GraphMode::Local { block_id, .. } = &self.state.mode {
                 crate::person_view::keep_text(ui.ctx(), LOCAL_VIEW_OF, block_id);
             }
         }
@@ -1505,7 +1323,7 @@ impl LoomGraphView {
                 let id = egui::Id::new(node_author_id(&node.block_id));
                 crate::context_menu::model_asked(ui.ctx(), id)
             })
-            .map(|node| (node.block_id.clone(), self.to_screen(node.pos(), center)));
+            .map(|node| (node.block_id.clone(), self.to_screen(pos(node), center)));
         let clicked_pos = canvas_resp
             .secondary_clicked()
             .then(|| canvas_resp.interact_pointer_pos())
@@ -1555,7 +1373,7 @@ impl LoomGraphView {
                 crate::context_menu::request_open(
                     ui.ctx(),
                     canvas_resp.id,
-                    self.to_screen(node.pos(), center),
+                    self.to_screen(pos(node), center),
                 );
             }
             let availability = graph_node_menu_availability(node);
@@ -1565,7 +1383,7 @@ impl LoomGraphView {
                 event = Some(GraphEvent::NodeMenu {
                     block_id,
                     source_pane_id: self.ctx_menu_owner_pane_id.clone(),
-                    source_workspace_id: self.workspace_id.clone(),
+                    source_workspace_id: self.state.workspace.clone(),
                     action,
                 });
                 self.ctx_menu_node = None;
@@ -1589,7 +1407,7 @@ impl LoomGraphView {
         let pos_by_id: HashMap<&str, Pos2> = self
             .nodes
             .iter()
-            .map(|n| (n.block_id.as_str(), n.pos()))
+            .map(|n| (n.block_id.as_str(), pos(n)))
             .collect();
         for e in &self.edges {
             // Skip any edge touching a hidden node (RISK-6 / MC-6: its node is off the canvas).
@@ -1630,7 +1448,7 @@ impl LoomGraphView {
                     .enumerate()
                     .filter(|(_, node)| {
                         !self.is_hidden(&node.block_id)
-                            && rect.contains(self.to_screen(node.pos(), center))
+                            && rect.contains(self.to_screen(pos(node), center))
                     })
                     .map(|(index, _)| index)
                     .collect()
@@ -1656,7 +1474,7 @@ impl LoomGraphView {
             if self.is_hidden(&node.block_id) {
                 continue;
             }
-            let screen = self.to_screen(node.pos(), center);
+            let screen = self.to_screen(pos(node), center);
             let dimmed = self.is_dimmed(&node.block_id);
             // Group colour wins over content_type; fall back to content_type when no enabled group matches.
             let base_color = self
@@ -1714,7 +1532,7 @@ impl LoomGraphView {
 
         // Loading / error overlay. Loading animates ONLY during a genuine in-flight fetch (the host
         // sets `loading=true` only when a runtime-backed request is dispatched). Error is a static label.
-        if let Some(err) = &self.error {
+        if let Some(err) = &self.state.error {
             draw_overlay_label(
                 &painter,
                 rect,
@@ -1722,7 +1540,7 @@ impl LoomGraphView {
                 palette.error_text,
                 palette,
             );
-        } else if self.loading {
+        } else if self.state.loading {
             draw_overlay_label(
                 &painter,
                 rect,
@@ -1730,9 +1548,6 @@ impl LoomGraphView {
                 palette.text_subtle,
                 palette,
             );
-            // A real in-flight fetch is the ONE case we keep animating, so the spinner text can update;
-            // bounded because the host clears `loading` when the fetch resolves/fails.
-            ui.ctx().request_repaint();
         } else if self.nodes.is_empty() {
             // AC7: empty canvas shows a "0 nodes" hint and never panics. No repaint requested (idle).
             draw_overlay_label(&painter, rect, "0 nodes", palette.text_subtle, palette);
@@ -1800,7 +1615,7 @@ impl LoomGraphView {
             if self.is_hidden(&node.block_id) {
                 continue;
             }
-            let screen = self.to_screen(node.pos(), center);
+            let screen = self.to_screen(pos(node), center);
             if rect.contains(screen) {
                 visible.push(i);
             } else {
@@ -1859,12 +1674,9 @@ impl LoomGraphView {
         }
         // Persisted edges are first-class addressable identities, not only implicit `flow_to`
         // relations. Every persisted response edge remains addressable even when one endpoint is
-        // outside the viewport projection; never mint a fake identity for synthetic/layout-only edges
-        // whose canonical backend id is absent.
+        // outside the viewport projection.
         for edge in &self.edges {
-            let Some(edge_id) = edge.edge_id.as_deref() else {
-                continue;
-            };
+            let edge_id = edge.edge_id.as_str();
             reg.upsert(
                 knowledge_action_registry::graph_edge_author_id(edge_id),
                 KAxRole::Link,
@@ -1901,7 +1713,7 @@ impl LoomGraphView {
             let node = &self.nodes[index];
             let degree = self.node_degrees.get(&node.block_id).copied().unwrap_or(0);
             let radius = node_radius(NODE_RADIUS, degree, self.controls.size_by_degree) * self.zoom;
-            let screen = self.to_screen(node.pos(), center);
+            let screen = self.to_screen(pos(node), center);
             let bounds = Rect::from_center_size(screen, Vec2::splat(radius * 2.0));
             let id = egui::Id::new(knowledge_action_registry::graph_node_author_id(
                 &node.block_id,
@@ -1967,10 +1779,7 @@ impl LoomGraphView {
                             );
                             continue;
                         }
-                        self.selected = Some(p.block_id.clone());
-                        events.push(GraphEvent::SelectNode {
-                            block_id: p.block_id,
-                        });
+                        self.selected = Some(p.block_id);
                     }
                 }
                 "graph.add-edge" => {
@@ -1983,10 +1792,7 @@ impl LoomGraphView {
                             );
                             continue;
                         }
-                        events.push(GraphEvent::AddEdge {
-                            source_block_id: p.source_id,
-                            target_block_id: p.target_id,
-                        });
+                        events.push(GraphEvent::Act(Act::AddEdge { source: p.source_id, target: p.target_id }));
                     }
                 }
                 "graph.remove-edge" => {
@@ -1999,7 +1805,7 @@ impl LoomGraphView {
                             );
                             continue;
                         }
-                        events.push(GraphEvent::RemoveEdge { edge_id: p.edge_id });
+                        events.push(GraphEvent::Act(Act::RemoveEdge(p.edge_id)));
                     }
                 }
                 other => {
@@ -2014,12 +1820,12 @@ impl LoomGraphView {
                     }
                     if let Some(edge_author) = other.strip_suffix("#delete") {
                         if let Some(edge_id) = self.edges.iter().find_map(|edge| {
-                            let edge_id = edge.edge_id.as_deref()?;
+                            let edge_id = edge.edge_id.as_str();
                             (knowledge_action_registry::graph_edge_author_id(edge_id)
                                 == edge_author)
                                 .then(|| edge_id.to_owned())
                         }) {
-                            events.push(GraphEvent::RemoveEdge { edge_id });
+                            events.push(GraphEvent::Act(Act::RemoveEdge(edge_id)));
                         }
                         continue;
                     }
