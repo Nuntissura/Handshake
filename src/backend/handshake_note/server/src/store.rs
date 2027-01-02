@@ -255,7 +255,10 @@ impl Batch {
             let still = self.still.into_iter().map(|(note, number)| {
                 object(vec![("id", RecordId::new("note_heads", note).into_value()), ("number", number.into_value())])
             });
-            text.push_str("FOR $one IN $still { IF $one.id.number != $one.number { THROW 'note_moved' } };");
+            text.push_str(
+                "FOR $one IN $still { LET $is = (SELECT VALUE number FROM ONLY $one.id); \
+                 IF $is != $one.number { THROW 'note_moved' } };",
+            );
             binds.push(bind("still", still.collect::<Vec<Value>>()));
         }
         let (workspace, order) = self.order;
