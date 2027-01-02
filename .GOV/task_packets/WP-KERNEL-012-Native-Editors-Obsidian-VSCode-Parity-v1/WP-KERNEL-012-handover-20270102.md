@@ -18,6 +18,16 @@ Places, all under `Handshake Worktrees/`:
 
 </topic>
 
+<topic id="taken-over" status="current" wp="WP-KERNEL-012">
+
+# Taken over by Codex on 2 January 2027, 09:15
+
+- Product: `c1d956be274a79d20985af678ecc688960a2b0b5`, local branch `feat/WP-KERNEL-012-modules`, on GitHub as `feat/WP-KERNEL-012`. The worktree `wt-012-modules` is clean and clear: no agent of Claude writes in it any more.
+- Still running: the release build of handshake_core from d7938eb39 (cargo 60360, since 08:53, about 40 minutes). One agent of Claude waits for it, does the first look, puts the program in `MT-218/release/joint-next` and writes the result in `backend-build-183.md`. It writes nothing in the worktree.
+- First: put that `handshake_core.exe` in window-3, look at search, tags and links of notes, and give the Operator that window. Then the next build of the backend with fb7ddcfa8 and 6aa1e94bc, and a window from the newest commit with Notes Media and dropping files. MT-278 waits.
+
+</topic>
+
 <topic id="mistakes" status="current" wp="WP-KERNEL-012" summary="What the Claude lead did wrong and what it cost">
 
 # Mistakes of the previous lead (Claude). Do not repeat them
@@ -78,17 +88,17 @@ The Operator: "not waste time and tokens", no "unneasecerry paperwork or bisywor
 
 Nothing of this round counts as passed. Three separate things: seen = seen in the running window; compiled = written and compiled, not seen; open. Commits and details are in the MT file named, in `Handshake_Artifacts/WP-KERNEL-012/handover/`.
 
-What the Operator has now: the new window `notes-window-2` with backend revision 182 (operator-window.md). In it the Operator edited and saved a file. Its successor is `notes-window-3`, see MT-222.md; its program is named handshake-native.exe, because the backend accepts the crash watcher only from that name.
+What the Operator has now: the new window `notes-window-2` with backend revision 182 (operator-window.md). In it the Operator edited and saved a file. Its successor is ready: `Handshake_Artifacts/WP-KERNEL-012/notes-window-3/handshake-native.exe` (commit 7461430d9 with joint-183 and palmistry.exe; that name because the backend accepts the crash watcher only from it). Seen in this exact build: first account, sign-in, workspace, a new note saved, a quick note whose pin is back after a restart, log out to an empty sign-in page, sign-in again with the note still there, and every run closed. Not in it: search of notes, tags and the manual, until `handshake_core.exe` of the running build replaces the one in this folder and in `MT-214/window-3`.
 
 Backend: `MT-218/release/joint-183` has the note routes (seen: account, sign-in, workspace, note made, read, listed). Searching notes fails in it; repaired in d7938eb39, which needs a new build of handshake_core of about 40 minutes: backend-build-183.md. Stores of revision 182 are refused by 183: move the store and its `note-history` folder aside, never delete.
 
 | MT | State |
 |---|---|
-| 222, 214 new window | The one place where all parts meet: `handshake_shell/shell/src/mounted.rs`, one writer only. Seen: start, account, sign-in, file tree, text, terminal. See MT-222.md for what window-3 showed |
+| 222, 214 new window | The one place where all parts meet: `handshake_shell/shell/src/mounted.rs`, one writer only. Seen: start, account, sign-in, file tree, text, terminal and the run of window-3 above. Only a person can change settings or choose a work profile; those two are for the Operator to try |
 | 321 quick notes | Seen: keep, Save, Open in full, Copy to a file, folder added, x with the pin, pins back after a restart, settings and plug-ins found. Open: search by text and `tag:` (new backend), motion of the card, files dropped into a note |
 | 322 file tree | Cabinet 0.2.0 released in the Library and pinned (438b41a1d). Seen in window-3: notes in the tree with Quick notes first, then Notes Media; a new note appears and opens. Compiled: name ready to type, undo, a file dropped into a note is copied to Notes Media, files from Windows, deleting names the notes that use the file. Open: links to files do not follow a rename or move yet (the tree has to call fb7ddcfa8; until then a file in use cannot be renamed) |
 | 290 tabs, panes, recent | Seen in parts, see MT-290.md. Author line and colours not seen |
-| 286, 288 writing and links | Seen: a real note typed with layout, saved and there after a restart; headings, lists, tasks, callouts, code colours, reading and source view, tool row, scrolling along. Fault, first to repair: an opened note stays at "Opening the note." until the next click or key (9828f7a60 did not cure it). Tables and mathematics show as plain text, italics only as another colour. Links, backlinks, dragging: compiled. AC288-3 open (finer rights), renaming a block has no screen |
+| 286, 288 writing and links | Seen: a real note typed with layout, saved and there after a restart; headings, lists, tasks, callouts, code colours, reading and source view, tool row, scrolling along. Fault, seen in a build of 08:55 and not met in window-3, cause unknown: an opened note stays at "Opening the note." until the next click or key (9828f7a60 did not cure it). Tables and mathematics show as plain text, italics only as another colour. Links, backlinks, dragging: compiled. AC288-3 open (finer rights), renaming a block has no screen |
 | 299 settings | 141 single settings connected, 1278 wait, mostly on other microtasks; kept after a restart of the backend (seen by requests). 15 groups have no microtask yet |
 | 280 crash watcher | Seen: the watcher starts and ends with the window. Compiled: work profiles and the message after a crash; choosing a profile is for a person only, steps in MT-280.md |
 | 283, 292 search and replace | Mounted; replace with undo needs a try by a person |
@@ -98,7 +108,7 @@ Backend: `MT-218/release/joint-183` has the note routes (seen: account, sign-in,
 | 218, 216, 217, 225, 281 current (old) app | Seen by hand on 2 January: Markdown export, save conflict with Keep yours, trust question with rust-analyzer off before and on after, problems after saving, F8, hover, preview of a rename over two files. Repaired, not seen: log out, merge with Accept buttons, status bar, dialogs readable for models (release app of 9dce699ae in `MT-218/release/joint`); a click on a word that did not place the cursor and completion that doubled the typed letters (00e4f9031, in no build yet). Open: the file list shows one file at a time, problems only after saving, measurement AC218-9. Not tried: applying the rename, format, log out. Criteria apart in MT-120, 216, 217, 218, 225 and 281-319 |
 | 213, 297 Kumihimo | 0.6.0 adopted, not seen running; AC213-3 not met. Branch rule below |
 | 284 notes | Trial succeeded, store and routes work; the spec text may go into the Master Spec. Links that follow moved files: fb7ddcfa8, run on a store only; the tree does not call it yet, and it needs a backend built after d7938eb39 |
-| 120 | AC-120-2 needs one proof together with a next build |
+| 120 | AC-120-2: Codex works on it since 09:07 (c1d956be2, 71e7e7e0e) |
 | 279 | Committed, not seen |
 | 219, 319 | See their files; dependencies are not installed from the window (about 1 GB, needs the Operator's yes) |
 
