@@ -1,0 +1,17 @@
+# WP-KERNEL-012 MT-290: apart from the other crates, because of the yanked version of serde that it needs in its lock file.
+[workspace]
+
+[package]
+name = "handshake_code_trust"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The one list of trusted folders of the account that is signed in, for all parts of the window that start programs."
+
+[dependencies]
+handshake_app_state_language_host = { path = "../../../handshake_app_state/language_host" }
+handshake_code_documents = { path = "../documents" }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
