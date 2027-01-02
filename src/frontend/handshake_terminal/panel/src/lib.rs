@@ -167,6 +167,10 @@ impl Terminals {
         self.places.projects = folders;
     }
 
+    pub fn places(&self) -> &Places {
+        &self.places
+    }
+
     pub fn settings(&self) -> &Settings {
         &self.settings
     }

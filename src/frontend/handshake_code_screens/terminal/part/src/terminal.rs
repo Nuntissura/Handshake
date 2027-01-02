@@ -34,6 +34,8 @@ pub(crate) struct TerminalPart {
     pub door: Door,
     pub terminals: Terminals,
     pub project: Option<Project>,
+    /// All that are open.
+    pub folders: Vec<PathBuf>,
     /// Whose terminals these are.
     account: Option<Arc<AuthenticatedContext>>,
     /// The first terminal opens by itself, once for each sign-in.
@@ -80,6 +82,7 @@ impl TerminalPart {
             door,
             terminals,
             project: None,
+            folders: Vec::new(),
             account: None,
             first_opened: false,
             alive: None,
@@ -146,8 +149,12 @@ impl TerminalPart {
         for order in self.door.take() {
             match order {
                 Order::Project(project) => {
-                    self.terminals.set_projects(project.iter().map(|project| project.folder.clone()).collect());
                     self.project = project;
+                    self.keep_out();
+                }
+                Order::Folders(folders) => {
+                    self.folders = folders;
+                    self.keep_out();
                 }
                 Order::Settings(settings) => self.terminals.set_settings(*settings),
                 Order::Run(text) => self.run_here(|terminals, terminal| terminals.run(terminal, &text)),
@@ -172,6 +179,12 @@ impl TerminalPart {
                 self.open(None, None);
             }
         }
+    }
+
+    /// No shell comes from the open folders.
+    fn keep_out(&mut self) {
+        let first = self.project.iter().map(|project| &project.folder);
+        self.terminals.set_projects(first.chain(&self.folders).cloned().collect());
     }
 
     pub fn open(&mut self, profile: Option<String>, folder: Option<PathBuf>) {

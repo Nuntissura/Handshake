@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use handshake_shell_part::{OpenTarget, PartContext};
-use handshake_terminal_panel::profiles::{Places, Profile, open_outside};
+use handshake_terminal_panel::profiles::{Profile, open_outside};
 use handshake_terminal_panel::{Close, Goal, Label, Pasted, TerminalId};
 use kumihimo_ui::icons;
 
@@ -42,12 +42,8 @@ impl TerminalPart {
         }
     }
 
-    fn places(&self) -> Places {
-        Places::of_this_computer(self.project.iter().map(|project| project.folder.clone()).collect())
-    }
-
     fn shells(&self) -> Vec<Profile> {
-        self.terminals.settings().profiles.all(&self.places())
+        self.terminals.settings().profiles.all(self.terminals.places())
     }
 
     pub(crate) fn done(&mut self, deed: Deed, context: &mut PartContext<'_>) {
@@ -159,7 +155,7 @@ impl TerminalPart {
                 let folder = folder.or_else(|| self.project.as_ref().map(|project| project.folder.clone()));
                 let profile = self.shells().into_iter().find(|profile| profile.name == name);
                 if let (Some(folder), Some(profile)) = (folder, profile) {
-                    if let Err(problem) = open_outside(&profile, &folder, &self.places()) {
+                    if let Err(problem) = open_outside(&profile, &folder, self.terminals.places()) {
                         self.said = Some(format!("The terminal of Windows did not open: {problem}"));
                     }
                 }
@@ -216,7 +212,7 @@ impl TerminalPart {
         Some(match asks {
             Asks::Menu => self.menu(front),
             Asks::Shells => {
-                let usual = self.terminals.settings().profiles.default_profile(&self.places());
+                let usual = self.terminals.settings().profiles.default_profile(self.terminals.places());
                 let usual = usual.map(|profile| profile.name);
                 let item = |profile: Profile| {
                     let note = if Some(&profile.name) == usual.as_ref() { "usual" } else { "" };

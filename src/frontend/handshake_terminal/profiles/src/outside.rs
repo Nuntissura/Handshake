@@ -10,6 +10,7 @@ pub fn open_outside(profile: &Profile, folder: &Path, places: &Places) -> io::Re
     if !folder.is_dir() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "the folder does not exist"));
     }
+    profile.may_start(places).map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, why))?;
     let mut command = Command::new(&profile.program);
     command.args(&profile.args).envs(profile.environment(places, profile.env.clone())).current_dir(folder);
     #[cfg(windows)]

@@ -5,7 +5,7 @@ mod integration;
 mod outside;
 mod quote;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use handshake_dependencies::shell_path;
 use serde::{Deserialize, Serialize};
@@ -102,6 +102,7 @@ pub struct Launch {
 impl Profile {
     /// The error says why this profile cannot be started.
     pub fn launch(&self, places: &Places) -> Result<Launch, String> {
+        self.may_start(places)?;
         let program = self.program.to_str().ok_or("the name of the shell cannot be written as text")?.to_owned();
         let mut launch = Launch { program, args: self.args.clone(), env: self.env.clone(), startup: None };
         let own = match self.shell {
@@ -116,6 +117,16 @@ impl Profile {
         }
         launch.env = self.environment(places, launch.env);
         Ok(launch)
+    }
+
+    /// A project could bring its own false shell, and a setting can have found this one before the project was open.
+    fn may_start(&self, places: &Places) -> Result<(), String> {
+        let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        let program = real(&self.program);
+        if places.projects.iter().any(|project| program.starts_with(real(project))) {
+            return Err(format!("the program of {} is inside an open folder, and such a program is never started", self.name));
+        }
+        Ok(())
     }
 
     /// Adds the PATH on which the programs of Handshake come behind those of the person. One that the person set stays.

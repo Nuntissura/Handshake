@@ -13,6 +13,7 @@ pub(crate) struct Project {
 
 pub(crate) enum Order {
     Project(Option<Project>),
+    Folders(Vec<PathBuf>),
     Settings(Box<Settings>),
     Run(String),
     RunFile(PathBuf),
@@ -36,6 +37,11 @@ impl Door {
     /// when no folder is open.
     pub fn set_project(&self, project: Option<(String, PathBuf)>) {
         self.order(Order::Project(project.map(|(workspace, folder)| Project { workspace, folder })));
+    }
+
+    /// Every folder that is open, also the first one. No shell is started from inside them.
+    pub fn set_open_folders(&self, folders: Vec<PathBuf>) {
+        self.order(Order::Folders(folders));
     }
 
     pub fn set_settings(&self, settings: Settings) {
