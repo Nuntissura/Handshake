@@ -37,6 +37,11 @@ impl TabState {
         }
     }
 
+    /// Whether the tab is of this kind and shows this content.
+    pub fn shows(&self, kind: &PaneType, content: &str) -> bool {
+        self.pane_type == *kind && self.content_id.as_deref() == Some(content)
+    }
+
     /// The display label: the override if set, else the surface's default label. A note goes by its title; its id is
     /// never shown.
     pub fn label(&self) -> String {

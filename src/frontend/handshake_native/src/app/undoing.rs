@@ -24,10 +24,10 @@ impl HandshakeApp {
     /// The undo key of the document `pane_id` shows.
     pub(super) fn undo_document_in(&self, pane_id: &PaneId) -> Option<PaneId> {
         let state = match self.editor_target_for_pane(pane_id)? {
-            ActiveEditorTarget::Code => {
+            Editor::Code => {
                 return Some(self.code_panel_in(Some(pane_id)).1.undo_key());
             }
-            ActiveEditorTarget::Rich => match self.note_view_in(pane_id) {
+            Editor::Note => match self.note_view_in(pane_id) {
                 Some((_, document_id)) => self
                     .editor_mounts
                     .rich_documents

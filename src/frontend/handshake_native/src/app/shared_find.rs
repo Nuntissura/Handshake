@@ -6,10 +6,10 @@ use super::*;
 
 impl HandshakeApp {
     /// Edit > Find. The other editor follows in [`Self::drive_shared_find`].
-    pub(super) fn open_find(&mut self, ctx: &egui::Context, target: ActiveEditorTarget) -> bool {
+    pub(super) fn open_find(&mut self, ctx: &egui::Context, target: Editor) -> bool {
         match target {
-            ActiveEditorTarget::Code => self.active_mounted_code_panel().open_find(false),
-            ActiveEditorTarget::Rich => {
+            Editor::Code => self.active_mounted_code_panel().open_find(false),
+            Editor::Note => {
                 if let Ok(mut note) = self.active_rich_state().lock() {
                     note.open_find_replace_for_host(false);
                 }
@@ -42,8 +42,8 @@ impl HandshakeApp {
             Surface::Files
         } else {
             match self.active_editor_target(ctx) {
-                Some(ActiveEditorTarget::Code) => Surface::Code,
-                Some(ActiveEditorTarget::Rich) => Surface::Note,
+                Some(Editor::Code) => Surface::Code,
+                Some(Editor::Note) => Surface::Note,
                 None => return,
             }
         };

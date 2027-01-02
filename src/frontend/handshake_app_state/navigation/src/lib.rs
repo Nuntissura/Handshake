@@ -5,7 +5,9 @@ use std::collections::{HashMap, VecDeque};
 
 pub mod modules;
 pub mod pane;
+pub mod restore;
 pub mod tabs;
+pub mod target;
 
 use modules::ModuleId;
 use pane::{PaneId, PaneType};

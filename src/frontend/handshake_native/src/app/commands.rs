@@ -309,7 +309,7 @@ impl HandshakeApp {
             // ── Undo / Redo -> MT-035 unified-undo scope via the shared bus (one stack, menu+keyboard) ──
             cr::CMD_EDITOR_EDIT_UNDO | cr::CMD_EDITOR_EDIT_REDO
                 if self.undo_target_pane(ctx).is_some_and(|pane| {
-                    self.editor_target_for_pane(&pane) == Some(ActiveEditorTarget::Rich)
+                    self.editor_target_for_pane(&pane) == Some(Editor::Note)
                         && !self.note_takes_edits(self.note_view_in(&pane))
                 }) => false,
             cr::CMD_EDITOR_EDIT_UNDO => {
@@ -400,7 +400,7 @@ impl HandshakeApp {
                     .as_ref()
                     .and_then(|pane_id| self.editor_target_for_pane(pane_id));
                 match (active_target, command_id) {
-                    (Some(ActiveEditorTarget::Code), cr::CMD_EDITOR_EDIT_SELECT_ALL) => {
+                    (Some(Editor::Code), cr::CMD_EDITOR_EDIT_SELECT_ALL) => {
                         let panel = self.active_mounted_code_panel();
                         panel.dispatch_action(
                             crate::code_editor::keymap::CodeEditorAction::SelectAll,
@@ -423,7 +423,7 @@ impl HandshakeApp {
                     (Some(target), cr::CMD_EDITOR_FIND_FIND) => {
                         return self.open_find(ctx, target);
                     }
-                    (Some(ActiveEditorTarget::Rich), cr::CMD_EDITOR_EDIT_SELECT_ALL) => {
+                    (Some(Editor::Note), cr::CMD_EDITOR_EDIT_SELECT_ALL) => {
                         let rich_state = self.active_rich_state();
                         let selected = rich_state.lock().is_ok_and(|mut state| {
                             // The menu took the focus; the note gets it back with its selection.
@@ -449,13 +449,13 @@ impl HandshakeApp {
             }
             // ── Find/Replace in Files -> the MT-029 FindInFiles workspace-search surface pane ──
             cr::CMD_EDITOR_FIND_REPLACE => match self.active_editor_target(ctx) {
-                Some(ActiveEditorTarget::Code) => {
+                Some(Editor::Code) => {
                     self.active_mounted_code_panel()
                         .dispatch_action(crate::code_editor::keymap::CodeEditorAction::OpenReplace);
                     ctx.request_repaint();
                     true
                 }
-                Some(ActiveEditorTarget::Rich) => {
+                Some(Editor::Note) => {
                     let rich_state = self.active_rich_state();
                     if let Ok(mut state) = rich_state.lock() {
                         state.open_find_replace_for_host(true);
@@ -483,7 +483,7 @@ impl HandshakeApp {
             | cr::CMD_EDITOR_UNFOLD_AT_CURSOR
             | cr::CMD_EDITOR_FOLD_ALL
             | cr::CMD_EDITOR_UNFOLD_ALL => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );
@@ -532,7 +532,7 @@ impl HandshakeApp {
             //    entry the F2 / Ctrl+. keymap chords and the editor body context menu reach). Requires an
             //    active CODE editor target; otherwise a typed logged no-op (never a fake effect). ────────
             cr::CMD_EDITOR_RENAME_SYMBOL | cr::CMD_EDITOR_QUICK_FIX => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );
@@ -562,11 +562,11 @@ impl HandshakeApp {
                 // save entry; no active editor target is a logged no-op rather than a wrong-pane save.
                 let pane = self.save_pane(ctx);
                 let saved = match pane.and_then(|pane| Some((self.editor_target_for_pane(&pane)?, pane))) {
-                    Some((ActiveEditorTarget::Code, _)) => {
+                    Some((Editor::Code, _)) => {
                         self.active_mounted_code_panel().request_save_for_host();
                         true
                     }
-                    Some((ActiveEditorTarget::Rich, pane)) => self.save_note_view(self.note_view_in(&pane)),
+                    Some((Editor::Note, pane)) => self.save_note_view(self.note_view_in(&pane)),
                     None => self.save_active_journal(),
                 };
                 ctx.request_repaint();
@@ -585,7 +585,7 @@ impl HandshakeApp {
             }
             // ── Save As -> the REAL export path's format picker (MT-069 REMEDIATION) ──────────────────
             cr::CMD_EDITOR_FILE_SAVE_AS => {
-                if self.active_editor_target(ctx) == Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) == Some(Editor::Code) {
                     let pane = self.front_pane();
                     return self.save_code_as(ctx, pane);
                 }
@@ -593,7 +593,7 @@ impl HandshakeApp {
                 // `export_document` -> the NativeFileSaveSink rfd save dialog), NOT a silent same-id
                 // SaveManager PUT (the pre-remediation lying-enabled path). Opening the picker is the
                 // same entry the rich editor's own export affordance uses (one export substrate).
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Rich) {
+                if self.active_editor_target(ctx) != Some(Editor::Note) {
                     tracing::info!(
                         "editor Save As requires an active rich editor document target; no-op"
                     );
@@ -608,7 +608,7 @@ impl HandshakeApp {
             }
             // ── Export Document (HTML/MD/TXT/JSON) -> the REAL export path (MT-069 REMEDIATION) ──────
             cr::CMD_EDITOR_FILE_EXPORT_HTML => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Rich) {
+                if self.active_editor_target(ctx) != Some(Editor::Note) {
                     tracing::info!(
                         "editor Export HTML requires an active rich editor document target; no-op"
                     );
@@ -621,7 +621,7 @@ impl HandshakeApp {
                 exported
             }
             cr::CMD_EDITOR_FILE_EXPORT_MD => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Rich) {
+                if self.active_editor_target(ctx) != Some(Editor::Note) {
                     tracing::info!(
                         "editor Export Markdown requires an active rich editor document target; no-op"
                     );
@@ -634,7 +634,7 @@ impl HandshakeApp {
                 exported
             }
             cr::CMD_EDITOR_FILE_EXPORT_TXT => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Rich) {
+                if self.active_editor_target(ctx) != Some(Editor::Note) {
                     tracing::info!(
                         "editor Export Text requires an active rich editor document target; no-op"
                     );
@@ -647,7 +647,7 @@ impl HandshakeApp {
                 exported
             }
             cr::CMD_EDITOR_FILE_EXPORT_JSON => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Rich) {
+                if self.active_editor_target(ctx) != Some(Editor::Note) {
                     tracing::info!(
                         "editor Export JSON requires an active rich editor document target; no-op"
                     );
@@ -663,7 +663,7 @@ impl HandshakeApp {
             // Each routes to `CodeEditorPanel::dispatch_action` — the SAME arm the F8/Shift+F8/Alt+Left/
             // Alt+Right/F12/Shift+F12/Ctrl+G/Ctrl+Shift+O keymap chords reach (one nav substrate, no fork).
             cr::CMD_EDITOR_GO_NEXT_DIAGNOSTIC => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );
@@ -676,7 +676,7 @@ impl HandshakeApp {
                 true
             }
             cr::CMD_EDITOR_GO_PREV_DIAGNOSTIC => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );
@@ -689,7 +689,7 @@ impl HandshakeApp {
                 true
             }
             cr::CMD_EDITOR_GO_BACK => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );
@@ -701,7 +701,7 @@ impl HandshakeApp {
                 true
             }
             cr::CMD_EDITOR_GO_FORWARD => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );
@@ -713,7 +713,7 @@ impl HandshakeApp {
                 true
             }
             cr::CMD_EDITOR_GO_SYMBOL_IN_FILE => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );
@@ -726,7 +726,7 @@ impl HandshakeApp {
                 true
             }
             cr::CMD_EDITOR_GO_TO_DEFINITION => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );
@@ -738,7 +738,7 @@ impl HandshakeApp {
                 true
             }
             cr::CMD_EDITOR_GO_TO_REFERENCES => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );
@@ -750,7 +750,7 @@ impl HandshakeApp {
                 true
             }
             cr::CMD_EDITOR_GO_TO_LINE => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );
@@ -762,7 +762,7 @@ impl HandshakeApp {
                 true
             }
             cr::CMD_EDITOR_GO_TO_SYMBOL => {
-                if self.active_editor_target(ctx) != Some(ActiveEditorTarget::Code) {
+                if self.active_editor_target(ctx) != Some(Editor::Code) {
                     tracing::info!(
                         "editor command {command_id} requires an active code editor target; no-op"
                     );

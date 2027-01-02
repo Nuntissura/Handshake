@@ -40,15 +40,7 @@ impl HandshakeApp {
             })
     }
 
-    pub(super) fn editor_target_for_pane_type(pane_type: &PaneType) -> Option<ActiveEditorTarget> {
-        match pane_type {
-            PaneType::CodeSymbol => Some(ActiveEditorTarget::Code),
-            PaneType::LoomWikiPage => Some(ActiveEditorTarget::Rich),
-            _ => None,
-        }
-    }
-
-    pub(super) fn focused_editor_target(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
+    pub(super) fn focused_editor_target(&self, ctx: &egui::Context) -> Option<Editor> {
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
         let focus_owner: Option<PaneId> =
             crate::interop::InteractionBus::with_try_lock(&bus, |b| b.focus_owner().cloned())
@@ -117,27 +109,10 @@ impl HandshakeApp {
         if self.front_pane().is_some_and(|pane_id| self.shows_journal(&pane_id)) {
             return None;
         }
-        let note = |tab: &TabState| {
-            matches!(tab.pane_type, PaneType::LoomWikiPage).then(|| tab.content_id.clone().unwrap_or_default())
-        };
-        let unsaved: std::collections::BTreeSet<String> = self
-            .panes
-            .bars
-            .values()
-            .flat_map(|bar| bar.tabs.iter().filter_map(note))
-            .filter(|document| {
-                let state = self.editor_mounts.rich_documents.note_save_state(document);
-                matches!(state, Some(NotSaved | Failed))
-            })
-            .collect();
-        let only = unsaved.first().filter(|_| unsaved.len() == 1)?;
-        self.panes.bars
-            .iter()
-            .filter(|(pane_id, bar)| {
-                bar.active().and_then(note).as_ref() == Some(only) && !self.pane_is_hidden(pane_id)
-            })
-            .map(|(pane_id, _)| pane_id.clone())
-            .min()
+        self.panes.with_only_unsaved_note(
+            |note| matches!(self.editor_mounts.rich_documents.note_save_state(note), Some(NotSaved | Failed)),
+            |pane| self.pane_is_hidden(pane),
+        )
     }
 
     pub(super) fn pane_is_hidden(&self, pane_id: &PaneId) -> bool {
@@ -148,7 +123,7 @@ impl HandshakeApp {
     }
 
     /// The kind of editor in [`Self::command_pane`].
-    pub(super) fn active_editor_target(&self, ctx: &egui::Context) -> Option<ActiveEditorTarget> {
+    pub(super) fn active_editor_target(&self, ctx: &egui::Context) -> Option<Editor> {
         self.editor_target_for_pane(&self.command_pane(ctx)?)
     }
 
@@ -158,31 +133,20 @@ impl HandshakeApp {
         let owner: PaneId =
             crate::interop::InteractionBus::with_try_lock(&bus, |b| b.focus_owner().cloned())
                 .flatten()?;
-        let shows_default = self
-            .panes
-            .bars
-            .get(&owner)
-            .and_then(TabBarState::active)
-            .is_none_or(|tab| tab.content_id.as_deref().is_none_or(str::is_empty));
-        (shows_default && self.editor_target_for_pane(&owner).is_some()).then_some(owner)
+        (self.panes.shows_default(&owner) && self.editor_target_for_pane(&owner).is_some()).then_some(owner)
     }
 
-    pub(super) fn editor_target_for_pane(&self, pane_id: &PaneId) -> Option<ActiveEditorTarget> {
+    pub(super) fn editor_target_for_pane(&self, pane_id: &PaneId) -> Option<Editor> {
         if self.focused_handpick_note_binding()
             .is_some_and(|(view, _)| view == pane_id.as_ref()) {
-            return Some(ActiveEditorTarget::Rich);
+            return Some(Editor::Note);
         }
-        if self.pane_is_empty(pane_id) {
+        if self.panes.is_empty(pane_id) {
             return None;
         }
         self.pane_type_for(pane_id)
             .as_ref()
-            .and_then(Self::editor_target_for_pane_type)
-    }
-
-    /// A pane whose last tab was closed has no editor, whatever its record still says.
-    pub(super) fn pane_is_empty(&self, pane_id: &PaneId) -> bool {
-        self.panes.bars.get(pane_id).is_some_and(|bar| bar.tabs.is_empty())
+            .and_then(Editor::of)
     }
 
     /// WP-KERNEL-012 MT-071: whether the FOCUSED pane this frame is the mounted code editor
@@ -192,7 +156,7 @@ impl HandshakeApp {
     /// moment a non-code pane takes focus (AC-005) and never carry stale editor metadata. A contended bus
     /// lock or poisoned registry fails closed (no segments this frame, re-evaluated next frame).
     pub(super) fn focused_pane_is_code_editor(&self, ctx: &egui::Context) -> bool {
-        self.focused_editor_target(ctx) == Some(ActiveEditorTarget::Code)
+        self.focused_editor_target(ctx) == Some(Editor::Code)
     }
 
     /// WP-KERNEL-012 MT-071: the live editor file-metadata snapshot for the status-bar segments, or

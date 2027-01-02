@@ -11,16 +11,16 @@ impl HandshakeApp {
     ) -> bool {
         use crate::command_registry as cr;
         match (self.editor_target_for_pane(pane_id), command_id) {
-            (Some(ActiveEditorTarget::Code), cr::CMD_EDITOR_EDIT_COPY) => {
+            (Some(Editor::Code), cr::CMD_EDITOR_EDIT_COPY) => {
                 self.copy_code_selection_to_bus(ctx, pane_id, false)
             }
-            (Some(ActiveEditorTarget::Code), cr::CMD_EDITOR_EDIT_CUT) => {
+            (Some(Editor::Code), cr::CMD_EDITOR_EDIT_CUT) => {
                 self.copy_code_selection_to_bus(ctx, pane_id, true)
             }
-            (Some(ActiveEditorTarget::Rich), cr::CMD_EDITOR_EDIT_COPY) => {
+            (Some(Editor::Note), cr::CMD_EDITOR_EDIT_COPY) => {
                 self.copy_rich_selection_to_bus(ctx, pane_id, false)
             }
-            (Some(ActiveEditorTarget::Rich), cr::CMD_EDITOR_EDIT_CUT) => {
+            (Some(Editor::Note), cr::CMD_EDITOR_EDIT_CUT) => {
                 self.copy_rich_selection_to_bus(ctx, pane_id, true)
             }
             (Some(_), cr::CMD_EDITOR_EDIT_PASTE) => self.request_system_paste(ctx, pane_id),
@@ -72,8 +72,8 @@ impl HandshakeApp {
             return;
         };
         let pasted = match self.editor_target_for_pane(&pane_id) {
-            Some(ActiveEditorTarget::Code) => self.paste_bus_into_code(ctx, &pane_id, system_text),
-            Some(ActiveEditorTarget::Rich) => self.paste_bus_into_rich(ctx, &pane_id, system_text),
+            Some(Editor::Code) => self.paste_bus_into_code(ctx, &pane_id, system_text),
+            Some(Editor::Note) => self.paste_bus_into_rich(ctx, &pane_id, system_text),
             None => false,
         };
         if pasted {

@@ -7,7 +7,7 @@
 use handshake_app_state_document_lifecycle::code_path;
 use handshake_code_editor_files::DiskText;
 use super::*;
-use std::collections::BTreeSet;
+use handshake_app_state_navigation::restore::Restore;
 use std::path::PathBuf;
 
 /// How many notes are asked for at the same time.
@@ -27,34 +27,8 @@ enum FileNotRead {
 
 #[derive(Default)]
 pub(super) struct LayoutRestore {
-    /// Notes without an answer yet. Their views wait with loading.
-    asked_notes: BTreeSet<String>,
+    pub(super) state: Restore,
     answers: Arc<Mutex<Vec<Answer>>>,
-    /// File tabs of the stored layout that could not be read now, with their pane.
-    unread_files: Vec<(PaneId, TabState)>,
-}
-
-impl LayoutRestore {
-    pub(super) fn asks_for_note(&self, document_id: &str) -> bool {
-        self.asked_notes.contains(document_id)
-    }
-
-    pub(super) fn forget_unread_files(&mut self) {
-        self.unread_files.clear();
-    }
-
-    /// Put the files that could not be read back into the layout that is stored, behind the open tabs.
-    pub(super) fn keep_unread_files(&self, tab_bars: &mut std::collections::BTreeMap<PaneId, TabBarState>) {
-        for (pane, tab) in &self.unread_files {
-            if let Some(bar) = tab_bars.get_mut(pane) {
-                let front = bar.active_index;
-                if !bar.tabs.iter().any(|open| open.content_id == tab.content_id) {
-                    bar.tabs.push(tab.clone());
-                    bar.active_index = front;
-                }
-            }
-        }
-    }
 }
 
 /// The path of a file tab. Its id is the full path with forward slashes, which Windows does not take
@@ -94,29 +68,13 @@ impl HandshakeApp {
     /// Fetch what the tabs of the layout that was just applied show.
     pub(super) fn restore_tab_contents(&mut self) {
         self.layout_restore = LayoutRestore::default();
-        let mut shown_notes = Vec::new();
-        let mut other_notes = Vec::new();
-        let mut files = BTreeSet::new();
-        let mut unsaved_notes = Vec::new();
-        for bar in self.panes.bars.values() {
-            for (index, tab) in bar.tabs.iter().enumerate() {
-                let Some(id) = tab.content_id.as_deref().filter(|id| !id.is_empty()) else { continue };
-                match tab.pane_type {
-                    PaneType::CodeSymbol if !self.editor_mounts.code_documents.contains(id) => {
-                        files.insert(id.to_owned());
-                    }
-                    PaneType::LoomWikiPage if self.editor_mounts.rich_documents.contains(id) => {}
-                    // A new note without text has nothing on the server.
-                    PaneType::LoomWikiPage if crate::editor_pane_factories::is_new_note_id(id) => {
-                        unsaved_notes.push(id.to_owned());
-                    }
-                    PaneType::LoomWikiPage if index == bar.active_index => shown_notes.push(id.to_owned()),
-                    PaneType::LoomWikiPage => other_notes.push(id.to_owned()),
-                    _ => {}
-                }
-            }
-        }
-        for note in unsaved_notes {
+        let (files, notes) = (&self.editor_mounts.code_documents, &self.editor_mounts.rich_documents);
+        let wanted = self.panes.wanted(
+            |id| files.contains(id),
+            |id| notes.contains(id),
+            crate::editor_pane_factories::is_new_note_id,
+        );
+        for note in wanted.new_notes {
             self.leave_out_tabs(&PaneType::LoomWikiPage, &note);
         }
         let Some(runtime) = self.runtime_handle.clone() else { return };
@@ -128,18 +86,18 @@ impl HandshakeApp {
                 if let Some(wake) = &wake { wake.request_repaint(); }
             }
         };
-        if !files.is_empty() {
+        if !wanted.files.is_empty() {
             let deliver = deliver.clone();
             runtime.spawn_blocking(move || {
-                for content_id in files {
+                for content_id in wanted.files {
                     let read = read_code_tab(&content_id);
                     deliver(Answer::File { content_id, read });
                 }
             });
         }
         let turns = Arc::new(tokio::sync::Semaphore::new(NOTE_CHECKS_AT_ONCE));
-        for document_id in shown_notes.into_iter().chain(other_notes) {
-            if !self.layout_restore.asked_notes.insert(document_id.clone()) {
+        for document_id in wanted.notes {
+            if !self.layout_restore.state.ask_for_note(&document_id) {
                 continue;
             }
             let client = backend_client::RichDocClient::new(self.rich_doc_base_url.clone(), runtime.clone())
@@ -160,24 +118,19 @@ impl HandshakeApp {
         );
         // Without an open workspace the backend refuses every note.
         let may_read = self.workspace_is_open();
-        // A file that was opened after all is an ordinary tab again.
         let documents = Arc::clone(&self.editor_mounts.code_documents);
-        self.layout_restore.unread_files.retain(|(_, tab)| {
-            !tab.content_id.as_deref().is_some_and(|id| documents.contains(id))
-        });
+        self.layout_restore.state.forget_open_files(|id| documents.contains(id));
         for answer in answers {
             match answer {
                 Answer::Note { document_id, gone } => {
-                    self.layout_restore.asked_notes.remove(&document_id);
+                    self.layout_restore.state.note_answered(&document_id);
                     if gone && may_read {
                         self.leave_out_tabs(&PaneType::LoomWikiPage, &document_id);
                     }
                 }
                 Answer::File { content_id, read: Ok((path, disk)) } => {
                     let documents = Arc::clone(&self.editor_mounts.code_documents);
-                    let has_tab = self.panes.bars.values().flat_map(|bar| &bar.tabs).any(|tab| {
-                        tab.pane_type == PaneType::CodeSymbol && tab.content_id.as_deref() == Some(content_id.as_str())
-                    });
+                    let has_tab = self.panes.find(|tab| tab.shows(&PaneType::CodeSymbol, &content_id)).is_some();
                     if has_tab && !documents.contains(&content_id) {
                         documents.insert_loaded_document(content_id.clone(), &path, &disk.text);
                         self.code_files.forget(&content_id);
@@ -188,12 +141,7 @@ impl HandshakeApp {
                 Answer::File { content_id, read: Err(reason) } => {
                     if !self.editor_mounts.code_documents.contains(&content_id) {
                         if reason == FileNotRead::NotNow {
-                            for (pane, bar) in &self.panes.bars {
-                                self.layout_restore.unread_files.extend(bar.tabs.iter()
-                                    .filter(|tab| tab.pane_type == PaneType::CodeSymbol
-                                        && tab.content_id.as_deref() == Some(content_id.as_str()))
-                                    .map(|tab| (pane.clone(), TabState { pinned: false, ..tab.clone() })));
-                            }
+                            self.layout_restore.state.file_not_read(&self.panes, &content_id);
                         }
                         self.leave_out_tabs(&PaneType::CodeSymbol, &content_id);
                     }
@@ -206,9 +154,7 @@ impl HandshakeApp {
         let panes: Vec<PaneId> = self.panes.bars.keys().cloned().collect();
         for pane in panes {
             while let Some(index) = self.panes.bars.get_mut(&pane).and_then(|bar| {
-                let index = bar.tabs.iter().position(|tab| {
-                    tab.pane_type == *pane_type && tab.content_id.as_deref() == Some(content_id)
-                })?;
+                let index = bar.tabs.iter().position(|tab| tab.shows(pane_type, content_id))?;
                 bar.tabs[index].pinned = false;
                 Some(index)
             }) {
@@ -219,42 +165,7 @@ impl HandshakeApp {
         }
     }
 
-    /// The tabs that would be lost with the window: those with content, and the start note with unsaved text.
-    /// The tab in front of its pane comes last.
     pub(super) fn tabs_with_content(&self) -> Vec<(PaneId, TabState)> {
-        let mut tabs = Vec::new();
-        for (pane, bar) in &self.panes.bars {
-            let (front, behind): (Vec<_>, Vec<_>) =
-                bar.tabs.iter().enumerate().partition(|(index, _)| *index == bar.active_index);
-            tabs.extend(behind.into_iter().chain(front).map(|(_, tab)| tab).filter(|tab| {
-                tab.content_id.as_deref().is_some_and(|id| !id.is_empty()) || self.is_unsaved_start_note(tab)
-            }).map(|tab| (pane.clone(), tab.clone())));
-        }
-        tabs
+        self.panes.tabs_with_content(|tab| self.is_unsaved_start_note(tab))
     }
-
-    /// Open the tabs again that were open before the stored layout replaced the window. Returns whether there
-    /// were any.
-    pub(super) fn open_tabs_again(&mut self, tabs: Vec<(PaneId, TabState)>, active_pane: Option<PaneId>) -> bool {
-        let any = !tabs.is_empty();
-        for (pane, tab) in tabs {
-            let pane = if self.panes.bars.contains_key(&pane) {
-                pane
-            } else if let Some(other) = self.panes.active.clone().filter(|pane| self.panes.bars.contains_key(pane)) {
-                other
-            } else if let Some(other) = self.panes.bars.keys().min().cloned() {
-                other
-            } else {
-                continue;
-            };
-            if let Some(bar) = self.panes.bars.get_mut(&pane) {
-                bar.insert_tab(tab);
-            }
-            if active_pane.as_ref() == Some(&pane) {
-                self.panes.active = Some(pane);
-            }
-        }
-        any
-    }
-
 }

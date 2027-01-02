@@ -142,7 +142,8 @@ impl HandshakeApp {
         let active_pane = self.panes.active.clone();
         let folder = snapshot.workspace_folder.clone();
         self.apply_layout_snapshot(snapshot, self.monitor_extent)?;
-        let mut kept = self.open_tabs_again(opened, active_pane);
+        let mut kept = !opened.is_empty();
+        self.panes.open_again(opened, active_pane);
         if let Some(folder) = folder {
             kept |= self.restore_workspace_folder(&folder);
         }

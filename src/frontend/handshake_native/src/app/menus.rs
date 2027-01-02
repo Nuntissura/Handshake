@@ -345,8 +345,8 @@ impl HandshakeApp {
     ) -> crate::command_registry::EditorMenuEnableContext {
         let editor_available = self.editor_available();
         let active_editor_target = self.active_editor_target(ctx);
-        let active_code_editor = active_editor_target == Some(ActiveEditorTarget::Code);
-        let active_rich_editor = active_editor_target == Some(ActiveEditorTarget::Rich);
+        let active_code_editor = active_editor_target == Some(Editor::Code);
+        let active_rich_editor = active_editor_target == Some(Editor::Note);
         let active_editor = active_code_editor || active_rich_editor;
         crate::command_registry::EditorMenuEnableContext {
             editor_available,

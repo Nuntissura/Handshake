@@ -32,7 +32,7 @@ impl HandshakeApp {
             .iter()
             .map(|(id, bar)| (id.clone(), bar.clone()))
             .collect();
-        self.layout_restore.keep_unread_files(&mut tab_bars);
+        self.layout_restore.state.keep_unread_files(&mut tab_bars);
         // The registry follows the tab bars once per frame. A capture between a tab change and that point
         // must not store a pane record that contradicts its active tab.
         for (pane_id, bar) in &tab_bars {

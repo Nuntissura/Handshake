@@ -3,6 +3,7 @@ use std::sync::Arc;
 use handshake_app_state_navigation::{
     modules::ModuleId,
     pane::{PaneId, PaneType},
+    restore::Restore,
     tabs::{TabBarState, TabState},
     Panes, Place,
 };
@@ -51,4 +52,35 @@ fn another_module_keeps_what_is_open() {
     let bar = &panes.bars[&a];
     assert_eq!(bar.active().unwrap().pane_type, PaneType::ModelRuntime);
     assert!(["one", "two"].iter().all(|id| bar.tabs.iter().any(|tab| tab.content_id.as_deref() == Some(id))));
+}
+
+#[test]
+fn a_file_that_cannot_be_read_now_stays_in_the_stored_layout() {
+    let (mut panes, a, b) = panes();
+    panes.bars.get_mut(&a).unwrap().activate(1);
+    let wanted = panes.wanted(|file| file == "two", |_| false, |_| false);
+    assert_eq!((wanted.files.into_iter().collect::<Vec<_>>(), wanted.notes), (vec!["one".to_owned()], vec!["note".to_owned()]));
+
+    let mut restore = Restore::default();
+    restore.file_not_read(&panes, "one");
+    panes.bars.get_mut(&a).unwrap().close_tab(0);
+    let stored = |restore: &Restore| {
+        let mut bars = panes.bars.clone().into_iter().collect();
+        restore.keep_unread_files(&mut bars);
+        let bar = &bars[&a];
+        (bar.tabs.len(), bar.active().unwrap().content_id.clone())
+    };
+    assert_eq!(stored(&restore), (2, Some("two".to_owned())));
+    restore.forget_open_files(|file| file == "one");
+    assert_eq!(stored(&restore), (1, Some("two".to_owned())));
+    assert!(panes.bars.contains_key(&b));
+}
+
+#[test]
+fn a_save_without_an_editor_in_front_goes_to_the_only_unsaved_note_in_sight() {
+    let (mut panes, a, b) = panes();
+    assert_eq!(panes.with_only_unsaved_note(|note| note == "note", |_| false), Some(b.clone()));
+    assert_eq!(panes.with_only_unsaved_note(|note| note == "note", |_| true), None);
+    panes.open(Place::Pane(a), tab(PaneType::LoomWikiPage, "other"));
+    assert_eq!(panes.with_only_unsaved_note(|_| true, |_| false), None);
 }

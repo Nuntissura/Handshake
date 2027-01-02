@@ -79,16 +79,7 @@ impl HandshakeApp {
     }
 
     pub(super) fn find_code_tab_by_document_key(&self, document_key: &str) -> Option<(PaneId, usize)> {
-        let mut pane_ids: Vec<PaneId> = self.panes.bars.keys().cloned().collect();
-        pane_ids.sort_by(|left, right| left.as_ref().cmp(right.as_ref()));
-        pane_ids.into_iter().find_map(|pane_id| {
-            self.panes.bars.get(&pane_id).and_then(|bar| {
-                bar.tabs.iter().enumerate().find_map(|(index, tab)| {
-                    (self.code_document_key_for_tab(tab).as_deref() == Some(document_key))
-                        .then(|| (pane_id.clone(), index))
-                })
-            })
-        })
+        self.panes.find(|tab| self.code_document_key_for_tab(tab).as_deref() == Some(document_key))
     }
 
     pub(super) fn close_tab_now(&mut self, pane_id: PaneId, index: usize) -> bool {

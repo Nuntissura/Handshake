@@ -17,7 +17,7 @@ mod folders;
 mod graph;
 mod node_menu;
 use handshake_app_state_motion::MotionPreference;
-use handshake_app_state_navigation::{Panes, Place};
+use handshake_app_state_navigation::{target::Editor, Panes, Place};
 use handshake_app_state_cloud_access::{login::Act as LoginAct, providers::Act as KeyAct};
 use handshake_app_state_session_limit::Act as SessionLimitAct;
 use handshake_app_state_settings::shortcut;
@@ -253,22 +253,6 @@ type PastePending = (Option<PaneId>, u64);
 
 fn paste_pending_id() -> egui::Id {
     egui::Id::new("handshake-editor-paste-pending")
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ActiveEditorTarget {
-    Code,
-    Rich,
-}
-
-enum ResetLayoutPhase { Confirm, ClosingPopouts }
-
-struct ResetLayoutRequest {
-    workspace_id: String,
-    account: Option<Arc<crate::local_account::AuthenticatedContext>>,
-    phase: ResetLayoutPhase,
-    focus_cancel: bool,
-    error: Option<String>,
 }
 
 pub struct HandshakeApp {
@@ -536,7 +520,7 @@ pub struct HandshakeApp {
     /// action (`confirm_reset_layout`) so a swarm agent arrow-keying the menu cannot wipe the layout by
     /// accident (red-team R7). No foreground dialog is popped (HBR-QUIET) — the confirm is a flag a
     /// future overlay/agent path reads.
-    reset_layout_pending: Option<ResetLayoutRequest>,
+    reset_layout_pending: Option<handshake_app_state_layout::Reset<Arc<crate::local_account::AuthenticatedContext>>>,
     rename: rename::RenameHost,
     memory_proposals: memory_proposals::MemoryProposalsHost,
     /// Last authoritative context observed while a code/rich editor tab was active. Opening the
@@ -2945,7 +2929,7 @@ impl HandshakeApp {
                 chord != mod_chord(Key::S, false, false)
             });
         let save_chord = !suppress_global_chords
-            && !(save_moved && matches!(self.active_editor_target(ctx), Some(ActiveEditorTarget::Code)))
+            && !(save_moved && matches!(self.active_editor_target(ctx), Some(Editor::Code)))
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
         if save_chord {
             self.dispatch_palette_action(ctx, crate::command_registry::CMD_EDITOR_FILE_SAVE);

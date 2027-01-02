@@ -1,6 +1,7 @@
 //! Going back to the layout that a new workspace has, after a question.
 
 use super::*;
+use handshake_app_state_layout::Reset;
 
 impl HandshakeApp {
     /// Whether a Reset-Layout confirmation is currently armed (MT-015 VIEW menu; red-team MC7/R7). The
@@ -11,16 +12,13 @@ impl HandshakeApp {
 
     /// Retain the workspace and account that requested the confirmation.
     pub(super) fn arm_reset_layout(&mut self) {
-        self.reset_layout_pending = Some(ResetLayoutRequest {
-            workspace_id: self.active_project_id.clone(),
-            account: self.local_account.context().cloned(),
-            phase: ResetLayoutPhase::Confirm, focus_cancel: true, error: None,
-        });
+        let account = self.local_account.context().cloned();
+        self.reset_layout_pending = Some(Reset::ask(&self.active_project_id, account));
     }
 
     pub(super) fn reset_layout_request_is_current(&self) -> bool {
         self.reset_layout_pending.as_ref().is_some_and(|request| {
-            request.workspace_id == self.active_project_id && match (&request.account, self.local_account.context()) {
+            request.workspace == self.active_project_id && match (&request.account, self.local_account.context()) {
                 (Some(previous), Some(current)) => Arc::ptr_eq(previous, current) && current.is_active(),
                 (None, None) => true,
                 _ => false,
@@ -37,7 +35,7 @@ impl HandshakeApp {
         let popouts = self.popout_manager.popped_out_ids();
         if !popouts.is_empty() {
             for pane in popouts { self.popout_manager.merge_back(&pane); }
-            self.reset_layout_pending.as_mut().unwrap().phase = ResetLayoutPhase::ClosingPopouts;
+            self.reset_layout_pending.as_mut().unwrap().wait_for_windows();
             return false;
         }
         let panes: Vec<PaneId> = default_panes().into_iter().map(|pane| pane.pane_id).collect();
@@ -45,17 +43,14 @@ impl HandshakeApp {
             let result = owner.lock().unwrap_or_else(|error| error.into_inner())
                 .reset_root_layout(&panes, SplitWeights::WORK_SURFACE_START);
             if let Err(error) = result {
-                let request = self.reset_layout_pending.as_mut().unwrap();
-                request.phase = ResetLayoutPhase::Confirm;
-                request.focus_cancel = true;
-                request.error = Some(format!("Layout reset failed: {error}"));
+                self.reset_layout_pending.as_mut().unwrap().failed(error);
                 return false;
             }
         }
         self.reset_layout_pending = None;
         let project = self.active_project_id.clone();
         self.reset_to_default_layout(&project);
-        self.layout_restore.forget_unread_files();
+        self.layout_restore.state.forget_unread_files();
         self.layout.state.replace_stored(Instant::now());
         true
     }
@@ -71,14 +66,14 @@ impl HandshakeApp {
             self.cancel_reset_layout();
             return;
         }
-        if live && self.reset_layout_pending.as_ref().is_some_and(|request| matches!(request.phase, ResetLayoutPhase::ClosingPopouts))
+        if live && self.reset_layout_pending.as_ref().is_some_and(Reset::closes_windows)
             && self.popout_manager.is_empty() {
             self.confirm_reset_layout();
             if self.reset_layout_pending.is_none() { return; }
         }
         let request = self.reset_layout_pending.as_mut().unwrap();
-        let closing = matches!(request.phase, ResetLayoutPhase::ClosingPopouts);
-        let focus_cancel = live && std::mem::take(&mut request.focus_cancel);
+        let closing = request.closes_windows();
+        let focus_cancel = live && request.take_focus();
         let mut confirm = false;
         let mut cancel = false;
         let modal = egui::Modal::new(egui::Id::new("layout-reset-dialog")).show(ctx, |ui| {
@@ -95,7 +90,7 @@ impl HandshakeApp {
             }
             ui.label("Restore the default pane arrangement and tabs for this workspace?");
             ui.label("Save your work before resetting. Detached panes close after confirmation.");
-            if let Some(error) = &request.error { ui.colored_label(ui.visuals().error_fg_color, error); }
+            if let Some(error) = request.error() { ui.colored_label(ui.visuals().error_fg_color, error); }
             ui.horizontal(|ui| {
                 let response = ui.button("Cancel");
                 ui.ctx().accesskit_node_builder(response.id, |node| node.set_author_id("layout.reset.cancel"));

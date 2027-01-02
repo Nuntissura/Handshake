@@ -533,7 +533,7 @@ impl HandshakeApp {
 
         let views: Vec<_> = visible_bindings.iter().map(|view| notes::Visible {
             view,
-            restoring: self.layout_restore.asks_for_note(&view.1),
+            restoring: self.layout_restore.state.asks_for_note(&view.1),
             ready: self.editor_mounts.rich_documents.is_view_ready(&view.1, &view.0),
         }).collect();
         let visible = self.note_loads.update(now, NoteEvent::Visible { views: &views, snapshot: false });
