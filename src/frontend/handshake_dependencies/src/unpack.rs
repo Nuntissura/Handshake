@@ -108,6 +108,10 @@ impl Out<'_> {
                 EntryType::Regular | EntryType::Continuous => self.write(path, &mut entry)?,
                 EntryType::Link | EntryType::Symlink => {
                     let to = entry.link_name().map_err(failed)?.ok_or_else(|| failed("a link leads nowhere"))?;
+                    // Git has links such as `/dev/fd`, which its own shell answers while it runs. No file lies there.
+                    if kind == EntryType::Symlink && to.has_root() {
+                        continue;
+                    }
                     // A symbolic link starts at its own folder, a hard one at the top of the archive.
                     let (from, strip) = match kind {
                         EntryType::Symlink => (path.parent().unwrap_or(Path::new("")).to_owned(), 0),

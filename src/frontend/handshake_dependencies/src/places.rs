@@ -172,8 +172,14 @@ fn beside(item: &Item, first: &Path, program: &str) -> Option<PathBuf> {
 
 fn on_path(program: &str, item: Option<&Item>, places: &Places) -> Option<PathBuf> {
     // A `.cmd` starts a shell, and what we start must be the program that we stop, so only the list can name one.
-    let name = match item.and_then(|item| item.program(program)) {
-        Some(program) if cfg!(windows) => program.file_name().to_owned(),
+    let listed = item.and_then(|item| item.program(program));
+    // A script or a data file is looked for by its path in a package; on the PATH its bare name can be anything.
+    if listed.is_some_and(|program| !is_program(program.file_name())) {
+        return None;
+    }
+    let name = match listed {
+        // In a package it can have a longer name, such as `oxlint-x86_64-pc-windows-msvc.exe`.
+        Some(listed) if cfg!(windows) && !listed.file_name().ends_with(".exe") => listed.file_name().to_owned(),
         _ if cfg!(windows) && !program.contains('.') => format!("{program}.exe"),
         _ => program.to_owned(),
     };

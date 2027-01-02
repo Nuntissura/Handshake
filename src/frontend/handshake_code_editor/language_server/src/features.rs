@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use handshake_code_editor_builtin_languages as builtin_languages;
 use handshake_code_editor_panels_model::formatting::{FormattingOptions, LspRange, LspTextEdit};
+use handshake_code_editor_snippets::{Facts, Layout, Snippet};
 use handshake_lsp_wire::protocol::{hover_contents_to_string, HoverResult, LspCompletionItem};
 use lsp_types::{
     CodeActionContext, CodeActionOrCommand, CompletionItem, CompletionResponse, CompletionTextEdit, Documentation,
@@ -454,10 +455,7 @@ fn word_before(text: &str, position: Position) -> String {
 }
 
 fn completion(item: CompletionItem, ready: &Ready, position: Position, word: &str) -> Option<Completion> {
-    if item.insert_text_format == Some(InsertTextFormat::SNIPPET) {
-        return None; // We said that we cannot insert these.
-    }
-    let edit = match &item.text_edit {
+    let mut edit = match &item.text_edit {
         Some(CompletionTextEdit::Edit(edit)) => edit.clone(),
         Some(CompletionTextEdit::InsertAndReplace(edit)) => TextEdit::new(edit.insert, edit.new_text.clone()),
         None => {
@@ -466,6 +464,10 @@ fn completion(item: CompletionItem, ready: &Ready, position: Position, word: &st
             TextEdit::new(range, item.insert_text.clone().unwrap_or_else(|| item.label.clone()))
         }
     };
+    // We say that we take only plain text, but some servers send their templates anyway.
+    if item.insert_text_format == Some(InsertTextFormat::SNIPPET) {
+        edit.new_text = without_stops(edit.new_text);
+    }
     Some(Completion {
         // clangd puts a space or a dot before it.
         label: item.label.trim_start_matches([' ', '•']).to_owned(),
@@ -478,6 +480,19 @@ fn completion(item: CompletionItem, ready: &Ready, position: Position, word: &st
         item,
         server: Arc::clone(&ready.server),
     })
+}
+
+/// The text of a template, with what it holds by default.
+fn without_stops(template: String) -> String {
+    let snippet = Snippet {
+        name: String::new(),
+        prefixes: Vec::new(),
+        body: template,
+        description: String::new(),
+        languages: Vec::new(),
+        is_file_template: false,
+    };
+    snippet.insert(&Facts::default(), Layout { indent: "", step: "\t", line_break: "\n" }).text
 }
 
 fn documentation(documentation: Documentation) -> String {

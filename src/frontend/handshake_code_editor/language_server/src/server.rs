@@ -469,11 +469,14 @@ async fn check(server: &Weak<Server>, session: &Weak<Session>, uri: &Arc<str>, o
     if document.generation != generation {
         return true; // The newer text brings its own check.
     }
-    let params = json!({
-        "textDocument": { "uri": **uri },
-        "identifier": options["identifier"],
-        "previousResultId": previous,
-    });
+    // Some servers refuse a null, so what there is not is left out.
+    let mut params = json!({ "textDocument": { "uri": **uri } });
+    if options["identifier"].is_string() {
+        params["identifier"] = options["identifier"].clone();
+    }
+    if let Some(previous) = previous {
+        params["previousResultId"] = json!(previous);
+    }
     let method = "textDocument/diagnostic";
     let report = match session.connection.request(method, params, time_limit(method)).await {
         Ok(report) => report,

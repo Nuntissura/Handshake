@@ -989,6 +989,7 @@ dependencies = [
  "handshake_code_editor_helper_process",
  "handshake_code_editor_intelligence",
  "handshake_code_editor_panels_model",
+ "handshake_code_editor_snippets",
  "handshake_dependencies",
  "handshake_lsp_wire",
  "lsp-types",

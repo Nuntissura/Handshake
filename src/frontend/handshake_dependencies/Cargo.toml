@@ -1,6 +1,7 @@
 # The programs of others that Handshake uses: the fixed list, where each one is, and fetching, updating and removing them.
-# The app uses the library, the Windows installer the small program. Neither draws anything.
+# The app uses this library, which draws nothing. The Windows installer uses the small program in `program`.
 [workspace]
+members = ["program"]
 
 [package]
 name = "handshake_dependencies"
@@ -21,7 +22,3 @@ sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "time"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-
-[[bin]]
-name = "handshake-dependencies"
-path = "src/main.rs"

@@ -455,6 +455,10 @@
     "needs": [],
     "programs": [
       {
+        "name": "x86_64-w64-mingw32-clang",
+        "file": "bin/x86_64-w64-mingw32-clang.exe"
+      },
+      {
         "name": "clang",
         "file": "bin/clang.exe"
       },
@@ -707,7 +711,7 @@
     "programs": [
       {
         "name": "oxlint",
-        "file": "oxlint.exe"
+        "file": "oxlint-x86_64-pc-windows-msvc.exe"
       }
     ],
     "start_check": [
@@ -802,7 +806,7 @@
     "home": "https://github.com/supabase-community/postgres-language-server",
     "licence": "MIT",
     "version": "0.28.2",
-    "first_install": true,
+    "first_install": false,
     "needs": [],
     "programs": [
       {
@@ -882,6 +886,10 @@
       {
         "name": "codelldb",
         "file": "adapter/codelldb.exe"
+      },
+      {
+        "name": "lldb",
+        "file": "lldb/bin/lldb.exe"
       }
     ],
     "start_check": [],

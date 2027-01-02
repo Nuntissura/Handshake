@@ -18,6 +18,8 @@
 //!   - `helper.kill()`: at once. Dropping the [`Helper`] does the same. `helper.end_stuck()`: at once, and counted as a
 //!     crash, for a program that does not answer any more.
 //!   - `helper.ended().await`, `helper.end()`: why it ended, its exit code and the last text it wrote to stderr.
+//!   - `helper.running()`: the id, start time and path of everything that runs in its tree now, for a list that outlives a
+//!     crash. `process.still_runs()` tells later whether it is the same one.
 //! - [`Supervisor`]: the same start, for a program that may be started again after a crash. It waits longer after each
 //!   crash and refuses after too many. `supervisor.allow_again()` is for a person who asks to try again.
 //! - [`run_to_end`]: starts a program, gives it its input and returns its output, within a time limit.
@@ -26,7 +28,10 @@
 //!
 //! # What always holds
 //!
-//! - Every process that the program starts ends with it, also when Handshake itself crashes (Windows job object).
+//! - Every process that the program starts ends with it, also when Handshake itself crashes (Windows job object). One
+//!   exception: a program of the Microsoft Store is never started here, but a shell can start one, and Windows takes it out
+//!   of the job. A stop finds it through its parents and ends it too. It goes on when Handshake crashes, or when a program
+//!   of the Store between it and the shell had already ended.
 //! - No console window, no crash dialog, no focus.
 //! - A program that stops reading its input, or writes a broken frame, is ended and does not hang the caller.
 
@@ -43,4 +48,5 @@ pub use once::{run_to_end, Output, RunError, RunLimits};
 pub use program::{Limits, Program, StartError};
 pub use running::{End, EndReason, Helper, Messages, SendError, Stream};
 pub use supervisor::{RestartPolicy, Supervisor};
+pub use tree::RunningProcess;
 pub use trust::{FolderTrust, NoFolderTrusted};

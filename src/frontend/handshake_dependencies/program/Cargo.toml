@@ -1,0 +1,18 @@
+[package]
+name = "handshake_dependencies_program"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Fetches the programs that Handshake uses: a window for after the installation, and commands for the installer."
+
+[[bin]]
+name = "handshake-dependencies"
+path = "src/main.rs"
+
+[dependencies]
+handshake_dependencies = { path = ".." }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

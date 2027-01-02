@@ -9,7 +9,7 @@ use tokio::process::{Child, ChildStdin};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::tree::Tree;
+use crate::tree::{RunningProcess, Tree};
 use crate::{FolderTrust, Framing, Limits, Program, StartError};
 
 /// How long a program may live on after it closed its output, and how long its last text is waited for.
@@ -198,6 +198,11 @@ impl Helper {
     /// Ends it because it does not answer any more. Unlike [`kill`](Self::kill) this counts as a crash.
     pub fn end_stuck(&self) {
         self.shared.fail(EndReason::Stuck);
+    }
+
+    /// Everything that runs in its tree now, the program itself included.
+    pub fn running(&self) -> Vec<RunningProcess> {
+        self.shared.tree.running()
     }
 
     /// Ends it and everything it started, without waiting.

@@ -12,6 +12,7 @@ handshake_code_editor_helper_process = { path = "../helper_process" }
 handshake_dependencies = { path = "../../handshake_dependencies" }
 handshake_code_editor_intelligence = { path = "../intelligence" }
 handshake_code_editor_panels_model = { path = "../panels_model" }
+handshake_code_editor_snippets = { path = "../snippets" }
 handshake_lsp_wire = { git = "https://github.com/Nuntissura/assets.git", rev = "61d2481b1a01d7f1d400633e983e3244662db436" }
 lsp-types = "0.95"
 palmistry_launch = { path = "../../handshake_host_ports/palmistry_launch" }

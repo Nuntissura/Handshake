@@ -1,6 +1,9 @@
-//! For the Windows installer: the same as the app does, without a window. It writes one JSON object on each line.
+//! For the Windows installer: the same as the app does. Except for `setup` and `describe` it writes one JSON object on each
+//! line.
 //!
 //! ```text
+//! handshake-dependencies setup    asks the person in a window, shows the progress there, and fetches; for after the installation
+//! handshake-dependencies describe the whole list as text, with purpose, source, licence and checksum
 //! handshake-dependencies list     what the first installation fetches, what is here, and the sizes
 //! handshake-dependencies install  fetches what is missing; called again it goes on where it stopped
 //! handshake-dependencies check    compares every byte of what was installed
@@ -14,6 +17,9 @@
 
 // An installer that starts a program with a console shows its window.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(windows)]
+mod window;
 
 use std::cell::Cell;
 use std::io::Write;
@@ -40,13 +46,16 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let well = match command.as_str() {
+        #[cfg(windows)]
+        "setup" => window::show(&folder, &places(&folder)),
+        "describe" => describe(),
         "list" => list(&folder),
         "install" => install(&folder),
         "check" => check_all(&folder),
         "remove" => remove(&folder),
         "use-own" => use_own(&id.unwrap_or_default(), &folder),
         _ => {
-            say(json!({ "error": "use list, install, check, remove or use-own" }));
+            say(json!({ "error": "use setup, describe, list, install, check, remove or use-own" }));
             return ExitCode::FAILURE;
         }
     };
@@ -60,6 +69,24 @@ fn say(line: Value) {
 
 fn places(folder: &Path) -> Places {
     Places { folder: Some(folder.to_owned()), ..Places::of_this_computer(Vec::new()) }
+}
+
+fn describe() -> bool {
+    let mut out = std::io::stdout();
+    let first = "The programs of others that Handshake uses. Those of the first installation are offered after Handshake is\n\
+                 installed, the others only when you ask for them. You can look at them and change them in Handshake, under\n\
+                 Settings > Notes > Dependencies.";
+    let mut written = writeln!(out, "{first}");
+    for item in LIST.iter() {
+        let when = if item.first_install { "first installation" } else { "on request" };
+        let Item { name, version, purpose, licence, home, .. } = item;
+        written = written.and(writeln!(out, "\n{name} {version} ({when})\n  {purpose}\n  Licence: {licence}\n  Maker: {home}"));
+        for download in &item.downloads {
+            let sum = if download.sha256.is_empty() { "not fixed yet, so it is not fetched" } else { &download.sha256 };
+            written = written.and(writeln!(out, "  Source: {}\n  Bytes: {}\n  SHA-256: {sum}", download.url, download.bytes));
+        }
+    }
+    written.is_ok()
 }
 
 fn list(folder: &Path) -> bool {

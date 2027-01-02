@@ -353,6 +353,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_dependencies_program"
+version = "0.1.0"
+dependencies = [
+ "handshake_dependencies",
+ "serde_json",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
