@@ -1419,6 +1419,15 @@
       "d2b807f4c"
     ],
     "done": "Cause of the 403 repaired (schema revision 182); right to save and claim settled in authority.rs.",
-    "open": "Joint backend check, then the live steps with account B."
+    "open": "Joint backend check, then the independent receipt-ownership check."
+  },
+  "receipt_proof_setup_20270102": {
+    "candidate_commit": "c1d956be274a79d20985af678ecc688960a2b0b5",
+    "pushed_branch": "refs/heads/feat/WP-KERNEL-012",
+    "acceptance_ref": "AC-120-2",
+    "proof_case": "tests/handshake_core/tests/member_enrollment.rs::only_the_account_that_saved_claims_the_receipt",
+    "verified": "Cargo resolves the check offline with --locked and the product's SurrealDB 3.2.0 pin. The check was not executed.",
+    "earlier_evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-225/modules/live-3/run3/result.json",
+    "remaining": "The earlier run recorded a save, then refused the same claim from both callers. The independent check must show that another authorized principal cannot claim it and the saving principal can."
   }
 }
