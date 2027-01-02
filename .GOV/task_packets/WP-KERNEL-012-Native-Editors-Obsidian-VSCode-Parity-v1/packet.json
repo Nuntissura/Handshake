@@ -19522,5 +19522,11 @@
     "recorded_at_utc": "2027-01-02T03:49:04Z",
     "operator_words": "i want them to finish work and fix the what is broken, so i have a full feature parity obsidian and vs code rewrite named Notes, with added bult in extras we discussed. this is taking way too long. use more agents if that is the problem",
     "meaning": "More than 17 agents are allowed. Notes microtasks may be built before the microtasks they depend on have passed."
+  },
+  "operator_direction_handover_codex_20270102": {
+    "recorded_at_utc": "2027-01-02T05:09:44Z",
+    "direction": "At 98 percent of the weekly usage Claude pauses all work, takes a short report from every agent and hands the development over to the open Codex chat through computer use. Codex: no waste of time and tokens, no unnecessary paperwork or busywork; each microtask may have its own chat with a dev leader, coders and checkers, with minimal tests; chat leaders talk to each other directly.",
+    "test_message": "Sent and answered at 06:09.",
+    "computer_use": "The Operator lets Claude do the steps that need a person in the current app, on a test folder and test account."
   }
 }
