@@ -1,5 +1,7 @@
 //! How a text looks: for `handshake_text_look`.
 
+use std::time::Duration;
+
 use handshake_settings_registry::{Kind, Place, Setting};
 use handshake_settings_values::Settings;
 use handshake_text_look::{Blanks, CaretShape, CurrentLine, Numbers, Options, Pairs, Wrap, SIZES};
@@ -209,6 +211,52 @@ pub fn settings() -> Vec<Setting> {
             "Zoom with the mouse wheel",
             "Ctrl and the mouse wheel change the size of the letters.",
         ),
+        new(
+            "editor.fastScrollSensitivity",
+            Kind::Number { least: 1.0, most: 50.0 },
+            json!(start.fast_wheel),
+            "Speed of the mouse wheel with Alt",
+            "While Alt is down the text scrolls this many times as far.",
+        ),
+        new(
+            "editor.hover.enabled",
+            Kind::Choice(&[("on", "On"), ("off", "Off")]),
+            json!("on"),
+            "Explain what is under the pointer",
+            "Also the values of names while a program is debugged.",
+        )
+        .other_words("hover tooltip"),
+        new(
+            "editor.hover.delay",
+            Kind::Whole { least: 0, most: 10_000 },
+            json!(300),
+            "Wait before explaining",
+            "So many milliseconds the pointer rests first.",
+        )
+        .other_words("hover tooltip"),
+        new(
+            "editor.multiCursorModifier",
+            Kind::Choice(&[("alt", "Alt"), ("ctrlCmd", "Ctrl")]),
+            json!("alt"),
+            "Key for more cursors",
+            "With this key a click adds a cursor. With the other one, of Ctrl and Alt, a click goes where a name or link leads.",
+        )
+        .other_words("multi cursor modifier"),
+        new(
+            "editor.emptySelectionClipboard",
+            Kind::OnOff,
+            json!(start.copies_line),
+            "Copy the whole line when nothing is selected",
+            "Also for cutting.",
+        ),
+        new(
+            "editor.contextmenu",
+            Kind::OnOff,
+            json!(start.has_menu),
+            "Menu of the right mouse button",
+            "In the text of files.",
+        )
+        .other_words("context menu"),
     ]
 }
 
@@ -276,5 +324,11 @@ pub fn look(settings: &Settings, language: Option<&str>) -> Result<Options, Stri
         blinks: text("editor.cursorBlinking")? != "solid",
         wheel: number("editor.mouseWheelScrollSensitivity")?,
         wheel_zoom: on("editor.mouseWheelZoom")?,
+        fast_wheel: number("editor.fastScrollSensitivity")?,
+        explains: text("editor.hover.enabled")? != "off",
+        rest: Duration::from_millis(settings.get("editor.hover.delay", language)?),
+        ctrl_adds: text("editor.multiCursorModifier")? == "ctrlCmd",
+        copies_line: on("editor.emptySelectionClipboard")?,
+        has_menu: on("editor.contextmenu")?,
     })
 }

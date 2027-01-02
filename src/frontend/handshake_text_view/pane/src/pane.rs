@@ -55,9 +55,6 @@ enum Dragged {
     Moving { pressed: Caret, to: Option<Caret> },
 }
 
-/// How long the pointer stands still before something is explained.
-const REST: Duration = Duration::from_millis(300);
-
 /// How far the pointer moves before selected text goes along, in logical pixels.
 const PULL: f32 = 4.0;
 
@@ -458,8 +455,9 @@ impl TextPane {
 
     /// Tells the assist once the pointer stood still over a letter for a moment.
     fn rest(&mut self, frame: &mut PartFrame<'_>) {
-        let Some(at) = self.pointer.filter(|_| !self.told_rest && self.drag.is_none() && self.menu.is_none()) else { return };
-        let left = REST.saturating_sub(self.rests.elapsed());
+        let waits = self.options.explains && !self.told_rest;
+        let Some(at) = self.pointer.filter(|_| waits && self.drag.is_none() && self.menu.is_none()) else { return };
+        let left = self.options.rest.saturating_sub(self.rests.elapsed());
         if !left.is_zero() {
             frame.again = Some(frame.again.map_or(left, |again| again.min(left)));
             return;
@@ -623,6 +621,10 @@ impl TextPane {
 
     /// The selected text, or the lines of the carets. False: it is not on the clipboard.
     fn copy(&mut self, context: &mut PartContext<'_>) -> bool {
+        let has_selection = self.view.selections().cursors.cursors().iter().any(|cursor| !cursor.range().is_empty());
+        if !has_selection && !self.options.copies_line {
+            return false;
+        }
         self.view.copy_text().is_some_and(|text| context.copy(&text).is_ok())
     }
 
@@ -643,13 +645,18 @@ impl TextPane {
             PartInput::PointerDown { at, button, clicks, mods } if self.contains(*at) => {
                 self.still = Instant::now();
                 self.stir(None);
-                if *button == PointerButton::Primary && mods.command && !mods.shift && self.follow(*at, mods.alt, context) {
+                let (follows, adds) = if self.options.ctrl_adds { (mods.alt, mods.command) } else { (mods.command, mods.alt) };
+                if *button == PointerButton::Primary && follows && !mods.shift && self.follow(*at, adds, context) {
                     return true;
                 }
                 match button {
-                    PointerButton::Primary => self.press(*at, *clicks, mods.shift, mods.alt, context),
+                    PointerButton::Primary => {
+                        // Shift and Alt always select a block.
+                        let adds = if mods.shift { mods.alt } else { adds };
+                        self.press(*at, *clicks, mods.shift, adds, context);
+                    }
                     PointerButton::Middle => self.press_box(*at, false),
-                    PointerButton::Secondary => self.open_menu(*at),
+                    PointerButton::Secondary if self.options.has_menu => self.open_menu(*at),
                     _ => return false,
                 }
             }
@@ -670,7 +677,8 @@ impl TextPane {
                     self.set_zoom(self.zoom - y.signum());
                     return true;
                 }
-                let (x, y) = (&(x * self.options.wheel), &(y * self.options.wheel));
+                let times = self.options.wheel * if mods.alt { self.options.fast_wheel } else { 1.0 };
+                let (x, y) = (&(x * times), &(y * times));
                 // Shift turns the wheel sideways. What is too far is taken back when it is drawn.
                 let (x, y) = if mods.shift && *x == 0.0 { (*y, 0.0) } else { (*x, *y) };
                 self.view.scroll(y);

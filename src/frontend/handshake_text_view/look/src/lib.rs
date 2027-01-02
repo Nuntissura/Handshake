@@ -1,5 +1,7 @@
 //! What a person can choose about the look of a text, as plain data.
 
+use std::time::Duration;
+
 /// The numbers in the margin.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Numbers {
@@ -111,6 +113,18 @@ pub struct Options {
     pub wheel: f32,
     /// Ctrl and the wheel change the size of the letters.
     pub wheel_zoom: bool,
+    /// While Alt is down the wheel scrolls this many times as far again.
+    pub fast_wheel: f32,
+    /// What is under the pointer is explained when it rests there.
+    pub explains: bool,
+    /// How long it rests before that.
+    pub rest: Duration,
+    /// Ctrl and a click add a cursor, and Alt and a click follow what is there, instead of the other way round.
+    pub ctrl_adds: bool,
+    /// Copy and cut take the whole line when nothing is selected.
+    pub copies_line: bool,
+    /// The right button opens a menu.
+    pub has_menu: bool,
 }
 
 impl Default for Options {
@@ -138,6 +152,12 @@ impl Default for Options {
             blinks: true,
             wheel: 1.0,
             wheel_zoom: false,
+            fast_wheel: 5.0,
+            explains: true,
+            rest: Duration::from_millis(300),
+            ctrl_adds: false,
+            copies_line: true,
+            has_menu: true,
         }
     }
 }
