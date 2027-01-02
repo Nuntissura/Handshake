@@ -1,0 +1,13 @@
+[package]
+name = "handshake_loom_search_query"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The search words of Obsidian: reading, explaining and matching them on a note, the excluded list, and what goes over the route."
+
+[dependencies]
+fancy-regex = "0.22"
+handshake_note_parse = { path = "../../handshake_note/parse" }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

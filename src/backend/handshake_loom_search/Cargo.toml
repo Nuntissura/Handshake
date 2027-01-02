@@ -1,0 +1,10 @@
+# WP-KERNEL-012 MT-289: finding notes with the search words of Obsidian, as part of loom_search in handshake_core.
+# query: the language, and what it finds in one note, without a store; notes: the notes of a workspace in memory, and the
+# route.
+[workspace]
+resolver = "2"
+members = ["query", "notes"]
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

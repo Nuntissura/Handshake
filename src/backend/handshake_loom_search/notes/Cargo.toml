@@ -1,0 +1,14 @@
+[package]
+name = "handshake_loom_search_notes"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The notes of a workspace in memory for the search, and the route that finds them."
+
+[dependencies]
+axum = "0.7"
+handshake_loom_search_query = { path = "../query" }
+handshake_note_interface = { path = "../../handshake_note/interface" }
+handshake_note_server = { path = "../../handshake_note/server" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
