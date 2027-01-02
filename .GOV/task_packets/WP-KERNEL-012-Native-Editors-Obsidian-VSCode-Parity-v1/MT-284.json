@@ -170,13 +170,13 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "IN_PROGRESS",
     "depends_on": [
       "MT-231",
       "MT-232"
     ],
     "blocks": [],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
@@ -228,7 +228,7 @@
       "large rename in the background with progress",
       "INSERT for new rows and UPDATE for existing ones"
     ],
-    "gate": "The approved Master Spec text and the start of this MT wait until the four failed points of the note trial pass.",
+    "gate": "Lifted by the lead on 2 January 2027: building starts on SurrealDB 3.2.0. The approved Master Spec text still waits until the four failed points are solved.",
     "not_proven": [
       "power failure",
       "equality with real Obsidian",
@@ -242,5 +242,11 @@
     "functions": [
       "push, pull and conflict state of shared text: no client in the frontend; decide whether the existing backend routes stay or go (backend/knowledge_crdt.rs)"
     ]
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:49:04Z",
+    "done": "Started 2027-01-02 before its dependencies passed, on the Operator's words; it passes after them.",
+    "open": "All criteria.",
+    "started_before_dependencies": "Started 2027-01-02 before its dependencies passed, on the Operator's words; it passes after them."
   }
 }
