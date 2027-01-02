@@ -23,7 +23,7 @@ use handshake_source_control::same_file_key;
 
 pub use document_state::Actor;
 pub use file::{FileId, FileInfo, Outside, State};
-pub use open_files::{Asked, AutoSave, OpenFiles, Options};
+pub use open_files::{Asked, AutoSave, OpenFiles, Options, SaveWatch};
 pub use recent::Recent;
 pub use handshake_text_view_session::TextDocument;
 

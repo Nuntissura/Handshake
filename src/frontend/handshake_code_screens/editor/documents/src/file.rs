@@ -88,6 +88,8 @@ pub(crate) struct File {
     pub was_unsaved: bool,
     /// The text that could not be saved. It is not tried again by itself until it changes.
     pub refused: Option<u64>,
+    /// How many views beside the editor use it, while it has no tab. `None`: it has one.
+    pub held: Option<usize>,
 }
 
 pub(crate) type Stamp = Option<(Option<std::time::SystemTime>, u64)>;
@@ -115,6 +117,7 @@ impl File {
             seen: (0, Instant::now()),
             was_unsaved: false,
             refused: None,
+            held: None,
         }
     }
 

@@ -45,6 +45,14 @@ pub struct Options {
     pub on_save: Arc<dyn Fn(&Path) -> Result<OnSave, String> + Send + Sync>,
 }
 
+/// Who wants to know when a text is written, such as the history of files. Called on the thread that writes.
+pub trait SaveWatch: Send + Sync {
+    /// The file still has its old content.
+    fn before_save(&self, path: &Path);
+    /// The file has these bytes now.
+    fn saved(&self, path: &Path, bytes: &[u8]);
+}
+
 /// Show this file, at a line and column counted from 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Asked {
@@ -61,6 +69,7 @@ enum Why {
 
 struct Inner {
     options: Options,
+    watch: Option<Arc<dyn SaveWatch>>,
     /// Where the lists are kept, and for which workspace.
     place: Option<(PathBuf, String)>,
     kept: Kept,
@@ -140,6 +149,7 @@ impl OpenFiles {
     pub fn new(options: Options) -> std::io::Result<Self> {
         let inner = Inner {
             options,
+            watch: None,
             place: None,
             kept: Kept::default(),
             is_to_keep: false,
@@ -179,6 +189,11 @@ impl OpenFiles {
     /// Another number than before: something became different.
     pub fn revision(&self) -> u64 {
         self.inner().revision
+    }
+
+    /// `None`: nobody wants to know any more.
+    pub fn set_watch(&self, watch: Option<Arc<dyn SaveWatch>>) {
+        self.inner().watch = watch;
     }
 
     pub fn set_options(&self, options: Options) {
@@ -328,7 +343,7 @@ impl OpenFiles {
 
     /// The open files, in the order of their tabs.
     pub fn files(&self) -> Vec<FileInfo> {
-        self.inner().files.iter().map(File::info).collect()
+        self.inner().files.iter().filter(|file| file.held.is_none()).map(File::info).collect()
     }
 
     pub fn file(&self, id: FileId) -> Option<FileInfo> {
@@ -396,12 +411,11 @@ impl OpenFiles {
     pub fn move_tab(&self, id: FileId, right: bool) {
         {
             let files = &mut self.inner().files;
-            let Some(at) = files.iter().position(|file| file.id == id) else { return };
+            let tabs: Vec<usize> = (0..files.len()).filter(|at| files[*at].held.is_none()).collect();
+            let Some(at) = tabs.iter().position(|at| files[*at].id == id) else { return };
             let to = if right { at + 1 } else { at.wrapping_sub(1) };
-            if to >= files.len() {
-                return;
-            }
-            files.swap(at, to);
+            let Some(to) = tabs.get(to) else { return };
+            files.swap(tabs[at], *to);
         }
         self.0.changed();
     }
@@ -410,7 +424,7 @@ impl OpenFiles {
     pub fn walk(&self, back: bool) -> Option<FileId> {
         let mut inner = self.inner();
         let Inner { files, recent, .. } = &mut *inner;
-        let find = |key: &str| files.iter().find(|file| file.is_at(key.as_ref())).map(|file| file.id);
+        let find = |key: &str| files.iter().find(|file| file.held.is_none() && file.is_at(key.as_ref())).map(|file| file.id);
         let reached = recent.walk(back, |key| find(key).is_some())?;
         find(reached)
     }
@@ -426,23 +440,50 @@ impl OpenFiles {
 
     /// Opens a file, or finds the tab that it has, and asks the editor to show it at this line and column, from 1.
     pub fn open(&self, path: &Path, line: Option<u32>, column: Option<u32>) -> FileId {
-        self.open_or_find(path, |id| Some(Asked { id, line, column }))
+        self.open_or_find(path, false, |id| Some(Asked { id, line, column }))
     }
 
     /// The same without showing it, for a view beside the editor that works in the same text, such as a comparison. It has
     /// a tab, but the file in front stays there.
     pub fn read_in(&self, path: &Path) -> FileId {
-        self.open_or_find(path, |_| None)
+        self.open_or_find(path, false, |_| None)
     }
 
-    fn open_or_find(&self, path: &Path, asks: impl FnOnce(FileId) -> Option<Asked>) -> FileId {
+    /// Reads a file without a tab, for a small view of it, until [`release`](Self::release). When something is typed in it
+    /// or it is opened, it gets a tab.
+    pub fn hold(&self, path: &Path) -> FileId {
+        self.open_or_find(path, true, |_| None)
+    }
+
+    /// The view that held the file is closed.
+    pub fn release(&self, id: FileId) {
+        let is_over = self.with(id, |file| {
+            let Some(held) = &mut file.held else { return false };
+            *held = held.saturating_sub(1);
+            *held == 0 && !file.is_unsaved()
+        });
+        if is_over == Some(true) {
+            self.remove(id);
+        }
+    }
+
+    fn open_or_find(&self, path: &Path, holds: bool, asks: impl FnOnce(FileId) -> Option<Asked>) -> FileId {
         let (id, reads) = {
             let mut inner = self.inner();
-            let open = inner.files.iter().find(|file| file.is_at(path));
+            let open = inner.files.iter_mut().find(|file| file.is_at(path));
             let (id, reads) = match open {
-                // What could not be read is tried again.
-                Some(file) => (file.id, matches!(file.state, State::NotRead(_))),
-                None => (inner.add(Some(path.to_owned()), file_name(path)), true),
+                Some(file) => {
+                    file.held = file.held.filter(|_| holds).map(|held| held + 1);
+                    // What could not be read is tried again.
+                    (file.id, matches!(file.state, State::NotRead(_)))
+                }
+                None => {
+                    let id = inner.add(Some(path.to_owned()), file_name(path));
+                    if let Some(file) = inner.find(id).filter(|_| holds) {
+                        file.held = Some(1);
+                    }
+                    (id, true)
+                }
             };
             inner.asked.extend(asks(id));
             (id, reads)
@@ -812,14 +853,15 @@ impl OpenFiles {
     }
 
     fn write(&self, id: FileId, why: Why) -> Result<(), WriteError> {
-        let (path, text, form, seen, cursors, on_save) = {
+        let (path, text, form, seen, cursors, on_save, watch) = {
             let mut inner = self.inner();
+            let watch = inner.watch.clone();
             let on_save = Arc::clone(&inner.options.on_save);
             let Some(file) = inner.find(id) else { return Ok(()) };
             let (Some(path), Some(text), Some(form)) = (file.path.clone(), file.text.clone(), file.form) else {
                 return Ok(());
             };
-            (path, text, form, file.hash, file.cursors.clone(), on_save)
+            (path, text, form, file.hash, file.cursors.clone(), on_save, watch)
         };
         let own = on_save(&path).map_err(WriteError::Other)?;
         let (mut content, revision, mut version) = text.to_save();
@@ -833,7 +875,13 @@ impl OpenFiles {
         if !edits.is_empty() && text.change(by, "Save", revision, &edits).is_ok() {
             (content, _, version) = text.to_save();
         }
-        let hash = form::write(&path, &content.to_string(), &form, seen)?;
+        if let Some(watch) = &watch {
+            watch.before_save(&path);
+        }
+        let (hash, written) = form::write(&path, &content.to_string(), &form, seen)?;
+        if let Some((watch, bytes)) = watch.zip(written) {
+            watch.saved(&path, &bytes);
+        }
         text.mark_saved(version);
         let stamp = stamp(&path).unwrap_or_default();
         self.with(id, |file| {
@@ -859,6 +907,9 @@ impl OpenFiles {
                     file.seen = (version, now);
                 }
                 let unsaved = file.is_unsaved();
+                if unsaved {
+                    file.held = None;
+                }
                 is_changed |= std::mem::replace(&mut file.was_unsaved, unsaved) != unsaved;
                 if unsaved && !file.saving && delay.is_some_and(|delay| now.duration_since(file.seen.1) >= delay) {
                     due.push(file.id);

@@ -105,13 +105,13 @@ pub enum WriteError {
 }
 
 /// Writes the text in one step. `seen` is what the file held when it was read or saved last; `None` when there was no
-/// file. Nothing is written over anything else. Gives the new content.
-pub fn write(path: &Path, text: &str, form: &FileForm, seen: Option<Hash>) -> Result<Hash, WriteError> {
+/// file. Nothing is written over anything else. Gives the new content, with its bytes when they were not there already.
+pub fn write(path: &Path, text: &str, form: &FileForm, seen: Option<Hash>) -> Result<(Hash, Option<Vec<u8>>), WriteError> {
     let bytes = bytes(text, form).map_err(WriteError::Other)?;
     let written = hash(&bytes);
     let now = disk_hash(path).map_err(WriteError::Other)?;
     if now == Some(written) {
-        return Ok(written);
+        return Ok((written, None));
     }
     if now != seen {
         return Err(WriteError::ChangedOutside);
@@ -119,5 +119,5 @@ pub fn write(path: &Path, text: &str, form: &FileForm, seen: Option<Hash>) -> Re
     atomic_save(path, &bytes, Some(now)).map_err(|why| {
         if why.starts_with(handshake_code_editor_files::CHANGED_ON_DISK) { WriteError::ChangedOutside } else { WriteError::Other(why) }
     })?;
-    Ok(written)
+    Ok((written, Some(bytes)))
 }
