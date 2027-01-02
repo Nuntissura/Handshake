@@ -3,6 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use handshake_note_interface::{NoteId, Saved};
+use handshake_note_place::Visited;
 use handshake_note_pane::{Actor, NotePane, View};
 use handshake_note_tools::{FileChoice, Tools, Wish};
 use handshake_page_view::PageView;
@@ -26,7 +27,15 @@ use crate::{FrontNote, Given};
 /// The part in which the notes of the workspace are listed.
 pub(crate) const LIST: &str = "explorer";
 /// Commands beside those of the text.
-const OWN: [&str; 5] = ["split_reading_view", "show_footnotes", "next_tab", "previous_tab", "close_tab"];
+const OWN: [&str; 7] = [
+    "split_reading_view",
+    "show_footnotes",
+    "next_tab",
+    "previous_tab",
+    "close_tab",
+    "navigate_back",
+    "navigate_forward",
+];
 /// The list of footnotes at the right.
 const WIDE: f32 = 300.0;
 
@@ -44,6 +53,9 @@ pub(crate) struct NotesPart {
     waker: Option<PartWaker>,
     runs: Vec<&'static str>,
     book: Notebook,
+    visited: Visited,
+    /// The account and workspace of the visited notes.
+    visited_by: Option<(String, String)>,
     shown: Shared,
     head: PageView,
     tools: Tools,
@@ -74,6 +86,8 @@ impl NotesPart {
             waker: None,
             runs,
             book: Notebook::default(),
+            visited: Visited::default(),
+            visited_by: None,
             shown,
             head: PageView::new("notes.head", "Note", head).beside_another(),
             tools,
@@ -90,7 +104,14 @@ impl NotesPart {
 
     fn follow(&mut self, context: &PartContext<'_>) {
         let Some(waker) = &self.waker else { return };
-        self.book.follow(context.backend, (self.given.workspace)(), waker);
+        let workspace = (self.given.workspace)();
+        if let (Some(account), Some(workspace)) = (context.backend.account(), &workspace) {
+            let by = Some((account.account_id.clone(), workspace.clone()));
+            if self.visited_by != by {
+                (self.visited, self.visited_by) = (Visited::default(), by);
+            }
+        }
+        self.book.follow(context.backend, workspace, waker);
     }
 
     /// Takes over what arrived, and says in the pages how the note in front is doing.
@@ -135,7 +156,11 @@ impl NotesPart {
     }
 
     /// Keeps up to date what other parts ask about the note in front.
-    fn tell(&self) {
+    fn tell(&mut self) {
+        let front = self.book.front().map(|note| (note.id.0.clone(), note.pane.caret()));
+        if let Some((note, caret)) = front.filter(|_| !self.book.is_opening()) {
+            self.visited.is_at(&note, caret);
+        }
         let pane = self.front();
         *self.given.in_front.selected.borrow_mut() = pane.and_then(NotePane::selected_words).map(str::to_owned);
         *self.given.in_front.note.borrow_mut() = self.book.front().zip(pane).map(|(note, pane)| FrontNote {
@@ -317,6 +342,16 @@ impl NotesPart {
             self.book.at = at;
             self.focus = Focus::Text;
         }
+    }
+
+    /// To the note that was open before this one, or after it.
+    fn go_back(&mut self, back: bool, context: &mut PartContext<'_>) -> bool {
+        let visit = if self.book.is_ready() { self.visited.step(back) } else { None };
+        let Some(visit) = visit else { return false };
+        self.focus = Focus::Text;
+        self.book.open(NoteId(visit.note), Some(visit.at..visit.at), context.backend);
+        context.reveal("notes");
+        true
     }
 
     fn do_own(&mut self, command: &str) -> bool {
@@ -599,6 +634,9 @@ impl Part for NotesPart {
     }
 
     fn run(&mut self, command: &'static Command, _: Option<&Value>, context: &mut PartContext<'_>) -> bool {
+        if matches!(command.name, "navigate_back" | "navigate_forward") {
+            return self.go_back(command.name == "navigate_back", context);
+        }
         if OWN.contains(&command.name) {
             return self.do_own(command.name);
         }

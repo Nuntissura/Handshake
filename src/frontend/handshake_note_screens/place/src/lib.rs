@@ -5,6 +5,10 @@ use std::ops::Range;
 
 use handshake_shell_part::OpenTarget;
 
+mod visited;
+
+pub use visited::{Visit, Visited};
+
 const NOTE: &str = "note";
 
 /// A note, and the bytes of its text to show.
