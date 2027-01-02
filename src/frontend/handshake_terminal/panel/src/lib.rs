@@ -13,6 +13,7 @@ mod typing;
 use std::collections::BTreeMap;
 
 use handshake_terminal_handover::{Holder, Phase, Rights};
+use handshake_terminal_profiles::Places;
 use handshake_terminal_screen::{Notice, Screen};
 use handshake_terminal_session::{Backend, Changed, Closing, ModelTerminal, OwnTerminal, State};
 use handshake_terminal_tabs::Tabs;
@@ -122,6 +123,7 @@ pub struct Terminals {
     changed: Changed,
     backend: Option<Backend>,
     settings: Settings,
+    places: Places,
     tabs: Tabs<TerminalId>,
     open: BTreeMap<TerminalId, Terminal>,
     last_id: u64,
@@ -136,6 +138,7 @@ impl Terminals {
             changed,
             backend: None,
             settings,
+            places: Places::of_this_computer(Vec::new()),
             tabs: Tabs::default(),
             open: BTreeMap::new(),
             last_id: 0,
@@ -153,6 +156,11 @@ impl Terminals {
     pub fn sign_out(&mut self) {
         self.close_all();
         self.backend = None;
+    }
+
+    /// The folders that are open as projects. No shell is taken from inside them.
+    pub fn set_projects(&mut self, folders: Vec<std::path::PathBuf>) {
+        self.places.projects = folders;
     }
 
     pub fn settings(&self) -> &Settings {

@@ -7,9 +7,11 @@ mod quote;
 
 use std::path::PathBuf;
 
+use handshake_dependencies::shell_path;
 use serde::{Deserialize, Serialize};
 
 pub use find::installed;
+pub use handshake_dependencies::Places;
 pub use outside::open_outside;
 pub use quote::{change_folder, folder_on_this_computer, quote_path, run_file};
 
@@ -52,21 +54,24 @@ fn yes() -> bool {
 #[serde(default)]
 pub struct ProfileSettings {
     pub profiles: Vec<Profile>,
-    /// Name of the profile for a new terminal. Without one the backend chooses the shell.
+    /// Name of the profile for a new terminal. Without one it is the first of the installed shells.
     pub default: Option<String>,
 }
 
 impl ProfileSettings {
     /// All profiles to choose from.
-    pub fn all(&self) -> Vec<Profile> {
+    pub fn all(&self, places: &Places) -> Vec<Profile> {
         let mut all = self.profiles.clone();
-        all.extend(installed().into_iter().filter(|found| self.profiles.iter().all(|own| own.name != found.name)));
+        all.extend(find::found(places).into_iter().filter(|found| self.profiles.iter().all(|own| own.name != found.name)));
         all
     }
 
-    pub fn default_profile(&self) -> Option<Profile> {
-        let name = self.default.as_deref()?;
-        self.all().into_iter().find(|profile| profile.name == name)
+    /// `None` leaves the shell to the backend: nothing was found here, or the chosen one is gone.
+    pub fn default_profile(&self, places: &Places) -> Option<Profile> {
+        match self.default.as_deref() {
+            Some(name) => self.all(places).into_iter().find(|profile| profile.name == name),
+            None => find::found(places).into_iter().next(),
+        }
     }
 }
 
@@ -84,7 +89,7 @@ pub struct Launch {
 
 impl Profile {
     /// The error says why this profile cannot be started.
-    pub fn launch(&self) -> Result<Launch, String> {
+    pub fn launch(&self, places: &Places) -> Result<Launch, String> {
         let program = self.program.to_str().ok_or("the name of the shell cannot be written as text")?.to_owned();
         let mut launch = Launch { program, args: self.args.clone(), env: self.env.clone(), startup: None };
         let own = match self.shell {
@@ -97,7 +102,17 @@ impl Profile {
         if let Some(own) = own {
             launch.startup = Some(launch.startup.take().map_or(own.clone(), |marks| format!("{marks}; {own}")));
         }
+        launch.env = self.environment(places, launch.env);
         Ok(launch)
+    }
+
+    /// Adds the PATH on which the programs of Handshake come behind those of the person. One that the person set stays.
+    fn environment(&self, places: &Places, mut env: Vec<(String, String)>) -> Vec<(String, String)> {
+        if !env.iter().any(|(name, _)| name.eq_ignore_ascii_case("PATH")) {
+            // A PATH that is no text cannot be sent; then the shell keeps the one it would get anyway.
+            env.extend(shell_path(places).into_string().ok().map(|path| ("PATH".to_owned(), path)));
+        }
+        env
     }
 }
 

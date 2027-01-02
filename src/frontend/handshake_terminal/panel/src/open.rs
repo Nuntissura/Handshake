@@ -142,9 +142,9 @@ impl Terminals {
 
     fn profile(&self, name: Option<&str>) -> Result<Option<Profile>, String> {
         let Some(name) = name else {
-            return Ok(self.settings.profiles.default_profile());
+            return Ok(self.settings.profiles.default_profile(&self.places));
         };
-        let found = self.settings.profiles.all().into_iter().find(|profile| profile.name == name);
+        let found = self.settings.profiles.all(&self.places).into_iter().find(|profile| profile.name == name);
         found.map(Some).ok_or_else(|| format!("the shell {name} is not on this computer any more"))
     }
 
@@ -154,15 +154,14 @@ impl Terminals {
         let opening = Opening {
             workspace: start.workspace.clone(),
             folder: start.folder.to_str().ok_or("the name of the folder cannot be written as text")?.to_owned(),
-            launch: profile.as_ref().map(Profile::launch).transpose()?,
+            launch: profile.as_ref().map(|profile| profile.launch(&self.places)).transpose()?,
             screen: self.options(size),
         };
         let own = OwnTerminal::open(&self.runtime, backend, opening, self.changed.clone());
         Ok(Terminal {
             shell: Shell::Own(own, start),
             name: profile.as_ref().map_or_else(|| "Terminal".to_owned(), |profile| profile.name.clone()),
-            // The shell that the backend chooses is PowerShell wherever it is installed.
-            kind: profile.map_or(if cfg!(windows) { Kind::PowerShell } else { Kind::Other }, |profile| profile.shell),
+            kind: profile.map_or(Kind::Other, |profile| profile.shell),
             search: Default::default(),
             hits: Vec::new(),
             hit: None,

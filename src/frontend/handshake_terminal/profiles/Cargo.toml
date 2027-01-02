@@ -6,6 +6,7 @@ publish = false
 description = "The shells the Handshake terminal can start, and how each reports its commands."
 
 [dependencies]
+handshake_dependencies = { path = "../../handshake_dependencies" }
 serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(windows)'.dependencies]

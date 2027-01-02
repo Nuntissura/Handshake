@@ -2,16 +2,16 @@ use std::io;
 use std::path::Path;
 use std::process::Command;
 
-use crate::Profile;
+use crate::{Places, Profile};
 
 /// Opens a terminal of Windows itself at a folder, outside Handshake. Its window comes to the front, so this is only for
 /// when a person asks for it. It runs with the person's own rights and Handshake records nothing of it.
-pub fn open_outside(profile: &Profile, folder: &Path) -> io::Result<()> {
+pub fn open_outside(profile: &Profile, folder: &Path, places: &Places) -> io::Result<()> {
     if !folder.is_dir() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "the folder does not exist"));
     }
     let mut command = Command::new(&profile.program);
-    command.args(&profile.args).envs(profile.env.iter().map(|(name, value)| (name, value))).current_dir(folder);
+    command.args(&profile.args).envs(profile.environment(places, profile.env.clone())).current_dir(folder);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
