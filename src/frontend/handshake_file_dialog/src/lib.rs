@@ -3,7 +3,7 @@
 //! Every function waits until the person has chosen: call it on a thread of its own, never on that of the window.
 //! `Ok(None)` means that the person chose nothing.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The files that are offered: what they are, and their pattern: `("Settings", "*.json")`.
 pub type Files<'a> = (&'a str, &'a str);
@@ -22,6 +22,11 @@ pub fn folder(title: &str) -> Result<Option<PathBuf>, String> {
 /// when the person leaves it out. The dialog asks before it gives the name of a file that is there.
 pub fn save(title: &str, files: Files<'_>, name: &str, extension: &str) -> Result<Option<PathBuf>, String> {
     platform::save(title, files, name, extension)
+}
+
+/// Opens the folder of a file or folder in Windows Explorer with it selected. This one does not wait.
+pub fn reveal(path: &Path) -> Result<(), String> {
+    platform::reveal(path)
 }
 
 #[cfg(windows)]
@@ -44,6 +49,17 @@ mod platform {
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
     use crate::Files;
+
+    pub fn reveal(path: &std::path::Path) -> std::result::Result<(), String> {
+        use std::os::windows::process::CommandExt;
+
+        // Windows Explorer reads its own command line; a path holds no quotation marks.
+        let mut selected = OsString::from("/select,\"");
+        selected.push(path);
+        selected.push("\"");
+        let started = std::process::Command::new("explorer.exe").raw_arg(selected).spawn();
+        started.map(drop).map_err(|error| format!("Windows Explorer could not be opened: {error}"))
+    }
 
     /// COM of this thread, until it is dropped.
     struct Com;
@@ -135,6 +151,10 @@ mod platform {
 
     pub fn open(_title: &str, _files: Files<'_>) -> Result<Option<PathBuf>, String> {
         Err("A file can only be chosen on Windows.".to_owned())
+    }
+
+    pub fn reveal(_path: &std::path::Path) -> Result<(), String> {
+        Err("This works only on Windows.".to_owned())
     }
 
     pub fn folder(_title: &str) -> Result<Option<PathBuf>, String> {

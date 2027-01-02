@@ -1,9 +1,9 @@
-//! One or more sides next to each other, each with its own tabs and the file in front of them. Who stands where is kept by
+//! One or more sides, next to each other in columns and in a column one below the other, each with its own tabs and the file in front of them. Who stands where is kept by
 //! the open files; here they are drawn, and each gets what is meant for it.
 
 use std::time::Duration;
 
-use handshake_code_documents::{OfSide, OpenFiles, SideId};
+use handshake_code_documents::{Direction, OfSide, OpenFiles, SideId, Zone};
 use handshake_shell_part::accessibility::accesskit::{self, Action, Node};
 use handshake_shell_part::accessibility::{KeyPosition, KeySelection, NodeKey, RequestData, SemanticNode};
 use handshake_shell_part::shortcuts::{Command, Context};
@@ -19,8 +19,11 @@ use serde_json::Value;
 use crate::part::{Shared, TextPart};
 
 /// Commands beside those of one side.
-const OWN: [&str; 8] = [
+const OWN: [&str; 11] = [
     "split",
+    "split_down",
+    "focus_above_group",
+    "focus_below_group",
     "move_tab_to_next_group",
     "move_tab_to_previous_group",
     "focus_group_1",
@@ -38,16 +41,20 @@ const MARK: f32 = 2.0;
 
 struct Column {
     id: SideId,
+    /// It stands below the one before it.
+    below: bool,
     part: TextPart,
-    /// Of the width, against the others.
-    share: f32,
+    /// Of the width, against the other columns. All sides of a column have the same.
+    wide: f32,
+    /// Of the height, against the others in the column.
+    high: f32,
     area: Rect,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Grip {
     Side(SideId),
-    /// The line to the right of this column.
+    /// The line before the side with this number: above it, or to the left of its column.
     Line(usize),
 }
 
@@ -65,6 +72,8 @@ pub(crate) struct SideBySide {
     /// What the pointer went down in gets it until it goes up.
     held: Option<Grip>,
     over: Option<SideId>,
+    /// Where the tab that the pointer takes along would go, and what shows that.
+    target: Option<(SideId, Zone, Rect)>,
 }
 
 fn author(at: usize) -> String {
@@ -81,9 +90,9 @@ fn salted(selection: KeySelection, salt: u64) -> KeySelection {
     KeySelection { anchor: own(selection.anchor), focus: own(selection.focus) }
 }
 
-/// The same input in the place of a side whose left edge is at `x`.
-fn inside<'a>(input: &PartInput<'a>, x: f32) -> Option<PartInput<'a>> {
-    let own = |at: Point| Point::new(at.x - x, at.y);
+/// The same input in the place of a side whose top left is at `corner`.
+fn inside<'a>(input: &PartInput<'a>, corner: Point) -> Option<PartInput<'a>> {
+    let own = |at: Point| Point::new(at.x - corner.x, at.y - corner.y);
     Some(match *input {
         PartInput::PointerDown { at, button, clicks, mods } => PartInput::PointerDown { at: own(at), button, clicks, mods },
         PartInput::PointerUp { at, button, mods } => PartInput::PointerUp { at: own(at), button, mods },
@@ -109,6 +118,7 @@ impl SideBySide {
             told: None,
             held: None,
             over: None,
+            target: None,
         };
         this.follow();
         this
@@ -117,21 +127,29 @@ impl SideBySide {
     /// Takes over which sides there are, and where the person works.
     fn follow(&mut self) {
         let ids = self.files.sides();
-        if !self.columns.iter().map(|column| column.id).eq(ids.iter().copied()) {
+        if !self.columns.iter().map(|column| (column.id, column.below)).eq(ids.iter().copied()) {
             let mut before = std::mem::take(&mut self.columns);
-            let all: f32 = before.iter().map(|column| column.share).sum();
-            let share = if before.is_empty() { 1.0 } else { all / before.len() as f32 };
-            for id in ids {
-                let column = match before.iter().position(|column| column.id == id) {
+            // A new one is as large as the others are in the middle.
+            let middle = |share: fn(&Column) -> f32| match before.len() {
+                0 => 1.0,
+                many => before.iter().map(share).sum::<f32>() / many as f32,
+            };
+            let (wide, high) = (middle(|column| column.wide), middle(|column| column.high));
+            for (id, below) in ids {
+                let mut column = match before.iter().position(|column| column.id == id) {
                     Some(at) => before.swap_remove(at),
                     None => {
                         let mut part = TextPart::new(OfSide::new(self.files.clone(), id), self.shared.clone());
                         if let Some(waker) = &self.waker {
                             part.started(waker.clone());
                         }
-                        Column { id, part, share, area: Rect::default() }
+                        Column { id, below, part, wide, high, area: Rect::default() }
                     }
                 };
+                column.below = below;
+                if let Some(above) = self.columns.last().filter(|_| below) {
+                    column.wide = above.wide;
+                }
                 self.columns.push(column);
             }
         }
@@ -140,15 +158,33 @@ impl SideBySide {
     }
 
     fn lay_out(&mut self, area: Rect) {
-        let all: f32 = self.columns.iter().map(|column| column.share).sum();
+        let mut columns: Vec<&mut [Column]> = self.columns.chunk_by_mut(|_, next| next.below).collect();
+        let all: f32 = columns.iter().map(|column| column[0].wide).sum();
         // A pixel between them for the line.
-        let room = (area.w() - (self.columns.len() - 1) as f32).max(0.0);
-        let (mut x, last) = (0.0, self.columns.len() - 1);
-        for (at, column) in self.columns.iter_mut().enumerate() {
-            let right = if at == last { area.x1 } else { (x + room * column.share / all).round() };
-            column.area = Rect::new(x, 0.0, right.max(x), area.y1);
-            x = column.area.x1 + 1.0;
+        let room = (area.w() - (columns.len() - 1) as f32).max(0.0);
+        let (mut x, last) = (0.0, columns.len() - 1);
+        for (at, column) in columns.iter_mut().enumerate() {
+            let right = if at == last { area.x1 } else { (x + room * column[0].wide / all).round() }.max(x);
+            let all: f32 = column.iter().map(|side| side.high).sum();
+            let room = (area.h() - (column.len() - 1) as f32).max(0.0);
+            let (mut y, last) = (0.0, column.len() - 1);
+            for (at, side) in column.iter_mut().enumerate() {
+                let foot = if at == last { area.y1 } else { (y + room * side.high / all).round() }.max(y);
+                side.area = Rect::new(x, y, right, foot);
+                y = foot + 1.0;
+            }
+            x = right + 1.0;
         }
+    }
+
+    /// The line before the side with this number, when there is one: between two columns or between two sides of one.
+    fn line_before(&self, at: usize) -> Option<Rect> {
+        let side = self.columns.get(at).filter(|_| at > 0)?;
+        let area = side.area;
+        Some(match side.below {
+            true => Rect::new(area.x0, area.y0 - 1.0, area.x1, area.y0),
+            false => Rect::new(area.x0 - 1.0, 0.0, area.x0, self.columns.last()?.area.y1),
+        })
     }
 
     fn find(&self, id: SideId) -> Option<usize> {
@@ -156,21 +192,59 @@ impl SideBySide {
     }
 
     fn under(&self, at: Point) -> Grip {
-        let mut between = self.columns.iter().take(self.columns.len() - 1);
-        if let Some(line) = between.position(|column| (at.x - column.area.x1).abs() <= GRAB) {
+        let is_near = |number: &usize| {
+            self.line_before(*number).is_some_and(|line| match self.columns[*number].below {
+                true => (at.y - line.y0).abs() <= GRAB && at.x >= line.x0 && at.x < line.x1,
+                false => (at.x - line.x0).abs() <= GRAB,
+            })
+        };
+        if let Some(line) = (1..self.columns.len()).find(is_near) {
             return Grip::Line(line);
         }
-        let column = self.columns.iter().find(|column| at.x < column.area.x1).or(self.columns.last());
-        Grip::Side(column.map_or(self.files.side(), |column| column.id))
+        let side = self.columns.iter().find(|side| at.x < side.area.x1 && at.y < side.area.y1).or(self.columns.last());
+        Grip::Side(side.map_or(self.files.side(), |side| side.id))
     }
 
-    fn drag(&mut self, line: usize, x: f32) {
-        let Some([left, right]) = self.columns.get_mut(line..line + 2) else { return };
-        let (from, to) = (left.area.x0, right.area.x1);
+    fn drag(&mut self, line: usize, at: Point) {
+        let Some((first, second)) = line.checked_sub(1).and_then(|before| Some((self.columns.get(before)?, self.columns.get(line)?)))
+        else {
+            return;
+        };
+        let (below, one, two) = (second.below, first.area, second.area);
+        let (from, to, at) = if below { (one.y0, two.y1, at.y) } else { (one.x0, two.x1, at.x) };
         let most = (to - NARROWEST).max(from + NARROWEST);
-        let part = ((x.clamp(from + NARROWEST, most) - from) / (to - from).max(1.0)).clamp(0.05, 0.95);
-        let both = left.share + right.share;
-        (left.share, right.share) = (both * part, both * (1.0 - part));
+        let part = ((at.clamp(from + NARROWEST, most) - from) / (to - from).max(1.0)).clamp(0.05, 0.95);
+        if below {
+            let both = first.high + second.high;
+            (self.columns[line - 1].high, self.columns[line].high) = (both * part, both * (1.0 - part));
+        } else {
+            let both = first.wide + second.wide;
+            for side in &mut self.columns {
+                if side.area.x0 == one.x0 {
+                    side.wide = both * part;
+                } else if side.area.x0 == two.x0 {
+                    side.wide = both * (1.0 - part);
+                }
+            }
+        }
+    }
+
+    /// Where a tab that is let go here goes, and what shows that.
+    fn target_at(&self, from: SideId, at: Point) -> Option<(SideId, Zone, Rect)> {
+        let side = self.columns.iter().find(|side| side.area.contains(at))?;
+        let area = side.area;
+        let own = Point::new(at.x - area.x0, at.y - area.y0);
+        if let Some((gap, mark)) = side.part.gap_at(own) {
+            let mark = Rect::new(mark.x0 + area.x0, mark.y0 + area.y0, mark.x1 + area.x0, mark.y1 + area.y0);
+            return Some((side.id, Zone::At(gap), mark));
+        }
+        if own.x > area.w() * 0.75 {
+            return Some((side.id, Zone::Right, Rect::new(area.x0 + area.w() / 2.0, area.y0, area.x1, area.y1)));
+        }
+        if own.y > area.h() * 0.75 {
+            return Some((side.id, Zone::Below, Rect::new(area.x0, area.y0 + area.h() / 2.0, area.x1, area.y1)));
+        }
+        (side.id != from).then_some((side.id, Zone::In, area))
     }
 
     /// Something for one side, with the place of a menu it asks for.
@@ -187,7 +261,8 @@ impl SideBySide {
 
     fn give(&mut self, id: SideId, input: &PartInput<'_>, context: &mut PartContext<'_>) {
         let Some(at) = self.find(id) else { return };
-        let own = inside(input, self.columns[at].area.x0);
+        let corner = self.columns[at].area;
+        let own = inside(input, Point::new(corner.x0, corner.y0));
         self.with(at, context, |part, context| part.input(own.as_ref().unwrap_or(input), context));
     }
 
@@ -205,6 +280,14 @@ impl SideBySide {
         }
     }
 
+    fn go_from(&mut self, to: Direction, context: &mut PartContext<'_>) -> bool {
+        let goes = self.files.go_from_side(to);
+        if goes {
+            context.show("text");
+        }
+        goes
+    }
+
     fn go_to(&mut self, at: usize, context: &mut PartContext<'_>) -> bool {
         let Some(column) = self.columns.get(at) else { return false };
         self.files.go_to_side(column.id);
@@ -212,7 +295,29 @@ impl SideBySide {
         true
     }
 
+    /// Takes a tab along. False: none is.
+    fn drag_tab(&mut self, input: &PartInput<'_>, at: Point, context: &mut PartContext<'_>) -> bool {
+        let Some(Grip::Side(from)) = self.held else { return false };
+        let Some(side) = self.find(from).filter(|side| self.columns[*side].part.dragged().is_some()) else { return false };
+        match input {
+            PartInput::PointerMoved { .. } => {
+                self.target = self.target_at(from, at);
+                context.redraw();
+            }
+            PartInput::PointerUp { .. } => {
+                let target = self.target.take().map(|(side, zone, _)| (side, zone));
+                self.columns[side].part.drop_tab(target);
+                self.held = None;
+            }
+            _ => {}
+        }
+        true
+    }
+
     fn pointer(&mut self, input: &PartInput<'_>, at: Point, context: &mut PartContext<'_>) {
+        if self.drag_tab(input, at, context) {
+            return;
+        }
         let grip = self.held.unwrap_or_else(|| self.under(at));
         if let PartInput::PointerMoved { .. } = input {
             let side = match grip {
@@ -237,9 +342,10 @@ impl SideBySide {
             }
             (Grip::Line(_), PartInput::PointerDown { .. }) => self.held = Some(grip),
             (Grip::Line(line), PartInput::PointerMoved { .. }) => {
-                context.cursor(CursorShape::ResizeColumns);
+                let below = self.columns.get(line).is_some_and(|side| side.below);
+                context.cursor(if below { CursorShape::ResizeRows } else { CursorShape::ResizeColumns });
                 if self.held.is_some() {
-                    self.drag(line, at.x);
+                    self.drag(line, at);
                     context.redraw();
                 }
             }
@@ -317,18 +423,25 @@ impl Part for SideBySide {
                 again = Some(again.map_or(after, |before| before.min(after)));
             }
             frame.list.push(Prim::PushScissor(column.area));
-            frame.list.items.extend(own.items.iter().map(|item| item.translated(column.area.x0, 0.0)));
+            frame.list.items.extend(own.items.iter().map(|item| item.translated(column.area.x0, column.area.y0)));
             frame.list.push(Prim::PopScissor);
         }
         frame.again = again;
         if self.columns.len() > 1 {
             let color = frame.design.color(ColorToken::EdgeSeam);
-            for column in &self.columns[1..] {
-                frame.list.push(Prim::Rect { rect: Rect::new(column.area.x0 - 1.0, 0.0, column.area.x0, area.y1), color });
+            for rect in (1..self.columns.len()).filter_map(|at| self.line_before(at)) {
+                frame.list.push(Prim::Rect { rect, color });
             }
             let now = self.columns[self.at].area;
             let color = frame.design.color(ColorToken::AccentBase);
-            frame.list.push(Prim::Rect { rect: Rect::new(now.x0, 0.0, now.x1, MARK), color });
+            frame.list.push(Prim::Rect { rect: Rect::new(now.x0, now.y0, now.x1, now.y0 + MARK), color });
+        }
+        if let Some((_, zone, rect)) = self.target {
+            let mut color = frame.design.color(ColorToken::AccentBase);
+            if !matches!(zone, Zone::At(_)) {
+                color.a = 64;
+            }
+            frame.list.push(Prim::Rect { rect, color });
         }
     }
 
@@ -340,6 +453,8 @@ impl Part for SideBySide {
                 self.has_keyboard = *on;
                 if !on {
                     self.held = None;
+                    self.target = None;
+                    self.columns.iter_mut().for_each(|side| side.part.drop_tab(None));
                 }
             }
             PartInput::PointerLeft => {
@@ -372,6 +487,7 @@ impl Part for SideBySide {
         let mut text = column.part.text_focus()?;
         text.field = NodeKey(text.field.0 ^ salt(self.at));
         text.caret.viewport.x += f64::from(column.area.x0);
+        text.caret.viewport.y += f64::from(column.area.y0);
         Some(text)
     }
 
@@ -441,11 +557,13 @@ impl Part for SideBySide {
     fn run(&mut self, command: &'static Command, args: Option<&Value>, context: &mut PartContext<'_>) -> bool {
         self.follow();
         let done = match command.name {
-            "split" => self.files.split(),
+            "split" | "split_down" => self.files.split(command.name == "split_down"),
             "move_tab_to_next_group" => self.files.take_along(true),
             "move_tab_to_previous_group" => self.files.take_along(false),
-            "focus_left_group" => self.at > 0 && self.go_to(self.at - 1, context),
-            "focus_right_group" => self.go_to(self.at + 1, context),
+            "focus_left_group" => self.go_from(Direction::Left, context),
+            "focus_right_group" => self.go_from(Direction::Right, context),
+            "focus_above_group" => self.go_from(Direction::Above, context),
+            "focus_below_group" => self.go_from(Direction::Below, context),
             "close_all_tabs" => {
                 for at in (0..self.columns.len()).rev() {
                     self.with(at, context, |part, context| part.run(command, args, context));
@@ -458,7 +576,7 @@ impl Part for SideBySide {
             }
             name => match name.strip_prefix("focus_group_").and_then(|number| number.parse::<usize>().ok()) {
                 // The next number makes a side, as in VS Code.
-                Some(number) => self.go_to(number.saturating_sub(1), context) || (number == self.columns.len() + 1 && self.files.split()),
+                Some(number) => self.go_to(number.saturating_sub(1), context) || (number == self.columns.len() + 1 && self.files.split(false)),
                 None => self.with(self.at, context, |part, context| part.run(command, args, context)),
             },
         };

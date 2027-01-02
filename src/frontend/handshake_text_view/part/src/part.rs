@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use handshake_code_documents::form::FileForm;
 use handshake_code_documents::viewer::Viewer;
-use handshake_code_documents::{Actor, Asked, FileId, FileInfo, OfSide, State};
+use handshake_code_documents::{Actor, Asked, FileId, FileInfo, OfSide, SideId, State, Zone};
 use handshake_code_editor_text_encoding::{Encoding, Form};
 use handshake_page_view::PageView;
 use handshake_shell_part::shortcuts::{Command, Context};
@@ -17,7 +17,7 @@ use handshake_text_pane::{actor, Inset, TextPane};
 use handshake_text_view_session::{Eol, Indent, Language, PathAbove, Step, Steps, TextView};
 use kumihimo_ui::design::MetricToken;
 use kumihimo_ui::display::{ImageId, Prim};
-use kumihimo_ui::geom::Rect;
+use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::paint::ImageRef;
 use kumihimo_ui::tokens::ColorToken;
 use serde_json::Value;
@@ -35,7 +35,9 @@ use crate::{Given, MakeAssist, MakeInset, Terminal};
 mod saving;
 
 /// Commands beside those of the text.
-const OWN: [&str; 32] = [
+const OWN: [&str; 34] = [
+    "keep_tab",
+    "reveal_in_explorer",
     "open_recent",
     "pin_tab",
     "save",
@@ -274,6 +276,12 @@ impl TextPart {
                     assist.opened(&text);
                     let mut pane = TextPane::new("text.field", "Text", text);
                     pane.set_assist(assist);
+                    // Where the cursor was in another side, or before the last restart.
+                    let text = Arc::clone(pane.view().document()).text().0;
+                    let cursor = self.files.cursors(id).first().copied().filter(|cursor| *cursor > 0);
+                    if let Some(line) = cursor.and_then(|cursor| text.byte_to_line(cursor.min(text.len_bytes()))) {
+                        pane.view().go_to(line, 0);
+                    }
                     self.panes.insert(id, pane);
                 }
             }
@@ -281,7 +289,7 @@ impl TextPart {
         self.dress(front);
         self.take_inset(front);
         self.take_view(front.and_then(|id| files.iter().find(|file| file.id == id)));
-        self.tabs.take(&files, &self.files.pinned(), front);
+        self.tabs.take(&files, &self.files.pinned(), self.files.preview(), front);
         let panes = &mut self.panes;
         self.wanted.retain(|wanted| {
             let Some(pane) = panes.get_mut(&wanted.id) else { return true };
@@ -495,6 +503,26 @@ impl TextPart {
         }
     }
 
+    /// The tab that the pointer takes along.
+    pub fn dragged(&self) -> Option<FileId> {
+        self.tabs.dragged()
+    }
+
+    /// Takes a tab of this side to another place.
+    pub fn drop_tab(&mut self, to: Option<(SideId, Zone)>) {
+        if let Some((file, (side, zone))) = self.tabs.dragged().zip(to) {
+            self.files.drop_tab(file, side, zone);
+        }
+        self.tabs.let_go();
+        self.held = None;
+    }
+
+    /// Between which tabs something dropped here comes, and where that is; `None` beside the tabs.
+    pub fn gap_at(&self, at: Point) -> Option<(usize, Rect)> {
+        let (gap, x) = Some(self.tabs.gap_at(at.x)).filter(|_| self.tabs.contains(at))?;
+        Some((gap, Rect::new(x - 1.0, 0.0, x + 2.0, self.tabs.height())))
+    }
+
     /// Whether it asks about unsaved text.
     pub fn is_asking(&self) -> bool {
         self.closing.is_some()
@@ -533,6 +561,7 @@ impl TextPart {
             }
             Some(TabAct::Close(id)) => self.close_tabs(vec![id]),
             Some(TabAct::Pin(id)) => self.files.pin(id),
+            Some(TabAct::Keep(id)) => self.files.keep(id),
             None => {}
         }
     }
@@ -1120,6 +1149,16 @@ impl Part for TextPart {
             "open_recent" => {
                 self.open_recent();
                 context.show("text");
+            }
+            "keep_tab" => match front {
+                Some(id) => self.files.keep(id),
+                None => return false,
+            },
+            // Windows comes to the front for it, which only the person may ask.
+            "reveal_in_explorer" => {
+                let path = front.filter(|_| by == Actor::Person).and_then(|id| self.files.file(id)?.path);
+                let Some(path) = path else { return false };
+                self.shown.borrow_mut().refused = handshake_file_dialog::reveal(&path).err();
             }
             "pin_tab" => match front {
                 Some(id) => self.files.pin(id),

@@ -20,6 +20,8 @@ const WIDEST_NAME: f32 = 200.0;
 const ARROW: f32 = 24.0;
 /// How many nodes assistive tools are given.
 const DESCRIBED: usize = 2048;
+/// How far a pressed tab is moved before it is dragged.
+const DRAG: f32 = 6.0;
 const ACTIVE_WEIGHT: u16 = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +30,8 @@ pub(crate) enum TabAct {
     Close(FileId),
     /// Pin it, or let it go again.
     Pin(FileId),
+    /// It is no preview any more.
+    Keep(FileId),
 }
 
 #[derive(Clone, PartialEq)]
@@ -37,6 +41,7 @@ struct Tab {
     name: String,
     unsaved: bool,
     pinned: bool,
+    preview: bool,
 }
 
 #[derive(Default)]
@@ -52,6 +57,11 @@ pub(crate) struct Tabs {
     interaction: Interaction,
     /// The middle button went down on this tab.
     middle: Option<FileId>,
+    /// The first button went down here on this tab.
+    pressed: Option<(FileId, Point)>,
+    dragged: Option<FileId>,
+    /// The left edges of the tabs from `first` on, and the right one of the last that is seen.
+    edges: Vec<f32>,
 }
 
 fn author(id: FileId) -> String {
@@ -59,7 +69,7 @@ fn author(id: FileId) -> String {
 }
 
 /// The names as they are told apart.
-fn named(files: &[FileInfo], pinned: &[FileId]) -> Vec<Tab> {
+fn named(files: &[FileInfo], pinned: &[FileId], preview: Option<FileId>) -> Vec<Tab> {
     let twice = |file: &FileInfo| files.iter().any(|other| other.id != file.id && other.name == file.name);
     let folder = |file: &FileInfo| Some(file.path.as_ref()?.parent()?.file_name()?.to_string_lossy().into_owned());
     files
@@ -69,13 +79,13 @@ fn named(files: &[FileInfo], pinned: &[FileId]) -> Vec<Tab> {
                 Some(folder) => format!("{} ({folder})", file.name),
                 None => file.name.clone(),
             };
-            Tab { id: file.id, name, unsaved: file.unsaved, pinned: pinned.contains(&file.id) }
+            Tab { id: file.id, name, unsaved: file.unsaved, pinned: pinned.contains(&file.id), preview: preview == Some(file.id) }
         })
         .collect()
 }
 
-/// As [`document_tab`], with a pin where that has the button that closes.
-fn pinned_tab(b: &mut Builder<'_>, tab: &Tab, shown: &str, wide: f32, active: bool) {
+/// As [`document_tab`], for a tab with a pin where that has the button that closes, and for one that is only a preview.
+fn other_tab(b: &mut Builder<'_>, tab: &Tab, shown: &str, wide: f32, active: bool) {
     let own = author(tab.id);
     let design = b.design();
     let [gap, left, right, button, dot, icon] = [
@@ -89,6 +99,7 @@ fn pinned_tab(b: &mut Builder<'_>, tab: &Tab, shown: &str, wide: f32, active: bo
     .map(|token| design.metric(token));
     let radius = design.metric(M::RadiusR0Docked);
     let name = if tab.name.len() <= MAX_LABEL_BYTES { tab.name.as_str() } else { shown };
+    let name = if tab.preview && name.len() + 9 <= MAX_LABEL_BYTES { format!("{name}, preview") } else { name.to_owned() };
     let row = LayoutSpec {
         axis: Axis::Row,
         w: Size::Fixed(wide),
@@ -98,18 +109,20 @@ fn pinned_tab(b: &mut Builder<'_>, tab: &Tab, shown: &str, wide: f32, active: bo
         cross: Align::Center,
         ..LayoutSpec::default()
     };
-    let node = Node::new(&own, Role::Tab).label(name).actions(&[Offers::Click, Offers::Focus]);
+    let node = Node::new(&own, Role::Tab).label(&name).actions(&[Offers::Click, Offers::Focus]);
     let node = node.flags(|flags| flags.selected = active).seam(kumihimo_ui::display::Side::Right).layout(row);
     b.begin(node.paint(Paint::Surface { kind: StyleKind::Tab, radius }));
     let weight = if active { ACTIVE_WEIGHT } else { 0 };
-    let text = Paint::Label { text: shown.into(), token: TextToken::Tab, weight, color: None, align: Align::Start, ellipsis: false };
+    let color = tab.preview.then_some(ColorToken::TextTertiary);
+    let text = Paint::Label { text: shown.into(), token: TextToken::Tab, weight, color, align: Align::Start, ellipsis: false };
     b.leaf(Node::deco().paint(text).size(Size::Fill, Size::Fill));
     if tab.unsaved {
         let round = Paint::Round { fill: Some(ColorToken::TextSecondary), radius: dot / 2.0, border: None };
         b.leaf(Node::deco().paint(round).size(Size::Fixed(dot), Size::Fixed(dot)));
     }
-    let pin = icons::ui("pin").unwrap_or(IconId(0));
-    ghost_icon_button(b, &format!("{own}.unpin"), "Unpin", pin, button, button, icon, None);
+    let (id, label, sign) = if tab.pinned { ("unpin", "Unpin", "pin") } else { ("close", "Close document", "close") };
+    let sign = icons::ui(sign).unwrap_or(IconId(0));
+    ghost_icon_button(b, &format!("{own}.{id}"), label, sign, button, button, icon, None);
     b.end();
 }
 
@@ -124,9 +137,9 @@ fn fitting(widths: &[f32], first: usize, room: f32) -> Range<usize> {
 }
 
 impl Tabs {
-    /// The files that are open now, in their order, which of them are pinned, and the one in front.
-    pub fn take(&mut self, files: &[FileInfo], pinned: &[FileId], front: Option<FileId>) {
-        let tabs = named(files, pinned);
+    /// The files that are open now, in their order, which of them are pinned or a preview, and the one in front.
+    pub fn take(&mut self, files: &[FileInfo], pinned: &[FileId], preview: Option<FileId>, front: Option<FileId>) {
+        let tabs = named(files, pinned, preview);
         if self.tabs != tabs || self.front != front {
             self.reveal |= self.front != front || self.tabs.len() != tabs.len();
             (self.tabs, self.front) = (tabs, front);
@@ -171,6 +184,12 @@ impl Tabs {
             self.revision += 1;
         }
         let shown = fitting(&widths, self.first, room);
+        let mut edge = area.x0 + if all_fit { 0.0 } else { ARROW };
+        self.edges = vec![edge];
+        for wide in &widths[shown.clone()] {
+            edge += wide.min(room);
+            self.edges.push(edge);
+        }
         let icon = |name| icons::ui(name).unwrap_or(IconId(0));
         let (tabs, active, first) = (&self.tabs, self.front, self.first);
         let inputs = PanelInputs {
@@ -195,8 +214,8 @@ impl Tabs {
                 let (tab, own) = (&tabs[at], author(tabs[at].id));
                 let close = format!("{own}.close");
                 let wide = widths[at].min(room);
-                if tab.pinned {
-                    pinned_tab(b, tab, &names[at], wide, active == Some(tab.id));
+                if tab.pinned || tab.preview {
+                    other_tab(b, tab, &names[at], wide, active == Some(tab.id));
                     continue;
                 }
                 document_tab(b, &own, &tab.name, &names[at], wide, active == Some(tab.id), tab.unsaved, (&close, icon("close")), None);
@@ -214,6 +233,28 @@ impl Tabs {
 
     pub fn contains(&self, at: Point) -> bool {
         self.area.contains(at)
+    }
+
+    pub fn height(&self) -> f32 {
+        self.area.h()
+    }
+
+    /// The tab that the pointer takes along.
+    pub fn dragged(&self) -> Option<FileId> {
+        self.dragged
+    }
+
+    /// The number of the tab that one dropped at `x` comes before, and where that is.
+    pub fn gap_at(&self, x: f32) -> (usize, f32) {
+        let middles = self.edges.windows(2).map(|edges| (edges[0] + edges[1]) / 2.0);
+        let gap = middles.take_while(|middle| *middle < x).count();
+        (self.first + gap, self.edges.get(gap).copied().unwrap_or(self.area.x0))
+    }
+
+    /// The tab that was pressed stays where it is.
+    pub fn let_go(&mut self) {
+        (self.pressed, self.dragged) = (None, None);
+        self.interaction = Interaction::default();
     }
 
     fn act(&mut self, pressed: &str) -> Option<TabAct> {
@@ -253,12 +294,20 @@ impl Tabs {
         match input {
             PartInput::PointerMoved { at, .. } => {
                 self.interaction.pointer_move(self.panel.tree(), *at);
+                let far = |from: Point| (at.x - from.x).abs().max((at.y - from.y).abs()) > DRAG;
+                if let Some((file, _)) = self.pressed.filter(|(_, from)| far(*from)) {
+                    self.dragged = Some(file);
+                }
             }
             PartInput::PointerLeft => self.leave(),
-            PartInput::PointerDown { at, button: PointerButton::Primary, .. } => {
+            PartInput::PointerDown { at, button: PointerButton::Primary, clicks, .. } => {
                 self.interaction.pointer_down(self.panel.tree(), *at);
+                self.pressed = self.under(*at).map(|file| (file, *at));
+                let twice = self.pressed.filter(|_| *clicks == 2).map(|(file, _)| file);
+                return twice.filter(|file| self.tabs.iter().any(|tab| tab.id == *file && tab.preview)).map(TabAct::Keep);
             }
             PartInput::PointerUp { at, button: PointerButton::Primary, .. } => {
+                (self.pressed, self.dragged) = (None, None);
                 let pressed = self.interaction.pointer_up(self.panel.tree(), *at);
                 // The keyboard stays with the text.
                 self.interaction.focused = None;
@@ -279,6 +328,7 @@ impl Tabs {
 
     /// The pointer is somewhere else.
     pub fn leave(&mut self) {
+        (self.pressed, self.dragged) = (None, None);
         self.interaction.hovered = None;
     }
 
