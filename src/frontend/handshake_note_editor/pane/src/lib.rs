@@ -8,6 +8,7 @@ mod choose;
 mod commands;
 mod draw;
 mod line;
+mod links;
 mod pane;
 mod rows;
 
@@ -15,4 +16,5 @@ pub use commands::COMMANDS;
 pub use handshake_note_presentation::{CalloutType, View};
 pub use handshake_note_structure::Footnote;
 pub use handshake_text_view_session::{Actor, TextDocument};
+pub use links::{Followed, LinkKind};
 pub use pane::NotePane;

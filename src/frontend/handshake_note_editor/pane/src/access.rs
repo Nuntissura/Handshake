@@ -29,6 +29,10 @@ impl NotePane {
         format!("{}.list", self.id)
     }
 
+    fn offers_id(&self) -> String {
+        format!("{}.offers", self.id)
+    }
+
     fn clickables(&self) -> Vec<Clickable> {
         let mut found = Vec::new();
         for (_, top, line) in self.rows.in_view() {
@@ -89,6 +93,7 @@ impl NotePane {
         if let Some(choose) = &self.choose {
             choose.accessibility(&self.list_id(), tree);
         }
+        self.list.accessibility(&self.offers_id(), "Suggestions", tree);
     }
 
     /// The text in view by character and word, with the primary selection when its caret is in view.
@@ -142,6 +147,12 @@ impl NotePane {
         if let Some(entry) = entry {
             if action.action == Action::Click {
                 self.choose(entry, by);
+            }
+            return true;
+        }
+        if let Some(entry) = self.list.entry_of(&self.offers_id(), |id| action.is_for(id)) {
+            if action.action == Action::Click {
+                self.pick(entry, context);
             }
             return true;
         }

@@ -1,0 +1,429 @@
+use std::rc::Rc;
+
+use handshake_note_interface::{NoteId, Saved};
+use handshake_note_pane::{Actor, NotePane, View};
+use handshake_page_view::PageView;
+use handshake_shell_part::shortcuts::{Command, Context};
+use handshake_shell_part::{
+    Closing, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
+};
+use kumihimo_ui::display::Prim;
+use kumihimo_ui::geom::{Point, Rect};
+use kumihimo_ui::tokens::ColorToken;
+use serde_json::Value;
+
+use crate::footnotes::{notes, written, Footnotes};
+use crate::head::Head;
+use crate::opened::{Notebook, Opened};
+use crate::shown::{Front, Press, Shared};
+use crate::Given;
+
+/// The part in which the notes of the workspace are listed.
+pub(crate) const LIST: &str = "explorer";
+/// Commands beside those of the text.
+const OWN: [&str; 5] = ["split_reading_view", "show_footnotes", "next_tab", "previous_tab", "close_tab"];
+/// The list of footnotes at the right.
+const WIDE: f32 = 300.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    Text,
+    Beside,
+    Head,
+    Footnotes,
+}
+
+pub(crate) struct NotesPart {
+    given: Given,
+    waker: Option<PartWaker>,
+    runs: Vec<&'static str>,
+    book: Notebook,
+    shown: Shared,
+    head: PageView,
+    footnotes: PageView,
+    shows_footnotes: bool,
+    focus: Focus,
+    /// What the pointer went down in gets it until it goes up.
+    held: Option<Focus>,
+    /// The person was asked about what is not saved: the window closes when it is, or when they give it up.
+    closing: bool,
+    gives_up: bool,
+}
+
+impl NotesPart {
+    pub fn new(given: Given) -> Self {
+        let shown = Shared::default();
+        let mut runs: Vec<_> = NotePane::runs().into_iter().chain(OWN).collect();
+        runs.sort_unstable();
+        runs.dedup();
+        let head = Box::new(Head::new(Rc::clone(&shown)));
+        let footnotes = Box::new(Footnotes::new(Rc::clone(&shown)));
+        Self {
+            given,
+            waker: None,
+            runs,
+            book: Notebook::default(),
+            shown,
+            head: PageView::new("notes.head", "Note", head).beside_another(),
+            footnotes: PageView::new("notes.footnotes", "Footnotes", footnotes).beside_another(),
+            shows_footnotes: false,
+            focus: Focus::Text,
+            held: None,
+            closing: false,
+            gives_up: false,
+        }
+    }
+
+    fn follow(&mut self, context: &PartContext<'_>) {
+        self.book.follow(context.backend, (self.given.workspace)());
+    }
+
+    /// Takes over what arrived, and says in the pages how the note in front is doing.
+    fn update(&mut self) {
+        let Some(waker) = self.waker.clone() else { return };
+        let choices = (self.given.choices)();
+        let problems = self.book.take(choices.view, &waker);
+        let mut shown = self.shown.borrow_mut();
+        shown.messages.extend(problems);
+        shown.signed_in = self.book.is_ready();
+        shown.opening = self.book.is_opening();
+        shown.notes = match self.book.front() {
+            Some(_) => self.book.notes.iter().map(|note| note.title.clone()).collect(),
+            None => Vec::new(),
+        };
+        shown.at = self.book.at;
+        if self.closing {
+            let unsaved = self.book.notes.iter().filter(|note| !note.is_saved());
+            let names: Vec<_> = unsaved.map(|note| note.title.clone()).collect();
+            shown.closing = (!names.is_empty()).then_some(names);
+        }
+        (shown.front, shown.footnotes) = (None, Vec::new());
+        let shows_footnotes = self.shows_footnotes;
+        let Some(note) = self.book.front_mut() else { return };
+        note.pane.set_callout_types(&choices.callouts);
+        if let Some(beside) = &mut note.beside {
+            beside.set_callout_types(&choices.callouts);
+        }
+        if shows_footnotes {
+            let footnotes = note.pane.footnotes().to_vec();
+            shown.footnotes = notes(note.pane.text(), &footnotes);
+        }
+        let told = note.told();
+        let (saved, is_bad) = match (told.refused, told.saved) {
+            (Some(why), _) => (why.to_owned(), true),
+            (None, Saved::Yes) => ("Saved".to_owned(), false),
+            (None, Saved::Waiting(_)) => ("Saving".to_owned(), false),
+            (None, Saved::Failed(why)) => (format!("Not saved: {why}"), true),
+        };
+        let (title, view, beside) = (note.title.clone(), note.pane.view(), note.beside.is_some());
+        shown.front = Some(Front { title, saved, is_bad, view, beside, footnotes: shows_footnotes });
+    }
+
+    /// The pane that the person works in.
+    fn pane(&mut self) -> Option<&mut NotePane> {
+        pane_of(self.book.front_mut()?, self.focus == Focus::Beside)
+    }
+
+    fn front(&self) -> Option<&NotePane> {
+        let note = self.book.front()?;
+        Some(note.beside.as_ref().filter(|_| self.focus == Focus::Beside).unwrap_or(&note.pane))
+    }
+
+    /// Carries out what was pressed on the pages.
+    fn decide(&mut self, context: &mut PartContext<'_>) {
+        let pressed = std::mem::take(&mut self.shown.borrow_mut().pressed);
+        for (press, by) in pressed {
+            match press {
+                Press::View(view) => self.show(view),
+                Press::Beside => _ = self.do_own("split_reading_view"),
+                Press::Footnotes => _ = self.do_own("show_footnotes"),
+                Press::Close => _ = self.do_own("close_tab"),
+                Press::Note(at) => self.go_to_note(at),
+                Press::Stay => {
+                    self.closing = false;
+                    self.shown.borrow_mut().closing = None;
+                }
+                Press::CloseWindow => {
+                    self.gives_up = true;
+                    context.close_window();
+                }
+                Press::GoTo(number) => {
+                    let footnotes = &self.shown.borrow().footnotes;
+                    let place = footnotes.iter().find(|note| note.number == number).map(|note| note.named);
+                    if let (Some(place), Some(note)) = (place, self.book.front_mut()) {
+                        note.pane.go_to(place);
+                        self.focus = Focus::Text;
+                    }
+                }
+                Press::Write(number, text) => self.write(number, &text, by),
+            }
+        }
+    }
+
+    fn write(&mut self, number: usize, edited: &str, by: Actor) {
+        let shown = self.shown.borrow();
+        let Some(footnote) = shown.footnotes.iter().find(|note| note.number == number) else { return };
+        let Some((range, old, _)) = &footnote.text else { return };
+        if let Some(note) = self.book.front_mut() {
+            note.pane.replace(range.clone(), old, &written(footnote, edited), by);
+        }
+    }
+
+    fn show(&mut self, view: View) {
+        if let Some(note) = self.book.front_mut() {
+            note.pane.set_view(view);
+            self.focus = Focus::Text;
+        }
+    }
+
+    fn go_to_note(&mut self, at: usize) {
+        if at < self.book.notes.len() {
+            self.book.at = at;
+            self.focus = Focus::Text;
+        }
+    }
+
+    fn do_own(&mut self, command: &str) -> bool {
+        let (at, many) = (self.book.at, self.book.notes.len());
+        let (Some(waker), Some(note)) = (self.waker.clone(), self.book.front_mut()) else { return false };
+        match command {
+            "split_reading_view" => {
+                note.split(&waker);
+                self.focus = Focus::Text;
+            }
+            "show_footnotes" => {
+                self.shows_footnotes = !self.shows_footnotes;
+                self.focus = if self.shows_footnotes { Focus::Footnotes } else { Focus::Text };
+            }
+            "next_tab" => self.go_to_note((at + 1) % many),
+            "previous_tab" => self.go_to_note((at + many - 1) % many),
+            // What is not saved is not given up with a key.
+            "close_tab" if !note.is_saved() => {
+                let message = format!("{} is not saved yet, so it stays open.", note.title);
+                self.shown.borrow_mut().messages.push(message);
+            }
+            "close_tab" => {
+                self.book.close();
+                self.focus = Focus::Text;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn under(&self, at: Point) -> Focus {
+        let beside = self.book.front().and_then(|note| note.beside.as_ref());
+        if self.head.contains(at) {
+            Focus::Head
+        } else if self.shows_footnotes && self.footnotes.contains(at) {
+            Focus::Footnotes
+        } else if beside.is_some_and(|pane| pane.contains(at)) {
+            Focus::Beside
+        } else {
+            Focus::Text
+        }
+    }
+
+    fn page(&mut self, focus: Focus) -> Option<&mut PageView> {
+        match focus {
+            Focus::Head => Some(&mut self.head),
+            Focus::Footnotes => Some(&mut self.footnotes),
+            Focus::Text | Focus::Beside => None,
+        }
+    }
+}
+
+fn pane_of(note: &mut Opened, beside: bool) -> Option<&mut NotePane> {
+    match &mut note.beside {
+        Some(pane) if beside => Some(pane),
+        _ => Some(&mut note.pane),
+    }
+}
+
+impl Part for NotesPart {
+    fn id(&self) -> &'static str {
+        "notes"
+    }
+
+    fn title(&self) -> String {
+        "Notes".to_owned()
+    }
+
+    fn started(&mut self, waker: PartWaker) {
+        self.head.started(waker.clone());
+        self.footnotes.started(waker.clone());
+        self.waker = Some(waker);
+    }
+
+    fn backend_changed(&mut self, context: &mut PartContext<'_>) {
+        self.follow(context);
+    }
+
+    fn woken(&mut self, context: &mut PartContext<'_>) {
+        // The workspace is opened after the sign-in.
+        self.follow(context);
+        for note in &self.book.notes {
+            note.pane.document().take_incoming();
+        }
+        if self.closing && self.book.notes.iter().all(Opened::is_saved) {
+            context.close_window();
+        }
+    }
+
+    fn draw(&mut self, frame: &mut PartFrame<'_>) {
+        self.update();
+        let area = frame.area();
+        let color = frame.design.color(ColorToken::SurfacePanel);
+        frame.list.push(Prim::Rect { rect: area, color });
+        let focused = frame.focused;
+        // Its height is known after it was drawn once.
+        let before = frame.list.items.len();
+        let mut top = self.head.height().min(area.h());
+        for _ in 0..2 {
+            frame.list.items.truncate(before);
+            let high = if self.book.front().is_none() { area.h() } else { top.max(1.0) };
+            self.head.draw(Rect::new(0.0, 0.0, area.x1, high), focused && self.focus == Focus::Head, frame);
+            let drawn = self.head.height().min(area.h());
+            if drawn == top {
+                break;
+            }
+            top = drawn;
+        }
+        let (focus, shows_footnotes) = (self.focus, self.shows_footnotes);
+        let Some(note) = self.book.front_mut() else { return };
+        let right = if shows_footnotes { (area.x1 - WIDE).max(area.x1 / 2.0) } else { area.x1 };
+        let split = if note.beside.is_some() { (right / 2.0).round() } else { right };
+        let edge = frame.design.color(ColorToken::EdgeControl);
+        frame.focused = focused && focus == Focus::Text;
+        note.pane.draw(Rect::new(0.0, top, split, area.y1), frame);
+        if let Some(beside) = &mut note.beside {
+            frame.focused = focused && focus == Focus::Beside;
+            beside.draw(Rect::new(split + 1.0, top, right, area.y1), frame);
+            frame.list.push(Prim::Rect { rect: Rect::new(split, top, split + 1.0, area.y1), color: edge });
+        }
+        frame.focused = focused;
+        if shows_footnotes {
+            frame.list.push(Prim::Rect { rect: Rect::new(right, top, right + 1.0, area.y1), color: edge });
+            let rect = Rect::new(right + 1.0, top, area.x1, area.y1);
+            self.footnotes.draw(rect, focused && focus == Focus::Footnotes, frame);
+        }
+    }
+
+    fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {
+        let to = match input {
+            PartInput::PointerDown { at, .. } => {
+                let to = self.under(*at);
+                if to != self.focus {
+                    // A list that is open there closes.
+                    if let Some(pane) = self.pane() {
+                        pane.input(&PartInput::Focus(false), context);
+                    }
+                }
+                self.focus = to;
+                self.held = Some(to);
+                self.shown.borrow_mut().messages.clear();
+                to
+            }
+            PartInput::PointerUp { at, .. } => self.held.take().unwrap_or_else(|| self.under(*at)),
+            PartInput::PointerMoved { at, .. } => self.held.unwrap_or_else(|| self.under(*at)),
+            PartInput::Wheel { at, .. } => self.under(*at),
+            PartInput::Focus(_) | PartInput::PointerLeft => {
+                if let PartInput::Focus(false) = input {
+                    self.held = None;
+                }
+                self.head.input(input, context);
+                self.footnotes.input(input, context);
+                if self.focus == Focus::Beside { Focus::Beside } else { Focus::Text }
+            }
+            _ => self.focus,
+        };
+        if let Some(page) = self.page(to) {
+            let used = page.input(input, context);
+            // Tab beyond the last button, and Escape, go back to the text.
+            if !used && matches!(input, PartInput::Key { .. }) {
+                self.focus = Focus::Text;
+            }
+            self.decide(context);
+        } else if let Some(pane) = self.book.front_mut().and_then(|note| pane_of(note, to == Focus::Beside)) {
+            pane.input(input, context);
+        }
+    }
+
+    fn text_focus(&self) -> Option<PartText> {
+        match self.focus {
+            Focus::Head => self.head.text_focus(),
+            Focus::Footnotes => self.footnotes.text_focus(),
+            Focus::Text | Focus::Beside => self.front()?.text_focus(),
+        }
+    }
+
+    fn accessibility(&self, tree: &mut PartTree) {
+        self.head.accessibility(tree);
+        let Some(note) = self.book.front() else { return };
+        note.pane.accessibility(tree);
+        if let Some(beside) = &note.beside {
+            beside.accessibility(tree);
+        }
+        if self.shows_footnotes {
+            self.footnotes.accessibility(tree);
+        }
+    }
+
+    fn action(&mut self, action: &PartAction<'_>, context: &mut PartContext<'_>) {
+        if self.head.action(action, context) || self.shows_footnotes && self.footnotes.action(action, context) {
+            return self.decide(context);
+        }
+        let Some(note) = self.book.front_mut() else { return };
+        if note.pane.action(action, context) {
+            self.focus = Focus::Text;
+        } else if note.beside.as_mut().is_some_and(|pane| pane.action(action, context)) {
+            self.focus = Focus::Beside;
+        }
+    }
+
+    fn runs(&self) -> &[&'static str] {
+        &self.runs
+    }
+
+    fn key_context(&self) -> Context {
+        match self.focus {
+            Focus::Head => self.head.key_context(),
+            Focus::Footnotes => self.footnotes.key_context(),
+            Focus::Text | Focus::Beside => self.front().map_or_else(Context::default, NotePane::key_context),
+        }
+    }
+
+    fn run(&mut self, command: &'static Command, _: Option<&Value>, context: &mut PartContext<'_>) -> bool {
+        if OWN.contains(&command.name) {
+            return self.do_own(command.name);
+        }
+        // The view beside it is always for reading.
+        if matches!(command.name, "toggle_reading_view" | "toggle_source_view") {
+            self.focus = Focus::Text;
+        }
+        // While a page has the keyboard, buttons and menus still work on the text.
+        self.pane().is_some_and(|pane| pane.run(command.name, context))
+    }
+
+    fn open(&mut self, target: &OpenTarget, context: &mut PartContext<'_>) -> bool {
+        let OpenTarget::Record { kind, id } = target else { return false };
+        if kind != "note" {
+            return false;
+        }
+        self.follow(context);
+        self.focus = Focus::Text;
+        if !self.book.open(NoteId(id.clone()), context.backend) {
+            self.shown.borrow_mut().messages.push("Sign in and open a workspace to open this note.".to_owned());
+        }
+        true
+    }
+
+    fn closing(&mut self) -> Closing {
+        if self.gives_up || self.book.notes.iter().all(Opened::is_saved) {
+            return Closing::Ready;
+        }
+        self.closing = true;
+        self.focus = Focus::Head;
+        Closing::Asks
+    }
+}

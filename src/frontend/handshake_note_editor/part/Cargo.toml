@@ -1,0 +1,20 @@
+[package]
+name = "handshake_note_part"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The opened notes as a part of the product window: brings their text from the backend, says whether it is saved, and shows the note in front with its reading view and its footnotes beside it."
+
+[dependencies]
+handshake_note_client = { path = "../../handshake_note_client" }
+handshake_note_interface = { path = "../../../backend/handshake_note/interface" }
+handshake_note_pane = { path = "../pane" }
+handshake_page_view = { path = "../../handshake_page_view" }
+handshake_shell_backend = { path = "../../handshake_shell/backend" }
+handshake_shell_part = { path = "../../handshake_shell/part" }
+handshake_text_pane = { path = "../../handshake_text_view/pane" }
+handshake_text_view_session = { path = "../../handshake_text_view/session" }
+# The one Kumihimo revision of the product window.
+kumihimo-ui = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c", version = "=0.3.0", default-features = false }
+serde_json = "1"
+tokio = { version = "1", features = ["rt"] }

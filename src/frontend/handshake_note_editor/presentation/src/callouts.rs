@@ -57,6 +57,10 @@ impl CalloutTypes {
         self.own = own;
     }
 
+    pub fn own(&self) -> &[CalloutType] {
+        &self.own
+    }
+
     /// The type that a callout names. An unknown one looks like a note, as in Obsidian.
     pub fn of(&self, name: &str) -> &CalloutType {
         let named = |kind: &&CalloutType| {

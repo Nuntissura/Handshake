@@ -13,10 +13,10 @@ use handshake_shell_part::{
     PartWaker, Spot as MenuSpot,
 };
 use handshake_shell_window::PointerButton;
-use handshake_text_pane::{actor, Bar};
-use handshake_text_view_session::{Actor, Composition, Cursor, Edit, TextDocument, TextView};
+use handshake_text_pane::{actor, Bar, Popup};
+use handshake_text_view_session::{Actor, Assist, Composition, Cursor, Edit, TextDocument, TextView};
 use kumihimo_ui::composition::{CompositionEvent, CompositionState};
-use kumihimo_ui::controls::Key;
+use kumihimo_ui::controls::{Key, Mods};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::display::Prim;
 use kumihimo_ui::geom::{Point, Rect};
@@ -26,6 +26,7 @@ use kumihimo_ui::tree::Axis;
 
 use crate::choose::{Choose, Subject};
 use crate::commands;
+use crate::links::Followed;
 use crate::line::{of_highlight, Spot, ICON, LINE};
 use crate::rows::{Rows, Shown};
 
@@ -61,6 +62,14 @@ pub struct NotePane {
     still: Instant,
     bar: Bar,
     pub(crate) choose: Option<Choose>,
+    /// What takes part in the typing from outside, with the revision and the cursors that it knows, and its list.
+    assist: Option<Box<dyn Assist>>,
+    told: u64,
+    told_cursors: Vec<Cursor>,
+    pub(crate) list: Popup,
+    pub(crate) followed: Option<Followed>,
+    /// Where something that is dragged over the text would land.
+    pub(crate) landing: Option<usize>,
 }
 
 /// Something in a line that a press does more with than place the cursor.
@@ -103,6 +112,54 @@ impl NotePane {
             still: Instant::now(),
             bar: Bar::new(Axis::Column),
             choose: None,
+            assist: None,
+            told: seen,
+            told_cursors: Vec::new(),
+            list: Popup::default(),
+            followed: None,
+            landing: None,
+        }
+    }
+
+    /// What takes part in the typing, such as the list of notes after `[[`.
+    pub fn set_assist(&mut self, mut assist: Box<dyn Assist>) {
+        assist.opened(self.view.document());
+        self.assist = Some(assist);
+    }
+
+    fn with_assist<T>(&mut self, ask: impl FnOnce(&mut dyn Assist, &mut TextView) -> T) -> Option<T> {
+        self.assist.as_deref_mut().map(|assist| ask(assist, &mut self.view))
+    }
+
+    /// For what came from the person, a model or another program: it may put in what is on the clipboard.
+    fn assist_with<T>(
+        &mut self,
+        context: &PartContext<'_>,
+        ask: impl FnOnce(&mut dyn Assist, &mut TextView) -> T,
+    ) -> Option<T> {
+        self.with_assist(|assist, view| {
+            assist.clipboard(&|| context.paste().ok().flatten());
+            ask(assist, view)
+        })
+    }
+
+    /// Tells the assist what changed since the last time.
+    fn tell(&mut self) {
+        let Self { assist: Some(assist), view, .. } = self else { return };
+        // The cursors of the view follow the text first.
+        view.lay_out((1.0, 1.0), 1.0, 1.0);
+        let revision = view.document().revision();
+        let changes = view.document().changes_since(self.told).unwrap_or_default();
+        self.told = changes.last().map_or(revision, |change| change.revision);
+        for change in &changes {
+            assist.changed(change, view);
+        }
+        let cursors = view.selections().cursors.cursors();
+        if cursors != self.told_cursors {
+            self.told_cursors = cursors.to_vec();
+            if changes.is_empty() {
+                assist.moved(view, self.focused);
+            }
         }
     }
 
@@ -130,9 +187,11 @@ impl NotePane {
     }
 
     /// The person's own types of callouts.
-    pub fn set_callout_types(&mut self, own: Vec<CalloutType>) {
-        self.shown.types.set_own(own);
-        self.stale = true;
+    pub fn set_callout_types(&mut self, own: &[CalloutType]) {
+        if self.shown.types.own() != own {
+            self.shown.types.set_own(own.to_vec());
+            self.stale = true;
+        }
     }
 
     /// The footnotes in the order of the text, as it is now.
@@ -229,6 +288,8 @@ impl NotePane {
         }
         // Laying out the view answers the wish to show the caret, so that is asked first.
         let shows = self.view.take_show_caret();
+        self.tell();
+        self.with_assist(|assist, view| assist.frame(view));
         self.sync();
         let head = self.view.caret();
         self.shown.composing_at = self.shown.composed.composing().then_some(head);
@@ -250,6 +311,10 @@ impl NotePane {
                 frame.list.push(Prim::Rect { rect: Rect::xywh(rect.x0 - 1.0, rect.y0, 2.0, rect.h()), color });
             }
         }
+        if let Some(rect) = self.landing.and_then(|at| self.caret_rect(at)) {
+            let color = frame.design.color(ColorToken::AccentBase);
+            frame.list.push(Prim::Rect { rect: Rect::xywh(rect.x0 - 1.0, rect.y0, 2.0, rect.h()), color });
+        }
         let lane = Rect::new(area.x1 - LANE, area.y0, area.x1, area.y1);
         self.bar.place(lane, self.rows.total(), self.column.h(), LINE);
         self.bar.draw(frame.design, self.rows.scroll, frame.list);
@@ -261,7 +326,28 @@ impl NotePane {
             (Some(choose), Some(anchor)) => choose.draw(anchor, area, frame.design, frame.text, frame.list),
             _ => self.choose = None,
         }
+        self.draw_list(frame);
         frame.list.push(Prim::PopScissor);
+    }
+
+    /// The list of the assist.
+    fn draw_list(&mut self, frame: &mut PartFrame<'_>) {
+        let writes = self.focused && self.choose.is_none() && self.shown.view != View::Reading;
+        let list = self.assist.as_ref().filter(|_| writes).and_then(|assist| assist.list());
+        match list.and_then(|list| Some((self.caret_rect(list.at)?, list))) {
+            Some((anchor, list)) => {
+                let tools = (frame.design, &mut *frame.text, &mut *frame.list);
+                self.list.draw(list.entries, Some(list.chosen), anchor, self.area, tools);
+            }
+            None => self.list.close(),
+        }
+    }
+
+    /// An entry of the list was pressed.
+    pub(crate) fn pick(&mut self, entry: usize, context: &PartContext<'_>) {
+        let by = actor(context.origin);
+        self.assist_with(context, |assist, view| assist.pick(entry, view, by));
+        self.tell();
     }
 
     /// Where the caret at this byte stands in the part, when its line is in view.
@@ -371,6 +457,7 @@ impl NotePane {
         if in_list {
             names.push("noteInList");
         }
+        names.extend(self.assist.iter().flat_map(|assist| assist.context()));
         Context::of(&names)
     }
 
@@ -386,6 +473,19 @@ impl NotePane {
 
     /// A command of `handshake_shortcuts`. False: it is not for a note, or does nothing here.
     pub fn run(&mut self, command: &str, context: &mut PartContext<'_>) -> bool {
+        // What is composed stands at the caret, which stays there until it ends.
+        if self.shown.composed.composing() {
+            return false;
+        }
+        let by = actor(context.origin);
+        let writes = self.shown.view != View::Reading;
+        let taken = writes && self.assist_with(context, |assist, view| assist.run(command, view, by)) == Some(true);
+        let done = taken || self.run_own(command, context);
+        self.tell();
+        done
+    }
+
+    fn run_own(&mut self, command: &str, context: &mut PartContext<'_>) -> bool {
         let by = actor(context.origin);
         self.still = Instant::now();
         self.sync();
@@ -404,6 +504,9 @@ impl NotePane {
             "scroll_page_down" => self.rows.scroll += f64::from(self.column.h() - LINE),
             "copy" => return self.copy(context),
             "select_all" => return self.run_in_view(command, by),
+            "follow_link" | "follow_link_in_new_tab" => {
+                return self.follow_link(self.view.caret(), command == "follow_link_in_new_tab");
+            }
             "toggle_callout_fold" => return self.fold_at(self.view.caret()),
             _ if reading => return false,
             // The text goes only when it is on the clipboard.
@@ -554,12 +657,14 @@ impl NotePane {
             return true;
         }
         match input {
-            PartInput::Text(text) if self.shown.view != View::Reading => self.typed(|view| view.type_text(text, by)),
-            PartInput::Compose { field, change } if *field == node_key(&self.id) => self.compose(change, by),
+            PartInput::Text(text) if self.shown.view != View::Reading => {
+                self.typed(text, context, |view| view.type_text(text, by));
+            }
+            PartInput::Compose { field, change } if *field == node_key(&self.id) => self.compose(change, context),
             PartInput::PointerDown { at, button, clicks, mods } if self.contains(*at) => {
                 self.still = Instant::now();
                 match button {
-                    PointerButton::Primary => self.press(*at, *clicks, (mods.shift, mods.alt), by, context),
+                    PointerButton::Primary => self.press(*at, *clicks, *mods, context),
                     PointerButton::Secondary => self.press_second(*at, context),
                     _ => return false,
                 }
@@ -569,7 +674,8 @@ impl NotePane {
             PartInput::Wheel { at, y, .. } if self.contains(*at) => self.rows.scroll += f64::from(*y),
             // In a list this key is a command.
             PartInput::Key { key: Some(Key::Tab), mods, .. } if !mods.shift && self.shown.view != View::Reading => {
-                self.typed(|view| view.insert("\t", by));
+                self.still = Instant::now();
+                self.view.insert("\t", by);
             }
             PartInput::Key { key: Some(Key::Menu), .. } => {
                 let place = self.caret_rect(self.view.caret()).unwrap_or(self.column);
@@ -582,25 +688,32 @@ impl NotePane {
                     self.release();
                     self.choose = None;
                 }
+                self.assist_with(context, |assist, view| assist.moved(view, *on));
             }
             _ => return false,
         }
+        self.tell();
         true
     }
 
-    fn typed(&mut self, with: impl FnOnce(&mut TextView) -> bool) {
+    fn typed(&mut self, text: &str, context: &PartContext<'_>, with: impl FnOnce(&mut TextView) -> bool) {
         self.still = Instant::now();
         self.at_line_end = None;
-        with(&mut self.view);
+        if with(&mut self.view) {
+            self.tell();
+            let by = actor(context.origin);
+            self.assist_with(context, |assist, view| assist.typed(text, view, by));
+        }
     }
 
-    fn compose(&mut self, change: &CompositionEvent, by: Actor) {
+    fn compose(&mut self, change: &CompositionEvent, context: &PartContext<'_>) {
         if self.shown.view == View::Reading {
             return;
         }
         // A refusal means that the input method spoke out of turn; the text stays as it is.
         if let Ok(Some(text)) = self.shown.composed.apply(change.clone()) {
-            self.typed(|view| view.compose(Composition::Commit(text), by));
+            let by = actor(context.origin);
+            self.typed(&text, context, |view| view.compose(Composition::Commit(text.clone()), by));
         }
     }
 
@@ -641,7 +754,7 @@ impl NotePane {
     }
 
     /// The place in the text at a point of the part.
-    fn hit(&self, at: Point) -> Option<Spot> {
+    pub(crate) fn hit(&self, at: Point) -> Option<Spot> {
         let at = self.inside(at);
         let (top, line) = self.rows.at(at.y)?;
         Some(line.hit(Point::new(at.x, at.y - top)))
@@ -651,10 +764,16 @@ impl NotePane {
         &mut self,
         at: Point,
         clicks: u32,
-        (extend, add): (bool, bool),
-        by: Actor,
+        mods: Mods,
         context: &mut PartContext<'_>,
     ) {
+        if self.list.contains(at) {
+            if let Some(entry) = self.list.entry_at(at) {
+                self.pick(entry, context);
+            }
+            return;
+        }
+        let by = actor(context.origin);
         if self.bar.contains(context.design, at) {
             if let Some(to) = self.bar.press(context.design, at, self.rows.scroll) {
                 self.rows.scroll = to;
@@ -668,7 +787,16 @@ impl NotePane {
             Some(Target::Icon(at)) => _ = self.choose_type(at),
             None => {
                 let Some((byte, ends)) = self.hit(at) else { return };
-                self.view.press(byte, false, clicks, extend, add);
+                let reading = self.shown.view == View::Reading;
+                if (reading || mods.command) && self.follow_link(byte, reading && mods.command) {
+                    return;
+                }
+                let taken = !reading
+                    && self.assist_with(context, |assist, view| assist.press(byte, clicks, view, by)) == Some(true);
+                if taken {
+                    return;
+                }
+                self.view.press(byte, false, clicks, mods.shift, mods.alt);
                 self.at_line_end = ends.then_some(byte);
                 self.selecting = Some(at);
             }
