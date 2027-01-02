@@ -139,7 +139,7 @@ impl HandshakeApp {
             });
         }
         let opened = self.tabs_with_content();
-        let active_pane = self.active_pane.clone();
+        let active_pane = self.panes.active.clone();
         let folder = snapshot.workspace_folder.clone();
         self.apply_layout_snapshot(snapshot, self.monitor_extent)?;
         let mut kept = self.open_tabs_again(opened, active_pane);
@@ -158,7 +158,7 @@ impl HandshakeApp {
             return;
         }
         for page in pages {
-            let pane = self.tab_bar_states.iter()
+            let pane = self.panes.bars.iter()
                 .find(|(_, bar)| bar.tabs.iter().any(|tab| tab.pane_type == page))
                 .map(|(pane, _)| pane.clone());
             match pane {

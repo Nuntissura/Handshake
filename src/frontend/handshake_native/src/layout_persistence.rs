@@ -16,12 +16,6 @@ pub type LayoutSnapshot = handshake_layout_snapshot::LayoutSnapshot<
 >;
 pub type PopOutSnapshot = handshake_layout_snapshot::PopOutSnapshot<PopOutGeometry>;
 
-impl handshake_layout_snapshot::LayoutModule for ModuleId {
-    fn legacy_default() -> Self {
-        Self::Main
-    }
-}
-
 impl handshake_layout_snapshot::LayoutGeometry for PopOutGeometry {
     type Extent = egui::Rect;
 

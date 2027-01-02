@@ -102,8 +102,8 @@ impl HandshakeApp {
     }
 
     fn stage_target(&self) -> Option<Target> {
-        let pane_id = self.active_pane.as_ref()?;
-        let tab = self.tab_bar_states.get(pane_id)?.active()?;
+        let pane_id = self.panes.active.as_ref()?;
+        let tab = self.panes.bars.get(pane_id)?.active()?;
         let filled = |id: &String| !id.trim().is_empty();
         let pane = pane_id.to_string();
         if tab.pane_type == placeholder_pane_type(STAGE_PANE_LABEL) {
@@ -122,7 +122,7 @@ impl HandshakeApp {
     }
 
     fn stage_target_is_open(&self, target: &Target) -> bool {
-        let Some(bar) = self.tab_bar_states.get(&PaneId::from(target.pane())) else { return false };
+        let Some(bar) = self.panes.bars.get(&PaneId::from(target.pane())) else { return false };
         match target {
             Target::Note { document, .. } => bar.tabs.iter().any(|tab| {
                 tab.pane_type == PaneType::LoomWikiPage && tab.content_id.as_deref() == Some(document.as_str())
@@ -136,10 +136,10 @@ impl HandshakeApp {
 
     /// Keeps the first Stage tab and closes the others. A model finds Stage under one name.
     fn activate_unique_stage_tab(&mut self, stage: &PaneType) -> bool {
-        let panes: BTreeSet<PaneId> = self.tab_bar_states.keys().cloned().collect();
+        let panes: BTreeSet<PaneId> = self.panes.bars.keys().cloned().collect();
         let mut kept = None;
         for pane in panes {
-            let Some(bar) = self.tab_bar_states.get_mut(&pane) else { continue };
+            let Some(bar) = self.panes.bars.get_mut(&pane) else { continue };
             let mut found: Vec<usize> = (0..bar.tabs.len())
                 .filter(|&index| bar.tabs[index].pane_type == *stage && bar.tabs[index].content_id.is_none())
                 .collect();
@@ -154,7 +154,7 @@ impl HandshakeApp {
         }
         let is_there = kept.is_some();
         if is_there {
-            self.active_pane = kept;
+            self.panes.active = kept;
         }
         is_there
     }
@@ -372,7 +372,7 @@ impl HandshakeApp {
             .filter(|target| target == "menu.editors.route-to-stage" || target == PALETTE_ROUTE);
         let content = self.active_rich_state().lock().ok().and_then(|state| state.stage_route_content());
         let action = format!("stage-route-{}", uuid::Uuid::now_v7().simple());
-        let pane = self.active_pane.as_ref().map_or_else(|| "stage-route-source".to_owned(), ToString::to_string);
+        let pane = self.panes.active.as_ref().map_or_else(|| "stage-route-source".to_owned(), ToString::to_string);
         let route = content.map(|content| {
             let kind = content.kind();
             PendingStageRoute::new(content, kind, Some(action.clone()), pane, self.active_project_id.clone())

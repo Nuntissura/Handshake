@@ -89,7 +89,7 @@ impl HandshakeApp {
         let day = self.editor_mounts.secondary.calendar.day().nav.current;
         let content = journal_content_id(day);
         let label = format!("Journal {}", day.format("%Y-%m-%d"));
-        for bar in self.tab_bar_states.values_mut() {
+        for bar in self.panes.bars.values_mut() {
             let mut renamed = false;
             for tab in &mut bar.tabs {
                 // A journal tab that shows something else by its id is left as it is.
@@ -117,9 +117,9 @@ impl HandshakeApp {
                 .filter(|_| tab.pane_type == PaneType::LoomDailyJournal)
         };
         let in_front = |bar: &TabBarState| bar.tabs.get(bar.active_index).and_then(day_of);
-        self.active_pane.as_ref().and_then(|pane| self.tab_bar_states.get(pane)).and_then(in_front)
-            .or_else(|| self.tab_bar_states.values().find_map(in_front))
-            .or_else(|| self.tab_bar_states.values().flat_map(|bar| &bar.tabs).find_map(day_of))
+        self.panes.active.as_ref().and_then(|pane| self.panes.bars.get(pane)).and_then(in_front)
+            .or_else(|| self.panes.bars.values().find_map(in_front))
+            .or_else(|| self.panes.bars.values().flat_map(|bar| &bar.tabs).find_map(day_of))
     }
 
     pub(super) fn drive_journal_and_calendar(&mut self, ctx: &egui::Context, workspace: &str) {

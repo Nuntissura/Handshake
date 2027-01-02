@@ -39,7 +39,7 @@ impl Default for WikiHost {
 impl HandshakeApp {
     pub(super) fn drive_wiki(&mut self, ctx: &egui::Context, workspace: &str) {
         let pane = placeholder_pane_type(WIKI_PAGE_PANE_LABEL);
-        let tabs = self.tab_bar_states.values().flat_map(|bar| &bar.tabs).filter(|tab| tab.pane_type == pane);
+        let tabs = self.panes.bars.values().flat_map(|bar| &bar.tabs).filter(|tab| tab.pane_type == pane);
         let mut open = tabs.filter_map(|tab| tab.content_id.clone()).collect::<Vec<_>>();
         let host = &mut self.editor_mounts.secondary.wiki;
         let answers = host.answers.try_iter().collect();

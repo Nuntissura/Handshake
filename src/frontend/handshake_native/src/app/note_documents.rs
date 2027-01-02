@@ -183,7 +183,7 @@ impl HandshakeApp {
             .filter(|(view, _)| view == pane_id.as_ref()) {
             return Some(binding);
         }
-        let tab = self.tab_bar_states.get(pane_id)?.active()?;
+        let tab = self.panes.bars.get(pane_id)?.active()?;
         if !matches!(tab.pane_type, PaneType::LoomWikiPage) {
             return None;
         }
@@ -200,7 +200,8 @@ impl HandshakeApp {
     /// preparation, so load priority can follow focus without changing canonical identity.
     pub(super) fn visible_rich_document_bindings(&self) -> Vec<RichDocumentViewKey> {
         let mut bindings: Vec<RichDocumentViewKey> = self
-            .tab_bar_states
+            .panes
+            .bars
             .iter()
             .filter_map(|(pane_id, bar)| {
                 let tab = bar.active()?;
@@ -221,7 +222,8 @@ impl HandshakeApp {
         bindings.sort();
         bindings.dedup();
         let mut start_note_panes: Vec<String> = self
-            .tab_bar_states
+            .panes
+            .bars
             .iter()
             .filter(|(_, bar)| {
                 bar.active().is_some_and(|tab| {
@@ -248,7 +250,7 @@ impl HandshakeApp {
     }
 
     pub(super) fn retained_rich_document_views(&self, document_id: &str) -> Vec<String> {
-        let mut remaining: Vec<_> = self.tab_bar_states.iter().filter_map(|(id, bar)| {
+        let mut remaining: Vec<_> = self.panes.bars.iter().filter_map(|(id, bar)| {
             bar.tabs.iter().any(|tab| matches!(tab.pane_type, PaneType::LoomWikiPage)
                 && tab.content_id.as_deref() == Some(document_id)).then(|| id.to_string())
         }).collect();
@@ -318,7 +320,8 @@ impl HandshakeApp {
     /// editor identity and invalidates the old selection.
     pub(super) fn editor_tab_selection_invalidations(&mut self, workspace_id: &str) -> Vec<PaneId> {
         let active_editors: Vec<(PaneId, PaneType, String)> = self
-            .tab_bar_states
+            .panes
+            .bars
             .iter()
             .filter_map(|(pane_id, tab_bar)| {
                 let tab = tab_bar.active()?;

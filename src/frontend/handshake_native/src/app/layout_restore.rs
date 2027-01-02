@@ -98,7 +98,7 @@ impl HandshakeApp {
         let mut other_notes = Vec::new();
         let mut files = BTreeSet::new();
         let mut unsaved_notes = Vec::new();
-        for bar in self.tab_bar_states.values() {
+        for bar in self.panes.bars.values() {
             for (index, tab) in bar.tabs.iter().enumerate() {
                 let Some(id) = tab.content_id.as_deref().filter(|id| !id.is_empty()) else { continue };
                 match tab.pane_type {
@@ -175,7 +175,7 @@ impl HandshakeApp {
                 }
                 Answer::File { content_id, read: Ok((path, disk)) } => {
                     let documents = Arc::clone(&self.editor_mounts.code_documents);
-                    let has_tab = self.tab_bar_states.values().flat_map(|bar| &bar.tabs).any(|tab| {
+                    let has_tab = self.panes.bars.values().flat_map(|bar| &bar.tabs).any(|tab| {
                         tab.pane_type == PaneType::CodeSymbol && tab.content_id.as_deref() == Some(content_id.as_str())
                     });
                     if has_tab && !documents.contains(&content_id) {
@@ -188,7 +188,7 @@ impl HandshakeApp {
                 Answer::File { content_id, read: Err(reason) } => {
                     if !self.editor_mounts.code_documents.contains(&content_id) {
                         if reason == FileNotRead::NotNow {
-                            for (pane, bar) in &self.tab_bar_states {
+                            for (pane, bar) in &self.panes.bars {
                                 self.layout_restore.unread_files.extend(bar.tabs.iter()
                                     .filter(|tab| tab.pane_type == PaneType::CodeSymbol
                                         && tab.content_id.as_deref() == Some(content_id.as_str()))
@@ -203,9 +203,9 @@ impl HandshakeApp {
     }
 
     fn leave_out_tabs(&mut self, pane_type: &PaneType, content_id: &str) {
-        let panes: Vec<PaneId> = self.tab_bar_states.keys().cloned().collect();
+        let panes: Vec<PaneId> = self.panes.bars.keys().cloned().collect();
         for pane in panes {
-            while let Some(index) = self.tab_bar_states.get_mut(&pane).and_then(|bar| {
+            while let Some(index) = self.panes.bars.get_mut(&pane).and_then(|bar| {
                 let index = bar.tabs.iter().position(|tab| {
                     tab.pane_type == *pane_type && tab.content_id.as_deref() == Some(content_id)
                 })?;
@@ -223,7 +223,7 @@ impl HandshakeApp {
     /// The tab in front of its pane comes last.
     pub(super) fn tabs_with_content(&self) -> Vec<(PaneId, TabState)> {
         let mut tabs = Vec::new();
-        for (pane, bar) in &self.tab_bar_states {
+        for (pane, bar) in &self.panes.bars {
             let (front, behind): (Vec<_>, Vec<_>) =
                 bar.tabs.iter().enumerate().partition(|(index, _)| *index == bar.active_index);
             tabs.extend(behind.into_iter().chain(front).map(|(_, tab)| tab).filter(|tab| {
@@ -238,20 +238,20 @@ impl HandshakeApp {
     pub(super) fn open_tabs_again(&mut self, tabs: Vec<(PaneId, TabState)>, active_pane: Option<PaneId>) -> bool {
         let any = !tabs.is_empty();
         for (pane, tab) in tabs {
-            let pane = if self.tab_bar_states.contains_key(&pane) {
+            let pane = if self.panes.bars.contains_key(&pane) {
                 pane
-            } else if let Some(other) = self.active_pane.clone().filter(|pane| self.tab_bar_states.contains_key(pane)) {
+            } else if let Some(other) = self.panes.active.clone().filter(|pane| self.panes.bars.contains_key(pane)) {
                 other
-            } else if let Some(other) = self.tab_bar_states.keys().min().cloned() {
+            } else if let Some(other) = self.panes.bars.keys().min().cloned() {
                 other
             } else {
                 continue;
             };
-            if let Some(bar) = self.tab_bar_states.get_mut(&pane) {
+            if let Some(bar) = self.panes.bars.get_mut(&pane) {
                 bar.insert_tab(tab);
             }
             if active_pane.as_ref() == Some(&pane) {
-                self.active_pane = Some(pane);
+                self.panes.active = Some(pane);
             }
         }
         any

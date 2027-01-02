@@ -34,7 +34,7 @@ impl Default for FoldersHost {
 impl HandshakeApp {
     /// The block of the active tab.
     fn active_block(&self) -> Option<String> {
-        let bar = self.tab_bar_states.get(self.active_pane.as_ref()?)?;
+        let bar = self.panes.bars.get(self.panes.active.as_ref()?)?;
         let tab = bar.tabs.get(bar.active_index)?;
         tab.content_id.clone().filter(|_| tab.pane_type == PaneType::LoomBlock)
     }

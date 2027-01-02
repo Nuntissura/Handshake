@@ -18,7 +18,7 @@ impl HandshakeApp {
         if let Some((view_id, _)) = self.focused_handpick_note_binding() {
             return Some(Arc::from(view_id));
         }
-        self.active_pane.clone().or(bus_owner)
+        self.panes.active.clone().or(bus_owner)
     }
 
     /// The undo key of the document `pane_id` shows.
@@ -46,7 +46,8 @@ impl HandshakeApp {
     /// Tell the undo scope which document every pane shows, so Undo reaches no document out of sight.
     pub(super) fn publish_undo_documents(&self, ctx: &egui::Context) {
         let shown: Vec<_> = self
-            .tab_bar_states
+            .panes
+            .bars
             .keys()
             .cloned()
             .chain(self.focused_handpick_note_binding().map(|(view, _)| Arc::from(view)))

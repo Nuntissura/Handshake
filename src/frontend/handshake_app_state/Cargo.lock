@@ -1052,6 +1052,9 @@ version = "0.1.0"
 [[package]]
 name = "handshake_app_state_navigation"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "handshake_app_state_newest"

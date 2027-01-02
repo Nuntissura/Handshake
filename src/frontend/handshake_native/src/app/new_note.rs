@@ -131,7 +131,7 @@ impl HandshakeApp {
         if !self.open_content_on_active_pane(PaneType::LoomWikiPage, Some(note_id.clone())) {
             return false;
         }
-        if let Some(pane) = &self.active_pane {
+        if let Some(pane) = &self.panes.active {
             let state = self.editor_mounts.rich_documents.state_for_view(Some(&note_id), pane.as_ref());
             state.lock().unwrap_or_else(|error| error.into_inner()).request_editor_focus();
         }
@@ -335,8 +335,8 @@ impl HandshakeApp {
     }
 
     fn shown_place(&self) -> ShownPlace {
-        let tab = self.active_pane.as_ref().and_then(|pane| self.tab_bar_states.get(pane)?.active());
-        (self.active_pane.clone(), tab.map(|tab| (tab.pane_type.clone(), tab.content_id.clone())))
+        let tab = self.panes.active.as_ref().and_then(|pane| self.panes.bars.get(pane)?.active());
+        (self.panes.active.clone(), tab.map(|tab| (tab.pane_type.clone(), tab.content_id.clone())))
     }
 
     /// "Nothing to save" is over once that note holds text or the person goes elsewhere.
@@ -433,7 +433,7 @@ impl HandshakeApp {
             Ok(document_id) => {
                 self.new_notes.saves().unanswered.remove(note_id);
                 if let Some((pane, _)) = closing {
-                    let tab = self.tab_bar_states.get(&pane)
+                    let tab = self.panes.bars.get(&pane)
                         .and_then(|bar| bar.tabs.iter().position(|tab| shows_note(tab, &document_id)));
                     if let Some(index) = tab {
                         self.close_tab_now(pane, index);
@@ -447,7 +447,7 @@ impl HandshakeApp {
                     self.quick_switcher_nav_status = Some(CLOSED_START_NOTE_NOT_SAVED.to_owned());
                 }
                 if closing.is_some() {
-                    self.pending_tab_close_batch.clear();
+                    self.panes.keep_open();
                 }
             }
         }
@@ -474,7 +474,7 @@ impl HandshakeApp {
             .map_err(|error| error.to_string())?;
 
         let mut panes = Vec::new();
-        for (pane, bar) in &mut self.tab_bar_states {
+        for (pane, bar) in &mut self.panes.bars {
             for tab in bar.tabs.iter_mut().filter(|tab| shows_note(tab, note_id)) {
                 tab.content_id = Some(document_id.clone());
                 tab.label_override = Some(document.title.clone());
@@ -485,10 +485,10 @@ impl HandshakeApp {
         let mut save_rest = save_rest;
         // The start note keeps its text when its tab is closed: what the server lacks gets a tab again.
         if panes.is_empty() && !clean {
-            let pane = self.navigator_target_pane(&PaneType::LoomWikiPage)
-                .or_else(|| self.tab_bar_states.keys().min().cloned());
+            let pane = self.panes.best_for(&PaneType::LoomWikiPage)
+                .or_else(|| self.panes.bars.keys().min().cloned());
             if let Some(pane) = pane {
-                if let Some(bar) = self.tab_bar_states.get_mut(&pane) {
+                if let Some(bar) = self.panes.bars.get_mut(&pane) {
                     bar.insert_tab(TabState {
                         pane_type: PaneType::LoomWikiPage,
                         content_id: Some(document_id.clone()),
@@ -571,7 +571,7 @@ impl HandshakeApp {
     /// The start note's tab closes without a question, because the note keeps its text. An empty pane does
     /// not show it, so unsaved text is stored now as a document.
     fn store_closed_start_note(&mut self, tab: &TabState) {
-        let views = self.tab_bar_states.values().flat_map(|bar| &bar.tabs).filter(|tab| shows_note(tab, "")).count();
+        let views = self.panes.bars.values().flat_map(|bar| &bar.tabs).filter(|tab| shows_note(tab, "")).count();
         if shows_note(tab, "") && views == 1
             && self.local_account.context().is_some_and(|account| account.is_active())
             && self.new_note_has_unsaved_text("")
@@ -588,7 +588,7 @@ impl HandshakeApp {
 
     pub(super) fn drive_new_note_close_dialog(&mut self, ctx: &egui::Context) {
         let Some((pane, note_id)) = self.new_notes.closing.clone() else { return };
-        let index = self.tab_bar_states.get(&pane)
+        let index = self.panes.bars.get(&pane)
             .and_then(|bar| bar.tabs.iter().position(|tab| shows_note(tab, &note_id)));
         let Some(index) = index else {
             self.new_notes.closing = None;
@@ -614,7 +614,7 @@ impl HandshakeApp {
                 self.close_tab_now(pane, index);
                 self.resume_pending_tab_close_batch();
             }
-            UnsavedCloseChoice::Cancel => self.pending_tab_close_batch.clear(),
+            UnsavedCloseChoice::Cancel => self.panes.keep_open(),
         }
         ctx.request_repaint();
     }

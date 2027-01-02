@@ -99,12 +99,12 @@ fn is_same_file(mounted: &str, indexed: &str) -> bool {
 impl HandshakeApp {
     pub(super) fn note_code_in_front(&mut self) {
         let (document, _) = self.active_code_panel_and_content_id();
-        self.code_opening.front.shows(Origin { pane: self.active_pane.clone(), document });
+        self.code_opening.front.shows(Origin { pane: self.panes.active.clone(), document });
     }
 
     fn origin_is_still_in_front(&self, origin: &Origin, front: u64) -> bool {
         let tab_is_current = origin.pane.as_ref().is_none_or(|pane| {
-            self.tab_bar_states.get(pane).and_then(|bar| bar.active()).is_some_and(|tab| {
+            self.panes.bars.get(pane).and_then(|bar| bar.active()).is_some_and(|tab| {
                 let id = tab.content_id.as_deref().unwrap_or_default();
                 let mounted = if self.editor_mounts.code_documents.contains(id) { id } else { "" };
                 matches!(tab.pane_type, PaneType::CodeSymbol) && mounted == origin.document
@@ -114,7 +114,7 @@ impl HandshakeApp {
             return tab_is_current;
         }
         tab_is_current
-            && (origin.pane.is_none() || self.active_pane.is_none() || origin.pane == self.active_pane)
+            && (origin.pane.is_none() || self.panes.active.is_none() || origin.pane == self.panes.active)
             && self.active_code_panel_and_content_id().0 == origin.document
             && front == self.code_opening.front.count()
     }
@@ -133,7 +133,7 @@ impl HandshakeApp {
             // The jump came from this panel, so its own pane is the origin, whatever has the focus.
             let pane = pane
                 .or_else(|| self.pane_for_active_code_content_id(&document))
-                .or_else(|| self.active_pane.clone());
+                .or_else(|| self.panes.active.clone());
             let place = Place { line: jump.position.line, byte: None };
             self.open_code_target(Origin { pane, document }, panel, &jump.file_path, place, None, false, ctx);
             ctx.request_repaint();
@@ -266,22 +266,22 @@ impl HandshakeApp {
         symbol: &str,
         note: (String, Option<String>),
     ) -> NavDispatchOutcome {
-        let surface = self.focus_code_navigation_surface();
+        let surface = self.focus_code_page(super::Place::Shown);
         self.look_up_code_symbol(surface, symbol, None, false, Some(note))
     }
 
     pub(super) fn open_code_symbol_in_front(&mut self, symbol: &str) -> NavDispatchOutcome {
-        let surface = self.focus_code_navigation_surface();
+        let surface = self.focus_code_page(super::Place::Shown);
         self.look_up_code_symbol(surface, symbol, None, false, None)
     }
 
     pub(super) fn show_code_symbol_in_pane(&mut self, pane: &str, symbol: &str) -> NavDispatchOutcome {
-        let surface = self.focus_code_navigation_surface_in_pane(pane);
+        let surface = self.focus_code_page(super::Place::Pane(pane.into()));
         self.look_up_code_symbol(surface, symbol, None, true, None)
     }
 
     pub(super) fn show_code_location_in_pane(&mut self, pane: &str, symbol: &str, byte: usize) -> NavDispatchOutcome {
-        let surface = self.focus_code_navigation_surface_in_pane(pane);
+        let surface = self.focus_code_page(super::Place::Pane(pane.into()));
         if surface.is_some() {
             self.active_mounted_code_panel().navigate_to_byte_offset(byte);
         }
@@ -299,7 +299,7 @@ impl HandshakeApp {
     ) -> NavDispatchOutcome {
         let Some(surface) = surface else { return NavDispatchOutcome::NoTargetPane };
         let (document, source_panel) = self.active_code_panel_and_content_id();
-        let origin = Origin { pane: self.active_pane.clone(), document };
+        let origin = Origin { pane: self.panes.active.clone(), document };
         // A new wish replaces the file that the last one is still reading.
         self.code_opening.reads.cancel(&origin);
         let Some(runtime) = self.runtime_handle.clone() else { return NavDispatchOutcome::Opened { surface } };

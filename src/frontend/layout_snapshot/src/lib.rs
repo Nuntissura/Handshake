@@ -114,10 +114,6 @@ impl KumihimoLayout {
     }
 }
 
-pub trait LayoutModule: Sized {
-    fn legacy_default() -> Self;
-}
-
 pub trait LayoutGeometry: Sized {
     type Extent: Copy;
     fn clamped_to(&self, extent: Self::Extent) -> Self;
@@ -142,12 +138,6 @@ pub const LAYOUT_SNAPSHOT_VERSION: u32 = 1;
 /// being applied as a short-paned or short-tabbed layout. Older stored layouts may carry extra panes;
 /// those remain valid.
 pub const CANONICAL_PANE_IDS: [&str; 3] = ["pane-a", "pane-b", "pane-c"];
-
-/// The default active module (`MAIN`) used when a layout blob predates MT-012 and carries no
-/// `active_module` key. Mirrors the React default module for a fresh pane (`DEFAULT_PANES[0].module`).
-fn default_module<M: LayoutModule>() -> M {
-    M::legacy_default()
-}
 
 /// The default `drawers.project` value (left rail OPEN) used when a layout blob predates MT-014 and
 /// carries no `drawers` key. A fresh shell shows the rail open so the project tree is visible.
@@ -247,7 +237,7 @@ pub struct PopOutSnapshot<G> {
     serialize = "P: Serialize, T: Serialize, M: Serialize, W: Serialize, G: Serialize",
     deserialize = "P: Deserialize<'de>, T: Deserialize<'de>, M: Deserialize<'de>, W: Deserialize<'de>, G: Deserialize<'de>"
 ))]
-pub struct LayoutSnapshot<P, T, M: LayoutModule, W, G> {
+pub struct LayoutSnapshot<P, T, M: Default, W, G> {
     /// Must equal [`LAYOUT_SCHEMA_ID`]; checked by [`LayoutSnapshot::validate`].
     pub schema_id: String,
     /// Must equal [`LAYOUT_SNAPSHOT_VERSION`]; checked by [`LayoutSnapshot::validate`].
@@ -263,7 +253,7 @@ pub struct LayoutSnapshot<P, T, M: LayoutModule, W, G> {
     /// (`"MAIN"`, …). `#[serde(default)]` so a layout blob written before MT-012 (no `active_module`
     /// key) still deserializes — it falls back to the host module default (`MAIN`) instead of failing schema
     /// validation, keeping the version-1 schema backward compatible.
-    #[serde(default = "default_module")]
+    #[serde(default)]
     pub active_module: M,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pane_modules: BTreeMap<PaneId, M>,
@@ -292,7 +282,7 @@ fn view_is_empty(view: &ViewState) -> bool {
     *view == ViewState::default()
 }
 
-impl<P, T, M: LayoutModule, W, G> LayoutSnapshot<P, T, M, W, G> {
+impl<P, T, M: Default, W, G> LayoutSnapshot<P, T, M, W, G> {
     /// Build a snapshot from already-captured live pieces, stamping the current schema id + version.
     /// Callers pass the maps as `BTreeMap` so order is deterministic; the host application
     /// converts its live `HashMap`s at capture time.

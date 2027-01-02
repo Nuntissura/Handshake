@@ -74,8 +74,8 @@ impl PendingReference {
 
 impl HandshakeApp {
     fn active_note_tab(&self) -> Option<RichDocumentViewKey> {
-        let pane = self.active_pane.as_ref()?;
-        let tab = self.tab_bar_states.get(pane)?.active()?;
+        let pane = self.panes.active.as_ref()?;
+        let tab = self.panes.bars.get(pane)?.active()?;
         if !matches!(tab.pane_type, PaneType::LoomWikiPage) { return None; }
         Some((pane.to_string(), tab.content_id.clone()?))
     }

@@ -40,7 +40,7 @@ impl HandshakeApp {
     fn live_menu_pane(&self, source: &NodeMenuSource) -> Result<PaneId, String> {
         let gone = |pane_id: String| NavError::PaneNotFound { pane_id }.message();
         let has_tab = |pane_id: &PaneId, page: PaneType, content: Option<&str>| {
-            self.tab_bar_states.get(pane_id).is_some_and(|bar| {
+            self.panes.bars.get(pane_id).is_some_and(|bar| {
                 bar.tabs.iter().any(|tab| {
                     tab.pane_type == page && (content.is_none() || tab.content_id.as_deref().is_none_or(|id| Some(id) == content))
                 })

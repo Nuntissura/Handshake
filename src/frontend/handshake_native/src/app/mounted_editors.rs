@@ -451,7 +451,7 @@ impl HandshakeApp {
                 // file-backed state. Preserve the typed creation receipt on that destination state so
                 // operators/agents can still observe the completed action after navigation rather
                 // than losing its AccessKit marker with the source view.
-                if let Some(pane_id) = self.active_pane.clone() {
+                if let Some(pane_id) = self.panes.active.clone() {
                     let destination = self
                         .editor_mounts
                         .rich_documents
@@ -645,14 +645,14 @@ impl HandshakeApp {
     /// True when any pane's tab strip currently hosts a tab of `pane_type` (the cheap visibility signal
     /// the remediation-wave initial fetches key on, so a pane the operator never opened costs no HTTP).
     pub(super) fn any_tab_of_type(&self, pane_type: &PaneType) -> bool {
-        self.tab_bar_states
+        self.panes.bars
             .values()
             .any(|bar| bar.tabs.iter().any(|tab| &tab.pane_type == pane_type))
     }
 
     /// Whether a pane shows this page now, not only holds it in a tab behind another.
     pub(super) fn is_shown(&self, pane_type: &PaneType) -> bool {
-        self.tab_bar_states
+        self.panes.bars
             .values()
             .any(|bar| bar.active().is_some_and(|tab| &tab.pane_type == pane_type))
     }

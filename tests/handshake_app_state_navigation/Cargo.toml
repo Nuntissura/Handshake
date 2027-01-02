@@ -1,0 +1,11 @@
+# Checks of where a page opens and how several tabs close (MT-218). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_app_state_navigation_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+handshake_app_state_navigation = { path = "../../src/frontend/handshake_app_state/navigation" }

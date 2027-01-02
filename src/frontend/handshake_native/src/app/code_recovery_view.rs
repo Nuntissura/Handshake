@@ -332,7 +332,7 @@ impl HandshakeApp {
             if !is_dirty(&panel) {
                 return false;
             }
-            let shown = self.tab_bar_states.values().any(|bar| {
+            let shown = self.panes.bars.values().any(|bar| {
                 bar.tabs.iter().any(|tab| {
                     matches!(tab.pane_type, PaneType::CodeSymbol)
                         && tab.content_id.as_deref().unwrap_or_default() == content_id

@@ -81,8 +81,8 @@ impl HandshakeApp {
     /// Where the person is in the active editor, or was before going to another kind of page.
     fn remembered_place(&mut self, ctx: &egui::Context) -> Place {
         let workspace = self.left_rail.project_tree.workspace_id().unwrap_or(&self.active_project_id).to_owned();
-        let active = self.active_pane.clone().map(|pane| {
-            let tab = self.tab_bar_states.get(&pane).and_then(TabBarState::active);
+        let active = self.panes.active.clone().map(|pane| {
+            let tab = self.panes.bars.get(&pane).and_then(TabBarState::active);
             (pane, tab.map(|tab| (tab.pane_type.clone(), tab.content_id.clone())))
         });
         match active {

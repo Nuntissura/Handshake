@@ -17,9 +17,7 @@ mod folders;
 mod graph;
 mod node_menu;
 use handshake_app_state_motion::MotionPreference;
-use handshake_app_state_navigation::{
-    module_start, module_target_pane, resume_close, Damage, OpenRequest, PendingTabCloseTarget,
-};
+use handshake_app_state_navigation::{Panes, Place};
 use handshake_app_state_cloud_access::{login::Act as LoginAct, providers::Act as KeyAct};
 use handshake_app_state_session_limit::Act as SessionLimitAct;
 use handshake_app_state_settings::shortcut;
@@ -381,8 +379,6 @@ pub struct HandshakeApp {
     rich_doc_load_cell: Arc<Mutex<VecDeque<RichDocumentLoadResult>>>,
     note_loads: notes::Notes,
     pending_note_references: HashMap<RichDocumentViewKey, note_reference_navigation::PendingReference>,
-    /// Dirty code-tab close awaiting explicit operator confirmation.
-    pending_dirty_code_tab_close: Option<String>,
     /// Notes without a document on the server: their first saves and their closing.
     new_notes: new_note::NewNotes,
     code_files: code_files_view::CodeFiles,
@@ -391,8 +387,6 @@ pub struct HandshakeApp {
     problems: problems_view::Problems,
     /// What the tabs of a restored layout show, while it is fetched.
     layout_restore: layout_restore::LayoutRestore,
-    /// Stable remainder of a Close All/Close Others operation paused by a dirty prompt.
-    pending_tab_close_batch: VecDeque<PendingTabCloseTarget<PaneType>>,
     /// WP-KERNEL-012 MT-079: the last code-editor host-routed command the shell drained
     /// (`Save`/`OpenCommandPalette` — Undo/Redo dispatch directly to the bus). Exposed via
     /// [`last_editor_command`](Self::last_editor_command) so the dispatch is perceivable + testable (the
@@ -408,14 +402,8 @@ pub struct HandshakeApp {
     split_weights: SplitWeights,
     /// One arrangement/controller owner shared by the root and actual native pane viewports.
     kumihimo_host: Option<Arc<Mutex<crate::kumihimo::NativeHost>>>,
-    /// The pane the operator last clicked. `None` until a pane is activated; later MTs use it to
-    /// highlight the focused pane / route operator actions.
-    active_pane: Option<PaneId>,
-    /// Per-pane tab-bar state (MT-007). Keyed by `PaneId` so each pane region owns its own ordered
-    /// tab list + active index. Serialized into the layout snapshot by MT-009. Inter-pane tab drag
-    /// state is NOT stored here — it lives in egui's `DragAndDrop` payload while a drag is in flight
-    /// (the drop crosses pane boundaries, so it cannot belong to any single `TabBarState`).
-    tab_bar_states: HashMap<PaneId, TabBarState>,
+    /// Every pane with its tabs, and the pane in front.
+    panes: Panes,
     /// Active pop-outs (MT-008): panes detached into their own OS windows. The pane record stays in
     /// `pane_registry` (single source of truth); this only tracks which panes render into a detached
     /// viewport and where that window sits. Serialized into the layout snapshot by MT-009.
@@ -1666,21 +1654,18 @@ impl HandshakeApp {
             rich_doc_load_cell: Arc::new(Mutex::new(VecDeque::new())),
             note_loads: notes::Notes::default(),
             pending_note_references: HashMap::new(),
-            pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
             code_files: Default::default(),
             code_opening: code_opening::CodeOpening::new(CodeNavClient::production()),
             code_saves: Default::default(),
             problems,
             layout_restore: Default::default(),
-            pending_tab_close_batch: VecDeque::new(),
             last_editor_command: None,
             deferred_code_commands: VecDeque::new(),
             language_host: None,
             kumihimo_host: None,
             split_weights: SplitWeights::WORK_SURFACE_START,
-            active_pane: None,
-            tab_bar_states: default_tab_bar_states(),
+            panes: Panes::new(default_tab_bar_states()),
             popout_manager: PopOutManager::new(),
             popout_argus_epochs: HashMap::new(),
             pop_out_request: None,
@@ -2003,7 +1988,7 @@ impl HandshakeApp {
 
     /// Read-only view of the per-pane tab-bar state (for tests / MT-009 snapshot wiring).
     pub fn tab_bar_states(&self) -> &HashMap<PaneId, TabBarState> {
-        &self.tab_bar_states
+        &self.panes.bars
     }
 
     /// The project whose layout this shell currently shows (MT-009).
@@ -2105,7 +2090,7 @@ impl HandshakeApp {
     /// pane host renders. The tab bar remains the operator-visible navigation source; the registry remains
     /// the render source that `SplitLayoutWidget` passes into each pane factory.
     fn sync_active_tab_records(&mut self) {
-        for tab in self.tab_bar_states.values_mut().flat_map(|bar| &mut bar.tabs) {
+        for tab in self.panes.bars.values_mut().flat_map(|bar| &mut bar.tabs) {
             let (PaneType::LoomWikiPage, Some(id)) = (&tab.pane_type, tab.content_id.as_deref()) else {
                 continue;
             };
@@ -2116,13 +2101,14 @@ impl HandshakeApp {
             }
         }
         self.retain_lane_diagnostics_state(&|pane_id| {
-            self.tab_bar_states.get(pane_id).and_then(TabBarState::active)
+            self.panes.bars.get(pane_id).and_then(TabBarState::active)
                 .is_some_and(|tab| tab.pane_type == PaneType::SwarmLaneDiagnostics)
         });
         let sidebar_active_block = self
-            .active_pane
+            .panes
+            .active
             .as_ref()
-            .and_then(|pane_id| self.tab_bar_states.get(pane_id))
+            .and_then(|pane_id| self.panes.bars.get(pane_id))
             .and_then(|bar| bar.active())
             .filter(|tab| tab.pane_type == PaneType::LoomBlock
                 || (tab.pane_type == PaneType::LoomWikiPage
@@ -2131,7 +2117,7 @@ impl HandshakeApp {
         let Ok(mut registry) = self.pane_registry.lock() else {
             return;
         };
-        for (pane_id, bar) in &self.tab_bar_states {
+        for (pane_id, bar) in &self.panes.bars {
             if let (Some(record), Some(tab)) = (registry.get_mut(pane_id), bar.active()) {
                 if mirror_active_tab(record, tab) {
                     record.last_update = std::time::Instant::now();
@@ -2181,7 +2167,7 @@ impl HandshakeApp {
     /// The code document `pane_id` shows; the code pane without a file when it shows none.
     fn code_panel_in(&self, pane_id: Option<&PaneId>) -> (String, Arc<CodeEditorPanel>) {
         let active_tab = pane_id
-            .and_then(|pane_id| self.tab_bar_states.get(pane_id))
+            .and_then(|pane_id| self.panes.bars.get(pane_id))
             .and_then(TabBarState::active)
             .filter(|tab| matches!(tab.pane_type, PaneType::CodeSymbol));
         let requested_id = active_tab
@@ -2204,7 +2190,8 @@ impl HandshakeApp {
     /// marked a pane active in the current frame.
     fn pane_for_active_code_content_id(&self, content_id: &str) -> Option<PaneId> {
         let mut panes: Vec<PaneId> = self
-            .tab_bar_states
+            .panes
+            .bars
             .iter()
             .filter(|(_, bar)| {
                 bar.active().is_some_and(|tab| {
@@ -2224,7 +2211,7 @@ impl HandshakeApp {
     }
 
     fn is_code_document_open(&self, content_id: &str) -> bool {
-        self.tab_bar_states.values().any(|bar| {
+        self.panes.bars.values().any(|bar| {
             bar.tabs.iter().any(|tab| {
                 if !matches!(tab.pane_type, PaneType::CodeSymbol) {
                     return false;
@@ -2256,7 +2243,7 @@ impl HandshakeApp {
     /// The active pane id, if any (MT-006 focus). Read by tests asserting a jump landed, and by future
     /// agent/operator wiring.
     pub fn active_pane(&self) -> Option<&PaneId> {
-        self.active_pane.as_ref()
+        self.panes.active.as_ref()
     }
 
     /// The last quick-switcher NAVIGATION status (MT-030), if the most recent dispatch through the
@@ -2283,12 +2270,12 @@ impl HandshakeApp {
     /// ends (MT-015 GO menu). Returns `true` if the active pane changed. With no panes it is a safe
     /// no-op. When no pane is active yet, Next focuses the first pane and Prev focuses the last.
     fn focus_pane(&mut self, forward: bool) -> bool {
-        let mut ids: Vec<PaneId> = self.tab_bar_states.keys().cloned().collect();
+        let mut ids: Vec<PaneId> = self.panes.bars.keys().cloned().collect();
         ids.sort();
         if ids.is_empty() {
             return false;
         }
-        let next = match &self.active_pane {
+        let next = match &self.panes.active {
             Some(active) => match ids.iter().position(|p| p == active) {
                 Some(i) => {
                     let len = ids.len();
@@ -2316,8 +2303,8 @@ impl HandshakeApp {
                 }
             }
         };
-        let changed = self.active_pane.as_ref() != Some(&next);
-        self.active_pane = Some(next);
+        let changed = self.panes.active.as_ref() != Some(&next);
+        self.panes.active = Some(next);
         changed
     }
 
@@ -2745,7 +2732,7 @@ impl HandshakeApp {
             if let Ok(mut shared) = self.loom_search_v2_shared.lock() {
                 shared.workspace_id = workspace_id.clone();
                 shared.palette = palette.clone();
-                shared.active_pane_id = self.active_pane.clone();
+                shared.active_pane_id = self.panes.active.clone();
                 shared.open_completion = loom_search_open_completion;
             }
             // MT-029: mirror the same per-frame push into the Find-in-Files pane's shared cell so its
@@ -2764,7 +2751,7 @@ impl HandshakeApp {
                 }
                 shared.workspace_id = workspace_id.clone();
                 shared.palette = palette.clone();
-                shared.active_pane_id = self.active_pane.clone();
+                shared.active_pane_id = self.panes.active.clone();
                 shared.result_open_completion = find_result_open_completion;
             }
             // Both chats begin in the folder of the workspace, when it has one. Without one the person chooses it
@@ -3275,8 +3262,8 @@ impl HandshakeApp {
         }
         // Drain any delivered async tree-load result before rendering this frame (non-blocking).
         self.left_rail.project_tree.poll();
-        let active_tree_resource = self.active_pane.as_ref()
-            .and_then(|pane| self.tab_bar_states.get(pane))
+        let active_tree_resource = self.panes.active.as_ref()
+            .and_then(|pane| self.panes.bars.get(pane))
             .and_then(|bar| bar.tabs.get(bar.active_index))
             .and_then(|tab| tab.content_id.as_deref().and_then(|id| match &tab.pane_type {
                 PaneType::Workspace | PaneType::LoomWikiPage => Some(format!("rich-document:{id}")),
@@ -3372,8 +3359,8 @@ impl HandshakeApp {
         let registry = &self.pane_registry;
         let factories = &self.factories;
         let split_weights = &mut self.split_weights;
-        let active_pane = &mut self.active_pane;
-        let tab_bar_states = &mut self.tab_bar_states;
+        let active_pane = &mut self.panes.active;
+        let tab_bar_states = &mut self.panes.bars;
         // Catch-all factory for any PaneType without a dedicated entry: the empty-label Placeholder
         // key registered in build_default_factories.
         let fallback_key = PaneType::Placeholder(String::new());
@@ -3484,7 +3471,7 @@ impl HandshakeApp {
 
         // The split host only emits close intent. Reconcile here, where dirty confirmation, document
         // panel lifetime, and LSP close are all available as one atomic host responsibility.
-        if self.pending_dirty_code_tab_close.is_none() {
+        if self.panes.asks_about.is_none() {
             // WP-KERNEL-012 MT-079 V5: bind the canonical Argus close click to the durable host-mount
             // observer BEFORE the tab is removed, so the exact closed identity + sibling baseline are
             // captured from live state rather than reconstructed after the fact.
@@ -3502,17 +3489,7 @@ impl HandshakeApp {
                     }
                 }
             }
-            let stable_targets = tab_close_requests.into_iter().filter_map(|request| {
-                self.tab_bar_states
-                    .get(&request.pane_id)
-                    .and_then(|bar| bar.tabs.get(request.tab_index))
-                    .map(|tab| PendingTabCloseTarget {
-                        pane_id: request.pane_id,
-                        pane_type: tab.pane_type.clone(),
-                        content_id: tab.content_id.clone(),
-                    })
-            });
-            self.pending_tab_close_batch.extend(stable_targets);
+            self.panes.close_later(tab_close_requests.into_iter().map(|request| (request.pane_id, request.tab_index)));
             self.resume_pending_tab_close_batch();
         }
 
@@ -3535,7 +3512,7 @@ impl HandshakeApp {
             });
         for request in open_block_requests {
             if current_workspace.as_deref() != Some(request.workspace_id.as_str())
-                || !self.tab_bar_states.contains_key(&request.origin_pane_id)
+                || !self.panes.bars.contains_key(&request.origin_pane_id)
             {
                 continue;
             }
@@ -3652,7 +3629,7 @@ impl HandshakeApp {
         let action_limit = self.action_limit();
         let registry = self.pane_registry.clone();
         let factories = &self.factories;
-        let tab_bar_states = &mut self.tab_bar_states;
+        let tab_bar_states = &mut self.panes.bars;
         let fallback_key = PaneType::Placeholder(String::new());
         // Resolve the detached-window title from the registry's surface label, so it reads
         // "Handshake – <pane_type_label>" (e.g. "Handshake – Workspace"). Falls back to the pane id
@@ -3813,24 +3790,12 @@ impl HandshakeApp {
                 }
             }
         }
-        if self.pending_dirty_code_tab_close.is_none() {
-            let stable_targets: Vec<PendingTabCloseTarget<PaneType>> = popout_tab_close_requests
-                .into_iter()
-                .filter_map(|request| {
-                    self.tab_bar_states
-                        .get(&request.pane_id)
-                        .and_then(|bar| bar.tabs.get(request.tab_index))
-                        .map(|tab| PendingTabCloseTarget {
-                            pane_id: request.pane_id,
-                            pane_type: tab.pane_type.clone(),
-                            content_id: tab.content_id.clone(),
-                        })
-                })
-                .collect();
+        if self.panes.asks_about.is_none() {
             // A close click wins over a background navigation emitted by that same rendered tab.
-            for target in &stable_targets {
-                if matches!(target.pane_type, PaneType::CodeSymbol) {
-                    let requested = target.content_id.as_deref().unwrap_or_default();
+            for request in &popout_tab_close_requests {
+                let tab = self.panes.bars.get(&request.pane_id).and_then(|bar| bar.tabs.get(request.tab_index));
+                if let Some(tab) = tab.filter(|tab| tab.pane_type == PaneType::CodeSymbol) {
+                    let requested = tab.content_id.as_deref().unwrap_or_default();
                     let panel = self.editor_mounts.code_documents.panel_for_content_id(
                         self.editor_mounts
                             .code_documents
@@ -3840,7 +3805,7 @@ impl HandshakeApp {
                     let _ = panel.take_pending_cross_file_jump();
                 }
             }
-            self.pending_tab_close_batch.extend(stable_targets);
+            self.panes.close_later(popout_tab_close_requests.into_iter().map(|request| (request.pane_id, request.tab_index)));
             self.resume_pending_tab_close_batch();
         }
         // Detached panes render after the docked drain. Consume only commands/navigation from the
@@ -3937,14 +3902,15 @@ impl HandshakeApp {
 impl crate::quick_switcher::ShellNavigator for HandshakeApp {
     fn focus_pane_by_id(&mut self, pane_id: &str) -> crate::quick_switcher::NavDispatchOutcome {
         let Some(canonical) = self
-            .tab_bar_states
+            .panes
+            .bars
             .keys()
             .find(|candidate| candidate.as_ref() == pane_id)
             .cloned()
         else {
             return crate::quick_switcher::NavDispatchOutcome::NoTargetPane;
         };
-        self.active_pane = Some(canonical);
+        self.panes.active = Some(canonical);
         crate::quick_switcher::NavDispatchOutcome::Opened {
             surface: "Pane focus".to_owned(),
         }

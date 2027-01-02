@@ -37,7 +37,7 @@ impl HandshakeApp {
 
     /// After the panes were drawn, so that what was typed in this frame counts.
     pub(super) fn drive_shared_find(&mut self, ctx: &egui::Context) {
-        let front = self.active_pane.as_ref().and_then(|pane| self.pane_type_for(pane));
+        let front = self.panes.active.as_ref().and_then(|pane| self.pane_type_for(pane));
         let active = if front == Some(PaneType::FindInFiles) {
             Surface::Files
         } else {
@@ -56,7 +56,7 @@ impl HandshakeApp {
         };
         let note_text = note.find_replace.as_ref().map(|find| find.query.pattern.clone());
         let files_text = self.find_in_files_state.lock().ok().and_then(|pages| {
-            let page = self.active_pane.as_ref().and_then(|pane| pages.get(pane));
+            let page = self.panes.active.as_ref().and_then(|pane| pages.get(pane));
             page.map(|page| page.query.clone())
         });
         let effect = self.shared_find.update(Seen {

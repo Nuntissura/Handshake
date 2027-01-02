@@ -174,7 +174,7 @@ impl HandshakeApp {
         let mut dispatched = 0usize;
         for request in open_hit_requests {
             if current_workspace.as_deref() != Some(request.workspace_id.as_str())
-                || !self.tab_bar_states.contains_key(&request.origin_pane_id)
+                || !self.panes.bars.contains_key(&request.origin_pane_id)
             {
                 continue;
             }

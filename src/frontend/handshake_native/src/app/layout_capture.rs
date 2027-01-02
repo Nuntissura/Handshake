@@ -27,7 +27,8 @@ impl HandshakeApp {
                 .collect()
         };
         let mut tab_bars: std::collections::BTreeMap<PaneId, TabBarState> = self
-            .tab_bar_states
+            .panes
+            .bars
             .iter()
             .map(|(id, bar)| (id.clone(), bar.clone()))
             .collect();
@@ -60,7 +61,7 @@ impl HandshakeApp {
         let mut snapshot = LayoutSnapshot::new(
             self.active_project_id.clone(),
             self.split_weights,
-            self.active_pane.clone(),
+            self.panes.active.clone(),
             self.module_switcher.active(),
             panes,
             tab_bars,
@@ -77,7 +78,7 @@ impl HandshakeApp {
         if let Some(owner)=&self.kumihimo_host {
             let mut owner=owner.lock().unwrap_or_else(|error|error.into_inner());
             let mut pane_ids:Vec<_>=snapshot.panes.keys().cloned().collect();pane_ids.sort();
-            let captured=owner.synchronize_snapshot(&pane_ids,&self.tab_bar_states,self.split_weights).and_then(|()|owner.capture());
+            let captured=owner.synchronize_snapshot(&pane_ids,&self.panes.bars,self.split_weights).and_then(|()|owner.capture());
             snapshot.kumihimo=match captured {
                 Ok(Some(layout))=>Some(handshake_layout_snapshot::KumihimoLayoutState::Captured {layout}),
                 Ok(None)=>None,
@@ -154,7 +155,7 @@ impl HandshakeApp {
             vertical: crate::split_layout::clamp_split(snapshot.split_weights.vertical),
             horizontal: crate::split_layout::clamp_split(snapshot.split_weights.horizontal),
         };
-        self.active_pane = snapshot.active_pane;
+        self.panes.active = snapshot.active_pane;
         // Restore the collapsible-drawer flags (MT-014): the left-rail open flag and the bottom stash
         // drawer flag, so a reopened project shows the rail in the state it was left.
         self.left_rail_open = snapshot.drawers.project;
@@ -182,14 +183,14 @@ impl HandshakeApp {
 
         // Restore per-pane tab state.
         self.retain_lane_diagnostics_state(&|_| false);
-        self.tab_bar_states = snapshot.tab_bars.into_iter().collect();
-        for bar in self.tab_bar_states.values_mut() {
+        self.panes.bars = snapshot.tab_bars.into_iter().collect();
+        for bar in self.panes.bars.values_mut() {
             bar.retype_tabs(page_of);
         }
         let legacy_module_binding = snapshot.pane_modules.is_empty();
         *self.editor_mounts.secondary.atelier_modules.lock()
             .unwrap_or_else(|p| p.into_inner()) = snapshot.pane_modules.into_iter()
-                .filter(|(id, _)| self.tab_bar_states.contains_key(id)).collect();
+                .filter(|(id, _)| self.panes.bars.contains_key(id)).collect();
         if legacy_module_binding {
             self.sync_atelier_module();
         } else {

@@ -131,10 +131,10 @@ impl HandshakeApp {
         // Files and notes of the old layout must not reach the next one, which has panes of the same names.
         self.layout_restore = Default::default();
         self.split_weights = SplitWeights::WORK_SURFACE_START;
-        self.active_pane = None;
+        self.panes.active = None;
         self.popout_manager = PopOutManager::new();
         self.retain_lane_diagnostics_state(&|_| false);
-        self.tab_bar_states = default_tab_bar_states();
+        self.panes.bars = default_tab_bar_states();
         // A fresh default work surface shows the left rail OPEN and the bottom stash CLOSED (MT-014),
         // mirroring the React `defaultWorkbenchLayoutState` drawers. A subsequent lifecycle load
         // overwrites these if the entered project has stored drawer flags.

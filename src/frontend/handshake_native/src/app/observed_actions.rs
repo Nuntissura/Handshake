@@ -627,7 +627,7 @@ impl HandshakeApp {
             "content_type": node.content_type,
             "workspace_id": graph.state.workspace,
             "graph_request_generation": graph.state.generation(),
-            "source_pane_id": self.active_pane.as_ref().map(ToString::to_string),
+            "source_pane_id": self.panes.active.as_ref().map(ToString::to_string),
         })
         .to_string();
         Some((raw_block_id, semantic))
@@ -930,9 +930,10 @@ impl HandshakeApp {
             .and_then(|value| value["content_type"].as_str())
             .unwrap_or_default();
         if content_type != "note" {
-            let active_pane_id = self.active_pane.as_ref().map(ToString::to_string);
+            let active_pane_id = self.panes.active.as_ref().map(ToString::to_string);
             let exact_tab_open = self
-                .tab_bar_states
+                .panes
+                .bars
                 .get(&PaneId::from(expected_pane_id))
                 .and_then(|bar| bar.active())
                 .is_some_and(|tab| {
@@ -1747,7 +1748,7 @@ impl HandshakeApp {
     pub(super) fn proposal_semantic(&self, author_id: &str) -> Option<String> {
         match author_id {
             SELECT_ALL_TARGET => {
-                let pane_id = self.active_pane.clone()?;
+                let pane_id = self.panes.active.clone()?;
                 let workspace_id = self.active_project_id.clone();
                 let source = self.authoritative_text_source_for_pane(&pane_id, &workspace_id)?;
                 let content = source.document_content?;
@@ -2210,7 +2211,7 @@ impl HandshakeApp {
     /// The author id is matched through the production [`crate::tab_bar::tab_author_id_for`] contract
     /// (which owns the pane-a User Manual stable-id override) rather than parsed by hand.
     pub(super) fn swarm_resolve_tab_target(&self, author_id: &str) -> Option<(PaneId, usize)> {
-        self.tab_bar_states.iter().find_map(|(pane_id, bar)| {
+        self.panes.bars.iter().find_map(|(pane_id, bar)| {
             bar.tabs.iter().enumerate().find_map(|(index, tab)| {
                 (crate::tab_bar::tab_author_id_for(pane_id.as_ref(), index, &tab.pane_type)
                     == author_id)
@@ -2375,9 +2376,9 @@ impl HandshakeApp {
                 let mounted = Self::proposal_snapshot_has(snapshot, panel_author_id)
                     && Self::proposal_snapshot_has(snapshot, status_author_id);
                 let relevant_memory_type = Self::relevant_memory_pane_type();
-                let active_pane_id = self.active_pane.clone();
+                let active_pane_id = self.panes.active.clone();
                 let active_tab_is_pane = active_pane_id.as_ref().is_some_and(|pane_id| {
-                    self.tab_bar_states
+                    self.panes.bars
                         .get(pane_id)
                         .and_then(|bar| bar.active())
                         .is_some_and(|tab| tab.pane_type == relevant_memory_type)
@@ -2520,10 +2521,11 @@ impl HandshakeApp {
             return;
         };
         let activated = self
-            .tab_bar_states
+            .panes
+            .bars
             .get(&pane_id)
             .is_some_and(|bar| bar.active_index == index)
-            && self.active_pane.as_ref() == Some(&pane_id);
+            && self.panes.active.as_ref() == Some(&pane_id);
         if activated {
             self.observed.memory_swarm_flow
                 .complete_tab_activation(&target);
@@ -2952,21 +2954,23 @@ impl HandshakeApp {
     /// Sample the AUTHORITATIVE live tab/pane facts the host-mount observer reconciles against.
     pub(super) fn host_mount_observation(&self) -> host_mount::Observation {
         let mut pane_tabs: Vec<(String, usize)> = self
-            .tab_bar_states
+            .panes
+            .bars
             .iter()
             .map(|(pane_id, bar)| (pane_id.as_ref().to_owned(), bar.tabs.len()))
             .collect();
         pane_tabs.sort();
         let total_tabs = pane_tabs.iter().map(|(_, count)| *count).sum();
         let active_tab = self
-            .active_pane
+            .panes
+            .active
             .as_ref()
-            .and_then(|pane_id| self.tab_bar_states.get(pane_id))
+            .and_then(|pane_id| self.panes.bars.get(pane_id))
             .and_then(|bar| bar.active());
         let mut observation = host_mount::Observation {
             pane_tabs,
             total_tabs,
-            active_pane_id: self.active_pane.as_ref().map(ToString::to_string),
+            active_pane_id: self.panes.active.as_ref().map(ToString::to_string),
             active_tab_pane_type_label: active_tab.map(|tab| tab.pane_type.label()),
             active_tab_content_id: active_tab.and_then(|tab| tab.content_id.clone()),
             ..host_mount::Observation::default()
@@ -2978,7 +2982,8 @@ impl HandshakeApp {
                 ..
             }) => {
                 let instances = self
-                    .tab_bar_states
+                    .panes
+                    .bars
                     .get(&PaneId::from(target_pane_id.as_str()))
                     .map(|bar| {
                         bar.tabs
@@ -2999,7 +3004,8 @@ impl HandshakeApp {
                 ..
             }) => {
                 observation.closed_identity_absent = self
-                    .tab_bar_states
+                    .panes
+                    .bars
                     .get(&PaneId::from(pane_id.as_str()))
                     .map(|bar| {
                         !bar.tabs.iter().any(|tab| {
@@ -3038,12 +3044,14 @@ impl HandshakeApp {
         };
         let pane_type_label = pane_type.label();
         let prior_pane_tabs = self
-            .tab_bar_states
+            .panes
+            .bars
             .get(&target_pane)
             .map(|bar| bar.tabs.len())
             .unwrap_or_default();
         let expect_reuse = self
-            .tab_bar_states
+            .panes
+            .bars
             .get(&target_pane)
             .map(|bar| {
                 bar.tabs
@@ -3051,7 +3059,7 @@ impl HandshakeApp {
                     .any(|tab| tab.pane_type.label() == pane_type_label && tab.content_id.is_none())
             })
             .unwrap_or(false);
-        let prior_total_tabs = self.tab_bar_states.values().map(|bar| bar.tabs.len()).sum();
+        let prior_total_tabs = self.panes.bars.values().map(|bar| bar.tabs.len()).sum();
         self.observed.host_mount.begin(Instant::now(), author_id.to_owned(),
             semantic,
             host_mount::Expectation::OpenSurface {
@@ -3066,7 +3074,7 @@ impl HandshakeApp {
 
     /// Bind a canonical Argus tab-close click to its exact closed tab identity + sibling baseline.
     pub(super) fn begin_close_tab(&mut self, author_id: &str, pane_id: &PaneId, index: usize) -> bool {
-        let Some(bar) = self.tab_bar_states.get(pane_id) else {
+        let Some(bar) = self.panes.bars.get(pane_id) else {
             return false;
         };
         let Some(tab) = bar.tabs.get(index) else {
@@ -3075,9 +3083,10 @@ impl HandshakeApp {
         let closed_pane_type_label = tab.pane_type.label();
         let closed_content_id = tab.content_id.clone();
         let prior_pane_tabs = bar.tabs.len();
-        let prior_total_tabs = self.tab_bar_states.values().map(|bar| bar.tabs.len()).sum();
+        let prior_total_tabs = self.panes.bars.values().map(|bar| bar.tabs.len()).sum();
         let mut prior_sibling_tabs: Vec<(String, usize)> = self
-            .tab_bar_states
+            .panes
+            .bars
             .iter()
             .filter(|(sibling, _)| *sibling != pane_id)
             .map(|(sibling, bar)| (sibling.as_ref().to_owned(), bar.tabs.len()))
@@ -3158,11 +3167,12 @@ impl HandshakeApp {
         let targeted_active_pane = self
             .observed.flight_recorder_open.expected_pane_id()
             .as_deref()
-            .zip(self.active_pane.as_ref())
+            .zip(self.panes.active.as_ref())
             .is_some_and(|(expected, active)| {
                 expected == active.as_ref()
                     && self
-                        .tab_bar_states
+                        .panes
+                        .bars
                         .get(active)
                         .and_then(|bar| bar.active())
                         .is_some_and(|tab| tab.pane_type == PaneType::FlightRecorder)
@@ -3273,7 +3283,7 @@ impl HandshakeApp {
 
         let routed = self.observed.routed_search_result.clone();
         let mounted = routed.as_ref().is_some_and(|routed| {
-            self.tab_bar_states.values().any(|bar| {
+            self.panes.bars.values().any(|bar| {
                 bar.tabs.iter().any(|tab| {
                     tab.pane_type.label() == routed.pane_type_label
                         && tab.content_id.as_deref() == Some(routed.block_id.as_str())
@@ -3313,7 +3323,7 @@ impl HandshakeApp {
             .observed.find_result_open.expected()
             .clone()
             .is_some_and(|expected| {
-                self.tab_bar_states.iter().any(|(pane_id, bar)| {
+                self.panes.bars.iter().any(|(pane_id, bar)| {
                     pane_id.as_ref() == expected.pane_id
                         && bar.tabs.iter().any(|tab| {
                             tab.pane_type.label() == expected.pane_type_label
@@ -3357,7 +3367,7 @@ impl HandshakeApp {
 
         let routed = self.observed.routed_locus.clone();
         let mounted = routed.as_ref().is_some_and(|routed| {
-            self.tab_bar_states.values().any(|bar| {
+            self.panes.bars.values().any(|bar| {
                 bar.tabs.iter().any(|tab| {
                     tab.pane_type.label() == routed.pane_type_label
                         && tab.content_id.as_deref() == Some(routed.content_id.as_str())
@@ -3695,9 +3705,10 @@ impl HandshakeApp {
                 // event must own the ACTIVE tab of the ACTIVE pane in the live model AND be exposed by
                 // the mounted Details projection in this same terminal tree.
                 let active_tab_is_the_event = self
-                    .active_pane
+                    .panes
+                    .active
                     .as_ref()
-                    .and_then(|pane| self.tab_bar_states.get(pane))
+                    .and_then(|pane| self.panes.bars.get(pane))
                     .and_then(|bar| bar.tabs.get(bar.active_index))
                     .is_some_and(|tab| {
                         tab.pane_type == PaneType::CalendarEvent

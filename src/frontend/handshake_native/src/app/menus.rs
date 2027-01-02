@@ -116,7 +116,7 @@ impl HandshakeApp {
                         self.editor_mounts.secondary.flight_recorder.open();
                     }
                     if let (Some(target), Some(pane_id)) =
-                        (attributed_target, self.active_pane.as_ref())
+                        (attributed_target, self.panes.active.as_ref())
                     {
                         self.observed.flight_recorder_open
                             .begin(Instant::now(), &target, pane_id.to_string());
@@ -235,7 +235,7 @@ impl HandshakeApp {
     pub(super) fn menu_bar_state(&self, ctx: &egui::Context) -> MenuBarState {
         let has_active_tab = self
             .module_target_pane()
-            .and_then(|p| self.tab_bar_states.get(&p))
+            .and_then(|p| self.panes.bars.get(&p))
             .map(|bar| bar.active().is_some())
             .unwrap_or(false);
         let editor_enable = self.editor_menu_enable_context(ctx);
@@ -270,7 +270,7 @@ impl HandshakeApp {
             .atelier_modules
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        let mut panes: Vec<_> = self.tab_bar_states.iter().collect();
+        let mut panes: Vec<_> = self.panes.bars.iter().collect();
         panes.sort_by(|a, b| a.0.cmp(b.0));
         let titles: Vec<String> = panes
             .iter()
@@ -298,7 +298,7 @@ impl HandshakeApp {
                     pane_id: (*pane_id).clone(),
                     module: modules.get(*pane_id).copied(),
                     title,
-                    active: self.active_pane.as_ref() == Some(*pane_id),
+                    active: self.panes.active.as_ref() == Some(*pane_id),
                 }
             })
             .collect()
@@ -306,7 +306,7 @@ impl HandshakeApp {
 
     /// Makes an open pane the active one and brings it, or its own window, to the front.
     pub(super) fn bring_pane_to_front(&mut self, ctx: &egui::Context, pane_id: PaneId) -> bool {
-        if !self.tab_bar_states.contains_key(&pane_id) {
+        if !self.panes.bars.contains_key(&pane_id) {
             return false;
         }
         let author_id = crate::top_menu_bar::window_item_author_id(&pane_id);
@@ -334,7 +334,7 @@ impl HandshakeApp {
                 return false;
             }
         }
-        self.active_pane = Some(pane_id);
+        self.panes.active = Some(pane_id);
         crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, &author_id);
         true
     }

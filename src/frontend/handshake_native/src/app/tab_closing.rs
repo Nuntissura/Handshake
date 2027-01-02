@@ -12,7 +12,8 @@ impl HandshakeApp {
             return false;
         };
         let index = self
-            .tab_bar_states
+            .panes
+            .bars
             .get(&target)
             .and_then(|bar| bar.active().map(|_| bar.active_index));
         index.is_some_and(|index| self.request_tab_close(target, index))
@@ -20,7 +21,8 @@ impl HandshakeApp {
 
     pub(super) fn request_tab_close(&mut self, pane_id: PaneId, index: usize) -> bool {
         let Some(tab) = self
-            .tab_bar_states
+            .panes
+            .bars
             .get(&pane_id)
             .and_then(|bar| bar.tabs.get(index))
             .cloned()
@@ -34,7 +36,7 @@ impl HandshakeApp {
             let Some(document_key) = self.code_document_key_for_tab(&tab) else {
                 return false;
             };
-            self.pending_dirty_code_tab_close = Some(document_key);
+            self.panes.asks_about = Some(document_key);
             self.quick_switcher_nav_status = Some(format!(
                 "Unsaved changes in {}: Save, Discard, or Cancel before closing",
                 tab.label()
@@ -48,14 +50,9 @@ impl HandshakeApp {
     }
 
     pub(super) fn resume_pending_tab_close_batch(&mut self) {
-        while let Some((pane_id, index)) = resume_close(
-            &mut self.pending_tab_close_batch,
-            &self.tab_bar_states,
-            |bar| &bar.tabs,
-            |tab| (&tab.pane_type, tab.content_id.as_deref()),
-        ) {
+        while let Some((pane_id, index)) = self.panes.next_close() {
             let _ = self.request_tab_close(pane_id, index);
-            if self.pending_dirty_code_tab_close.is_some() || self.new_notes.holds_a_close() {
+            if self.panes.asks_about.is_some() || self.new_notes.holds_a_close() {
                 break;
             }
         }
@@ -82,10 +79,10 @@ impl HandshakeApp {
     }
 
     pub(super) fn find_code_tab_by_document_key(&self, document_key: &str) -> Option<(PaneId, usize)> {
-        let mut pane_ids: Vec<PaneId> = self.tab_bar_states.keys().cloned().collect();
+        let mut pane_ids: Vec<PaneId> = self.panes.bars.keys().cloned().collect();
         pane_ids.sort_by(|left, right| left.as_ref().cmp(right.as_ref()));
         pane_ids.into_iter().find_map(|pane_id| {
-            self.tab_bar_states.get(&pane_id).and_then(|bar| {
+            self.panes.bars.get(&pane_id).and_then(|bar| {
                 bar.tabs.iter().enumerate().find_map(|(index, tab)| {
                     (self.code_document_key_for_tab(tab).as_deref() == Some(document_key))
                         .then(|| (pane_id.clone(), index))
@@ -95,14 +92,15 @@ impl HandshakeApp {
     }
 
     pub(super) fn close_tab_now(&mut self, pane_id: PaneId, index: usize) -> bool {
-        let bar = self.tab_bar_states.get(&pane_id);
+        let bar = self.panes.bars.get(&pane_id);
         let tab = bar.and_then(|bar| bar.tabs.get(index)).cloned();
         let closes_active_diagnostics = bar.is_some_and(|bar| {
             bar.active_index == index && tab.as_ref()
                 .is_some_and(|tab| tab.pane_type == PaneType::SwarmLaneDiagnostics)
         });
         let closed = self
-            .tab_bar_states
+            .panes
+            .bars
             .get_mut(&pane_id)
             .is_some_and(|bar| bar.close_tab(index));
         if !closed {
@@ -131,7 +129,7 @@ impl HandshakeApp {
         let Some(document_key) = self.code_document_key_for_tab(&tab) else {
             return true;
         };
-        let still_open = self.tab_bar_states.values().any(|bar| {
+        let still_open = self.panes.bars.values().any(|bar| {
             bar.tabs.iter().any(|candidate| {
                 self.code_document_key_for_tab(candidate).as_deref() == Some(document_key.as_str())
             })

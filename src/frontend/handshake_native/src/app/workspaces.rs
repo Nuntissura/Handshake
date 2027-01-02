@@ -272,7 +272,7 @@ impl HandshakeApp {
 
     fn mounted_code_for_local_input(&self) -> Option<Arc<CodeEditorPanel>> {
         let pane = self.front_pane()?;
-        let tab = self.tab_bar_states.get(&pane)?.active()?;
+        let tab = self.panes.bars.get(&pane)?.active()?;
         if tab.pane_type != PaneType::CodeSymbol {
             return None;
         }

@@ -9,7 +9,7 @@ impl HandshakeApp {
     /// are no panes at all (which the seeded shell never is), so a switch on an empty surface is a safe
     /// no-op rather than a panic.
     pub(super) fn module_target_pane(&self) -> Option<PaneId> {
-        module_target_pane(self.active_pane.as_ref(), &self.tab_bar_states)
+        self.panes.front()
     }
 
     /// Switch the active MODULE (MT-012), mirroring the React `setModule` (`app/src/App.tsx` lines
@@ -31,33 +31,7 @@ impl HandshakeApp {
         }
         self.module_switcher.set_active(module_id);
         self.sync_atelier_module();
-
-        // Mutate exactly the active (target) pane's tab bar.
-        let Some(target) = self.module_target_pane() else {
-            // No panes at all: the highlight moved but there is nothing to retab. Highlight already
-            // changed above, so report a change so the (degenerate) state still persists.
-            return true;
-        };
-        if let Some(bar) = self.tab_bar_states.get_mut(&target) {
-            let start_tab = module_id.start_tab();
-            let start_content = module_start(bar.active(), &bar.tabs, |tab| {
-                crate::module_switcher::is_module_page(tab, &start_tab)
-            })
-            .and_then(|tab| tab.content_id.clone());
-            // Rebuild the bar from the new tab list (pin-stabilize via TabBarState::new), then activate
-            // the module's start tab.
-            let mut rebuilt = TabBarState::new(
-                target.clone(),
-                crate::module_switcher::module_tab_list(module_id, &bar.tabs),
-            );
-            let start_index = rebuilt
-                .tabs
-                .iter()
-                .position(|tab| tab.pane_type == start_tab && tab.content_id == start_content)
-                .unwrap_or(0);
-            rebuilt.activate(start_index);
-            *bar = rebuilt;
-        }
+        self.panes.show_module(module_id);
         true
     }
 
@@ -137,11 +111,11 @@ impl HandshakeApp {
             .map(|p| p.name.clone())
             .unwrap_or_else(|| self.active_project_id.clone());
 
-        let mut pane_ids: Vec<&PaneId> = self.tab_bar_states.keys().collect();
+        let mut pane_ids: Vec<&PaneId> = self.panes.bars.keys().collect();
         pane_ids.sort();
         let mut entries = Vec::new();
         for pane_id in pane_ids {
-            let Some(bar) = self.tab_bar_states.get(pane_id) else {
+            let Some(bar) = self.panes.bars.get(pane_id) else {
                 continue;
             };
             for (index, tab) in bar.tabs.iter().enumerate() {
@@ -213,8 +187,8 @@ impl HandshakeApp {
                 self.open_content_on_active_pane(pane_type, None)
             }
             LeftRailEvent::FocusPaneTab { pane_id, tab_index } => {
-                self.active_pane = Some(pane_id.clone());
-                if let Some(bar) = self.tab_bar_states.get_mut(&pane_id) {
+                self.panes.active = Some(pane_id.clone());
+                if let Some(bar) = self.panes.bars.get_mut(&pane_id) {
                     bar.activate(tab_index);
                     return true;
                 }

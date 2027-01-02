@@ -17,18 +17,18 @@ impl HandshakeApp {
             mounted == command.document_id
         };
         if let Some(pane_id) = command.pane_id.as_ref() {
-            self.tab_bar_states
+            self.panes.bars
                 .get(pane_id)
                 .is_some_and(|bar| bar.tabs.iter().any(matches_document))
         } else {
-            self.tab_bar_states
+            self.panes.bars
                 .values()
                 .any(|bar| bar.tabs.iter().any(matches_document))
         }
     }
 
     pub(super) fn pane_type_for(&self, pane_id: &PaneId) -> Option<PaneType> {
-        self.tab_bar_states
+        self.panes.bars
             .get(pane_id)
             .and_then(|bar| bar.active())
             .map(|tab| tab.pane_type.clone())
@@ -86,7 +86,7 @@ impl HandshakeApp {
             .as_ref()
             .and_then(|ctx| self.focused_popout_pane(ctx))
             .filter(|pane_id| self.editor_target_for_pane(pane_id).is_some())
-            .or_else(|| self.active_pane.clone())
+            .or_else(|| self.panes.active.clone())
     }
 
     /// The one place that chooses the target of menu, palette and keyboard commands: the pane whose editor
@@ -121,7 +121,8 @@ impl HandshakeApp {
             matches!(tab.pane_type, PaneType::LoomWikiPage).then(|| tab.content_id.clone().unwrap_or_default())
         };
         let unsaved: std::collections::BTreeSet<String> = self
-            .tab_bar_states
+            .panes
+            .bars
             .values()
             .flat_map(|bar| bar.tabs.iter().filter_map(note))
             .filter(|document| {
@@ -130,7 +131,7 @@ impl HandshakeApp {
             })
             .collect();
         let only = unsaved.first().filter(|_| unsaved.len() == 1)?;
-        self.tab_bar_states
+        self.panes.bars
             .iter()
             .filter(|(pane_id, bar)| {
                 bar.active().and_then(note).as_ref() == Some(only) && !self.pane_is_hidden(pane_id)
@@ -158,7 +159,8 @@ impl HandshakeApp {
             crate::interop::InteractionBus::with_try_lock(&bus, |b| b.focus_owner().cloned())
                 .flatten()?;
         let shows_default = self
-            .tab_bar_states
+            .panes
+            .bars
             .get(&owner)
             .and_then(TabBarState::active)
             .is_none_or(|tab| tab.content_id.as_deref().is_none_or(str::is_empty));
@@ -180,7 +182,7 @@ impl HandshakeApp {
 
     /// A pane whose last tab was closed has no editor, whatever its record still says.
     pub(super) fn pane_is_empty(&self, pane_id: &PaneId) -> bool {
-        self.tab_bar_states.get(pane_id).is_some_and(|bar| bar.tabs.is_empty())
+        self.panes.bars.get(pane_id).is_some_and(|bar| bar.tabs.is_empty())
     }
 
     /// WP-KERNEL-012 MT-071: whether the FOCUSED pane this frame is the mounted code editor

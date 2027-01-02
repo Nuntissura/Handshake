@@ -233,7 +233,7 @@ impl HandshakeApp {
 
     pub(super) fn show_unsaved_code_tabs(&mut self) {
         let documents = Arc::clone(&self.editor_mounts.code_documents);
-        for tab in self.tab_bar_states.values_mut().flat_map(|bar| &mut bar.tabs) {
+        for tab in self.panes.bars.values_mut().flat_map(|bar| &mut bar.tabs) {
             if !matches!(tab.pane_type, PaneType::CodeSymbol) {
                 continue;
             }
@@ -244,13 +244,13 @@ impl HandshakeApp {
     }
 
     pub(super) fn drive_dirty_code_tab_close_dialog(&mut self, ctx: &egui::Context) {
-        let Some(key) = self.pending_dirty_code_tab_close.clone() else { return };
+        let Some(key) = self.panes.asks_about.clone() else { return };
         let tab = self.find_code_tab_by_document_key(&key).filter(|(pane, index)| {
-            let tab = self.tab_bar_states.get(pane).and_then(|bar| bar.tabs.get(*index));
+            let tab = self.panes.bars.get(pane).and_then(|bar| bar.tabs.get(*index));
             tab.is_some_and(|tab| matches!(tab.pane_type, PaneType::CodeSymbol) && tab.dirty)
         });
         let Some((pane, index)) = tab else {
-            self.pending_dirty_code_tab_close = None;
+            self.panes.asks_about = None;
             return;
         };
         let choice = unsaved_close_dialog(
@@ -265,14 +265,14 @@ impl HandshakeApp {
                     self.quick_switcher_nav_status = Some(why.to_owned());
                     return;
                 }
-                self.pending_dirty_code_tab_close = None;
+                self.panes.asks_about = None;
                 let _ = self.close_tab_now(pane, index);
                 self.resume_pending_tab_close_batch();
                 self.quick_switcher_nav_status = None;
             }
             Some(UnsavedCloseChoice::Cancel) => {
-                self.pending_dirty_code_tab_close = None;
-                self.pending_tab_close_batch.clear();
+                self.panes.asks_about = None;
+                self.panes.keep_open();
                 self.quick_switcher_nav_status = None;
             }
             None => {}
@@ -280,11 +280,11 @@ impl HandshakeApp {
     }
 
     fn save_code_and_close(&mut self, pane: super::PaneId, index: usize) {
-        self.pending_dirty_code_tab_close = None;
-        if let Some(bar) = self.tab_bar_states.get_mut(&pane) {
+        self.panes.asks_about = None;
+        if let Some(bar) = self.panes.bars.get_mut(&pane) {
             bar.activate(index);
         }
-        self.active_pane = Some(pane.clone());
+        self.panes.active = Some(pane.clone());
         let (content_id, panel) = self.active_code_panel_and_content_id();
         let file = panel.file_path();
         let key = if !content_id.is_empty() {
@@ -294,7 +294,7 @@ impl HandshakeApp {
         };
         if file.trim().is_empty() && !self.code_saves.note_blocks.bound.contains_key(&key) {
             // Text without a file: Save As names one and the tab moves there. Nothing closes until then.
-            self.pending_tab_close_batch.clear();
+            self.panes.keep_open();
             if let Some(ctx) = self.frame_ctx.clone() {
                 self.save_code_as(&ctx, Some(pane));
             }

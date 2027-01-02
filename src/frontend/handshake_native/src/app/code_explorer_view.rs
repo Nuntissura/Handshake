@@ -433,7 +433,7 @@ impl HandshakeApp {
 
     /// The tab that shows this code document, if one does.
     fn code_tab(&self, content_id: &str) -> Option<(PaneId, usize)> {
-        self.tab_bar_states.iter().find_map(|(pane_id, bar)| {
+        self.panes.bars.iter().find_map(|(pane_id, bar)| {
             bar.tabs
                 .iter()
                 .position(|tab| {
@@ -447,11 +447,11 @@ impl HandshakeApp {
     /// Bring the tab of an open code document to the front. `false`: no tab shows it.
     pub(super) fn show_code_tab(&mut self, content_id: &str) -> bool {
         let Some((pane_id, index)) = self.code_tab(content_id) else { return false };
-        if let Some(bar) = self.tab_bar_states.get_mut(&pane_id) {
+        if let Some(bar) = self.panes.bars.get_mut(&pane_id) {
             bar.activate(index);
         }
         if !self.popout_manager.is_popped_out(&pane_id) {
-            self.active_pane = Some(pane_id);
+            self.panes.active = Some(pane_id);
         }
         true
     }
@@ -487,10 +487,10 @@ impl HandshakeApp {
         };
         // The person clicked or typed since they asked: the file opens without taking the keyboard.
         let moved_on = asked.is_some_and(|then| then != person_input(ctx));
-        let pane_before = self.active_pane.clone();
+        let pane_before = self.panes.active.clone();
         let tab_before = pane_before
             .as_ref()
-            .and_then(|pane| self.tab_bar_states.get(pane))
+            .and_then(|pane| self.panes.bars.get(pane))
             .map(|bar| bar.active_index);
         if !self.show_code_tab(&content_id)
             && !self.open_code_document_tab_on_origin(None, content_id, &code_path::label(&path))
@@ -501,12 +501,12 @@ impl HandshakeApp {
         if moved_on {
             // Where they are typing, the tab in front stays in front.
             if ctx.wants_keyboard_input() {
-                let bar = pane_before.as_ref().and_then(|pane| self.tab_bar_states.get_mut(pane));
+                let bar = pane_before.as_ref().and_then(|pane| self.panes.bars.get_mut(pane));
                 if let (Some(bar), Some(index)) = (bar, tab_before) {
                     bar.activate(index);
                 }
             }
-            self.active_pane = pane_before;
+            self.panes.active = pane_before;
         } else if asked.is_some() {
             panel.request_text_focus();
         }

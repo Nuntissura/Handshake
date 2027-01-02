@@ -52,7 +52,7 @@ impl HandshakeApp {
         pane_id: &PaneId,
         workspace_id: &str,
     ) -> Option<TextSource> {
-        let tab_bar = self.tab_bar_states.get(pane_id.as_ref())?;
+        let tab_bar = self.panes.bars.get(pane_id.as_ref())?;
         let tab = tab_bar
             .active()
             .filter(|tab| matches!(tab.pane_type, PaneType::CodeSymbol | PaneType::LoomWikiPage))
@@ -140,7 +140,7 @@ impl HandshakeApp {
         // An edit in the code editor clears the selection while the editor stays in front.
         let (pane, source) = match &selection {
             SharedSelection::None => {
-                let pane = focused.or_else(|| self.active_pane.clone());
+                let pane = focused.or_else(|| self.panes.active.clone());
                 let source = pane.as_ref().and_then(|pane| self.authoritative_text_source_for_pane(pane, workspace_id));
                 (pane, source)
             }
