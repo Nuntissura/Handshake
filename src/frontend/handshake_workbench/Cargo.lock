@@ -1409,14 +1409,12 @@ dependencies = [
  "handshake_app_state_language_host",
  "handshake_app_state_session",
  "handshake_app_state_start_page",
- "handshake_code_editor_emmet",
  "handshake_code_editor_explorer",
  "handshake_code_editor_explorer_rules",
  "handshake_code_editor_file_history",
  "handshake_code_editor_files",
  "handshake_code_editor_folder_search",
  "handshake_code_editor_language_server",
- "handshake_code_editor_run_tasks",
  "handshake_code_editor_spelling",
  "handshake_code_editor_text_encoding",
  "handshake_code_editor_todo_comments",
@@ -1514,6 +1512,16 @@ dependencies = [
  "reqwest",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "handshake_code_assist"
+version = "0.1.0"
+dependencies = [
+ "document_state",
+ "handshake_code_editor_quick_open",
+ "handshake_code_editor_snippets",
+ "handshake_code_editor_spelling",
 ]
 
 [[package]]
@@ -2308,8 +2316,8 @@ version = "0.1.0"
 dependencies = [
  "document_state",
  "handshake_app_state_start_page",
+ "handshake_code_assist",
  "handshake_code_documents",
- "handshake_code_editor_builtin_languages",
  "handshake_code_editor_editor_config",
  "handshake_code_editor_emmet",
  "handshake_code_editor_explorer",
