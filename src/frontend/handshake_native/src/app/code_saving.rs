@@ -84,8 +84,9 @@ impl HandshakeApp {
         match effect {
             Effect::Write(snapshot) => self.write_code_document(snapshot, ctx),
             Effect::Saved { key, version } => {
-                if let Some((_, panel)) = self.code_panel_for_key(&key) {
+                if let Some((content_id, panel)) = self.code_panel_for_key(&key) {
                     panel.mark_buffer_version_saved(version);
+                    self.tell_servers_saved(&content_id);
                 }
             }
             Effect::Close { key } => self.close_saved_code(&key),

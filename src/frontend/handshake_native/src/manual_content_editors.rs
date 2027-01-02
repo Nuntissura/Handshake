@@ -1279,11 +1279,14 @@ code_editor_fold_0 with Expand/Collapse actions, EDIT menu leaves menu.edit.fold
 menu.edit.unfold-region / menu.edit.fold-all / menu.edit.unfold-all, palette commands editor.fold.atCursor / \
 editor.fold.unfoldAtCursor / editor.fold.all / editor.fold.unfoldAll, Ctrl+Shift+[ / Ctrl+Shift+] for the \
     region at cursor, and Ctrl+K Ctrl+0 / Ctrl+K Ctrl+J for Fold All / Unfold All; a collapsed region renders its ellipsis summary \
-    label while hidden body rows are absent. Code intelligence currently discovers rust-analyzer on PATH for Rust \
-    buffers; unsupported languages and missing or failed servers remain usable in an honest typed absent state. The \
-    visible AccessKit status node code-editor.lsp-status reports configured, initializing, attached, restarting, or \
-    absent for the detected language. Server processes launch without a foreground console, restart after transport \
-    failure, and receive bounded shutdown/exit cleanup when the editor closes. Document synchronization is serialized \
+    label while hidden body rows are absent. Code intelligence uses a language server for each language \
+    and project, and Handshake itself for JSON, YAML, TOML, Markdown, HTML and CSS. No server starts for a folder before \
+    a person answers folder-trust.dialog with folder-trust.yes; a model cannot give trust. The visible AccessKit status \
+    node code-editor.lsp-status says for the detected language whether its server runs, starts, is missing, is off \
+    because the folder is not trusted, or is down and why; a click on it asks again about the folder or starts the \
+    server again. An edit over several files, such as a rename, is shown in wanted-edit.dialog with every step; \
+    wanted-edit.apply does all of it or nothing and wanted-edit.undo takes all of it back as one action. Server \
+    processes launch without a foreground console and end when the editor closes. Document synchronization is serialized \
     as didOpen/didChange/didClose before completion, hover, definition, and reference requests. Completion opens \
     immediately from Ctrl+Space or after a bound trigger-character debounce into code_editor_completion_popup with \
     code_editor_completion_item_{n}; moving the caret, changing the document, or dismissing the popup invalidates stale \

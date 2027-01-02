@@ -2152,6 +2152,7 @@ dependencies = [
  "handshake_app_state_flight_recorder",
  "handshake_app_state_folders",
  "handshake_app_state_graph",
+ "handshake_app_state_language_host",
  "handshake_app_state_layout",
  "handshake_app_state_locus",
  "handshake_app_state_memory_proposals",
@@ -2375,6 +2376,21 @@ name = "handshake_app_state_graph"
 version = "0.1.0"
 dependencies = [
  "handshake_app_state_newest",
+]
+
+[[package]]
+name = "handshake_app_state_language_host"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_files",
+ "handshake_code_editor_language_server",
+ "handshake_code_editor_panels_model",
+ "handshake_code_editor_workspace_edit",
+ "handshake_dependencies",
+ "lsp-types",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -3057,6 +3073,16 @@ dependencies = [
  "handshake_text_mechanics",
  "regex",
  "tree-sitter",
+]
+
+[[package]]
+name = "handshake_code_editor_workspace_edit"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_files",
+ "handshake_code_editor_helper_process",
+ "handshake_code_editor_panels_model",
+ "lsp-types",
 ]
 
 [[package]]

@@ -175,11 +175,6 @@ pub struct CodeEditorDocumentStore {
         Option<Arc<Mutex<crate::accessibility::editor_action_registry::EditorActionRegistry>>>,
     >,
     code_nav_client: Mutex<Option<crate::code_editor::code_nav::CodeNavClient>>,
-    lsp_clients_by_language:
-        Mutex<BTreeMap<String, Arc<crate::code_editor::lsp_client::LspClient>>>,
-    /// Quiet off-UI-thread retirement workers for clients whose last matching language panel closed or
-    /// changed language. App Drop joins every outstanding worker before the Tokio runtime is destroyed.
-    retired_lsp_shutdown_workers: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
 
 /// Tab content ids of new notes. Such a note has no document on the server yet, so its id is never sent there.
@@ -1243,8 +1238,6 @@ impl CodeEditorDocumentStore {
             command_sender,
             editor_action_registry: Mutex::new(None),
             code_nav_client: Mutex::new(None),
-            lsp_clients_by_language: Mutex::new(BTreeMap::new()),
-            retired_lsp_shutdown_workers: Mutex::new(Vec::new()),
         }
     }
 
@@ -1314,15 +1307,8 @@ impl CodeEditorDocumentStore {
         documents
     }
 
-    /// The language servers that run for the open documents.
-    pub fn lsp_clients(&self) -> Vec<Arc<crate::code_editor::lsp_client::LspClient>> {
-        let clients = self.lsp_clients_by_language.lock().unwrap_or_else(|error| error.into_inner());
-        clients.values().cloned().collect()
-    }
-
     /// Remove a file-backed panel only after its tab has actually closed. The base/untitled panel is
-    /// never removed. Returns the removed panel so the host can issue `textDocument/didClose` using
-    /// its exact URI and client without guessing which language server owned it.
+    /// never removed. Returns the removed panel.
     pub fn remove_document(&self, content_id: &str) -> Option<Arc<CodeEditorPanel>> {
         if content_id.is_empty() {
             return None;
@@ -1348,168 +1334,6 @@ impl CodeEditorDocumentStore {
             .code_nav_client
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(client);
-    }
-
-    /// Install an LSP client only on documents with the matching detected language. The binding stays
-    /// shared across every open same-language tab, but registry entries with no matching panel are
-    /// retired so an inactive language process cannot outlive its last consumer.
-    pub fn install_lsp_client_for_language(
-        &self,
-        language_id: &str,
-        client: Arc<crate::code_editor::lsp_client::LspClient>,
-    ) {
-        let panels = self.panels();
-        for panel in &panels {
-            if panel.resolved_language().detected.as_str() == language_id {
-                panel.set_lsp_client(Arc::clone(&client));
-            }
-        }
-        let mounted_languages: std::collections::HashSet<String> = panels
-            .iter()
-            .map(|panel| panel.resolved_language().detected.as_str().to_owned())
-            .collect();
-        let retired = {
-            let mut clients = self
-                .lsp_clients_by_language
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let mut retirement_candidates = clients
-                .insert(language_id.to_owned(), Arc::clone(&client))
-                .filter(|old| !Arc::ptr_eq(old, &client))
-                .into_iter()
-                .collect::<Vec<_>>();
-            let stale_languages: Vec<String> = clients
-                .keys()
-                .filter(|registered| {
-                    registered.as_str() != language_id
-                        && !mounted_languages.contains(registered.as_str())
-                })
-                .cloned()
-                .collect();
-            retirement_candidates.extend(
-                stale_languages
-                    .into_iter()
-                    .filter_map(|stale| clients.remove(&stale)),
-            );
-            retirement_candidates.retain(|candidate| {
-                !clients
-                    .values()
-                    .any(|current| Arc::ptr_eq(candidate, current))
-            });
-            retirement_candidates
-        };
-        // Rebinding one language retires its previous process, and a panel language change retires
-        // registry entries that no mounted document can consume. Explicit shutdown is required even
-        // when an observer/test still holds an Arc. A client shared by another language remains owned.
-        self.retire_lsp_clients(retired);
-    }
-
-    /// Reclaim every language-server transport owned by the document store while the app's Tokio
-    /// runtime is still alive. Clients are gathered from both the language registry and every mounted
-    /// panel because a panel may transiently retain a replaced client. Pointer de-duplication keeps a
-    /// same-language multi-panel binding from running the bounded shutdown sequence more than once.
-    pub fn shutdown_all_lsp_clients(&self) {
-        let mut clients: Vec<Arc<crate::code_editor::lsp_client::LspClient>> = {
-            let mut registered = self
-                .lsp_clients_by_language
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            std::mem::take(&mut *registered).into_values().collect()
-        };
-        clients.extend(self.panels().into_iter().map(|panel| panel.lsp_client()));
-
-        let mut seen = std::collections::HashSet::new();
-        for client in clients {
-            if seen.insert(Arc::as_ptr(&client)) {
-                client.shutdown_for_host();
-            }
-        }
-        let workers = std::mem::take(
-            &mut *self
-                .retired_lsp_shutdown_workers
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()),
-        );
-        for worker in workers {
-            let _ = worker.join();
-        }
-    }
-
-    /// Reconcile retained language clients with the languages of currently open document panels.
-    /// This is the app-frame language-change path: a panel that changes Rust -> Python is rebound to
-    /// an already-retained Python client when available, and a Rust client with no remaining open Rust
-    /// panel is removed and explicitly shut down before the host runtime can outlive it.
-    pub fn reconcile_lsp_clients_for_languages(
-        &self,
-        open_languages: &std::collections::BTreeSet<String>,
-    ) -> Vec<String> {
-        let panels = self.panels();
-        let (bindings, retired_languages, retired) = {
-            let mut registered = self
-                .lsp_clients_by_language
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let stale_languages: Vec<String> = registered
-                .keys()
-                .filter(|language| !open_languages.contains(language.as_str()))
-                .cloned()
-                .collect();
-            let retired: Vec<_> = stale_languages
-                .iter()
-                .filter_map(|language| registered.remove(language))
-                .collect();
-            let bindings = registered
-                .iter()
-                .map(|(language, client)| (language.clone(), Arc::clone(client)))
-                .collect::<BTreeMap<_, _>>();
-            (bindings, stale_languages, retired)
-        };
-
-        for panel in panels {
-            let language = panel.resolved_language().detected.as_str().to_owned();
-            let Some(client) = bindings.get(&language) else {
-                continue;
-            };
-            let current = panel.lsp_client();
-            if !Arc::ptr_eq(&current, client) {
-                panel.set_lsp_client(Arc::clone(client));
-            }
-        }
-
-        let retired = retired
-            .into_iter()
-            .filter(|client| {
-                !bindings
-                    .values()
-                    .any(|retained| Arc::ptr_eq(client, retained))
-            })
-            .collect();
-        self.retire_lsp_clients(retired);
-        retired_languages
-    }
-
-    /// Start bounded client shutdown away from the egui frame path. Each LSP client owns the runtime
-    /// handle needed for graceful shutdown; the app-owned worker handles are joined by
-    /// [`shutdown_all_lsp_clients`](Self::shutdown_all_lsp_clients) before runtime teardown.
-    fn retire_lsp_clients(&self, clients: Vec<Arc<crate::code_editor::lsp_client::LspClient>>) {
-        let mut seen = std::collections::HashSet::new();
-        let mut workers = self
-            .retired_lsp_shutdown_workers
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        // Finished threads no longer need a join handle retained between frame-driven rebinds.
-        workers.retain(|worker| !worker.is_finished());
-        for client in clients {
-            if !seen.insert(Arc::as_ptr(&client)) {
-                continue;
-            }
-            if let Ok(worker) = std::thread::Builder::new()
-                .name("handshake-lsp-retire".to_owned())
-                .spawn(move || client.shutdown_for_host())
-            {
-                workers.push(worker);
-            }
-        }
     }
 
     /// Install the shared AccessKit editor-action registry on every existing panel and remember it for
@@ -1585,16 +1409,6 @@ impl CodeEditorDocumentStore {
         {
             panel.set_code_nav_client(client);
         }
-        let language_id = panel.resolved_language().detected.as_str().to_owned();
-        if let Some(client) = self
-            .lsp_clients_by_language
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&language_id)
-            .cloned()
-        {
-            panel.set_lsp_client(client);
-        }
         if let Some(registry) = self
             .editor_action_registry
             .lock()
@@ -1648,16 +1462,6 @@ impl CodeEditorDocumentStore {
             .clone()
         {
             panel.set_code_nav_client(client);
-        }
-        let language_id = panel.resolved_language().detected.as_str().to_owned();
-        if let Some(client) = self
-            .lsp_clients_by_language
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .get(&language_id)
-            .cloned()
-        {
-            panel.set_lsp_client(client);
         }
         if let Some(registry) = self
             .editor_action_registry

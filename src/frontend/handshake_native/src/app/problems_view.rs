@@ -297,7 +297,7 @@ impl HandshakeApp {
 
     /// Hear every language server from its first frame on, and forget what a server said that is gone.
     fn listen_to_servers(&mut self) {
-        let clients = self.editor_mounts.code_documents.lsp_clients();
+        let clients = self.language_host.as_ref().map(|host| host.clients()).unwrap_or_default();
         self.problems.listening.retain(|old| clients.iter().any(|client| Arc::ptr_eq(client, &old.client)));
         for old in &mut self.problems.listening {
             let runs = old.client.is_running();

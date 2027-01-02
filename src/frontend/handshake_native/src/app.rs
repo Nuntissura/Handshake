@@ -55,6 +55,7 @@ pub(crate) use sidebar::{SharedSidebarPage, SidebarPage};
 pub(crate) use tags::{SharedTagsPage, TagsPage};
 mod observed_actions;
 mod problems_view;
+mod language_host;
 mod sidebar;
 mod collections;
 mod tags;
@@ -228,47 +229,6 @@ type RichDocumentViewKey = notes::View;
 pub const NOTES_LOAD_ERROR_AUTHOR_ID: &str = "notes-document-load-error";
 pub const NOTES_LOAD_RETRY_AUTHOR_ID: &str = "notes-document-load-retry";
 
-/// WP-KERNEL-012 MT-008 REMEDIATION: the typed LSP attach state the shell keeps for the mounted code
-/// pane. The HONEST absent-state is a first-class variant — when no language server exists on the host
-/// PATH the shell records (and a test/agent can read) exactly WHAT was probed and that nothing was
-/// attached, rather than pretending an LSP is live (never fake).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LspAttachState {
-    /// No runtime handle has arrived yet, so discovery/attach has not run.
-    NotProbed,
-    /// A language server was discovered and installed, but lazy `didOpen` has not completed a live
-    /// initialize handshake yet.
-    Configured {
-        command: String,
-        language_id: String,
-    },
-    /// The first lazy `didOpen` is currently spawning/initializing the configured server.
-    Initializing {
-        command: String,
-        language_id: String,
-    },
-    /// The configured server has a live stdout transport after initialize.
-    Attached {
-        command: String,
-        language_id: String,
-    },
-    /// A previously attempted/attached transport is down and the bounded host retry loop is waiting or
-    /// issuing a fresh `didOpen`.
-    Restarting {
-        command: String,
-        language_id: String,
-    },
-    /// No language server exists on the host PATH for the mounted document's language — the typed
-    /// absent-state (the panel keeps its graceful disabled client; every LSP method degrades to empty).
-    Absent {
-        language_id: String,
-        probed_command: String,
-    },
-}
-
-/// Stable AccessKit target for the operator-visible code-language-server health segment.
-pub const CODE_EDITOR_LSP_STATUS_AUTHOR_ID: &str = "code-editor.lsp-status";
-
 /// The pane that asked for a menu Paste and the frame it asked in; see `request_system_paste`.
 type PastePending = (Option<PaneId>, u64);
 
@@ -420,22 +380,8 @@ pub struct HandshakeApp {
     /// Commands drained during a source-scoped post-popout pass but belonging to another pane are
     /// retained for the next full host drain; source scoping must never destroy them.
     deferred_code_commands: VecDeque<CodeEditorHostCommand>,
-    /// WP-KERNEL-012 MT-008 REMEDIATION: the typed LSP attach state for the mounted code pane.
-    /// `NotProbed` until a runtime handle arrives (discovery needs nothing, but attach is pointless
-    /// without a runtime to drive the async client); then either `Attached` (a real language server
-    /// was discovered on PATH and installed via `set_lsp_client`) or the HONEST typed `Absent` state
-    /// (no server on this host — the editor stays on the graceful disabled path, never a fake).
-    lsp_attach: LspAttachState,
-    /// Independent attach/restart state per detected language. Detached documents must keep syncing
-    /// even when the globally active pane belongs to a different language.
-    lsp_attach_by_language: HashMap<String, LspAttachState>,
-    /// WP-KERNEL-012 MT-008 REMEDIATION: the `(uri, buffer_version)` last pushed to the LSP server by
-    /// the host drive loop. `None` until the first `didOpen`. A uri change re-opens (didOpen); a
-    /// buffer_version bump on the same uri pushes a full-text `didChange`.
-    lsp_doc_sync: HashMap<String, (String, u64)>,
-    /// Earliest instant at which a failed/dead LSP may be restarted. Prevents a missing/crashing server
-    /// from spawning once per frame while still recovering automatically.
-    lsp_retry_not_before_by_language: HashMap<String, std::time::Instant>,
+    /// The language servers; none before somebody is signed in.
+    language_host: Option<handshake_app_state_language_host::LanguageHost>,
     /// Persisted split fractions for the 2x2 pane grid (MT-006). Serialized into the layout snapshot
     /// by MT-009. Initialized to [`SplitWeights::WORK_SURFACE_START`].
     split_weights: SplitWeights,
@@ -1616,7 +1562,6 @@ impl HandshakeApp {
         app.mcp_server = startup.take_server();
         app.diagnostic_provenance = provenance;
         app.bind_mcp_diagnostic_owner();
-        app.attach_lsp_for_mounted_code_pane();
         Self::record_startup_marker();
         app
     }
@@ -1710,10 +1655,7 @@ impl HandshakeApp {
             pending_tab_close_batch: VecDeque::new(),
             last_editor_command: None,
             deferred_code_commands: VecDeque::new(),
-            lsp_attach: LspAttachState::NotProbed,
-            lsp_attach_by_language: HashMap::new(),
-            lsp_doc_sync: HashMap::new(),
-            lsp_retry_not_before_by_language: HashMap::new(),
+            language_host: None,
             kumihimo_host: None,
             split_weights: SplitWeights::WORK_SURFACE_START,
             active_pane: None,
@@ -4626,251 +4568,6 @@ impl HandshakeApp {
         ))
     }
 
-    /// WP-KERNEL-012 MT-008 REMEDIATION: probe the host PATH for the mounted code document's language
-    /// server and install it on the mounted [`CodeEditorPanel`]. Idempotent for the same language; a
-    /// language change replaces and drops the old client so a Rust server never receives another
-    /// language's document. Never fakes: an absent server records the typed
-    /// [`LspAttachState::Absent`] and leaves the panel's graceful disabled client in place.
-    fn attach_lsp_for_mounted_code_pane(&mut self) {
-        let panel = self.active_mounted_code_panel();
-        let language_id = panel.resolved_language().detected.as_str().to_owned();
-        self.lsp_attach = self.ensure_lsp_for_language(&language_id);
-    }
-
-    fn ensure_lsp_for_language(&mut self, language_id: &str) -> LspAttachState {
-        if let Some(state) = self.lsp_attach_by_language.get(language_id) {
-            return state.clone();
-        }
-        let state = match crate::code_editor::lsp_client::discover_lsp_server(language_id) {
-            crate::code_editor::lsp_client::LspServerDiscovery::Found(config) => {
-                let command = config.command.clone();
-                let client =
-                    std::sync::Arc::new(crate::code_editor::lsp_client::LspClient::new(config));
-                self.editor_mounts
-                    .code_documents
-                    .install_lsp_client_for_language(language_id, client);
-                // A fresh client means any previous doc-sync watermark is stale.
-                tracing::info!("MT-008 LSP attach: discovered '{command}' for '{language_id}'");
-                LspAttachState::Configured {
-                    command,
-                    language_id: language_id.to_owned(),
-                }
-            }
-            crate::code_editor::lsp_client::LspServerDiscovery::Absent {
-                language_id,
-                probed_command,
-            } => {
-                tracing::info!(
-                    "MT-008 LSP attach: no language server on PATH for '{language_id}' \
-                     (probed '{probed_command}') — typed absent-state, editor stays on the \
-                     graceful disabled LSP path"
-                );
-                // Ensure a prior language's configured client is dropped instead of remaining attached
-                // behind an honest Absent state.
-                let client =
-                    std::sync::Arc::new(crate::code_editor::lsp_client::LspClient::disabled());
-                self.editor_mounts
-                    .code_documents
-                    .install_lsp_client_for_language(&language_id, client);
-                LspAttachState::Absent {
-                    language_id,
-                    probed_command,
-                }
-            }
-        };
-        self.lsp_attach_by_language
-            .insert(language_id.to_owned(), state.clone());
-        state
-    }
-
-    /// WP-KERNEL-012 MT-008 REMEDIATION: the per-frame LSP document-sync pump, called from
-    /// [`drive_editor_mounts`](Self::drive_editor_mounts). When a REAL LSP client is attached and the
-    /// mounted code pane has a file-backed document (`format_uri`), it pushes:
-    /// - `textDocument/didOpen` on document load (first sight of the uri, or a uri change), and
-    /// - full-text `textDocument/didChange` when `buffer_version` bumps on the same uri
-    ///
-    /// onto the runtime (off the UI thread — the notifications are async writes). The watermark advances
-    /// EAGERLY (before the spawned write resolves) so one edit never queues duplicate didChanges across
-    /// frames; a failed/never-spawned server degrades inside the client (graceful — AC-004). An
-    /// in-memory buffer with no file path stays unsynced by design (no uri to name to the server).
-    fn drive_lsp_document_sync(&mut self) {
-        let Some(rt) = self.runtime_handle.clone() else {
-            return;
-        };
-        let documents = self.editor_mounts.code_documents.document_panels();
-        let mut languages = std::collections::BTreeSet::new();
-        for (document_id, panel) in &documents {
-            if !self.is_code_document_open(document_id) {
-                continue;
-            }
-            languages.insert(panel.resolved_language().detected.as_str().to_owned());
-        }
-        let retired_languages = self
-            .editor_mounts
-            .code_documents
-            .reconcile_lsp_clients_for_languages(&languages);
-        for language_id in retired_languages {
-            self.lsp_attach_by_language.remove(&language_id);
-            self.lsp_retry_not_before_by_language.remove(&language_id);
-        }
-        for language_id in &languages {
-            self.ensure_lsp_for_language(language_id);
-        }
-        let now = std::time::Instant::now();
-        for (document_id, panel) in documents {
-            if !self.is_code_document_open(&document_id) {
-                self.lsp_doc_sync.remove(&document_id);
-                continue;
-            }
-            let language_id = panel.resolved_language().detected.as_str().to_owned();
-            let Some(state) = self.lsp_attach_by_language.get(&language_id).cloned() else {
-                continue;
-            };
-            if matches!(
-                state,
-                LspAttachState::NotProbed | LspAttachState::Absent { .. }
-            ) {
-                continue;
-            }
-            let client = panel.lsp_client();
-            if !client.is_configured() {
-                continue;
-            }
-            let command = match state {
-                LspAttachState::Configured { command, .. }
-                | LspAttachState::Initializing { command, .. }
-                | LspAttachState::Attached { command, .. }
-                | LspAttachState::Restarting { command, .. } => command,
-                _ => continue,
-            };
-            if client.is_running() {
-                self.lsp_retry_not_before_by_language.remove(&language_id);
-                self.lsp_attach_by_language.insert(
-                    language_id.clone(),
-                    LspAttachState::Attached {
-                        command,
-                        language_id: language_id.clone(),
-                    },
-                );
-            } else if client.is_initializing() {
-                self.lsp_attach_by_language.insert(
-                    language_id.clone(),
-                    LspAttachState::Initializing {
-                        command,
-                        language_id: language_id.clone(),
-                    },
-                );
-                continue;
-            } else if client.start_attempted() {
-                self.lsp_attach_by_language.insert(
-                    language_id.clone(),
-                    LspAttachState::Restarting {
-                        command,
-                        language_id: language_id.clone(),
-                    },
-                );
-                if self
-                    .lsp_retry_not_before_by_language
-                    .get(&language_id)
-                    .is_some_and(|retry_at| *retry_at > now)
-                {
-                    continue;
-                }
-                for (other_id, other_panel) in self.editor_mounts.code_documents.document_panels() {
-                    if other_panel.resolved_language().detected.as_str() == language_id {
-                        self.lsp_doc_sync.remove(&other_id);
-                    }
-                }
-            }
-            self.sync_one_lsp_document(&rt, document_id, panel, now);
-        }
-        let (_, active_panel) = self.active_code_panel_and_content_id();
-        let active_language = active_panel
-            .resolved_language()
-            .detected
-            .as_str()
-            .to_owned();
-        self.lsp_attach = self
-            .lsp_attach_by_language
-            .get(&active_language)
-            .cloned()
-            .unwrap_or(LspAttachState::NotProbed);
-    }
-
-    fn sync_one_lsp_document(
-        &mut self,
-        rt: &tokio::runtime::Handle,
-        document_id: String,
-        panel: Arc<CodeEditorPanel>,
-        now: std::time::Instant,
-    ) {
-        let client = panel.lsp_client();
-        if !client.is_configured() {
-            return;
-        }
-        let Some(uri) = panel.format_uri() else {
-            return; // In-memory buffer (no file path): nothing to name to the server.
-        };
-        let version = panel.buffer_version();
-        let previous_sync = self.lsp_doc_sync.get(&document_id).cloned();
-        let needs_open = match &previous_sync {
-            None => true,
-            Some((synced_uri, _)) => synced_uri != &uri,
-        };
-        if needs_open {
-            let language_id = panel.resolved_language().detected.as_str().to_owned();
-            let text = panel.buffer().to_string();
-            let uri_for_task = uri.clone();
-            let lsp_version = i64::try_from(version).unwrap_or(i64::MAX);
-            let generation = client.reserve_document_sync_generation();
-            let language_for_task = language_id.clone();
-            let prior_uri = previous_sync
-                .as_ref()
-                .and_then(|(prior_uri, _)| (prior_uri != &uri).then(|| prior_uri.clone()));
-            rt.spawn(async move {
-                if let Some(prior_uri) = prior_uri {
-                    client.close_document(&prior_uri).await;
-                }
-                client
-                    .sync_document_generation(
-                        generation,
-                        &uri_for_task,
-                        &language_for_task,
-                        lsp_version,
-                        &text,
-                        false,
-                    )
-                    .await;
-            });
-            self.lsp_doc_sync.insert(document_id, (uri, version));
-            self.lsp_retry_not_before_by_language
-                .insert(language_id, now + std::time::Duration::from_secs(6));
-            return;
-        }
-        if let Some((_, synced_version)) = self.lsp_doc_sync.get(&document_id) {
-            if *synced_version != version {
-                let text = panel.buffer().to_string();
-                let uri_for_task = uri.clone();
-                let lsp_version = i64::try_from(version).unwrap_or(i64::MAX);
-                let language_id = panel.resolved_language().detected.as_str().to_owned();
-                let generation = client.reserve_document_sync_generation();
-                rt.spawn(async move {
-                    client
-                        .sync_document_generation(
-                            generation,
-                            &uri_for_task,
-                            &language_id,
-                            lsp_version,
-                            &text,
-                            false,
-                        )
-                        .await;
-                });
-                self.lsp_doc_sync.insert(document_id, (uri, version));
-            }
-        }
-    }
-
     /// The rail's latest emitted-intent query (MT-022, the contract's `search_rail_query` slot), cloned
     /// off the shared lock. `None` until the first rail fire (and after a clear). Read by tests + a
     /// concurrent swarm reader to observe what the rail last emitted (free-text + scope + facets). The
@@ -6530,16 +6227,7 @@ impl HandshakeApp {
                 if !content_id.is_empty() {
                     self.forget_undo_document(&panel.undo_key());
                 }
-                if let (Some(uri), Some(runtime)) =
-                    (panel.format_uri(), self.runtime_handle.clone())
-                {
-                    let client = panel.lsp_client();
-                    runtime.spawn(async move {
-                        client.close_document(&uri).await;
-                    });
-                }
             }
-            self.lsp_doc_sync.remove(&content_id);
             self.code_saves.note_blocks.bound.remove(&content_id);
             self.code_saves.note_blocks.saving.remove(&content_id);
             // A save that was still waiting goes with the tab: the person gave the text up.
@@ -7905,8 +7593,7 @@ impl HandshakeApp {
             ctx.request_repaint();
         }
 
-        // ── WP-KERNEL-012 MT-008 REMEDIATION: LSP document sync (didOpen on load / didChange on edit) ─
-        self.drive_lsp_document_sync();
+        self.drive_language_host(ctx);
 
         // ── WP-KERNEL-012 MT-080: drain the SECONDARY mounted panes' outbound event queues ────────────
         self.drive_secondary_mounts(ctx);
@@ -8561,7 +8248,9 @@ impl HandshakeApp {
             return;
         }
         // A language server stops over its pipes, and these belong to the runtime.
-        self.editor_mounts.code_documents.shutdown_all_lsp_clients();
+        if let Some(host) = self.language_host.as_mut() {
+            host.shutdown();
+        }
         let runtime_deadline = std::time::Instant::now() + self.background_runtime_shutdown_timeout;
         self.shutdown_background_runtime_tasks(runtime_deadline);
         // The backend needs the live native channel to authenticate this last request.
@@ -9124,47 +8813,6 @@ impl HandshakeApp {
         });
     }
 
-    /// Render the mounted code editor's language-server lifecycle as a compact status-bar segment.
-    /// `NotProbed` stays absent in runtime-less shells so existing default snapshots do not gain a fake
-    /// status; every configured/attached/restarting/absent state is visible to both the operator and an
-    /// AccessKit/Argus consumer.
-    fn lsp_status_segment(&self, ui: &mut egui::Ui) {
-        let text = match &self.lsp_attach {
-            LspAttachState::NotProbed => return,
-            LspAttachState::Configured {
-                command,
-                language_id,
-            } => format!("LSP {language_id}: configured ({command})"),
-            LspAttachState::Initializing {
-                command,
-                language_id,
-            } => format!("LSP {language_id}: initializing ({command})"),
-            LspAttachState::Attached {
-                command,
-                language_id,
-            } => format!("LSP {language_id}: attached ({command})"),
-            LspAttachState::Restarting {
-                command,
-                language_id,
-            } => format!("LSP {language_id}: restarting ({command})"),
-            LspAttachState::Absent {
-                language_id,
-                probed_command,
-            } if probed_command.is_empty() => format!("LSP {language_id}: unsupported"),
-            LspAttachState::Absent {
-                language_id,
-                probed_command,
-            } => format!("LSP {language_id}: unavailable ({probed_command})"),
-        };
-        let color = self.current_theme.palette().text_subtle;
-        let response = ui.add(egui::Label::new(egui::RichText::new(&text).color(color)));
-        ui.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_role(egui::accesskit::Role::Status);
-            node.set_author_id(CODE_EDITOR_LSP_STATUS_AUTHOR_ID.to_owned());
-            node.set_label(text);
-        });
-    }
-
     /// WP-KERNEL-012 MT-100: render the terminal-launch outcome as a compact status segment. The full
     /// typed request/error stays in `backend_client`; this bar surface is the operator/model-visible
     /// signal that selecting the terminal affordance hit `EndpointMissing`, not a silent no-op.
@@ -9255,6 +8903,9 @@ impl HandshakeApp {
         }
         for task in self.settings.tasks.drain(..) {
             task.abort();
+        }
+        if let Some(host) = self.language_host.as_mut() {
+            host.shutdown();
         }
         let Some(rt) = self.rt.take() else {
             return;
@@ -10097,7 +9748,7 @@ impl HandshakeApp {
                         self.settings_problem_segment(ui);
                         let undo_ctx = self.frame_ctx.as_ref().unwrap_or(ctx);
                         self.mt035_undo_status_segment(ui, undo_ctx);
-                        self.lsp_status_segment(ui);
+                        self.language_status_segment(ui);
                         self.problems_segment(ui);
                         self.terminal_launch_status_segment(ui);
                         self.show_model_launch_status(ui);

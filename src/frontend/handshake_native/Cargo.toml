@@ -109,6 +109,7 @@ handshake_app_state_drawer_counts = { path = "../handshake_app_state/drawer_coun
 handshake_app_state_engine_profiles = { path = "../handshake_app_state/engine_profiles" }
 handshake_app_state_shared_find = { path = "../handshake_app_state/shared_find" }
 handshake_app_state_relevant_memory = { path = "../handshake_app_state/relevant_memory" }
+handshake_app_state_language_host = { path = "../handshake_app_state/language_host" }
 handshake_app_state_locus = { path = "../handshake_app_state/locus" }
 handshake_app_state_stage = { path = "../handshake_app_state/stage" }
 handshake_app_state_flight_recorder = { path = "../handshake_app_state/flight_recorder" }
