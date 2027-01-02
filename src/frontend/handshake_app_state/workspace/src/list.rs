@@ -84,43 +84,20 @@ pub enum WorkspaceRootError {
 impl fmt::Display for WorkspaceRootError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::WorkspaceNotOpen { workspace_id } => write!(
-                f,
-                "WorkspaceNotOpen workspace_id={workspace_id}; select an open workspace before launching"
-            ),
-            Self::Missing { workspace_id } => write!(
-                f,
-                "WorkspaceRootMissing workspace_id={workspace_id}; use FILE > Open Workspace… to bind an existing absolute folder before launching"
-            ),
-            Self::NotAbsolute {
-                workspace_id,
-                supplied_root,
-            } => write!(
-                f,
-                "WorkspaceRootNotAbsolute workspace_id={workspace_id} root={supplied_root}; bind an absolute workspace folder"
-            ),
-            Self::Unresolvable {
-                workspace_id,
-                supplied_root,
-                reason,
-            } => write!(
-                f,
-                "WorkspaceRootUnresolvable workspace_id={workspace_id} root={supplied_root}: {reason}"
-            ),
-            Self::NotDirectory {
-                workspace_id,
-                supplied_root,
-            } => write!(
-                f,
-                "WorkspaceRootNotDirectory workspace_id={workspace_id} root={supplied_root}"
-            ),
-            Self::NonUnicode {
-                workspace_id,
-                supplied_root,
-            } => write!(
-                f,
-                "WorkspaceRootNonUnicode workspace_id={workspace_id} root={supplied_root}; terminal and model-session requests require Unicode paths"
-            ),
+            Self::WorkspaceNotOpen { .. } => f.write_str("This workspace is not open. Open it first."),
+            Self::Missing { .. } => {
+                f.write_str("This workspace has no folder yet. Choose one with FILE > Open Workspace…")
+            }
+            Self::NotAbsolute { supplied_root, .. } => {
+                write!(f, "{supplied_root} is not the whole path of a folder. Start with its drive.")
+            }
+            Self::Unresolvable { supplied_root, reason, .. } => {
+                write!(f, "The folder {supplied_root} cannot be opened: {reason}")
+            }
+            Self::NotDirectory { supplied_root, .. } => write!(f, "{supplied_root} is not a folder."),
+            Self::NonUnicode { supplied_root, .. } => {
+                write!(f, "The path {supplied_root} has characters that Handshake cannot use. Choose another folder.")
+            }
         }
     }
 }

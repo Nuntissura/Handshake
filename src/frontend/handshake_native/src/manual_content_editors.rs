@@ -941,19 +941,19 @@ fn terminal_launch_body() -> String {
     "The terminal has no place in this window yet. The top-menu \
 Run item menu.run.terminal is visible as 'Open Terminal in Workspace Folder' and is clickable. Selecting it \
 resolves the active workspace's canonical filesystem root, never the Handshake process cwd. A newly fetched \
-or stale workspace with no usable root returns visible WorkspaceRootMissing/WorkspaceRootUnresolvable and \
+or stale workspace without a usable folder says so in plain words in terminal-launch-status and \
 opens the FILE > Open Workspace… recovery dialog. Enter an existing absolute directory at \
-workspace-root.path and activate workspace-root.apply; after WorkspaceRootBound, retry the terminal launch. \
+workspace-root.path and activate workspace-root.apply; terminal-launch-status then says 'Workspace folder:' with the path. \
 The binding belongs to the captured workspace id, survives in-session workspace refresh, and is also the \
 single source used by Model Session in Workspace Folder. It is stored with the person's window layout of that \
 workspace and comes back after a restart, for that person only. A folder that is gone is reported, and the path \
 field stays empty until another one is chosen. \
-This window has no terminal, so nothing is started: terminal-launch-status then says 'Terminal: not available in \
-this window' with the folder that was asked for. The command palette exposes the same runnable Terminal: Open \
+This window has no terminal, so nothing is started: terminal-launch-status then says 'This window has no terminal \
+yet.' with the folder that was asked for. The command palette exposes the same runnable Terminal: Open \
 in Workspace Folder row as terminal.open-workspace, with the same result. A \
 model should click menu.run.terminal or run terminal.open-workspace, then read terminal-launch-status. Do not \
-claim a terminal opened (the visible text is 'Terminal: Not available in this version.'; the full text is the \
-label of terminal-launch-status and shows on hover), and do not expect terminal output."
+claim a terminal opened (a long text is shortened in the bar; the full text is the label of \
+terminal-launch-status and shows on hover), and do not expect terminal output."
         .to_owned()
 }
 
@@ -965,10 +965,10 @@ model-session.launch-workspace). Its initial workspace folder is the active work
 root—the same single definition used by Terminal in Workspace Folder, never the Handshake process cwd. If \
 the operator switches tabs while the dialog is open, workspace_id remains the workspace captured when the \
 dialog opened; submission never mixes the original folder with the newly active tab. If \
-the workspace has no usable root, launch remains closed and model-session-launch-status reports the typed \
-WorkspaceRootMissing/WorkspaceRootUnresolvable blocker. Recover through FILE > Open Workspace…, set the \
-existing absolute folder at workspace-root.path, activate workspace-root.apply, and retry after \
-WorkspaceRootBound. The dialog exposes provider, workspace folder, model, wrapper, Launch, \
+the workspace has no usable root, launch remains closed and model-session-launch-status says why. \
+Recover through FILE > Open Workspace…, set the \
+existing absolute folder at workspace-root.path, activate workspace-root.apply, and retry when \
+model-session-launch-status names the folder. The dialog exposes provider, workspace folder, model, wrapper, Launch, \
 Cancel, and inline status through model-session-launch.dialog, model-session-launch.provider, \
 model-session-launch.provider.local, model-session-launch.provider.cloud, \
 model-session-launch.folder, model-session-launch.model, model-session-launch.wrapper, \
@@ -3015,7 +3015,7 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             surface: ManualSurface::Interop,
             action_label: "Read workspace-root binding failure",
             mcp_tool: "argus.inspect",
-            description: "A fresh argus.inspect reads workspace-root.status for WorkspaceNotOpen, missing, relative, stale, non-directory, or non-Unicode root failures.",
+            description: "A fresh argus.inspect reads workspace-root.status for a workspace that is not open, and for missing, relative, stale, non-directory, or non-Unicode root failures.",
         },
         AgentToolRow {
             author_id: TERMINAL_MENU_AUTHOR_ID,

@@ -108,6 +108,7 @@ impl HandshakeApp {
             ui,
             &line,
             self.settings.state.problem().operation(),
+            true,
         );
         if let Some(chosen) = chosen {
             self.apply_settings_outcome(chosen);

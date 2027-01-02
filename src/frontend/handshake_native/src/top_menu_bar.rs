@@ -2243,6 +2243,28 @@ pub struct EditorStatusSegments {
     state: Option<EditorMetaSegmentState>,
 }
 
+/// A line of the status bar. It takes at most half of the free room, so what stands after it keeps a place; the
+/// pointer shows `full`.
+pub(crate) fn status_line(
+    ui: &mut egui::Ui,
+    text: &str,
+    full: &str,
+    color: egui::Color32,
+    sense: egui::Sense,
+) -> egui::Response {
+    let room = (ui.available_width() * 0.5).clamp(0.0, 420.0);
+    let label = egui::Label::new(egui::RichText::new(text).color(color))
+        .truncate()
+        .show_tooltip_when_elided(false)
+        .sense(sense);
+    ui.scope(|ui| {
+        ui.set_max_width(room);
+        ui.add(label)
+    })
+    .inner
+    .on_hover_text(full)
+}
+
 impl EditorStatusSegments {
     /// Build the per-frame cluster. `state == None` hides every segment (no code-editor document
     /// active).

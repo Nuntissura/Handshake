@@ -20,9 +20,9 @@ impl fmt::Display for Status {
         f.write_str("Model session: ")?;
         match self {
             Self::Filling => f.write_str("choose folder, model, and wrapper"),
-            Self::NoFolder { reason } => write!(f, "{reason}; recovery=FILE > Open Workspace… then retry"),
+            Self::NoFolder { reason } => write!(f, "{reason} Then start again."),
             Self::FolderSet { workspace, folder } => {
-                write!(f, "WorkspaceRootBound workspace_id={workspace} root={folder}; retry model-session launch")
+                write!(f, "folder {folder} set for workspace {workspace}")
             }
             Self::Sending { session } => write!(f, "POST /jobs pending; session {session}"),
             Self::Created { session, job } => {

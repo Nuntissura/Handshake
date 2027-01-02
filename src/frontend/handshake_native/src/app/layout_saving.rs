@@ -215,7 +215,7 @@ impl HandshakeApp {
             return;
         };
         let color = self.current_theme.palette().text_subtle;
-        let response = ui.add(egui::Label::new(egui::RichText::new(text).color(color)));
+        let response = crate::top_menu_bar::status_line(ui, text, text, color, egui::Sense::hover());
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(egui::accesskit::Role::Status);
             node.set_author_id("layout.save-failed".to_owned());

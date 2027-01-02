@@ -166,8 +166,9 @@ impl HandshakeApp {
     pub(super) fn show_model_launch_status(&self, ui: &mut egui::Ui) {
         let state = &self.model_launch.state;
         let (Some(record), Some(plain)) = (state.record(), state.plain()) else { return };
-        let text = egui::RichText::new(format!("Model session: {plain}")).color(self.current_theme.palette().text_subtle);
-        let line = ui.add(egui::Label::new(text)).on_hover_text(&record);
+        let (text, color) = (format!("Model session: {plain}"), self.current_theme.palette().text_subtle);
+        let full = format!("{text}\n{record}");
+        let line = crate::top_menu_bar::status_line(ui, &text, &full, color, egui::Sense::hover());
         name_node(ui.ctx(), line.id, Role::Status, MODEL_SESSION_LAUNCH_STATUS_AUTHOR_ID, record, false);
     }
 }

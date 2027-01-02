@@ -80,13 +80,7 @@ impl HandshakeApp {
         // Use the theme's subtle text token (no Color32 literal — theme guard) so the seam status is
         // visibly distinct from the primary health text without a hard-coded color.
         let color = self.current_theme.palette().text_subtle;
-        // Render a REAL egui `Label` widget: egui creates a genuine live accessibility node for it this
-        // frame (Role::Label, the painted text), and its `Response::id` is the node egui keys builders
-        // by — so `accesskit_node_builder` for that id deterministically enriches THIS node (not a
-        // fallback) with the stable `author_id` + the `Status` role a swarm agent addresses. (A synthetic
-        // high-entropy id with no backing widget node attaches the label to the wrong/focused node.)
-        let rich = egui::RichText::new(text).color(color);
-        let response = ui.add(egui::Label::new(rich).sense(egui::Sense::hover()));
+        let response = crate::top_menu_bar::status_line(ui, text, text, color, egui::Sense::hover());
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(chrome.role());
             node.set_author_id(chrome.author_id().to_owned());
@@ -94,22 +88,13 @@ impl HandshakeApp {
         });
     }
 
-    /// WP-KERNEL-012 MT-100: render the terminal-launch outcome as a compact status segment. The full
-    /// typed request/error stays in `backend_client`; this bar surface is the operator/model-visible
-    /// signal that selecting the terminal affordance hit `EndpointMissing`, not a silent no-op.
+    /// What the last choice of a workspace folder or of the terminal led to.
     pub(super) fn terminal_launch_status_segment(&self, ui: &mut egui::Ui) {
         let Some(text) = self.terminal_launch_status.as_deref() else {
             return;
         };
-        let shown = if text.contains("not available") {
-            "Terminal: Not available in this version."
-        } else {
-            text
-        };
         let color = self.current_theme.palette().text_subtle;
-        let response = ui
-            .add(egui::Label::new(egui::RichText::new(shown).color(color)))
-            .on_hover_text(text);
+        let response = crate::top_menu_bar::status_line(ui, text, text, color, egui::Sense::hover());
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(egui::accesskit::Role::Status);
             node.set_author_id(TERMINAL_LAUNCH_STATUS_AUTHOR_ID.to_owned());

@@ -2915,37 +2915,35 @@ impl HandshakeApp {
             egui::TopBottomPanel::bottom("handshake_status_bar")
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
-                        let action = if health_hidden {
-                            // Hidden segment: render a neutral non-interactive placeholder so the bar is
-                            // never blank (and the segment can still be restored via a settings surface).
-                            ui.label("");
-                            None
-                        } else {
-                            self.status_bar_segment(ui, &status_text)
-                        };
-                        // MT-030: the quick-switcher nav-status segment (the editor-pane typed seam)
-                        // renders here when present so the seam outcome is PERCEIVABLE (rendered label +
-                        // live AccessKit node) after the overlay closes; a no-op when no nav status is set.
-                        self.quick_switcher_nav_status_segment(ui);
-                        self.layout_save_status_segment(ui);
-                        self.settings_problem_segment(ui);
-                        let undo_ctx = self.frame_ctx.as_ref().unwrap_or(ctx);
-                        self.mt035_undo_status_segment(ui, undo_ctx);
-                        self.language_status_segment(ui);
-                        self.problems_segment(ui);
-                        self.terminal_launch_status_segment(ui);
-                        self.show_model_launch_status(ui);
-                        // WP-KERNEL-012 MT-071: mount the five editor file-metadata segments (LanguageMode
-                        // / EOL / Indent / Encoding / RenderWhitespace) in the RIGHT cluster of the LIVE
-                        // status bar (NOT a standalone harness). They render only when a code pane is
-                        // focused; the returned typed action is applied to the doc model after the panel
-                        // closes (so no `&mut` to the panel is held inside the egui closure).
-                        let editor_action = ui
-                            .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                EditorStatusSegments::new(editor_segment_state.clone()).show(ui)
-                            })
-                            .inner;
-                        (action, editor_action)
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // First, so that the lines on the left never take the room of language, line ends
+                            // and encoding.
+                            let editor_action = EditorStatusSegments::new(editor_segment_state).show(ui);
+                            let action = ui
+                                .with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
+                                    let action = if health_hidden {
+                                        // The bar keeps its height without the health text.
+                                        ui.label("");
+                                        None
+                                    } else {
+                                        self.status_bar_segment(ui, &status_text)
+                                    };
+                                    self.quick_switcher_nav_status_segment(ui);
+                                    self.layout_save_status_segment(ui);
+                                    self.settings_problem_segment(ui);
+                                    let undo_ctx = self.frame_ctx.as_ref().unwrap_or(ctx);
+                                    self.mt035_undo_status_segment(ui, undo_ctx);
+                                    self.language_status_segment(ui);
+                                    self.problems_segment(ui);
+                                    self.terminal_launch_status_segment(ui);
+                                    self.show_model_launch_status(ui);
+                                    action
+                                })
+                                .inner;
+                            (action, editor_action)
+                        })
+                        .inner
                     })
                     .inner
                 })

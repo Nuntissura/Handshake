@@ -757,7 +757,7 @@ fn show_host(
             // Persistence error row (HBR: important state visible; surfaces a save/load failure).
             if let Some(line) = view.persist_error {
                 ui.add_space(4.0);
-                let chosen = persistence_problem_row(ui, line, view.persist_retry_operation);
+                let chosen = persistence_problem_row(ui, line, view.persist_retry_operation, false);
                 if let Some(chosen) = chosen.filter(|_| outcome == SettingsOutcome::None) {
                     outcome = chosen;
                 }
@@ -2671,12 +2671,18 @@ pub fn persistence_problem_row(
     ui: &mut egui::Ui,
     line: &str,
     operation: Option<Operation>,
+    in_status_bar: bool,
 ) -> Option<SettingsOutcome> {
     let mut chosen = None;
     let color = ui.visuals().weak_text_color();
-    let status = ui.add(egui::Label::new(egui::RichText::new(line).color(color)));
+    let status = if in_status_bar {
+        crate::top_menu_bar::status_line(ui, line, line, color, egui::Sense::hover())
+    } else {
+        ui.add(egui::Label::new(egui::RichText::new(line).color(color)))
+    };
     ui.ctx().accesskit_node_builder(status.id, |node| {
         node.set_role(accesskit::Role::Status);
+        node.set_label(line.to_owned());
         node.set_author_id(SETTINGS_PERSIST_ERROR_AUTHOR_ID.to_owned());
     });
     if let Some(operation) = operation {

@@ -243,10 +243,8 @@ impl HandshakeApp {
                 Err(error) => dialog.error = Some(error.clone()),
             }
             self.terminal_launch_status = Some(match &folder {
-                Ok(root) => format!(
-                    "Terminal: WorkspaceRootBound workspace_id={target_workspace_id} root={root}; retry terminal launch"
-                ),
-                Err(error) => format!("Terminal: {error}; choose the folder again"),
+                Ok(root) => format!("Workspace folder: {root}"),
+                Err(error) => error.clone(),
             });
             self.model_launch.acts.push(Act::FolderChosen { workspace: target_workspace_id, folder });
             ctx.request_repaint();
@@ -262,9 +260,12 @@ impl HandshakeApp {
     /// RUN > Open Terminal in Workspace Folder. This window has no terminal; the status line says so.
     pub(super) fn open_workspace_terminal(&mut self) -> bool {
         self.terminal_launch_status = Some(match self.active_workspace_root_text() {
-            Ok(folder) => format!("Terminal: not available in this window; requested cwd={folder}"),
+            Ok(folder) => {
+                let folder = handshake_code_editor_files::plain(std::path::Path::new(&folder));
+                format!("This window has no terminal yet. Folder: {folder}")
+            }
             Err(error) => {
-                let text = format!("Terminal: {error}; recovery=FILE > Open Workspace… then retry");
+                let text = error.to_string();
                 self.open_workspace_root_dialog_with_error(Some(error));
                 text
             }

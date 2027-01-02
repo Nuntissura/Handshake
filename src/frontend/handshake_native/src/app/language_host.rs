@@ -231,8 +231,7 @@ impl HandshakeApp {
         let Some(host) = self.language_host.as_mut() else { return };
         let health = host.health(&language);
         let text = health.sentence(&language);
-        let label = egui::Label::new(egui::RichText::new(&text).color(color)).sense(egui::Sense::click());
-        let response = ui.add(label);
+        let response = crate::top_menu_bar::status_line(ui, &text, &text, color, egui::Sense::click());
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(egui::accesskit::Role::Status);
             node.set_author_id(LANGUAGE_STATUS_AUTHOR_ID.to_owned());
