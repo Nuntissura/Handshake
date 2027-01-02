@@ -2,8 +2,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use document_state::Actor;
-use handshake_code_editor_selection::lines::{line_end, line_of, line_start};
-use handshake_code_editor_selection::Selections;
+use handshake_code_editor_selection::lines::{line_end, line_of, line_start, line_text, seen_column};
+use handshake_code_editor_selection::{LineColumn, Selections};
 use handshake_code_editor_text_input::Composition;
 use handshake_code_editor_typing::{copy_text, Applied, Command, Place, Rules, Typing};
 use handshake_code_editor_view_model::caret_view::{scroll_to_show, CaretView};
@@ -14,9 +14,24 @@ use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::{Cursor, MoveDir};
 use handshake_text_mechanics::word_wrap::WrapConfig;
 
+use crate::brackets::{Bracket, Brackets};
 use crate::document::TextDocument;
 use crate::folds::{self, Did, ViewFolds};
 use crate::rows::Row;
+
+/// Where a long line goes on in the next row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wrap {
+    /// It goes on to the right.
+    #[default]
+    Off,
+    /// At the edge of the area.
+    Window,
+    /// After this many letters, also when the area is narrower.
+    Column(usize),
+    /// After this many letters, or at the edge of a narrower area.
+    Bounded(usize),
+}
 
 /// The cursors of one pane on a document, and which rows it shows. Sizes are in logical pixels.
 ///
@@ -36,7 +51,13 @@ pub struct TextView {
     row_moves: RowMoves,
     caret_view: CaretView,
     read_only: bool,
-    wrap: bool,
+    wrap: Wrap,
+    /// The person turned the wrapping around for this view.
+    wrap_turned: bool,
+    scroll_beyond: bool,
+    /// Where a block began that is being dragged.
+    block: Option<LineColumn>,
+    brackets: Brackets,
     size: (f32, f32),
     glyph: f32,
     line: f32,
@@ -65,7 +86,11 @@ impl TextView {
             row_moves: RowMoves::default(),
             caret_view: CaretView::default(),
             read_only: false,
-            wrap: false,
+            wrap: Wrap::Off,
+            wrap_turned: false,
+            scroll_beyond: true,
+            block: None,
+            brackets: Brackets::default(),
             size: (0.0, 0.0),
             glyph: 1.0,
             line: 1.0,
@@ -88,12 +113,21 @@ impl TextView {
         self.move_folds(before, &buffer);
         let inputs = RowInputs {
             buffer_revision: self.seen,
-            wrap: WrapConfig { enabled: self.wrap, wrap_column: None, viewport_width_px: self.size.0 },
+            wrap: self.wrap_config(),
             glyph_width: self.glyph,
         };
         self.rows.update(inputs, &buffer, self.folds.set());
         self.laid_out = buffer.clone();
         buffer
+    }
+
+    fn wrap_config(&self) -> WrapConfig {
+        let column = match self.wrap_now() {
+            Wrap::Off | Wrap::Window => None,
+            Wrap::Column(column) => Some(column),
+            Wrap::Bounded(column) => Some(column.min((self.size.0 / self.glyph) as usize)),
+        };
+        WrapConfig { enabled: self.wraps(), wrap_column: column, viewport_width_px: self.size.0 }
     }
 
     /// The folds keep their lines when lines come or go before them.
@@ -122,7 +156,7 @@ impl TextView {
 
     /// Something of the view is still being made on another thread: draw again soon.
     pub fn is_waiting(&self) -> bool {
-        self.folds.is_late(self.seen)
+        self.folds.is_late(self.seen) || self.brackets.is_late(self.seen)
     }
 
     // What is shown.
@@ -185,9 +219,20 @@ impl TextView {
         self.row_moves.ends_row(head, &self.selections.cursors, self.rows.revision())
     }
 
-    /// How far the text is scrolled, and how far it can be: until the last row is at the top.
+    /// How far the text is scrolled, and how far it can be.
     pub fn scrolled(&self) -> (f32, f32) {
-        (self.scroll_y, self.rows.total_rows().saturating_sub(1) as f32 * self.line)
+        let rows = self.rows.total_rows();
+        let furthest = match self.scroll_beyond {
+            true => rows.saturating_sub(1) as f32 * self.line,
+            false => (rows as f32 * self.line - self.size.1).max(0.0),
+        };
+        (self.scroll_y, furthest)
+    }
+
+    /// Whether the last row can go up to the top, or only to the foot of the area.
+    pub fn set_scroll_beyond(&mut self, beyond: bool) {
+        self.scroll_beyond = beyond;
+        self.scroll(0.0);
     }
 
     pub fn scroll(&mut self, by: f32) {
@@ -200,13 +245,55 @@ impl TextView {
     }
 
     pub fn wraps(&self) -> bool {
-        self.wrap
+        self.wrap_now() != Wrap::Off
     }
 
-    /// Long lines go on in the next row, or off to the right.
-    pub fn set_wrap(&mut self, wrap: bool) {
-        self.wrap = wrap;
-        self.caret_view.ask();
+    fn wrap_now(&self) -> Wrap {
+        match (self.wrap_turned, self.wrap) {
+            (false, wrap) => wrap,
+            (true, Wrap::Off) => Wrap::Window,
+            (true, _) => Wrap::Off,
+        }
+    }
+
+    /// How it is by the settings. The command `toggle_word_wrap` turns that around until the setting changes.
+    pub fn set_wrap(&mut self, wrap: Wrap) {
+        if self.wrap != wrap {
+            (self.wrap, self.wrap_turned) = (wrap, false);
+            self.caret_view.ask();
+        }
+    }
+
+    /// The brackets in `range` that are code. Those of a large text come later: see [`Self::is_waiting`].
+    pub fn brackets(&mut self, range: Range<usize>) -> Vec<Bracket> {
+        self.find_brackets();
+        self.brackets.within(range).to_vec()
+    }
+
+    /// The pair of brackets that the primary caret touches, the opening one first. With `around` also the innermost pair
+    /// around it when it touches none. `None` while text is selected.
+    pub fn bracket_pair(&mut self, around: bool) -> Option<[usize; 2]> {
+        self.find_brackets();
+        let primary = self.selections.cursors.primary();
+        (!primary.is_selection()).then(|| self.brackets.pair(primary.head, around)).flatten()
+    }
+
+    fn find_brackets(&mut self) {
+        let buffer = self.sync();
+        let before = self.brackets.placed_for();
+        if before != self.seen {
+            let changes = self.document.changes_since(before);
+            let edits = changes.map(|changes| changes.iter().flat_map(|change| change.edits.to_vec()).collect::<Vec<_>>());
+            self.brackets.follow(self.seen, edits.as_deref());
+        }
+        self.brackets.find(self.seen, &buffer, self.document.structure(self.seen));
+    }
+
+    /// The places in `range` that read like the word at the primary caret, with that word itself, or like the selected
+    /// text, without that text itself.
+    pub fn same_words(&mut self, range: Range<usize>) -> Vec<Range<usize>> {
+        let buffer = self.sync();
+        self.selections.same_text(range, &buffer)
     }
 
     /// The regions that can be folded, from who knows them better than the text itself, as for a note. From then on they
@@ -374,6 +461,13 @@ impl TextView {
         self.write(actor, "Paste", |typing, place| typing.paste(text, place))
     }
 
+    /// Text that was dragged: moves or copies what the primary cursor selects to byte `to`, in one undo step, and selects
+    /// it there.
+    pub fn move_selected(&mut self, to: usize, copy: bool, actor: Actor) -> bool {
+        let what = if copy { "Copy by Dragging" } else { "Move by Dragging" };
+        self.write(actor, what, |typing, place| typing.drop_selection(to, copy, place))
+    }
+
     /// Replaces a stretch of the text in one undo step, and puts the cursor behind the new text.
     pub fn replace(&mut self, range: Range<usize>, text: &str, actor: Actor) -> bool {
         self.sync();
@@ -440,7 +534,10 @@ impl TextView {
             "scroll_line_down" => self.scroll(self.line),
             "scroll_page_up" => self.scroll(-self.size.1),
             "scroll_page_down" => self.scroll(self.size.1),
-            "toggle_word_wrap" => self.set_wrap(!self.wrap),
+            "toggle_word_wrap" => {
+                self.wrap_turned = !self.wrap_turned;
+                self.caret_view.ask();
+            },
             _ => {
                 let command = Command::ALL.iter().copied().find(|command| command.id() == name)?;
                 if self.read_only && !LOOKS.contains(&name) {
@@ -535,7 +632,36 @@ impl TextView {
         self.selections.pointer_drag(at, &buffer)
     }
 
+    /// The button went down to select a block. `column` is counted from 0 as seen, with tabs at their width, and may be
+    /// behind the end of the line. `from_caret` (Shift) begins it at the primary cursor.
+    pub fn press_box(&mut self, line: usize, column: usize, from_caret: bool) {
+        let buffer = self.sync();
+        let anchor = self.selections.cursors.primary().anchor;
+        let begin = match from_caret {
+            true => {
+                let line = line_of(anchor, &buffer);
+                let inside = anchor - line_start(line, &buffer);
+                LineColumn { line, column: seen_column(&line_text(line, &buffer), inside, self.document.indent().width) }
+            }
+            false => LineColumn { line: line.min(buffer.len_lines().saturating_sub(1)), column },
+        };
+        self.block = Some(begin);
+        self.drag_box(line, column);
+    }
+
+    /// The pointer moved with the button down. Whether a block is being dragged.
+    pub fn drag_box(&mut self, line: usize, column: usize) -> bool {
+        let Some(begin) = self.block else { return false };
+        let buffer = self.sync();
+        let to = LineColumn { line: line.min(buffer.len_lines().saturating_sub(1)), column };
+        let begin = LineColumn { line: begin.line.min(buffer.len_lines().saturating_sub(1)), ..begin };
+        self.selections.select_block(begin, to, self.document.indent().width, &buffer);
+        self.caret_view.accept(self.caret());
+        true
+    }
+
     pub fn release(&mut self) {
+        self.block = None;
         self.selections.pointer_release();
         self.selections.note_cursors(self.seen);
     }

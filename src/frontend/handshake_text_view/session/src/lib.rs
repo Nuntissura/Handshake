@@ -6,6 +6,7 @@
 //! - [`Assist`]: what snippets, completion, spelling and notes implement to take part in the typing.
 
 mod assist;
+mod brackets;
 mod document;
 mod folds;
 mod history;
@@ -15,11 +16,12 @@ mod source;
 mod view;
 
 pub use assist::{Assist, List, ListEntry};
+pub use brackets::Bracket;
 pub use document::{Change, Refused, TextDocument};
 pub use marks::{Mark, MarkKind};
 pub use rows::Row;
 pub use source::{Replacement, Source};
-pub use view::TextView;
+pub use view::{TextView, Wrap};
 
 pub use document_state::file_meta::Eol;
 pub use document_state::Actor;

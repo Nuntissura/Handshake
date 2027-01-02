@@ -43,7 +43,57 @@ impl Search {
     }
 }
 
+/// A longer selection is not looked for elsewhere.
+const LONGEST: usize = 200;
+
+/// The nearest place at or before `at` where a character begins.
+fn character_at(at: usize, buffer: &TextBuffer) -> usize {
+    (0..=at.min(buffer.len_bytes()))
+        .rev()
+        .find(|at| buffer.byte_to_char(*at).is_some())
+        .unwrap_or(0)
+}
+
 impl Selections {
+    /// The places in `within` that read the same: with a bare caret the word there, also that word itself, and with
+    /// selected text the other places of it. Selected text over several lines, or only spaces, has none.
+    pub fn same_text(&self, within: Range<usize>, buffer: &TextBuffer) -> Vec<Range<usize>> {
+        let primary = self.cursors.primary();
+        let whole_word = !primary.is_selection();
+        let newest = if whole_word {
+            word_around(primary.head, buffer)
+        } else {
+            primary.range()
+        };
+        if newest.is_empty() || newest.len() > LONGEST {
+            return Vec::new();
+        }
+        let needle = buffer.byte_slice_to_string(newest.clone());
+        if needle.trim().is_empty() || needle.contains(['\n', '\r']) {
+            return Vec::new();
+        }
+        // With the letters beside it, for a place that is cut off at an end, and for where a word ends.
+        let more = needle.len() + 4;
+        let start = character_at(within.start.saturating_sub(more), buffer);
+        let end = character_at(within.end.saturating_add(more), buffer).max(start);
+        let search = Search {
+            needle,
+            whole_word,
+            newest,
+        };
+        let held = self.cursors.cursors();
+        let selected = |range: &Range<usize>| {
+            let covers = |cursor: &Cursor| cursor.is_selection() && cursor.range() == *range;
+            held.iter().any(covers)
+        };
+        search
+            .matches(&buffer.byte_slice_to_string(start..end))
+            .map(|range| range.start + start..range.end + start)
+            .filter(|range| range.end > within.start && range.start < within.end)
+            .filter(|range| !selected(range))
+            .collect()
+    }
+
     /// The running search, or one for the primary selection or the word at the primary caret.
     fn search_here(&self, buffer: &TextBuffer) -> Option<Search> {
         let held = self.cursors.cursors();
