@@ -83,8 +83,6 @@ pub struct Query<'t> {
     pub list: &'t str,
     /// What was typed, without the letters that chose the list.
     pub text: &'t str,
-    /// Only settings are wanted: `type:settings`.
-    pub settings_only: bool,
 }
 
 /// One result. What the bar knows of it stays the same when the order changes.
@@ -100,7 +98,8 @@ pub struct Found {
     /// The best first.
     pub items: Vec<Item>,
     pub category: ResultCategory,
-    /// `Partial` or `Pending` while more can come.
+    /// `Partial` or `Pending` while more can come. `StaleIndex`: this source could not look now and says why, and what the
+    /// others found counts without it.
     pub status: DeliveryStatus,
     /// For the person, when there is nothing or something went wrong.
     pub say: String,

@@ -106,7 +106,7 @@ impl Results {
         let (mut all, mut many) = (DeliveryStatus::Complete, 0);
         for (list, Found { items, category, status, .. }) in found {
             let provider = ProviderId::new(list.as_str())?;
-            if all == DeliveryStatus::Complete {
+            if all == DeliveryStatus::Complete && status != DeliveryStatus::StaleIndex {
                 all = status;
             }
             let mut loaded = 0;

@@ -14,7 +14,7 @@ use handshake_page_view::PageView;
 use handshake_search_bar::{Note, SearchBar, BESIDE};
 use handshake_search_source::Goal;
 use handshake_shell_part::{
-    Closing, MotionPreference, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker, Place,
+    Closing, CursorShape, MotionPreference, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker, Place,
 };
 use handshake_shortcuts::{Command, Context};
 use handshake_text_pane::actor;
@@ -270,6 +270,31 @@ impl SearchCard {
         if !texts.is_empty() {
             pane.replace(place..place, "", &texts.join("\n"), by);
         }
+    }
+
+    /// Something of another part is dragged over the note, and becomes a link where it is dropped.
+    fn carried(&mut self, at: Point, what: &[OpenTarget], is_dropped: bool, context: &mut PartContext<'_>) {
+        let Showing::Note(note) = self.showing() else { return };
+        let is_over = self.under(at) == Under::Text;
+        let Some(pane) = self.notes.get_mut(&note) else { return };
+        let place = pane.byte_at(at).filter(|_| is_over);
+        let (links, id) = (self.given.links.as_mut(), self.quick.id(note.number()));
+        let text = links.zip(id).filter(|_| place.is_some()).map(|(links, id)| {
+            let texts: Vec<_> = what.iter().filter_map(|target| links.to_target(id, target)).collect();
+            texts.join("\n")
+        });
+        let text = text.filter(|text| !text.is_empty());
+        pane.drop_at(text.as_ref().filter(|_| !is_dropped).map(|_| at));
+        match (place, text) {
+            (Some(place), Some(text)) if is_dropped => {
+                self.focus = Focus::Text;
+                pane.replace(place..place, "", &text, actor(context.origin));
+            }
+            (_, Some(_)) => context.cursor(CursorShape::Move),
+            (_, None) if is_dropped => self.shared.borrow_mut().problem = Some("No link could be made here.".to_owned()),
+            _ => {}
+        }
+        context.redraw();
     }
 
     /// Opens the link that was followed in the note.
@@ -688,6 +713,17 @@ impl Part for SearchCard {
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {
         if let PartInput::Files { at, paths } = input {
             return self.add_files(*at, paths, actor(context.origin));
+        }
+        match input {
+            PartInput::Carried { at, what } => return self.carried(*at, what, false, context),
+            PartInput::Dropped { at, what } => return self.carried(*at, what, true, context),
+            PartInput::CarriedAway => {
+                if let Some(pane) = self.pane() {
+                    pane.drop_at(None);
+                }
+                return;
+            }
+            _ => {}
         }
         if let PartInput::Compose { change, .. } = input {
             self.composes = match change {

@@ -13,6 +13,8 @@ use crate::writing::{Note, Writing};
 
 const FILES: &str = "files";
 const COMMANDS: &str = "commands";
+const SETTINGS: &str = "settings";
+const NOTES: &str = "notes";
 /// The command that opens the chosen result to the side.
 pub const BESIDE: &str = "explorer_open_to_side";
 /// So long nobody types before nothing found becomes a note.
@@ -47,18 +49,17 @@ pub enum State {
 struct Wanted {
     list: String,
     text: String,
-    settings_only: bool,
     /// Plain text: every source that has something for that is asked, and it can become a note.
     is_plain: bool,
 }
 
 impl Wanted {
     fn nothing() -> Self {
-        Self { list: String::new(), text: String::new(), settings_only: false, is_plain: false }
+        Self { list: String::new(), text: String::new(), is_plain: false }
     }
 
     fn query<'t>(&'t self, list: &'t str) -> Query<'t> {
-        Query { list, text: &self.text, settings_only: self.settings_only }
+        Query { list, text: &self.text }
     }
 
     fn purpose(&self) -> QueryPurpose {
@@ -88,8 +89,10 @@ fn read(typed: &str) -> Result<Wanted, String> {
     let parsed = parse_query(typed).map_err(|_| "This is too long to look for.".to_owned())?;
     let kind = parsed.result_type.as_deref();
     let list = match (parsed.purpose, kind) {
-        (QueryPurpose::Commands | QueryPurpose::Settings, _) => COMMANDS,
+        (QueryPurpose::Commands, _) => COMMANDS,
+        (QueryPurpose::Settings, _) => SETTINGS,
         (_, None | Some("file")) => FILES,
+        (_, Some("note")) => NOTES,
         (_, Some(kind)) => return Err(format!("The search bar does not find anything of the type {kind} yet.")),
     };
     let filter = [("tag", &parsed.tag), ("in", &parsed.area), ("is", &parsed.task)].into_iter().find(|(_, value)| value.is_some());
@@ -99,9 +102,8 @@ fn read(typed: &str) -> Result<Wanted, String> {
     if let Some(unknown) = parsed.unsupported.first() {
         return Err(format!("{unknown} is not a filter of the search bar."));
     }
-    let settings_only = parsed.purpose == QueryPurpose::Settings;
-    let is_plain = parsed.purpose == QueryPurpose::SearchWrite;
-    Ok(Wanted { list: list.to_owned(), text: parsed.words.join(" "), settings_only, is_plain })
+    let is_plain = parsed.purpose == QueryPurpose::SearchWrite && parsed.result_type.is_none();
+    Ok(Wanted { list: list.to_owned(), text: parsed.words.join(" "), is_plain })
 }
 
 impl SearchBar {
@@ -245,10 +247,13 @@ impl SearchBar {
         };
         self.wanted = wanted;
         // The first that is not ready, or else the first, says why there is nothing.
-        let speaks = found.iter().find(|(_, found)| found.status != DeliveryStatus::Complete).or(found.first());
+        let looked = |found: &Found| matches!(found.status, DeliveryStatus::Complete | DeliveryStatus::StaleIndex);
+        let speaks = found.iter().find(|(_, found)| !looked(found)).or(found.first());
         let mut say = speaks.map(|(_, found)| found.say.clone()).unwrap_or_default();
-        if self.wanted.is_plain && found.len() > 1 && found.iter().all(|(_, found)| found.status == DeliveryStatus::Complete) {
-            say = "Nothing is found. Go on writing for a quick note.".to_owned();
+        let missing = found.iter().filter(|(_, found)| found.status == DeliveryStatus::StaleIndex);
+        let missing: String = missing.map(|(_, found)| found.say.clone() + " ").collect();
+        if self.wanted.is_plain && found.len() > 1 && found.iter().all(|(_, found)| looked(found)) {
+            say = format!("{missing}Nothing is found. Go on writing for a quick note.");
         }
         let has_more = found.len() == 1 && self.source(&self.wanted.list.clone()).is_some_and(|source| source.goes_beside(&found[0].0));
         let (status, first) = self.results.take(found, keep_choice)?;
@@ -263,7 +268,7 @@ impl SearchBar {
         } else {
             let many = if self.results.are_cut { "There are more. Type more of the name to see them. " } else { "" };
             let beside = if has_more || self.wanted.is_plain { "Ctrl+Enter opens a file to the side." } else { "" };
-            (format!("{many}{beside}"), State::Quiet)
+            (format!("{missing}{many}{beside}"), State::Quiet)
         };
         if self.note().is_none() && self.typed_at.is_some() {
             self.writing.found(status, first)?;

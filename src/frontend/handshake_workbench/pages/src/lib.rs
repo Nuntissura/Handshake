@@ -4,6 +4,7 @@
 mod card;
 mod coming;
 mod commands;
+mod found_settings;
 mod messages;
 mod output;
 mod setting;
@@ -46,6 +47,11 @@ pub struct Workbench {
 pub fn commands(given: &Workbench) -> Box<dyn Source> {
     let Workbench { settings, shortcuts, place, recent, .. } = given.clone();
     Box::new(CommandSource::new(settings, shortcuts, place, recent))
+}
+
+/// The settings, for the search bar.
+pub fn settings(given: &Workbench) -> Box<dyn Source> {
+    Box::new(found_settings::SettingSource(given.settings.clone()))
 }
 
 pub fn parts(given: &Workbench) -> Vec<Box<dyn Part>> {

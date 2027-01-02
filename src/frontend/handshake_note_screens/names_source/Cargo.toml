@@ -1,0 +1,18 @@
+# WP-KERNEL-012 MT-321: the notes of the workspace by their name, for the search bar. Without a screen.
+[workspace]
+
+[package]
+name = "handshake_note_names_source"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Finds the notes of the open workspace by their titles, other names and folders, as a source of the search bar."
+
+[dependencies]
+handshake_note_link_finding = { path = "../link_finding" }
+handshake_note_links = { path = "../../../backend/handshake_note/links" }
+handshake_search_source = { path = "../../handshake_workbench/search_source" }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
