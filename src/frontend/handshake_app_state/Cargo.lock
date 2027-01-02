@@ -1014,9 +1014,7 @@ dependencies = [
  "handshake_code_editor_language_server",
  "handshake_code_editor_panels_model",
  "handshake_code_editor_workspace_edit",
- "handshake_dependencies",
  "lsp-types",
- "serde",
  "serde_json",
  "tokio",
 ]

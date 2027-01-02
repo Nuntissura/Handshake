@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct Item {
     pub id: String,
+    pub group: Group,
     pub name: String,
     /// What it is for, in a sentence.
     pub purpose: String,
@@ -29,6 +30,19 @@ pub struct Item {
     /// For a download without a licence text in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<Notice>,
+}
+
+/// Where it stands on a page with all items, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    /// What others of the list run on, or what has a use of its own.
+    Basics,
+    Build,
+    Languages,
+    Debuggers,
+    Notebooks,
+    Engines,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

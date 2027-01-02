@@ -3,15 +3,13 @@ name = "handshake_app_state_language_host"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "What the app does around the language servers: trust in a folder, the open documents, proposed edits, and the programs that Handshake fetches."
+description = "What the app does around the language servers: trust in a folder, the open documents, and proposed edits."
 
 [dependencies]
 handshake_code_editor_files = { path = "../../handshake_code_editor/files" }
 handshake_code_editor_language_server = { path = "../../handshake_code_editor/language_server" }
 handshake_code_editor_panels_model = { path = "../../handshake_code_editor/panels_model" }
 handshake_code_editor_workspace_edit = { path = "../../handshake_code_editor/workspace_edit" }
-handshake_dependencies = { path = "../../handshake_dependencies" }
 lsp-types = "0.95"
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt"] }

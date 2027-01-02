@@ -23,7 +23,7 @@ mod unpack;
 
 pub use choices::{choose_own, forget_own};
 pub use folder::Installed;
-pub use install::{install, install_all, install_files, remove, remove_all, roll_back, InstallError, Order, Progress};
-pub use list::{item, Archive, Download, Item, Notice, Terms, NamedProgram, LIST};
+pub use install::{fetched, install, install_all, install_files, remove, remove_all, roll_back, InstallError, Order, Progress};
+pub use list::{item, Archive, Download, Group, Item, Notice, Terms, NamedProgram, LIST};
 pub use places::{default_folder, locate, on_this_computer, shell_path, Located, Origin, Places, SCHEMAS, WORKSPACES};
 pub use state::{check, states, to_do, ItemState, State};

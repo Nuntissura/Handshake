@@ -6,7 +6,7 @@ use handshake_code_editor_helper_process::{run_to_end, NoFolderTrusted, Program,
 use serde::Serialize;
 
 use crate::choices::Choices;
-use crate::folder::{Installed, ItemFolder};
+use crate::folder::{part, Installed, ItemFolder};
 use crate::{download, item, unpack, Item};
 
 /// Something that may be installed.
@@ -44,6 +44,8 @@ pub enum InstallError {
     Busy,
     /// The list has no checksum for it yet.
     NoChecksum,
+    /// No connection, or its maker cannot be reached. What came so far is kept for the next time.
+    Unreachable(String),
     /// What came so far is kept for the next time.
     Download(String),
     /// It is not the file that the list names. It was deleted and nothing of it ran.
@@ -63,6 +65,7 @@ impl fmt::Display for InstallError {
         match self {
             Self::Busy => f.write_str("it is already being installed"),
             Self::NoChecksum => f.write_str("its checksum is not fixed yet, so it is not fetched"),
+            Self::Unreachable(why) => write!(f, "there is no internet connection, or its maker cannot be reached: {why}"),
             Self::Download(why) => write!(f, "the download failed: {why}"),
             Self::WrongFile => f.write_str("the file is not the one that the list names, so it was not used"),
             Self::Unpack(why) => write!(f, "the file could not be unpacked: {why}"),
@@ -182,6 +185,12 @@ async fn starts(program: &Path, args: &[String]) -> Result<(), InstallError> {
         return Ok(());
     }
     Err(InstallError::DoesNotWork(String::from_utf8_lossy(&output.stderr).trim().to_owned()))
+}
+
+/// How many bytes of its downloads are here already, from a time when they were cut off.
+pub fn fetched(item: &Item, folder: &Path) -> u64 {
+    let parts = item.downloads.iter().map(|download| part(&folder.join(&item.id), download.part_name()));
+    parts.filter_map(|part| part.metadata().ok()).map(|data| data.len()).sum()
 }
 
 /// Uses the version before this one again, and does not update it by itself. Calling it twice ends where it began.

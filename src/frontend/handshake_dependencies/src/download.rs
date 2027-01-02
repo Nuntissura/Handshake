@@ -96,8 +96,11 @@ async fn go_on(client: &Client, download: &Download, file: &Path, progress: &imp
         request = request.header(RANGE, format!("bytes={bytes}-"));
     }
     // Without internet waiting only costs time: the next call goes on.
-    let sent = request.send().await.map_err(|error| Broken::Final(InstallError::Download(reason(&error))));
-    let mut answer = sent?;
+    let mut answer = request.send().await.map_err(|error| {
+        let why = reason(&error);
+        let unreachable = error.is_connect() || error.is_timeout();
+        Broken::Final(if unreachable { InstallError::Unreachable(why) } else { InstallError::Download(why) })
+    })?;
     let status = answer.status();
     if status == StatusCode::RANGE_NOT_SATISFIABLE {
         fs::remove_file(file).await?;

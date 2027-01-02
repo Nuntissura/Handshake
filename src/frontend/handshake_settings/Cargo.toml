@@ -2,10 +2,11 @@
 #
 # registry says what a setting is, and every part of Handshake registers its own there. values holds what a person chose
 # and finds the value that counts. saving keeps it with the account, and backend carries out its requests. catalogue
-# registers the settings of the crates that exist and turns the values into the options of those crates.
+# registers the settings of the crates that exist and turns the values into the options of those crates. dependencies_page
+# is the page with the programs that Handshake fetches (MT-319), and what a person can do with them.
 [workspace]
 resolver = "2"
-members = ["registry", "values", "saving", "backend", "catalogue"]
+members = ["registry", "values", "saving", "backend", "catalogue", "dependencies_page"]
 
 [profile.dev]
 debug = "line-tables-only"

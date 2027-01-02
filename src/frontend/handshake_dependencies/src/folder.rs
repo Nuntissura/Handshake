@@ -75,6 +75,11 @@ impl Installed {
     }
 }
 
+/// Where the download with this name is in the folder of its item.
+pub(crate) fn part(item: &Path, name: &str) -> PathBuf {
+    item.join(name).with_extension(PART)
+}
+
 pub(crate) struct ItemFolder {
     path: PathBuf,
     installed: Option<Installed>,
@@ -114,7 +119,7 @@ impl ItemFolder {
 
     /// A download so far. It stays for the next time when it is cut off.
     pub(crate) fn part(&self, name: &str) -> PathBuf {
-        self.path.join(name).with_extension(PART)
+        part(&self.path, name)
     }
 
     pub(crate) fn work(&self) -> Result<Work, InstallError> {

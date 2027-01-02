@@ -1,0 +1,13 @@
+[package]
+name = "handshake_settings_dependencies_page"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The page Settings > Notes > Dependencies without drawing code: the programs that Handshake fetches, how they are, and what a person can do."
+
+[dependencies]
+document_state = { path = "../../handshake_code_editor/document_state" }
+handshake_dependencies = { path = "../../handshake_dependencies" }
+handshake_settings_registry = { path = "../registry" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt"] }

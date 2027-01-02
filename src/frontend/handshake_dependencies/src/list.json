@@ -1,6 +1,7 @@
 [
   {
     "id": "git",
+    "group": "basics",
     "name": "Git",
     "purpose": "Version control, Git Bash and Git LFS.",
     "needed_for": [
@@ -41,6 +42,7 @@
   },
   {
     "id": "nodejs",
+    "group": "basics",
     "name": "Node.js",
     "purpose": "Runs JavaScript, with npm.",
     "needed_for": [
@@ -81,6 +83,7 @@
   },
   {
     "id": "python",
+    "group": "basics",
     "name": "Python",
     "purpose": "Runs Python.",
     "needed_for": [
@@ -113,6 +116,7 @@
   },
   {
     "id": "debugpy",
+    "group": "debuggers",
     "name": "debugpy",
     "purpose": "Debugger for Python.",
     "needed_for": [
@@ -143,6 +147,7 @@
   },
   {
     "id": "jupyter-kernel",
+    "group": "notebooks",
     "name": "Jupyter kernel for Python",
     "purpose": "Runs the cells of notebooks.",
     "needed_for": [
@@ -330,6 +335,7 @@
   },
   {
     "id": "pwsh",
+    "group": "basics",
     "name": "PowerShell",
     "purpose": "The current PowerShell, beside the one of Windows.",
     "needed_for": [
@@ -360,6 +366,7 @@
   },
   {
     "id": "rust-toolchain",
+    "group": "build",
     "name": "Rust",
     "purpose": "Compiler, Cargo, formatter and Clippy for Rust.",
     "needed_for": [
@@ -442,6 +449,7 @@
   },
   {
     "id": "llvm-mingw",
+    "group": "build",
     "name": "LLVM for Windows (llvm-mingw)",
     "purpose": "Compiler, headers and libraries for C and C++.",
     "needed_for": [
@@ -481,6 +489,7 @@
   },
   {
     "id": "ninja",
+    "group": "build",
     "name": "Ninja",
     "purpose": "Runs the builds of CMake.",
     "needed_for": [
@@ -516,6 +525,7 @@
   },
   {
     "id": "cmake",
+    "group": "build",
     "name": "CMake",
     "purpose": "Builds C and C++ projects.",
     "needed_for": [
@@ -553,6 +563,7 @@
   },
   {
     "id": "rust-analyzer",
+    "group": "languages",
     "name": "rust-analyzer",
     "purpose": "Language server for Rust.",
     "needed_for": [
@@ -590,6 +601,7 @@
   },
   {
     "id": "ty",
+    "group": "languages",
     "name": "ty",
     "purpose": "Language server and type checker for Python.",
     "needed_for": [
@@ -629,6 +641,7 @@
   },
   {
     "id": "ruff",
+    "group": "languages",
     "name": "Ruff",
     "purpose": "Checks and formats Python.",
     "needed_for": [
@@ -668,6 +681,7 @@
   },
   {
     "id": "tsc",
+    "group": "languages",
     "name": "TypeScript",
     "purpose": "Compiler and language server for TypeScript and JavaScript.",
     "needed_for": [
@@ -698,6 +712,7 @@
   },
   {
     "id": "oxlint",
+    "group": "languages",
     "name": "Oxlint",
     "purpose": "Checks JavaScript and TypeScript.",
     "needed_for": [
@@ -736,6 +751,7 @@
   },
   {
     "id": "clangd",
+    "group": "languages",
     "name": "clangd",
     "purpose": "Language server for C and C++.",
     "needed_for": [
@@ -768,6 +784,7 @@
   },
   {
     "id": "powershell-editor-services",
+    "group": "languages",
     "name": "PowerShell Editor Services",
     "purpose": "Language server for PowerShell.",
     "needed_for": [
@@ -798,6 +815,7 @@
   },
   {
     "id": "postgres-language-server",
+    "group": "languages",
     "name": "Postgres Language Server",
     "purpose": "Language server for SQL of PostgreSQL.",
     "needed_for": [
@@ -835,6 +853,7 @@
   },
   {
     "id": "tinymist",
+    "group": "languages",
     "name": "Tinymist",
     "purpose": "Language server for Typst.",
     "needed_for": [
@@ -872,6 +891,7 @@
   },
   {
     "id": "java",
+    "group": "build",
     "name": "Java runtime",
     "purpose": "Runs the language server for Java. It is Eclipse Temurin.",
     "needed_for": [
@@ -902,6 +922,7 @@
   },
   {
     "id": "jdtls",
+    "group": "languages",
     "name": "Eclipse JDT Language Server",
     "purpose": "Language server for Java.",
     "needed_for": [
@@ -933,6 +954,7 @@
   },
   {
     "id": "dotnet-sdk",
+    "group": "build",
     "name": ".NET SDK",
     "purpose": "Builds C# projects and runs the language server for C#.",
     "needed_for": [
@@ -964,6 +986,7 @@
   },
   {
     "id": "roslyn-language-server",
+    "group": "languages",
     "name": "Roslyn Language Server",
     "purpose": "Language server for C#.",
     "needed_for": [
@@ -1003,6 +1026,7 @@
   },
   {
     "id": "go",
+    "group": "build",
     "name": "Go",
     "purpose": "Builds Go projects.",
     "needed_for": [
@@ -1037,6 +1061,7 @@
   },
   {
     "id": "gopls",
+    "group": "languages",
     "name": "gopls",
     "purpose": "Language server for Go. Its maker gives only the source, so Handshake cannot fetch it. After \"go install golang.org/x/tools/gopls@v0.25.0\" Handshake finds it.",
     "needed_for": [
@@ -1067,6 +1092,7 @@
   },
   {
     "id": "codelldb",
+    "group": "debuggers",
     "name": "CodeLLDB",
     "purpose": "Debugger for Rust, C and C++.",
     "needed_for": [
@@ -1099,6 +1125,7 @@
   },
   {
     "id": "js-debug",
+    "group": "debuggers",
     "name": "JavaScript Debugger",
     "purpose": "Debugger for JavaScript and TypeScript.",
     "needed_for": [
@@ -1129,6 +1156,7 @@
   },
   {
     "id": "kubernetes-schema",
+    "group": "languages",
     "name": "Kubernetes description",
     "purpose": "What may stand in the YAML files of Kubernetes.",
     "needed_for": [
@@ -1162,6 +1190,7 @@
   },
   {
     "id": "codex-cli",
+    "group": "engines",
     "name": "Codex CLI",
     "purpose": "Uses a ChatGPT subscription as engine.",
     "needed_for": [
@@ -1192,6 +1221,7 @@
   },
   {
     "id": "claude-cli",
+    "group": "engines",
     "name": "Claude Code",
     "purpose": "Uses a Claude subscription as engine. The terms of Anthropic apply.",
     "needed_for": [
@@ -1222,6 +1252,7 @@
   },
   {
     "id": "peft-python",
+    "group": "engines",
     "name": "Training libraries for Python",
     "purpose": "PyTorch, Transformers and PEFT, for the processor.",
     "needed_for": [
