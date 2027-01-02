@@ -9,11 +9,12 @@ use handshake_code_editor_folder_search::FolderSearch;
 use handshake_code_editor_todo_comments::{Tags, Todo};
 use handshake_code_tools::Wake;
 use handshake_page_view::{Act, Actor, Block, Look, Page, Row, Wish, Words};
+use handshake_search_rows::{button, field, list, many, toggle};
 use handshake_shell_part::shortcuts::Command;
 use handshake_shell_part::{OpenTarget, PartWaker};
 use serde_json::Value;
 
-use crate::common::{button, field, list, many, toggle, Rules};
+use crate::common::Rules;
 
 pub const PART: &str = "todos";
 const FILTER: &str = "todos.filter";

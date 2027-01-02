@@ -16,6 +16,7 @@ handshake_code_editor_text_encoding = { path = "../../handshake_code_editor/text
 handshake_code_editor_todo_comments = { path = "../../handshake_code_editor/todo_comments" }
 handshake_code_tools = { path = "../tools" }
 handshake_page_view = { path = "../../handshake_page_view" }
+handshake_search_rows = { path = "../search_rows" }
 handshake_shell_part = { path = "../../handshake_shell/part" }
 serde_json = "1"
 

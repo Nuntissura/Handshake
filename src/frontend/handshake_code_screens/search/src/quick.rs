@@ -7,11 +7,12 @@ use handshake_code_documents::OpenFiles;
 use handshake_code_editor_folder_search::{FolderSearch, Query};
 use handshake_code_tools::Wake;
 use handshake_page_view::{Act, Actor, Block, List, Look, Page, Row, Wish, Words};
+use handshake_search_rows::{field, many};
 use handshake_shell_part::shortcuts::Command;
 use handshake_shell_part::{OpenTarget, PartWaker};
 use serde_json::Value;
 
-use crate::common::{field, match_words, target, Rules};
+use crate::common::{place_words, target, Rules};
 
 pub const PART: &str = "quick-search";
 const TEXT: &str = "quick-search.text";
@@ -74,7 +75,7 @@ impl QuickSearch {
         let places = found.flat_map(|file| file.places.iter().map(move |place| (file, place))).take(MOST);
         let (rows, targets) = places
             .map(|(file, place)| {
-                let mut words = match_words(place, None);
+                let mut words = place_words(place, None);
                 words.push(Words::new(format!("   {}", file.name), Look::Quiet));
                 (Row { words, ..Row::default() }, target(file, Some(place)))
             })
@@ -99,7 +100,7 @@ impl QuickSearch {
             None if busy => Words::new("Searching", Look::Busy),
             None if self.rows.is_empty() => Words::new("Nothing found.", Look::Quiet),
             None if self.rows.len() == MOST => Words::new("There are more. The search view has them all.", Look::Quiet),
-            None => Words::new(crate::common::many(self.rows.len(), "place", "places"), Look::Quiet),
+            None => Words::new(many(self.rows.len(), "place", "places"), Look::Quiet),
         }
     }
 }

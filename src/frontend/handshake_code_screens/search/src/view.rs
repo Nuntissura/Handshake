@@ -11,11 +11,12 @@ use handshake_code_editor_folder_search::{
 };
 use handshake_code_tools::Wake;
 use handshake_page_view::{Act, Actor, Ask, Block, Button, Look, Page, Row, Wish, Words};
+use handshake_search_rows::{button, field, list, many, toggle};
 use handshake_shell_part::shortcuts::{Command, Context};
 use handshake_shell_part::PartWaker;
 use serde_json::Value;
 
-use crate::common::{button, field, folder_choice, list, many, match_words, target, toggle, Rules};
+use crate::common::{folder_choice, place_words, target, Rules};
 
 pub const PART: &str = "search";
 const FIND: &str = "search.find";
@@ -74,7 +75,7 @@ pub struct SearchView {
 }
 
 fn place_row(place: &Place, edit: Option<&Edit>, can_change: bool, button: Option<Button>) -> Row {
-    let words = match_words(place, edit.map(|edit| edit.new.as_str()));
+    let words = place_words(place, edit.map(|edit| edit.new.as_str()));
     Row { words, tick: can_change.then_some(place.ticked), level: 1, button, ..Row::default() }
 }
 

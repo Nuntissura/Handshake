@@ -977,6 +977,7 @@ dependencies = [
  "handshake_code_editor_todo_comments",
  "handshake_code_tools",
  "handshake_page_view",
+ "handshake_search_rows",
  "handshake_shell_part",
  "serde_json",
 ]
@@ -1076,6 +1077,13 @@ dependencies = [
  "thiserror 2.0.21",
  "uuid",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "handshake_search_rows"
+version = "0.1.0"
+dependencies = [
+ "handshake_page_view",
 ]
 
 [[package]]
@@ -1186,6 +1194,7 @@ dependencies = [
  "handshake_code_editor_view_model",
  "handshake_code_structure",
  "handshake_text_mechanics 0.1.0",
+ "tree-sitter",
 ]
 
 [[package]]
