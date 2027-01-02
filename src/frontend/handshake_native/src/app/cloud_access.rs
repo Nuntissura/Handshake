@@ -41,7 +41,7 @@ impl HandshakeApp {
     pub(super) fn reset_cloud_access(&mut self) {
         self.clear_cloud_typed();
         self.cloud = CloudAccessHost::default();
-        if self.settings_open {
+        if self.settings_window.is_open() {
             self.update_cloud_providers(vec![providers::Act::Refresh], Vec::new());
         }
     }
@@ -83,7 +83,7 @@ impl HandshakeApp {
     }
 
     fn update_cloud_providers(&mut self, acts: Vec<providers::Act>, answers: Vec<providers::Answer>) -> bool {
-        let inputs = providers::Inputs { shown: self.settings_open, signed_in: self.cloud_signed_in() };
+        let inputs = providers::Inputs { shown: self.settings_window.is_open(), signed_in: self.cloud_signed_in() };
         let update = self.cloud.state.providers.update(acts, answers, inputs);
         for ask in update.asks {
             self.send_cloud(|backend| async move { Delivery::Providers(ask_providers(&backend, ask).await) });
@@ -95,7 +95,7 @@ impl HandshakeApp {
         let signed_in = self.cloud_signed_in();
         let CloudAccess { providers, login } = &mut self.cloud.state;
         let inputs =
-            login::Inputs { now: Instant::now(), shown: self.settings_open, signed_in, rows: providers.logins() };
+            login::Inputs { now: Instant::now(), shown: self.settings_window.is_open(), signed_in, rows: providers.logins() };
         let update = login.update(acts, answers, inputs);
         for ask in update.asks {
             self.send_cloud(|backend| async move { Delivery::Login(ask_login(&backend, ask).await) });

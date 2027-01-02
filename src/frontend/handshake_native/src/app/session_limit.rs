@@ -25,7 +25,7 @@ impl HandshakeApp {
     pub(super) fn drive_session_limit(&mut self, ctx: &egui::Context) {
         let inputs = Inputs {
             now: Instant::now(),
-            shown: self.settings_open,
+            shown: self.settings_window.is_open(),
             signed_in: self.local_account.context().is_some_and(|account| account.is_active()),
             settings_busy: self.settings.state.is_document_busy(),
             wished: self.settings.state.current.swarm_model_sessions_max_concurrent,

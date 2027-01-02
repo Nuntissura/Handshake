@@ -36,7 +36,7 @@ impl HandshakeApp {
         let account = self.local_account.context().filter(|account| account.is_active()).cloned();
         let inputs = Inputs {
             now: Instant::now(),
-            open: self.settings_open.then_some(self.settings_open_count),
+            open: self.settings_window.is_open().then_some(self.settings_window.opened()),
             page: self.settings_pages.shows_engine_profiles(),
             scope: account.as_ref().map(|account| Scope {
                 account: account.account_id.clone(),

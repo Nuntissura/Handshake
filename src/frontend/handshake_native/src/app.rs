@@ -469,8 +469,7 @@ pub struct HandshakeApp {
     /// the shared command bus is briefly contended we retry next frame instead of dropping the click or
     /// bypassing `CMD_OPEN_DOCUMENT` with a direct `ShellNavigator` call.
     pending_backlink_open_retry: VecDeque<String>,
-    /// Whether the settings overlay is requested open (MT-015 HELP menu sets this; UI is MT-018).
-    settings_open: bool,
+    settings_window: handshake_app_state_settings::Window<crate::settings_dialog::SettingsOutcome>,
     settings_pages: crate::settings_dialog::SettingsPages,
     engine_profiles: engine_profiles::EngineProfilesHost,
     operator_chat_inventory_refresh: Option<crate::operator_chat_pane::EngineProfileInventoryRefresh>,
@@ -478,10 +477,8 @@ pub struct HandshakeApp {
     waiting_items: crate::waiting_items::WaitingItems,
     session_limit: session_limit::SessionLimitHost,
     cloud: cloud_access::CloudAccessHost,
-    settings_detached: bool,
     /// Actual detached content context, retained only to clear private widget undo on host exits.
     settings_detached_context: Option<egui::Context>,
-    settings_detached_exit_pending: Option<crate::settings_dialog::SettingsOutcome>,
     settings_effect_context: Option<egui::Context>,
     mcp_windows: Arc<Mutex<crate::mcp::WindowSnapshotRegistry>>,
 
@@ -489,10 +486,6 @@ pub struct HandshakeApp {
     /// through recovery so both the down edge and `BackendRecovered` remain visible in the live and
     /// side-effect-free model-navigation contexts; cleared when Settings closes.
     settings_diagnostics_force_open: bool,
-    /// Monotonic counter incremented each time [`settings_open`](Self::settings_open) flips from closed
-    /// to open (MT-018). The dialog resets its transient query/draft state whenever it sees a new value,
-    /// so a re-open never shows the previous session's text. Set via [`open_settings`](Self::open_settings).
-    settings_open_count: u64,
     /// Last query rendered by the live Settings context. Canonical MCP capture runs on a fresh egui
     /// context, so retaining this value prevents `settings.search` from reverting to empty between a
     /// successful Argus SetValue and its post-render inspection/receipt.
@@ -1596,20 +1589,17 @@ impl HandshakeApp {
             quick_switcher_nav_status: None,
             nav_pending_label: None,
             pending_backlink_open_retry: VecDeque::new(),
-            settings_open: false,
+            settings_window: Default::default(),
             settings_pages: Default::default(),
             engine_profiles: Default::default(),
             operator_chat_inventory_refresh: None,
             waiting_items: crate::waiting_items::WaitingItems::default(),
             session_limit: session_limit::SessionLimitHost::default(),
             cloud: cloud_access::CloudAccessHost::default(),
-            settings_detached: false,
             settings_detached_context: None,
-            settings_detached_exit_pending: None,
             settings_effect_context: None,
 
             settings_diagnostics_force_open: false,
-            settings_open_count: 0,
             settings_snapshot_query: String::new(),
             settings: settings_saving::SettingsHost::new(SettingsBackend::new(backend_client::BACKEND_BASE_URL, None)),
             launch_pages: None,
@@ -2385,8 +2375,7 @@ impl HandshakeApp {
             self.settings_detached_context=None;
             crate::settings_dialog::clear_cloud_key_state(ctx, &mut self.cloud.state);
             self.cloud = cloud_access::CloudAccessHost::default();
-            self.settings_detached = false;
-            self.settings_detached_exit_pending = None;
+            self.settings_window.attach();
             self.mcp_windows.lock().unwrap_or_else(|p| p.into_inner()).unregister(
                 &crate::popout_window::argus_window_id(crate::settings_dialog::SETTINGS_POPOUT_KEY));
             egui::CentralPanel::default().show(ctx, |ui| {
@@ -2728,7 +2717,7 @@ impl HandshakeApp {
         }
 
         // While the settings are open their shortcut fields take the keys.
-        let suppress_global_chords = self.settings_open;
+        let suppress_global_chords = self.settings_window.is_open();
         if !suppress_global_chords && self.take_shortcut(ctx, shortcut::COMMAND_PALETTE) {
             self.toggle_command_palette();
             ctx.request_repaint();
@@ -3492,7 +3481,7 @@ impl HandshakeApp {
         // Ctrl+Shift+S pressed in a popped-out window: the pane, and whether a model pressed it.
         let mut save_as_asked: Option<(PaneId, bool)> = None;
         let mut problems_main_input = None;
-        let settings_open = self.settings_open;
+        let settings_open = self.settings_window.is_open();
         let _merged_back = self
             .popout_manager
             .show_all(ctx, title_for, |ctx, _class, pane_id| {

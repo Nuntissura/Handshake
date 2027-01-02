@@ -5,13 +5,13 @@ use super::*;
 impl HandshakeApp {
     /// Whether the settings overlay is requested open (MT-015 HELP menu; overlay UI is MT-018).
     pub fn settings_open(&self) -> bool {
-        self.settings_open
+        self.settings_window.is_open()
     }
 
     /// The monotonic open generation of the settings dialog (MT-018). The dialog resets its transient
     /// state when this changes; exposed for tests that assert a re-open bumps the counter.
     pub fn settings_open_count(&self) -> u64 {
-        self.settings_open_count
+        self.settings_window.opened()
     }
 
     /// Open the settings dialog (MT-018), bumping the open generation so the overlay reseeds its query +
@@ -19,12 +19,11 @@ impl HandshakeApp {
     /// generation, so it does not wipe an in-progress draft). The HELP menu, the palette `settings.open`
     /// action, and tests all route through here. Fires the one-shot settings LOAD on open.
     pub fn open_settings(&mut self) {
-        if !self.settings_open {
+        if !self.settings_window.is_open() {
             self.cloud_settings_moved();
-            self.settings_open = true;
+            self.settings_window.open();
             self.session_limit.acts.push(SessionLimitAct::Follow);
             self.settings_diagnostics_force_open = self.backend_is_down();
-            self.settings_open_count = self.settings_open_count.wrapping_add(1);
             self.settings_snapshot_query.clear();
             // Reload the persisted settings on open so the dialog reflects the durable state (and so a
             // SurrealDB round-trip restart shows the saved theme — PT6). Cleared after the load dispatches.
@@ -37,12 +36,10 @@ impl HandshakeApp {
     /// closed.
     pub fn close_settings(&mut self) {
         if let Some(owner)=&self.kumihimo_host {owner.lock().unwrap_or_else(|error|error.into_inner()).retire_settings();}
-        if std::mem::take(&mut self.settings_open) {
+        if self.settings_window.close() {
             self.cloud_settings_moved();
         }
         self.settings_detached_context=None;
-        self.settings_detached = false;
-        self.settings_detached_exit_pending = None;
         self.mcp_windows.lock().unwrap_or_else(|p| p.into_inner()).unregister(
             &crate::popout_window::argus_window_id(crate::settings_dialog::SETTINGS_POPOUT_KEY));
         self.settings_diagnostics_force_open = false;
@@ -51,28 +48,25 @@ impl HandshakeApp {
     }
 
     pub fn settings_detached(&self) -> bool {
-        self.settings_detached
+        self.settings_window.is_detached()
     }
 
     pub fn detach_settings(&mut self) -> bool {
-        if !self.settings_open || self.settings_detached {
+        if !self.settings_window.detach() {
             return false;
         }
         self.cloud_settings_moved();
-        self.settings_detached = true;
         self.ack_settings_transition(crate::settings_dialog::SETTINGS_POPOUT_AUTHOR_ID);
         true
     }
 
     pub fn redock_settings(&mut self) -> bool {
-        if !self.settings_open || !self.settings_detached {
+        if !self.settings_window.redock() {
             return false;
         }
         if let Some(owner)=&self.kumihimo_host {owner.lock().unwrap_or_else(|error|error.into_inner()).retire_settings();}
         self.cloud_settings_moved();
         self.settings_detached_context=None;
-        self.settings_detached = false;
-        self.settings_detached_exit_pending = None;
         self.mcp_windows
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -98,13 +92,13 @@ impl HandshakeApp {
         if !self.capturing_snapshot {
             self.drive_session_limit(ctx);
         }
-        if !self.settings_open {
+        if !self.settings_window.is_open() {
             return;
         }
         // MT-087: build the live internal_diagnostics projection + the active palette the Settings ->
         // Diagnostics section renders from. Built into locals first (owned values) so the borrows do not
         // conflict with the `&self.settings.state.current` borrow the SettingsView also takes.
-        if self.settings_detached {
+        if self.settings_window.is_detached() {
             self.drive_settings_detached_window(ctx);
         } else {
             self.render_settings_surface(ctx, false);
@@ -114,7 +108,7 @@ impl HandshakeApp {
     /// The settings line of the status bar, where it covers nothing. The open Settings window has its own.
     pub(super) fn settings_problem_segment(&mut self, ui: &mut egui::Ui) {
         // Without a server the bar says so already.
-        if self.settings_open || (self.backend_is_down() && self.settings.state.problem().is_retried()) {
+        if self.settings_window.is_open() || (self.backend_is_down() && self.settings.state.problem().is_retried()) {
             return;
         }
         let Some(line) = self.settings.state.problem().line() else {
@@ -143,8 +137,8 @@ impl HandshakeApp {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .clone();
-        if self.settings_detached_exit_pending.is_some() && windows.is_close_ready(&window_id) {
-            if let Some(exit) = self.settings_detached_exit_pending.take() {
+        if self.settings_window.is_leaving() && windows.is_close_ready(&window_id) {
+            if let Some(exit) = self.settings_window.left() {
                 self.apply_settings_outcome(exit);
             }
             ctx.request_repaint();
@@ -163,7 +157,7 @@ impl HandshakeApp {
                 .with_active(false),
             |ctx, class| {
                 let closing = ctx.input(|i| i.viewport().close_requested());
-                let admit = !closing && self.settings_detached_exit_pending.is_none();
+                let admit = !closing && !self.settings_window.is_leaving();
                 set_window_action_limit(&windows, &window_id, self.action_limit());
                 let own_events = ctx.input(|input| input.events.len());
                 if windows
@@ -180,11 +174,10 @@ impl HandshakeApp {
                 self.render_settings_surface(ctx, true);
                 code_explorer_view::note_model_acting(ctx, main_window);
                 crate::mcp::screenshot::record_viewport(&windows, &window_id, epoch, ctx, &title);
-                if closing && self.settings_detached_exit_pending.is_none() {
+                if closing && !self.settings_window.is_leaving() {
                     crate::settings_dialog::clear_cloud_key_state(ctx, &mut self.cloud.state);
                     self.clear_cloud_typed();
-                    self.settings_detached_exit_pending =
-                        Some(crate::settings_dialog::SettingsOutcome::Close);
+                    self.settings_window.leave(crate::settings_dialog::SettingsOutcome::Close);
                     windows.begin_close(&window_id);
                     ctx.request_repaint();
                 }
@@ -198,7 +191,7 @@ impl HandshakeApp {
             self.settings_detached_context=Some(ctx.clone());
             if self.kumihimo_host.is_none() {self.prepare_kumihimo(ctx);}
         }
-        self.settings_pages.begin_open(self.settings_open_count);
+        self.settings_pages.begin_open(self.settings_window.opened());
         let was_general_tab = self.settings_pages.is_general_tab();
         let diagnostics_view = self.diagnostics_view();
         if self.backend_is_down() {
@@ -235,7 +228,7 @@ impl HandshakeApp {
             engine_profiles,
             sign_in: self.local_account.sign_in.settings(),
             registered_features: &registered_features,
-            open_count: self.settings_open_count,
+            open_count: self.settings_window.opened(),
             session_limit: &self.session_limit.state,
             cloud,
             settings: &self.settings.state.current,
@@ -251,7 +244,7 @@ impl HandshakeApp {
         if self.capturing_snapshot && !self.settings_snapshot_query.is_empty() {
             crate::settings_dialog::prime_query(
                 ctx,
-                self.settings_open_count,
+                self.settings_window.opened(),
                 self.settings_snapshot_query.clone(),
             );
         }
@@ -278,7 +271,7 @@ impl HandshakeApp {
             }
             self.settings_snapshot_query = frame.query;
         }
-        if detached && self.settings_detached_exit_pending.is_some() {
+        if detached && self.settings_window.is_leaving() {
             ctx.request_repaint();
             return;
         }
@@ -297,7 +290,7 @@ impl HandshakeApp {
                 crate::settings_dialog::SETTINGS_REDOCK_AUTHOR_ID
             };
             self.ack_settings_action(author);
-            self.settings_detached_exit_pending = Some(frame.outcome);
+            self.settings_window.leave(frame.outcome);
             self.mcp_windows
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())

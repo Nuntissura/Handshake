@@ -68,7 +68,7 @@ impl HandshakeApp {
         });
         if show_record {
             self.open_settings();
-            self.settings_pages.begin_open(self.settings_open_count);
+            self.settings_pages.begin_open(self.settings_window.opened());
             self.settings_pages.show_section("diagnostics");
             crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "crash-notices.show-record");
         }

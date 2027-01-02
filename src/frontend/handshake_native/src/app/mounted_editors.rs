@@ -756,7 +756,7 @@ impl HandshakeApp {
             // Stage undo/redo. Settings/palette/switcher own their text-input shortcuts while open: the
             // shell must not consume Ctrl+Z/Y before those overlays render.
             let suppress_undo_shortcuts =
-                self.settings_open || self.command_palette_open || self.quick_switcher.state.is_open();
+                self.settings_window.is_open() || self.command_palette_open || self.quick_switcher.state.is_open();
             if !suppress_undo_shortcuts {
                 if let Some(pane) = self.undo_target_pane(ctx) {
                     let cross_only = self.undo_target_is_cross_only(&pane);

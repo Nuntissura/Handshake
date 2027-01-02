@@ -9,7 +9,9 @@ pub mod preferences;
 mod problem;
 mod saving;
 pub mod shortcut;
+mod window;
 
 pub use edit::{Edit, Edited, TakeOver};
 pub use problem::{Operation, Problem};
 pub use saving::{Answer, NotStored, Notice, Request, SaveError, Settings, Update, Waiting, Wake, WakeReason, SAVE_DELAY};
+pub use window::Window;
