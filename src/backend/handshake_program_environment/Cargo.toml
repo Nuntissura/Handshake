@@ -1,5 +1,4 @@
-# WP-KERNEL-012 MT-279: what a program finds in its environment when the backend starts it. tests/supply_chain refuses a
-# start in the backend that does not go through this crate.
+# WP-KERNEL-012 MT-279: what a program finds in its environment when the backend starts it.
 [workspace]
 
 [package]
