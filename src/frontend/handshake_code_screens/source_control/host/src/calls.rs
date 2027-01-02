@@ -172,18 +172,40 @@ impl Place {
         Ok(opened.folders.into_iter().map(|OpenedFolder { path, trusted }| Folder { path, trusted }).collect())
     }
 
-    /// Only this one folder changes. The backend refuses it when somebody else changed the list meanwhile.
-    pub async fn trust(&self, folder: &Path) -> Result<(), String> {
-        let opened = self.opened().await.map_err(|error| error.reason)?;
-        let key = same_file_key(folder);
-        let folders: Vec<Value> = opened
-            .folders
-            .iter()
-            .map(|one| json!({ "path": one.path, "trusted": one.trusted || same_file_key(&one.path) == key }))
-            .collect();
+    /// The backend refuses it when somebody else changed the list since it was read.
+    async fn store(&self, opened: Opened) -> Result<(), String> {
+        // It also refuses a list with a folder that is gone.
+        let folders = opened.folders.into_iter().filter(|one| one.path.is_dir());
+        let folders: Vec<Value> = folders.map(|one| json!({ "path": one.path, "trusted": one.trusted })).collect();
         let body = json!({ "folders": folders, "revision": opened.revision });
         let stored: Result<Value, Error> = self.call(Method::PUT, "opened-folders", TO_READ, Some(body)).await;
         stored.map(drop).map_err(|error| error.reason)
+    }
+
+    /// Only this one folder becomes trusted.
+    pub async fn trust(&self, folder: &Path) -> Result<(), String> {
+        let mut opened = self.opened().await.map_err(|error| error.reason)?;
+        let key = same_file_key(folder);
+        opened.folders.iter_mut().filter(|one| same_file_key(&one.path) == key).for_each(|one| one.trusted = true);
+        self.store(opened).await
+    }
+
+    /// The person opened and closed these folders in the window. A new one is not trusted.
+    pub async fn open_and_close(&self, opened_now: &[PathBuf], closed: &[PathBuf]) -> Result<(), String> {
+        let mut opened = self.opened().await.map_err(|error| error.reason)?;
+        let has = |folders: &[OpenedFolder], path: &Path| {
+            folders.iter().any(|one| same_file_key(&one.path) == same_file_key(path))
+        };
+        let before = opened.folders.len();
+        opened.folders.retain(|one| !closed.iter().any(|path| same_file_key(path) == same_file_key(&one.path)));
+        let mut changed = opened.folders.len() != before;
+        for path in opened_now {
+            if path.is_dir() && !has(&opened.folders, path) {
+                opened.folders.push(OpenedFolder { path: path.clone(), trusted: false });
+                changed = true;
+            }
+        }
+        if changed { self.store(opened).await } else { Ok(()) }
     }
 
     pub async fn activity(&self, since: u64, wait: Duration) -> Result<Activity, Error> {

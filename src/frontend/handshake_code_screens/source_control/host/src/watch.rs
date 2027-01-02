@@ -32,6 +32,8 @@ struct Watch {
     searched: Option<Instant>,
     looked: Option<Instant>,
     timed: Option<Instant>,
+    /// The folders of the window that the backend knows.
+    told: Vec<PathBuf>,
     opened: Vec<handshake_source_control_screen::Folder>,
     repositories: Vec<PathBuf>,
     seen: HashMap<PathBuf, Seen>,
@@ -79,6 +81,19 @@ impl Watch {
         let Some(place) = self.place.clone().filter(|_| due(self.searched, SEARCH_EVERY)) else { return };
         let first = self.opened.is_empty() && self.trouble.is_none() && self.looked.is_none();
         self.searched = Some(Instant::now());
+        // Only when they belong to the place that is looked at.
+        let in_window = shared.now(|now| now.opened.clone().filter(|_| now.place.as_ref() == Some(&place)));
+        if let Some(in_window) = in_window.filter(|folders| *folders != self.told) {
+            let closed: Vec<PathBuf> = self.told.iter().filter(|one| !in_window.contains(one)).cloned().collect();
+            match place.open_and_close(&in_window, &closed).await {
+                Ok(()) => self.told = in_window,
+                Err(why) if self.trouble.as_ref() != Some(&why) => {
+                    self.trouble = Some(why.clone());
+                    return shared.tell(News::Trouble(why));
+                }
+                Err(_) => return,
+            }
+        }
         let found = match place.folders().await {
             Ok(opened) => place.repositories().await.map(|repositories| (opened, repositories)),
             Err(error) => Err(error),

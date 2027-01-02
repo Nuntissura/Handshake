@@ -27,6 +27,9 @@ pub type Access = (Arc<LoomBackend>, String);
 pub struct Given {
     /// `None` while nobody is signed in or no workspace is open.
     pub access: Box<dyn Fn() -> Option<Access>>,
+    /// The folders that the person opened in the window for this same account and workspace. The backend reaches only
+    /// these. `None` while the window still has the folders of another one.
+    pub opened: Box<dyn Fn() -> Option<Vec<PathBuf>>>,
     /// Files with text in an editor that is not saved.
     pub unsaved: Box<dyn Fn() -> Vec<PathBuf>>,
     pub choices: Box<dyn Fn() -> Choices>,
@@ -43,6 +46,8 @@ struct Shared {
 #[derive(Default)]
 struct Now {
     place: Option<Place>,
+    /// In the window.
+    opened: Option<Vec<PathBuf>>,
     /// Somebody fetches by itself and wants to know that time goes by.
     wants_time: bool,
     /// The requests that the backend shows as running, by their name there.
@@ -87,17 +92,22 @@ impl BackendHost {
     fn place(&mut self) -> Option<Place> {
         let place = (self.given.access)().filter(|(backend, _)| backend.is_signed_in());
         let place = place.map(|(backend, workspace)| Place { backend, workspace });
-        let other = self.shared.now(|now| {
+        let opened = (self.given.opened)();
+        let (other, folders) = self.shared.now(|now| {
             let other = now.place != place;
+            let folders = now.opened != opened;
+            now.opened = opened;
             if other {
                 now.output.clear();
                 now.running.clear();
             }
             now.place.clone_from(&place);
-            other
+            (other, folders)
         });
         if other {
             self.tasks.drain().for_each(|(_, task)| task.abort());
+        }
+        if other || folders {
             self.shared.look.notify_one();
         }
         place
