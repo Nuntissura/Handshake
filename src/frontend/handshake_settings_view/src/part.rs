@@ -54,6 +54,7 @@ pub fn part(host: Shared, own: Vec<(Place, Box<dyn Page>)>, more: Vec<Entry>, br
     let names = all.iter().map(|place| (place.title(), level(place))).chain(more.iter().map(|entry| (entry.title, entry.level)));
     let places = Rc::new(RefCell::new(Places {
         names: Rc::new(names.collect()),
+        ids: all.iter().map(|place| place.id()).chain(more.iter().map(|entry| entry.id)).collect(),
         places: all.clone(),
         chosen: 0,
         typed: String::new(),

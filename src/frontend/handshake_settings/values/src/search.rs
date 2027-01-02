@@ -43,6 +43,12 @@ fn fit(wanted: &[String], texts: &[&str]) -> Option<usize> {
     Some(points)
 }
 
+/// Whether every typed word starts a word of these texts. Without words: no.
+pub fn names(typed: &str, texts: &[&str]) -> bool {
+    let wanted = words(typed);
+    !wanted.is_empty() && fit(&wanted, texts).is_some()
+}
+
 /// Words of a question that say nothing about a setting.
 const SMALL: [&str; 44] = [
     "a", "an", "and", "are", "as", "at", "be", "can", "change", "could", "do", "does", "for", "how", "i", "if", "in", "is", "it",

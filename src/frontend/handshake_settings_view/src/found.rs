@@ -2,7 +2,7 @@
 
 use handshake_app_state_settings_host::SettingsHost;
 use handshake_settings_registry::{Level, Place};
-use handshake_settings_values::Hit;
+use handshake_settings_values::{names, Hit};
 
 use crate::places::Places;
 
@@ -26,7 +26,20 @@ pub(crate) fn level(host: &SettingsHost, places: &Places) -> Level {
     levels(host).into_iter().find(|level| *level == places.level).unwrap_or(Level::Person)
 }
 
-/// What fits the typed words, the best first.
+/// The numbers of the pages in the list whose name fits the typed words.
+pub(crate) fn pages(places: &Places) -> Vec<usize> {
+    if places.only_changed {
+        return Vec::new();
+    }
+    let fits = |at: &usize| {
+        let (title, level) = places.names[*at];
+        let above = places.names[..*at].iter().rfind(|(_, other)| *other < level).map_or("", |(title, _)| title);
+        names(&places.typed, &[title, places.ids[*at], above])
+    };
+    (0..places.names.len()).filter(fits).collect()
+}
+
+/// The settings and their items that fit the typed words, the best first.
 pub(crate) fn found<'a>(host: &'a SettingsHost, places: &Places) -> Vec<Hit<'a>> {
     let (settings, changed_at) = (host.settings(), places.only_changed.then(|| level(host, places)));
     if let Some(words) = places.typed.trim().strip_prefix(ADVANCED) {
@@ -34,8 +47,9 @@ pub(crate) fn found<'a>(host: &'a SettingsHost, places: &Places) -> Vec<Hit<'a>>
         hits.retain(|hit| matches!(hit, Hit::Setting(setting) if setting.advanced));
         return hits;
     }
-    let hits = settings.search(&places.typed, changed_at);
-    if hits.is_empty() && !places.typed.trim().is_empty() && host.options().settings_screen.questions {
+    let mut hits = settings.search(&places.typed, changed_at);
+    hits.retain(|hit| !matches!(hit, Hit::Page(_)));
+    if hits.is_empty() && pages(places).is_empty() && !places.typed.trim().is_empty() && host.options().settings_screen.questions {
         return settings.search_sentence(&places.typed, changed_at);
     }
     hits

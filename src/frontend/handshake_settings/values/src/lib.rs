@@ -21,6 +21,6 @@ pub use account::{Account, Change, Profile, Target, FIRST_PROFILE, IN_ALL_PROFIL
 pub use complete::{complete, Completion};
 pub use marks::{marks, Mark, Weight};
 pub use proposal::{Proposal, Wanted};
-pub use search::Hit;
+pub use search::{names, Hit};
 pub use settings::{Folder, Found, Ignored, Settings};
 pub use transfer::{export, import, Exported, Imported, LeftOut};

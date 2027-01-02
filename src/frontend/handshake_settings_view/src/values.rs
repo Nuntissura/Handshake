@@ -16,7 +16,7 @@ use handshake_settings_registry::{Kind, Level, Place, Setting};
 use handshake_settings_values::{Change, Hit, Settings};
 use serde_json::Value;
 
-use crate::found::{found, level, levels};
+use crate::found::{found, level, levels, pages};
 use crate::part::KIND;
 use crate::places::Places;
 use crate::value::{fault_words, in_words, Editing};
@@ -264,13 +264,19 @@ impl ValuesPage {
         }
         let fits = |hit: &&Hit<'_>| !matches!(hit, Hit::Setting(setting) if language.is_some() && !setting.per_language);
         let shown: Vec<_> = hits.iter().filter(fits).collect();
-        if self.place.is_none() && shown.is_empty() {
+        let pages = if self.place.is_none() { pages(&places) } else { Vec::new() };
+        blocks.extend(pages.iter().map(|at| link(places.ids[*at], places.names[*at].0, "")));
+        let is_linked = |place: Place| pages.iter().any(|at| places.ids[*at] == place.id());
+        if self.place.is_none() && shown.is_empty() && pages.is_empty() {
             let words = Words::new("Nothing was found.", Look::Quiet);
             blocks.push(Block::Message { id: "settings.nothing-found".to_owned(), words });
-        } else if shown.is_empty() && !hits.is_empty() {
+        } else if shown.is_empty() && !hits.is_empty() && pages.is_empty() {
             blocks.push(text("Nothing here can differ for a language.", Look::Quiet));
         }
         for hit in shown.iter().take(MOST) {
+            if matches!(hit, Hit::Setting(setting) if setting.key == SHORTCUTS && is_linked(setting.place)) {
+                continue;
+            }
             blocks.push(match hit {
                 Hit::Setting(setting) if setting.key != SHORTCUTS => self.card(settings, setting, level, language),
                 Hit::Setting(setting) => link(setting.place.id(), setting.name, setting.explanation),

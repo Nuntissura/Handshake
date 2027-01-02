@@ -7,15 +7,17 @@ use handshake_app_state_settings_host::Shared;
 use handshake_page_view::{Act, Actor, Block, Field, List, Look, Page, Row, Words};
 use handshake_settings_registry::{Level, Place};
 
-use crate::found::{found, place_of};
+use crate::found::{found, pages, place_of};
 
 const SEARCH: &str = "settings.search";
 const ONLY_CHANGED: &str = "settings.only-changed";
 
 /// What the list, the pages and the part share.
 pub(crate) struct Places {
-    /// Of each place the name and how far it is moved to the right.
+    /// Of each page in the list the name and how far it is moved to the right.
     pub names: Rc<Vec<(&'static str, u8)>>,
+    /// Their ids, in the same order.
+    pub ids: Vec<&'static str>,
     /// The places of the registry; they are the first of the names.
     pub places: Vec<Place>,
     pub chosen: usize,
@@ -56,9 +58,9 @@ impl PlacesPage {
         if host.options().settings_screen.hides_places {
             return Vec::new();
         }
-        let hits = found(&host, &places);
-        let has = |place: &Place| hits.iter().any(|hit| place_of(hit) == *place);
-        places.places.iter().enumerate().filter(|(_, place)| has(place)).map(|(at, _)| at).collect()
+        let (hits, pages) = (found(&host, &places), pages(&places));
+        let has = |at: usize| places.places.get(at).is_some_and(|place| hits.iter().any(|hit| place_of(hit) == *place));
+        (0..places.names.len()).filter(|at| pages.contains(at) || has(*at)).collect()
     }
 }
 
