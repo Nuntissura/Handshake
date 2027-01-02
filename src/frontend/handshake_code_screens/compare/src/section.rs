@@ -26,12 +26,18 @@ pub(crate) const WORDS: u8 = 70;
 
 /// What the person chose for the whole view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Choices {
+pub struct Choices {
     /// In one column: what was taken away stands above what came.
     pub inline: bool,
     pub hides_unchanged: bool,
     /// Blanks at the start and end of a line count.
     pub blanks: bool,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self { inline: false, hides_unchanged: false, blanks: true }
+    }
 }
 
 /// The old and the new text that were compared, each as its document and revision, and whether blanks counted.

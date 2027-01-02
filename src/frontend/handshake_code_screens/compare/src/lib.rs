@@ -21,6 +21,7 @@ pub use contents::{Comparison, Comparisons, Content, Pair};
 pub use handshake_text_pane::Options;
 pub use older::Sources;
 pub use part::part;
+pub use section::Choices;
 
 /// The id of the part.
 pub const PART: &str = "compare";

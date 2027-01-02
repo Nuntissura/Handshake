@@ -15,7 +15,7 @@ use handshake_menus::Bar;
 use handshake_messages::Quiet;
 use handshake_note_links::Style;
 use handshake_note_presentation::{CalloutType, NoteOptions, View};
-use handshake_settings_catalogue::{app, emmet, files, git, history, media, notes, remarks, search, spelling, tasks, todo, tree, typing, workbench};
+use handshake_settings_catalogue::{app, compare, emmet, files, git, history, media, notes, remarks, search, spelling, tasks, todo, tree, typing, workbench};
 use handshake_settings_values::Settings;
 
 /// The settings as the options of each part. What also depends on a document or on the colours is asked with
@@ -48,6 +48,8 @@ pub struct Options {
     pub hide_ignored: bool,
     /// `None` when no versions of files are kept.
     pub history: Option<Rules>,
+    /// How the compare view begins.
+    pub compare: compare::Start,
     pub emmet: Emmet,
     /// How a newly opened note is shown.
     pub note_view: View,
@@ -93,6 +95,7 @@ impl Options {
             compact_folders: files::compact_folders(settings)?,
             hide_ignored: files::hide_ignored(settings)?,
             history: history::rules(settings)?,
+            compare: compare::start(settings)?,
             emmet: emmet::emmet(settings)?,
             note_view,
             callout_types,

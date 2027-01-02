@@ -57,7 +57,7 @@ pub fn part(files: OpenFiles, comparisons: Comparisons, sources: Sources) -> Box
         heads: Vec::new(),
         reading: Vec::new(),
         choosing: Choosing::default(),
-        choices: Choices { inline: false, hides_unchanged: false, blanks: true },
+        choices: Choices::default(),
         look: fitting(Options::default()),
         top: PageView::new("compare.bar", "Comparison", Box::new(Top(Rc::clone(&shown)))).beside_another(),
         shown,
@@ -220,6 +220,9 @@ impl ComparePart {
 
     /// Takes in the texts as they are now. Whether something is still being compared.
     fn update(&mut self) -> bool {
+        if let Some(choices) = self.comparisons.take_choices() {
+            self.choices = choices;
+        }
         if let Some(look) = self.comparisons.take_look() {
             self.look = fitting(look);
             for section in &mut self.sections {

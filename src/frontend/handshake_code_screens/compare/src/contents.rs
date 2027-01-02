@@ -8,6 +8,8 @@ use handshake_code_editor_text_encoding::Encoding;
 use handshake_shell_part::PartWaker;
 use handshake_text_pane::Options;
 
+use crate::section::Choices;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Content {
     /// The text of an open file, also when it was never saved.
@@ -57,6 +59,8 @@ pub(crate) fn name_of(path: &Path) -> String {
 struct Asked {
     comparison: Option<Comparison>,
     look: Option<Options>,
+    /// What the settings say, and whether the part has to take it over.
+    choices: (Choices, bool),
     other: Encoding,
     waker: Option<PartWaker>,
 }
@@ -88,6 +92,18 @@ impl Comparisons {
     /// What the person chose about the look of text.
     pub fn set_look(&self, options: Options) {
         self.change(|asked| asked.look = Some(options));
+    }
+
+    /// How a comparison begins. What was switched in the view itself stays until the settings change.
+    pub fn set_choices(&self, choices: Choices) {
+        if self.lock().choices.0 != choices {
+            self.change(|asked| asked.choices = (choices, true));
+        }
+    }
+
+    pub(crate) fn take_choices(&self) -> Option<Choices> {
+        let mut asked = self.lock();
+        std::mem::take(&mut asked.choices.1).then_some(asked.choices.0)
     }
 
     /// The encoding of files and older versions that are not Unicode, as the person chose it.
