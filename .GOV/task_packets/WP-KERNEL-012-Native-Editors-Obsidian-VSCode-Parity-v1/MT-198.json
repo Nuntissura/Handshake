@@ -1165,6 +1165,21 @@
         "next_actor": "asset owner; temporary asset branch needs the Operator's yes",
         "closure_ref": null,
         "recorded_at_utc": "2027-01-02T04:19:54Z"
+      },
+      {
+        "id": "KG-19",
+        "asset": "handshake_text_mechanics",
+        "gap": "word_wrap counts every character as one column",
+        "required": "A tab counts up to its next stop, and a wide Chinese, Japanese or Korean character counts as two, so that a wrapped row does not run past the area",
+        "evidence": "handshake_text_mechanics/src/word_wrap.rs at the pinned a793815: count_visual_rows_for_line and wrap_one_line count chars; used by handshake_code_editor/view_model/src/visual_rows.rs",
+        "priority": 2,
+        "blocks": [
+          "MT-285 word wrap of lines with tabs or wide characters"
+        ],
+        "state": "OPEN",
+        "next_actor": "asset owner; temporary asset branch needs the Operator's yes",
+        "closure_ref": null,
+        "recorded_at_utc": "2027-01-02T04:26:25Z"
       }
     ],
     "no_gap_evidenced": "HANDPICK-ASSET-001 core is toolkit-free; MT-201 owns its native presentation and records a gap only if one is found.",
