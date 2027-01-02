@@ -12,7 +12,7 @@ use handshake_shell_part::{
 };
 use handshake_shell_window::{Origin, PointerButton};
 use handshake_text_drawing::{Caret, Hit, Look, Shot, Surface, Zone};
-use handshake_text_look::{Options, Wrap, SIZES};
+use handshake_text_look::{CurrentLine, Options, Wrap, SIZES};
 use handshake_text_view_session::{Actor, Assist, Composition, Cursor, Extra, ListEntry, Peek, TextDocument, TextView, Wrap as Wrapping};
 use kumihimo_ui::composition::{CompositionEvent, CompositionState};
 use kumihimo_ui::controls::Key;
@@ -170,6 +170,7 @@ impl TextPane {
             Wrap::Bounded(column) => Wrapping::Bounded(column),
         });
         self.view.set_scroll_beyond(options.beyond_last);
+        self.view.set_around_caret(options.around_caret);
         self.options = options.clone();
         self.look = look_of(&self.options, self.zoom);
         self.rooms_moved = true;
@@ -310,7 +311,11 @@ impl TextPane {
         self.look.tab = document.indent().width;
         // Lines that go on behind a column can be wider than the view.
         self.look.wraps = self.view.wraps() && !matches!(self.options.wrap, Wrap::Column(_));
-        let right = if self.has_bar { LANE } else { 0.0 };
+        self.look.current_line = match self.options.line_when_focused && !frame.focused {
+            true => CurrentLine::None,
+            false => self.options.current_line,
+        };
+        let right = if self.has_bar && self.options.bars[0] { LANE } else { 0.0 };
         let words = Rect::new(area.x0, area.y0, (area.x1 - right).max(area.x0), area.y1);
         let lines = document.text().0.len_lines();
         self.tell();
@@ -407,9 +412,12 @@ impl TextPane {
         let lane = Rect::new(words.x1, area.y0, area.x1, area.y1);
         self.down.place(lane, f64::from(furthest + area.h()), area.h(), line);
         self.down.draw(frame.design, f64::from(scrolled), frame.list);
-        let lane = Rect::new((words.x1 - width).max(words.x0), (area.y1 - LANE).max(area.y0), words.x1, area.y1);
+        let thick = if self.options.bars[1] { LANE } else { 0.0 };
+        let lane = Rect::new((words.x1 - width).max(words.x0), (area.y1 - thick).max(area.y0), words.x1, area.y1);
         self.across.place(lane, f64::from(widest), width, glyph * 4.0);
-        self.across.draw(frame.design, f64::from(self.scroll_x), frame.list);
+        if self.options.bars[1] {
+            self.across.draw(frame.design, f64::from(self.scroll_x), frame.list);
+        }
         self.rest(frame);
         let tip = self.assist.as_ref().and_then(|assist| assist.tip());
         let place = tip.and_then(|tip| Some((self.surface.caret(Caret { at: tip.at, ends_row: false })?, tip)));
@@ -565,6 +573,8 @@ impl TextPane {
             ("editorReadonly", self.view.is_read_only()),
             ("editorHasSelection", cursors.iter().any(Cursor::is_selection)),
             ("editorHasMultipleSelections", cursors.len() > 1),
+            ("editorColumnSelection", self.options.selects_block),
+            ("enterMakesNewLine", !self.options.enter_accepts),
         ];
         names.extend(holds.iter().filter(|(_, holds)| *holds).map(|(name, _)| *name));
         names.extend(self.assist.iter().flat_map(|assist| assist.context()));
@@ -770,6 +780,9 @@ impl TextPane {
                 if selected && bare && self.options.drag_text {
                     self.drag = Some(Drag { at, what: Dragged::Moving { pressed: hit.caret, to: None } });
                     return;
+                }
+                if self.options.selects_block && clicks == 1 && !add {
+                    return self.press_box(at, extend);
                 }
                 self.view.press(hit.caret.at, hit.caret.ends_row, clicks, extend, add);
             }

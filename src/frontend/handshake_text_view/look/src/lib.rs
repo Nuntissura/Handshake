@@ -125,6 +125,16 @@ pub struct Options {
     pub copies_line: bool,
     /// The right button opens a menu.
     pub has_menu: bool,
+    /// So many rows stay in sight above and below the caret when it moves.
+    pub around_caret: usize,
+    /// Dragging selects a block, as with Shift and Alt.
+    pub selects_block: bool,
+    /// Without the keyboard the line of the caret has no ground.
+    pub line_when_focused: bool,
+    /// The bars for scrolling down and sideways are shown.
+    pub bars: [bool; 2],
+    /// Enter takes what is chosen in a list of suggestions, as Tab does.
+    pub enter_accepts: bool,
 }
 
 impl Default for Options {
@@ -158,6 +168,11 @@ impl Default for Options {
             ctrl_adds: false,
             copies_line: true,
             has_menu: true,
+            around_caret: 0,
+            selects_block: false,
+            line_when_focused: false,
+            bars: [true, true],
+            enter_accepts: true,
         }
     }
 }

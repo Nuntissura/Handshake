@@ -60,6 +60,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("editorLangId", "the language of the code"),
     ("findWidgetVisible", "the find bar is open"),
     ("suggestWidgetVisible", "suggestions are shown"),
+    ("enterMakesNewLine", "Enter does not take a suggestion"),
     ("parameterHintsVisible", "the parameters of a call are shown"),
     ("referenceSearchVisible", "code is peeked at inside the editor"),
     ("reference-list.hasResult", "there is a list of references"),

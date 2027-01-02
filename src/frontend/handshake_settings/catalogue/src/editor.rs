@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 /// A wider line is not laid out.
 const MOST_COLUMNS: i64 = 10_000;
 
+const BARS: &[(&str, &str)] = &[("auto", "When the text is longer"), ("hidden", "Never")];
+
 const CARETS: &[(&str, &str)] = &[
     ("line", "A bar"),
     ("line-thin", "A thin bar"),
@@ -257,6 +259,53 @@ pub fn settings() -> Vec<Setting> {
             "In the text of files.",
         )
         .other_words("context menu"),
+        new(
+            "editor.cursorSurroundingLines",
+            Kind::Whole { least: 0, most: 100 },
+            json!(start.around_caret),
+            "Lines in sight around the cursor",
+            "So many lines stay in sight above and below the cursor when it moves with the keyboard.",
+        )
+        .other_words("scroll off surrounding"),
+        new(
+            "editor.columnSelection",
+            Kind::OnOff,
+            json!(start.selects_block),
+            "Select blocks with the mouse",
+            "Dragging selects a block of columns. Otherwise hold Shift and Alt for that, or the middle button.",
+        )
+        .other_words("column selection box"),
+        new(
+            "editor.renderLineHighlightOnlyWhenFocus",
+            Kind::OnOff,
+            json!(start.line_when_focused),
+            "Mark the line of the cursor only while you type there",
+            "Not while the keyboard is in another part of the window.",
+        ),
+        new(
+            "editor.scrollbar.vertical",
+            Kind::Choice(BARS),
+            json!("auto"),
+            "Bar for scrolling up and down",
+            "The mouse wheel works without it too.",
+        )
+        .other_words("scrollbar"),
+        new(
+            "editor.scrollbar.horizontal",
+            Kind::Choice(BARS),
+            json!("auto"),
+            "Bar for scrolling sideways",
+            "Shift and the mouse wheel work without it too.",
+        )
+        .other_words("scrollbar"),
+        new(
+            "editor.acceptSuggestionOnEnter",
+            Kind::Choice(&[("on", "On"), ("off", "Off")]),
+            json!("on"),
+            "Enter takes a suggestion",
+            "Off, Enter makes a new line, and Tab takes what is chosen in the list.",
+        )
+        .other_words("accept completion"),
     ]
 }
 
@@ -330,5 +379,10 @@ pub fn look(settings: &Settings, language: Option<&str>) -> Result<Options, Stri
         ctrl_adds: text("editor.multiCursorModifier")? == "ctrlCmd",
         copies_line: on("editor.emptySelectionClipboard")?,
         has_menu: on("editor.contextmenu")?,
+        around_caret: settings.get("editor.cursorSurroundingLines", language)?,
+        selects_block: on("editor.columnSelection")?,
+        line_when_focused: on("editor.renderLineHighlightOnlyWhenFocus")?,
+        bars: [text("editor.scrollbar.vertical")? != "hidden", text("editor.scrollbar.horizontal")? != "hidden"],
+        enter_accepts: text("editor.acceptSuggestionOnEnter")? != "off",
     })
 }

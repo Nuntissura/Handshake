@@ -51,6 +51,8 @@ pub struct TextView {
     hidden: Vec<Range<usize>>,
     row_moves: RowMoves,
     caret_view: CaretView,
+    /// Rows that stay in sight above and below a caret that moved.
+    around_caret: usize,
     read_only: bool,
     wrap: Wrap,
     /// The person turned the wrapping around for this view.
@@ -93,6 +95,7 @@ impl TextView {
             hidden: Vec::new(),
             row_moves: RowMoves::default(),
             caret_view: CaretView::default(),
+            around_caret: 0,
             read_only: false,
             wrap: Wrap::Off,
             wrap_turned: false,
@@ -234,7 +237,7 @@ impl TextView {
         self.sync();
         if shows {
             let top = self.heights.place(self.row_of(self.caret(), &buffer)).1 as f32;
-            if let Some(to) = scroll_to_show(self.scroll_y, self.size.1, top, top + self.line, 0.0) {
+            if let Some(to) = scroll_to_show(self.scroll_y, self.size.1, top, top + self.line, self.around_caret as f32 * self.line) {
                 self.scroll_y = to;
             }
         }
@@ -286,6 +289,10 @@ impl TextView {
             false => (self.heights.total() as f32 - self.size.1).max(0.0),
         };
         (self.scroll_y, furthest)
+    }
+
+    pub fn set_around_caret(&mut self, rows: usize) {
+        self.around_caret = rows;
     }
 
     /// Whether the last row can go up to the top, or only to the foot of the area.

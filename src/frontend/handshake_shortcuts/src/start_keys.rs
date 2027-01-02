@@ -289,7 +289,7 @@ const CODE: Table = ("editorTextFocus", &[
     ("down", "next_completion", "suggestWidgetVisible"),
     ("ctrl+up", "previous_completion", "suggestWidgetVisible"),
     ("ctrl+down", "next_completion", "suggestWidgetVisible"),
-    ("enter", "accept_completion", "suggestWidgetVisible"),
+    ("enter", "accept_completion", "suggestWidgetVisible && !enterMakesNewLine"),
     ("tab", "accept_completion", "suggestWidgetVisible"),
 ]);
 
