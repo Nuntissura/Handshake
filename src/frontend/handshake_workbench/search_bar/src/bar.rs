@@ -370,12 +370,23 @@ impl SearchBar {
     }
 
     /// The bar was pressed: names that are kept from before are read again.
-    pub fn opened(&mut self) {
-        if self.results.typed().is_empty() {
-            if let Some(source) = self.source(FILES) {
-                source.opened(FILES);
-            }
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn opened(&mut self) -> Result<(), String> {
+        if !self.results.typed().is_empty() {
+            return Ok(());
         }
+        if let Some(source) = self.source(FILES) {
+            source.opened(FILES);
+        }
+        self.find(false)
+    }
+
+    /// Nothing is typed, and there is nothing to offer.
+    pub fn is_empty(&self) -> bool {
+        self.results.typed().is_empty() && self.results.rows.is_empty()
     }
 
     /// Hands over when another part shows this list.

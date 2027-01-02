@@ -34,6 +34,8 @@ use crate::SEARCH;
 const WIDE: f32 = 720.0;
 /// The heights of the card under the bar.
 const RESULTS: f32 = 420.0;
+/// Nothing is typed, and there is nothing to offer yet.
+const HINT: f32 = 36.0;
 const QUESTION: f32 = 96.0;
 const NOTE: f32 = 420.0;
 /// How much of the card is covered when it begins to open.
@@ -103,7 +105,7 @@ impl SearchCard {
         runs.dedup();
         let shared = Rc::new(RefCell::new(Shared::new(bar)));
         Self {
-            page: PageView::new("search-bar.view", "Search", Box::new(Face(Rc::clone(&shared)))).beside_another(),
+            page: PageView::new("search-bar.view", "Search", Box::new(Face(Rc::clone(&shared)))).beside_another().with_wide_fields(),
             shared,
             runs,
             waker: None,
@@ -327,7 +329,7 @@ impl SearchCard {
                 self.field_gets_keys();
                 let mut shared = self.shared.borrow_mut();
                 if shared.asks.is_none() && !shared.results && shared.bar.note().is_none() {
-                    shared.bar.opened();
+                    shared.problem = shared.bar.opened().err();
                     shared.results = true;
                 }
             }
@@ -433,6 +435,7 @@ impl Part for SearchCard {
         self.strip = pins_high + high + 2.0 * pad;
         let body = match showing {
             Showing::Nothing => 0.0,
+            Showing::Results if self.shared.borrow().bar.is_empty() => HINT,
             Showing::Results => RESULTS,
             Showing::Question => QUESTION,
             Showing::Note(_) => NOTE,

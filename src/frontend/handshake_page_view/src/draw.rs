@@ -15,6 +15,7 @@ use kumihimo_ui::tree::{Action, Align, Axis, Builder, LayoutSpec, Node, NodeAvai
 use crate::area::{self, AreaPart};
 use crate::block::{Bar, Block, Button, Card, Choice, Field, Look, Words};
 use crate::grid::{self, Grid, ListPart, TablePart};
+use crate::view::PageView;
 
 /// The widest that text and fields become; longer lines read badly.
 const WIDEST: f32 = 760.0;
@@ -27,6 +28,16 @@ pub(crate) struct Held {
     pub grids: BTreeMap<String, Grid>,
     /// How many rows a list shows that takes the room that is left.
     pub room: usize,
+    /// Fields go to the edge of the page.
+    wide_fields: bool,
+}
+
+impl PageView {
+    /// For a page that is one long field, such as a search bar.
+    pub fn with_wide_fields(mut self) -> Self {
+        self.held.wide_fields = true;
+        self
+    }
 }
 
 /// Text that is laid out, as wide as there was room.
@@ -89,7 +100,7 @@ fn button_width(text: &mut Text, design: &Design, button: &Button) -> f32 {
 /// Lays out `blocks` in this width, and the fields among them.
 pub(crate) fn lay_out(blocks: Vec<Block>, width: f32, design: &Design, text: &mut Text, held: &mut Held) -> Vec<Part> {
     let wide = width.min(WIDEST);
-    let field_width = width.min(FIELD_WIDEST);
+    let field_width = if held.wide_fields { width } else { width.min(FIELD_WIDEST) };
     let part = |block| match block {
         Block::Heading(words) => {
             let font = (TextToken::Heading, style(words.look).1);

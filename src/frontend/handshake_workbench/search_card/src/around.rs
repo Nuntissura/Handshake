@@ -98,7 +98,7 @@ impl Around {
                 let wide = (area.w() - 2.0 * pad).max(1.0);
                 let place = Rect::xywh(pad, 2.0, wide, PIN);
                 let list = Node::new("search-bar.pins", Role::Group).label("Pinned quick notes");
-                b.begin(list.at(place).layout(row).flags(|flags| flags.clip = true));
+                b.begin(list.layout(row).at(place).flags(|flags| flags.clip = true));
                 for pin in pins {
                     let does = if pin.is_open { "Close" } else { "Open" };
                     let spot = LayoutSpec { axis: Axis::Row, w: Size::Fixed(PIN), h: Size::Fixed(PIN), main: Align::Center, cross: Align::Center, ..LayoutSpec::default() };
@@ -117,13 +117,13 @@ impl Around {
                 b.end();
             }
             if let Some((rect, name)) = close {
-                b.begin(Node::deco().at(*rect).layout(row));
+                b.begin(Node::deco().layout(row).at(*rect));
                 ghost_icon_button(b, CLOSE, name, icon("close"), rect.w(), rect.h(), small, None);
                 b.end();
             }
             if let Some((rect, says, is_bad)) = foot {
                 let color = if *is_bad { ColorToken::StatusError } else { ColorToken::TextTertiary };
-                let line = Node::new("search-bar.kept", Role::Status).label(cut(says)).at(*rect).layout(row);
+                let line = Node::new("search-bar.kept", Role::Status).label(cut(says)).layout(row).at(*rect);
                 b.begin(line);
                 b.leaf(text(says.clone(), color));
                 b.end();
