@@ -1,184 +1,169 @@
-//! Keeping, showing and putting back of versions.
+//! The queue between saving and the store, and what the person sees of the history.
 
-use std::collections::BTreeMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
-use handshake_code_editor_files::{atomic_save, Hash};
+use handshake_code_editor_files::Hash;
 use handshake_code_editor_text_encoding::{decode, Encoding};
-use sha2::{Digest, Sha256};
 
 use crate::rules::Rules;
-use crate::store::{FileKey, Store, Version, Why};
+use crate::store::{Fault, FileKey, Store, Version, Why};
+use crate::versions::{hash, lock, on_disk, Kept, Versions};
 
-const DAY: i64 = 24 * 60 * 60 * 1000;
+/// The bytes that may wait for the store.
+const MOST_WAITING: usize = 64 * 1024 * 1024;
+/// Until the store is asked again after it was away.
+const AGAIN: Duration = Duration::from_secs(15);
 
-/// What became of a content that was offered.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Kept {
-    Yes(Version),
-    /// The newest version already has this content.
-    Same,
-    /// Left out by a rule; the reason goes after "not kept: ".
-    No(&'static str),
+/// How the history of a file stands, besides its versions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct State {
+    /// Contents that are not kept yet.
+    pub waiting: usize,
+    /// Contents that could not be kept since the newest version: a gap.
+    pub missed: u32,
+    /// Why something waits or is missed.
+    pub trouble: Option<String>,
+    /// The file is left out by a rule; the reason goes after "not kept: ".
+    pub left_out: Option<&'static str>,
 }
 
-/// The history of all files. `now` is always in milliseconds since 1970, in UTC.
-pub struct History {
-    store: Arc<dyn Store>,
-    rules: Mutex<Rules>,
-    /// One change of the store at a time.
-    changing: Mutex<()>,
+enum Job {
+    /// Without bytes, the content did not fit in the queue or could not be read.
+    Keep { file: FileKey, bytes: Result<Vec<u8>, String>, hash: Option<Hash>, why: Why, now: i64 },
+    Move { from: FileKey, to: FileKey },
 }
 
-fn hash(bytes: &[u8]) -> Hash {
-    Sha256::digest(bytes).into()
+#[derive(Default)]
+struct Known {
+    state: State,
+    /// The content that was offered last, kept or not.
+    last: Option<Hash>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|error| error.into_inner())
-}
+impl Known {
+    /// `gap`: what is still missed and not said by a version.
+    fn kept(&mut self, hash: Option<Hash>, gap: u32) {
+        self.last = hash;
+        let trouble = self.state.trouble.take().filter(|_| gap > 0);
+        self.state = State { missed: gap, trouble, ..State::default() };
+    }
 
-/// The content of a file on disk; `None` when there is none.
-fn on_disk(path: &Path) -> Result<Option<Vec<u8>>, String> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.to_string()),
+    /// The gap before a version with this content. What was missed last can be there after all.
+    fn gap_before(&self, hash: Option<Hash>) -> u32 {
+        self.state.missed - u32::from(self.state.missed > 0 && hash.is_some() && hash == self.last)
+    }
+
+    fn missed(&mut self, hash: Option<Hash>, why: String) {
+        // The same content before the next save is not a second gap.
+        if hash.is_none() || hash != self.last {
+            self.state.missed = self.state.missed.saturating_add(1);
+        }
+        self.last = hash;
+        self.state.trouble = Some(why);
+        self.state.left_out = None;
     }
 }
 
+impl Job {
+    fn size(&self) -> usize {
+        match self {
+            Self::Keep { bytes: Ok(bytes), .. } => bytes.len(),
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Queue {
+    /// The first is being done. It stays here until it is done.
+    jobs: VecDeque<Arc<Job>>,
+    bytes: usize,
+    files: HashMap<FileKey, Known>,
+    /// How often the store was away, for those who wait for the queue.
+    away: u64,
+    /// Somebody wants the store to be asked now.
+    asked: bool,
+    closed: bool,
+}
+
+struct Shared {
+    versions: Versions,
+    queue: Mutex<Queue>,
+    woken: Condvar,
+    done: Condvar,
+    changed: Box<dyn Fn() + Send + Sync>,
+}
+
+/// The history of all files. `now` is always in milliseconds since 1970, in UTC.
+///
+/// [`before_save`](Self::before_save), [`saved`](Self::saved), [`moved`](Self::moved) and [`state`](Self::state) never
+/// wait for the store. Everything else does, so it is called away from the screen.
+pub struct History(Arc<Shared>);
+
 impl History {
-    pub fn new(store: Arc<dyn Store>, rules: Rules) -> Self {
-        Self { store, rules: Mutex::new(rules), changing: Mutex::new(()) }
+    /// `changed` is called from another thread when a [`State`] or the versions of a file became different.
+    pub fn new(store: Arc<dyn Store>, rules: Rules, changed: impl Fn() + Send + Sync + 'static) -> std::io::Result<Self> {
+        let shared = Arc::new(Shared {
+            versions: Versions::new(store, rules),
+            queue: Mutex::default(),
+            woken: Condvar::new(),
+            done: Condvar::new(),
+            changed: Box::new(changed),
+        });
+        let worker = shared.clone();
+        std::thread::Builder::new().name("file-history".to_owned()).spawn(move || worker.work())?;
+        Ok(Self(shared))
     }
 
     /// Takes new settings. [`clean`](Self::clean) applies them to what is kept already.
     pub fn set_rules(&self, rules: Rules) {
-        *lock(&self.rules) = rules;
+        self.0.versions.set_rules(rules);
     }
 
-    /// Keeps the file as it is on disk, right before it is written, so that the first save and a change by
-    /// another program can be taken back too.
-    pub fn before_save(&self, file: &FileKey, path: &Path, now: i64) -> Result<Kept, String> {
-        let rules = lock(&self.rules).clone();
-        if let Some(why) = rules.not_by_name(&file.name) {
-            return Ok(Kept::No(why));
-        }
+    /// Takes the file as it is on disk, right before it is written, so that the first save and a change by another
+    /// program can be taken back too.
+    pub fn before_save(&self, file: &FileKey, path: &Path, now: i64) {
         // A file that is too large is not read.
-        if std::fs::metadata(path).is_ok_and(|meta| meta.len() > rules.limits.file_bytes) {
-            return Ok(Kept::No("the file is larger than your limit"));
-        }
-        match on_disk(path)? {
-            Some(bytes) => self.keep(&rules, file, &bytes, Why::Before, now),
-            None => Ok(Kept::No("there is no file yet")),
-        }
-    }
-
-    /// Keeps what was written to the file.
-    pub fn saved(&self, file: &FileKey, bytes: &[u8], now: i64) -> Result<Kept, String> {
-        let rules = lock(&self.rules).clone();
-        self.keep(&rules, file, bytes, Why::Saved, now)
-    }
-
-    fn keep(&self, rules: &Rules, file: &FileKey, bytes: &[u8], why: Why, now: i64) -> Result<Kept, String> {
-        if let Some(why) = rules.not_by_name(&file.name).or_else(|| rules.not_by_content(bytes)) {
-            return Ok(Kept::No(why));
-        }
-        let _changing = lock(&self.changing);
-        let mut versions = self.versions(file)?;
-        let last = versions.first();
-        let hash = hash(bytes);
-        if last.is_some_and(|last| last.hash == hash) {
-            return Ok(Kept::Same);
-        }
-        // Counted from the first of them, so that saving again and again still leaves a version now and then.
-        let window = i64::from(rules.limits.together_seconds) * 1000;
-        let joined = last
-            .filter(|last| why == Why::Saved && last.why == Why::Saved && (0..window).contains(&(now - last.since)))
-            .cloned();
-        let version = Version {
-            id: uuid::Uuid::new_v4().to_string(),
-            file: file.clone(),
-            // The newest stays the newest when the clock was set back.
-            at: last.map_or(now, |last| now.max(last.at + 1)),
-            since: joined.as_ref().map_or(now, |joined| joined.since),
-            why,
-            size: bytes.len() as u64,
-            hash,
-        };
-        // The new one is safe before an old one goes.
-        self.store.keep(&version, bytes)?;
-        if let Some(joined) = joined {
-            self.store.forget(&[joined.id])?;
-            versions.remove(0);
-        }
-        versions.insert(0, version.clone());
-        let old = too_old(&versions, rules, now);
-        if !old.is_empty() {
-            self.store.forget(&old)?;
-        }
-        self.make_room(rules, &version.id)?;
-        Ok(Kept::Yes(version))
-    }
-
-    /// Forgets the oldest versions of all files until the rest fits. `newest` stays.
-    fn make_room(&self, rules: &Rules, newest: &str) -> Result<(), String> {
-        let mut size = self.store.size()?;
-        if size <= rules.limits.all_bytes {
-            return Ok(());
-        }
-        let mut all = self.store.all()?;
-        all.sort_by_key(|version| version.at);
-        let mut gone = Vec::new();
-        for version in all.into_iter().filter(|version| version.id != newest) {
-            if size <= rules.limits.all_bytes {
-                break;
-            }
-            size = size.saturating_sub(version.size);
-            gone.push(version.id);
-        }
-        self.store.forget(&gone)
-    }
-
-    /// Forgets what the rules do not allow any more: too old, too many, or left out by name. For the start of the
-    /// app and after new settings.
-    pub fn clean(&self, now: i64) -> Result<(), String> {
-        let rules = lock(&self.rules).clone();
-        let _changing = lock(&self.changing);
-        let mut files: BTreeMap<FileKey, Vec<Version>> = BTreeMap::new();
-        for version in self.store.all()? {
-            files.entry(version.file.clone()).or_default().push(version);
-        }
-        let mut gone = Vec::new();
-        for (file, mut versions) in files {
-            if rules.not_by_name(&file.name).is_some() {
-                gone.extend(versions.into_iter().map(|version| version.id));
-            } else {
-                versions.sort_by_key(|version| std::cmp::Reverse(version.at));
-                gone.extend(too_old(&versions, &rules, now));
+        let size = std::fs::metadata(path).map_or(0, |meta| meta.len());
+        if self.0.takes(file, size) {
+            match on_disk(path) {
+                Ok(Some(bytes)) => self.0.offer(file, Ok(bytes), Why::Before, now),
+                Ok(None) => {}
+                Err(error) => self.0.offer(file, Err(error), Why::Before, now),
             }
         }
-        if !gone.is_empty() {
-            self.store.forget(&gone)?;
+    }
+
+    /// Takes what was written to the file.
+    pub fn saved(&self, file: &FileKey, bytes: &[u8], now: i64) {
+        if self.0.takes(file, bytes.len() as u64) {
+            self.0.offer(file, Ok(bytes.to_vec()), Why::Saved, now);
         }
-        self.make_room(&rules, "")
+    }
+
+    /// A file or folder got another name or place. With an empty name that is the folder that the person opened.
+    pub fn moved(&self, from: &FileKey, to: &FileKey) {
+        self.0.push(&mut lock(&self.0.queue), Job::Move { from: from.clone(), to: to.clone() });
+    }
+
+    pub fn state(&self, file: &FileKey) -> State {
+        let queue = lock(&self.0.queue);
+        let mut state = queue.files.get(file).map(|known| known.state.clone()).unwrap_or_default();
+        state.waiting = queue.jobs.iter().filter(|job| matches!(&***job, Job::Keep { file: own, .. } if own == file)).count();
+        state
     }
 
     /// The versions of a file, the newest first.
     pub fn versions(&self, file: &FileKey) -> Result<Vec<Version>, String> {
-        let mut versions = self.store.versions(file)?;
-        versions.sort_by_key(|version| std::cmp::Reverse(version.at));
-        Ok(versions)
+        self.0.versions.of(file).map_err(|error| error.to_string())
     }
 
     /// The bytes of a version, when they are still what was kept.
     pub fn content(&self, version: &Version) -> Result<Vec<u8>, String> {
-        let bytes = self.store.content(&version.id)?;
-        if hash(&bytes) != version.hash {
-            return Err("This version is damaged in the history, so it is not used.".to_owned());
-        }
-        Ok(bytes)
+        self.0.versions.content(version).map_err(|error| error.to_string())
     }
 
     /// The text of a version, to compare it with another or with the file. `None` when it is not text. `other`
@@ -190,46 +175,168 @@ impl History {
     /// Makes a version the content of the file again. What is in the file now is kept first; when that cannot
     /// be, nothing is written. The host first asks about unsaved text in a tab, and reads the tab anew afterwards.
     pub fn put_back(&self, version: &Version, path: &Path, now: i64) -> Result<(), String> {
-        let content = self.content(version)?;
-        let present = on_disk(path)?;
-        if let Some(present) = &present {
-            let rules = lock(&self.rules).clone();
-            if let Kept::No(why) = self.keep(&rules, &version.file, present, Why::Before, now)? {
-                return Err(format!("The present content of the file cannot be kept, because {why}. Nothing was put back."));
-            }
-        }
-        atomic_save(path, &content, Some(present.as_deref().map(hash)))?;
-        let rules = lock(&self.rules).clone();
-        self.keep(&rules, &version.file, &content, Why::PutBack, now)
-            .map(drop)
-            .map_err(|error| format!("The version was put back, but the history does not show that: {error}"))
+        self.settle("Nothing was put back.")?;
+        let present = on_disk(path)?.as_deref().map(hash);
+        let missed = lock(&self.0.queue).files.get(&version.file).map_or(0, |known| known.gap_before(present));
+        self.0.versions.put_back(version, path, now, missed)?;
+        lock(&self.0.queue).files.entry(version.file.clone()).or_default().kept(Some(version.hash), 0);
+        (self.0.changed)();
+        Ok(())
     }
 
     pub fn forget(&self, version: &Version) -> Result<(), String> {
-        let _changing = lock(&self.changing);
-        self.store.forget(std::slice::from_ref(&version.id))
+        let ids = std::slice::from_ref(&version.id);
+        self.0.versions.change(|store| store.forget(ids)).map_err(|error| error.to_string())
     }
 
     pub fn forget_file(&self, file: &FileKey) -> Result<(), String> {
-        let _changing = lock(&self.changing);
-        let ids: Vec<_> = self.store.versions(file)?.into_iter().map(|version| version.id).collect();
-        self.store.forget(&ids)
+        self.settle("Nothing was removed.")?;
+        self.0.versions.change(|store| store.forget_file(file)).map_err(|error| error.to_string())?;
+        lock(&self.0.queue).files.remove(file);
+        Ok(())
     }
 
-    /// The file got another name or folder in its project.
-    pub fn moved(&self, from: &FileKey, to: &FileKey) -> Result<(), String> {
-        let _changing = lock(&self.changing);
-        self.store.moved(from, to)
+    /// Forgets what the rules do not allow any more: too old, too many, or left out by name. For the start of the
+    /// app and after new settings.
+    pub fn clean(&self, now: i64) -> Result<(), String> {
+        self.0.versions.clean(now).map_err(|error| error.to_string())
+    }
+
+    /// Before the app closes: waits at most this long for the queue, and says how much is still in it. That is lost.
+    pub fn finish(&self, most: Duration) -> usize {
+        self.0.wait(Some(Instant::now() + most)).jobs.len()
+    }
+
+    /// Everything that was saved before counts first.
+    fn settle(&self, otherwise: &str) -> Result<(), String> {
+        if self.0.wait(None).jobs.is_empty() {
+            return Ok(());
+        }
+        Err(format!("The history cannot be reached now. {otherwise}"))
     }
 }
 
-/// The versions of one file, the newest first, that are over its number or its age.
-fn too_old(versions: &[Version], rules: &Rules, now: i64) -> Vec<String> {
-    let oldest = rules.limits.days.map_or(i64::MIN, |days| now.saturating_sub(i64::from(days) * DAY));
-    versions
-        .iter()
-        .enumerate()
-        .filter(|(index, version)| *index >= rules.limits.per_file.max(1) || version.at < oldest)
-        .map(|(_, version)| version.id.clone())
-        .collect()
+impl Drop for History {
+    fn drop(&mut self) {
+        lock(&self.0.queue).closed = true;
+        self.0.woken.notify_all();
+    }
+}
+
+impl Shared {
+    fn takes(&self, file: &FileKey, size: u64) -> bool {
+        let rules = self.versions.rules();
+        let why = rules.not_by_name(&file.name).or_else(|| rules.not_by_size(size));
+        if why.is_some() {
+            lock(&self.queue).files.entry(file.clone()).or_default().state.left_out = why;
+        }
+        why.is_none()
+    }
+
+    fn offer(&self, file: &FileKey, mut bytes: Result<Vec<u8>, String>, why: Why, now: i64) {
+        let hash = bytes.as_deref().ok().map(hash);
+        let mut queue = lock(&self.queue);
+        if bytes.as_ref().is_ok_and(|bytes| queue.bytes + bytes.len() > MOST_WAITING) {
+            bytes = Err("Too much waits for the history, which cannot be reached.".to_owned());
+        }
+        self.push(&mut queue, Job::Keep { file: file.clone(), bytes, hash, why, now });
+    }
+
+    fn push(&self, queue: &mut MutexGuard<'_, Queue>, job: Job) {
+        queue.bytes += job.size();
+        queue.jobs.push_back(Arc::new(job));
+        queue.asked = true;
+        self.woken.notify_all();
+    }
+
+    /// Waits until the queue is empty, the store turns out to be away, or the time is over.
+    fn wait(&self, until: Option<Instant>) -> MutexGuard<'_, Queue> {
+        let mut queue = lock(&self.queue);
+        let away = queue.away;
+        queue.asked = true;
+        self.woken.notify_all();
+        while !queue.jobs.is_empty() && queue.away == away {
+            let most = until.map_or(AGAIN, |until| until.saturating_duration_since(Instant::now()));
+            if most.is_zero() {
+                break;
+            }
+            queue = self.done.wait_timeout(queue, most).unwrap_or_else(|error| error.into_inner()).0;
+        }
+        queue
+    }
+
+    fn work(&self) {
+        let mut queue = lock(&self.queue);
+        while !queue.closed {
+            queue.asked = false;
+            let Some(job) = queue.jobs.front().cloned() else {
+                queue = self.woken.wait(queue).unwrap_or_else(|error| error.into_inner());
+                continue;
+            };
+            let gap = match &*job {
+                Job::Keep { file, hash, .. } => queue.files.get(file).map_or(0, |known| known.gap_before(*hash)),
+                Job::Move { .. } => 0,
+            };
+            drop(queue);
+            let result = match &*job {
+                Job::Keep { bytes: Err(error), .. } => Err(Fault::Refused(error.clone())),
+                Job::Keep { file, bytes: Ok(bytes), why, now, .. } => self.versions.keep(file, bytes, *why, *now, gap),
+                Job::Move { from, to } => self.versions.change(|store| store.moved(from, to)).map(|()| Kept::Same),
+            };
+            queue = lock(&self.queue);
+            let is_done = queue.note(&job, gap, result);
+            drop(queue);
+            self.done.notify_all();
+            (self.changed)();
+            queue = lock(&self.queue);
+            if !is_done && !queue.asked && !queue.closed {
+                queue = self.woken.wait_timeout(queue, AGAIN).unwrap_or_else(|error| error.into_inner()).0;
+            }
+        }
+    }
+}
+
+impl Queue {
+    /// Whether the job is done, also when it came to nothing.
+    fn note(&mut self, job: &Job, gap: u32, result: Result<Kept, Fault>) -> bool {
+        let file = match job {
+            Job::Keep { file, .. } => file,
+            Job::Move { to, .. } => to,
+        };
+        if let Err(Fault::NotReached(why)) = result {
+            self.away += 1;
+            self.files.entry(file.clone()).or_default().state.trouble = Some(why);
+            return false;
+        }
+        self.jobs.pop_front();
+        self.bytes -= job.size();
+        match (job, result) {
+            (Job::Move { from, to }, Ok(_)) => self.moved(from, to),
+            (Job::Move { .. }, Err(why)) => {
+                self.files.entry(file.clone()).or_default().state.trouble = Some(why.to_string());
+            }
+            (Job::Keep { hash, .. }, result) => {
+                let known = self.files.entry(file.clone()).or_default();
+                match result {
+                    Ok(Kept::Yes) => known.kept(*hash, 0),
+                    Ok(Kept::Same) => known.kept(*hash, gap),
+                    Ok(Kept::No(why)) => known.state.left_out = Some(why),
+                    Err(why) => known.missed(*hash, why.to_string()),
+                }
+            }
+        }
+        true
+    }
+
+    fn moved(&mut self, from: &FileKey, to: &FileKey) {
+        let inside = |file: &FileKey| {
+            let rest = file.name.strip_prefix(&from.name).filter(|_| file.project == from.project)?;
+            let is_in = from.name.is_empty() || rest.is_empty() || rest.starts_with('/');
+            let rest = rest.trim_start_matches('/');
+            let between = if to.name.is_empty() || rest.is_empty() { "" } else { "/" };
+            is_in.then(|| FileKey { project: to.project.clone(), name: format!("{}{between}{rest}", to.name) })
+        };
+        let known = std::mem::take(&mut self.files);
+        self.files = known.into_iter().map(|(file, known)| (inside(&file).unwrap_or(file), known)).collect();
+    }
 }

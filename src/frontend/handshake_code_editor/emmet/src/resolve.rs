@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::abbreviation::{read, Quote};
 use crate::lorem;
 use crate::tree::{Attribute, Node, Turn, Unroll, Value};
-use crate::Syntax;
+use crate::{Settings, Syntax};
 
 /// Elements that stand in a line of text.
 const INLINE: &[&str] = &[
@@ -20,7 +20,7 @@ pub(crate) fn is_inline(name: &str) -> bool {
 
 pub(crate) struct Resolver<'a> {
     pub snippets: &'a BTreeMap<String, String>,
-    pub variables: &'a BTreeMap<String, String>,
+    pub settings: &'a Settings,
     pub syntax: Syntax,
     pub bem: bool,
 }
@@ -53,14 +53,16 @@ impl Resolver<'_> {
             let mut made = match found {
                 None => vec![node],
                 Some((snippet, items)) => {
-                    let mut unroll = Unroll::new(self.variables, None, false);
+                    let mut unroll = Unroll::new(&self.settings.variables, None, false);
                     unroll.turns.clone_from(turns);
                     open.push(snippet);
                     let mut made = self.snippets(unroll.all(&items), open, turns);
                     open.pop();
                     for top in &mut made {
                         if let Some(attributes) = &node.attributes {
-                            top.attributes.get_or_insert_default().extend(attributes.iter().cloned());
+                            let all = top.attributes.get_or_insert_default();
+                            let at = if self.settings.typed_attributes_first { 0 } else { all.len() };
+                            all.splice(at..at, attributes.iter().cloned());
                         }
                         top.closed |= node.closed;
                         top.turn = turn.or(top.turn);
@@ -98,7 +100,7 @@ impl Resolver<'_> {
             node.name = Some(implied(&parent).to_owned());
         }
         if let Some(attributes) = node.attributes.take() {
-            node.attributes = Some(merge(attributes));
+            node.attributes = Some(merge(attributes, self.settings.typed_attributes_first));
         }
         if self.syntax == Syntax::Xsl
             && matches!(node.name.as_deref(), Some("xsl:variable" | "xsl:with-param"))
@@ -106,7 +108,7 @@ impl Resolver<'_> {
         {
             node.attributes.iter_mut().for_each(|attributes| attributes.retain(|own| own.name != "select"));
         }
-        let block = if self.bem { bem(node, above) } else { None };
+        let block = if self.bem { bem(node, above, self.settings) } else { None };
         if node.children.is_empty() {
             return;
         }
@@ -138,8 +140,9 @@ fn implied(parent: &str) -> &'static str {
     }
 }
 
-/// One attribute for each name. The classes come together; else the later value counts.
-fn merge(attributes: Vec<Attribute>) -> Vec<Attribute> {
+/// One attribute for each name. The classes come together; else the last value counts, or with
+/// `first_counts` the first.
+fn merge(attributes: Vec<Attribute>, first_counts: bool) -> Vec<Attribute> {
     let mut out: Vec<Attribute> = Vec::with_capacity(attributes.len());
     for new in attributes.into_iter().filter(|attribute| !attribute.name.is_empty()) {
         let Some(old) = out.iter_mut().find(|old| old.name == new.name) else {
@@ -153,6 +156,7 @@ fn merge(attributes: Vec<Attribute>) -> Vec<Attribute> {
                 // Neighbouring texts are one, so that a class can be looked at as a whole.
                 *value = joined(std::mem::take(value));
             }
+            (Some(_), _) if first_counts => {}
             (value, Some(new)) => *value = Some(new),
             (_, None) => {}
         }
@@ -215,7 +219,7 @@ fn short(class: &str, mark: char) -> Option<(usize, &str, &str)> {
 
 /// Writes out the classes of the BEM method: `-e` is an element and `_m` a modifier of the block around it. Returns
 /// the block that the element opens.
-fn bem(node: &mut Node, above: &[(String, Option<String>)]) -> Option<String> {
+fn bem(node: &mut Node, above: &[(String, Option<String>)], settings: &Settings) -> Option<String> {
     let class = node.attributes.iter_mut().flatten().find(|own| own.name == "class")?;
     let [Value::Text(text)] = &mut class.value.as_mut()?[..] else { return None };
     let mut classes: Vec<&str> = Vec::new();
@@ -242,14 +246,14 @@ fn bem(node: &mut Node, above: &[(String, Option<String>)]) -> Option<String> {
     for class in &classes {
         let (mut rest, mut base) = (*class, None);
         if let Some((marks, name, after)) = short(rest, '-') {
-            let element = format!("{}__{name}", around(marks));
+            let element = format!("{}{}{name}", around(marks), settings.element_separator);
             out.push(element.clone());
             (base, rest) = (Some(element), after);
         }
         if let Some((marks, name, after)) = short(rest, '_') {
             let base = base.clone().unwrap_or_else(|| around(marks));
             out.push(base.clone());
-            out.push(format!("{base}_{name}"));
+            out.push(format!("{base}{}{name}", settings.modifier_separator));
             rest = after;
         }
         if rest == *class {

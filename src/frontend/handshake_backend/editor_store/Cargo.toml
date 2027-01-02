@@ -1,0 +1,19 @@
+[package]
+name = "handshake_backend_editor_store"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Keeps the earlier versions of files and the person's own spelling words at the person's backend."
+
+[dependencies]
+base64 = "0.22"
+flate2 = "1"
+handshake_app_state_session = { path = "../../handshake_app_state/session" }
+handshake_backend_connection = { path = "../connection" }
+handshake_code_editor_file_history = { path = "../../handshake_code_editor/file_history" }
+handshake_code_editor_spelling = { path = "../../handshake_code_editor/spelling" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt"] }
+unicode-normalization = "0.1"

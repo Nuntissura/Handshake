@@ -7,4 +7,4 @@ mod write;
 pub(crate) use read::read;
 pub use resolve::Place;
 pub(crate) use resolve::{Resolver, Snippets};
-pub(crate) use write::write;
+pub(crate) use write::{signs, write};

@@ -251,7 +251,7 @@ impl Resolver<'_> {
             let choose = values.len() > 1 && !first.iter().any(|value| has_field(value));
             let mut index = 1;
             property.values =
-                if choose { first.iter().map(|value| as_fields(value, &mut index)).collect() } else { first.clone() };
+                if choose { first.iter().map(|value| as_fields(value, self.settings.short_colors, &mut index)).collect() } else { first.clone() };
         }
     }
 
@@ -316,16 +316,16 @@ fn has_field(values: &[Value]) -> bool {
 }
 
 /// Every word of a value as a field.
-fn as_fields(values: &[Value], index: &mut u32) -> Vec<Value> {
+fn as_fields(values: &[Value], short: bool, index: &mut u32) -> Vec<Value> {
     let one = |value: &Value| match value {
         Value::Function { name, arguments } => Value::Function {
             name: name.clone(),
-            arguments: arguments.iter().map(|argument| as_fields(argument, index)).collect(),
+            arguments: arguments.iter().map(|argument| as_fields(argument, short, index)).collect(),
         },
         other => {
             let own = *index;
             *index += 1;
-            Value::Field { index: own, name: super::write::plain(other), tight: false }
+            Value::Field { index: own, name: super::write::plain(other, short), tight: false }
         }
     };
     values.iter().map(one).collect()

@@ -11,7 +11,7 @@ pub const ALWAYS_LEFT_OUT: &[&str] = &[
     "**/*.tfvars",
 ];
 
-/// How much is kept. The person sets these.
+/// How much is kept. The person sets these. The newest version of a file stays, whatever they say.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Versions of one file.
@@ -20,7 +20,7 @@ pub struct Limits {
     pub days: Option<u32>,
     /// A larger file is not kept.
     pub file_bytes: u64,
-    /// All versions together. The oldest go first.
+    /// All versions together, as the store packs them. The oldest go first.
     pub all_bytes: u64,
     /// Saves this soon after each other become one version.
     pub together_seconds: u32,
@@ -57,15 +57,14 @@ impl Rules {
         }
     }
 
+    pub(crate) fn not_by_size(&self, size: u64) -> Option<&'static str> {
+        (size > self.limits.file_bytes).then_some("the file is larger than your limit")
+    }
+
     /// Why this content is not kept.
     pub(crate) fn not_by_content(&self, content: &[u8]) -> Option<&'static str> {
-        if content.len() as u64 > self.limits.file_bytes {
-            Some("the file is larger than your limit")
-        } else if has_private_key(content) {
-            Some("there is a private key in the file")
-        } else {
-            None
-        }
+        self.not_by_size(content.len() as u64)
+            .or_else(|| has_private_key(content).then_some("there is a private key in the file"))
     }
 }
 

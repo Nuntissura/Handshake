@@ -1,9 +1,10 @@
 //! Writes elements as Pug, Haml or Slim, where the indentation stands for the end of an element.
 
 use crate::html::{shown, BOOLEAN};
+use crate::look::Look;
 use crate::pieces::Output;
 use crate::tree::{Attribute, Node, Value};
-use crate::{Settings, Syntax};
+use crate::{Closing, Syntax};
 
 /// The signs of one of the languages.
 struct Signs {
@@ -19,29 +20,29 @@ const PUG: Signs = Signs { name: "", attributes: ["(", ", ", ")"], line: ["| ", 
 const HAML: Signs = Signs { name: "%", attributes: ["(", " ", ")"], line: ["", " |"], closed: "/" };
 const SLIM: Signs = Signs { name: "", attributes: [" ", " ", ""], line: ["| ", ""], closed: "/" };
 
-pub(crate) fn write(nodes: &[Node], syntax: Syntax, settings: &Settings) -> Output {
+pub(crate) fn write(nodes: &[Node], syntax: Syntax, look: &Look) -> Output {
     let signs = match syntax {
         Syntax::Haml => &HAML,
         Syntax::Slim => &SLIM,
         _ => &PUG,
     };
     let mut out = Output::default();
-    siblings(nodes, true, signs, settings, &mut out);
+    siblings(nodes, true, signs, look, &mut out);
     out
 }
 
-fn siblings(nodes: &[Node], is_top: bool, signs: &Signs, settings: &Settings, out: &mut Output) {
+fn siblings(nodes: &[Node], is_top: bool, signs: &Signs, look: &Look, out: &mut Output) {
     for (at, node) in nodes.iter().enumerate() {
         out.level += usize::from(!is_top);
         if !node.is_text() && !(is_top && at == 0) {
             out.line(out.level);
         }
-        element(node, signs, settings, out);
+        element(node, signs, look, out);
         out.level -= usize::from(!is_top);
     }
 }
 
-fn element(node: &Node, signs: &Signs, settings: &Settings, out: &mut Output) {
+fn element(node: &Node, signs: &Signs, look: &Look, out: &mut Output) {
     let attributes = || node.attributes.iter().flatten();
     let is_short = |own: &&Attribute| matches!(own.name.as_str(), "id" | "class");
     if let Some(name) = &node.name {
@@ -63,13 +64,13 @@ fn element(node: &Node, signs: &Signs, settings: &Settings, out: &mut Output) {
     let [open, between, close] = signs.attributes;
     for (at, own) in others.iter().enumerate() {
         out.raw(if at == 0 { open } else { between });
-        out.raw(&own.name);
+        out.raw(&look.attribute_case.write(&own.name));
         if own.value.is_none() && (own.boolean || BOOLEAN.contains(&own.name.to_ascii_lowercase().as_str())) {
             // Haml has no attribute without a value.
-            out.raw(if signs.name == "%" && !settings.short_booleans { "=true" } else { "" });
+            out.raw(if signs.name == "%" && !look.short_booleans { "=true" } else { "" });
             continue;
         }
-        let quote = if settings.single_quotes { "='" } else { "=\"" };
+        let quote = if look.single_quotes { "='" } else { "=\"" };
         out.raw(quote);
         match &own.value {
             Some(value) => out.values(value),
@@ -81,11 +82,12 @@ fn element(node: &Node, signs: &Signs, settings: &Settings, out: &mut Output) {
         out.raw(close);
     }
     if node.closed && node.text.is_none() && node.children.is_empty() {
-        out.raw(signs.closed);
+        // Pug knows by itself which elements of HTML are empty, but not those of XML.
+        out.raw(if look.closing == Closing::Xml { "/" } else { signs.closed });
         return;
     }
     content(node, signs, out);
-    siblings(&node.children, false, signs, settings, out);
+    siblings(&node.children, false, signs, look, out);
 }
 
 fn content(node: &Node, signs: &Signs, out: &mut Output) {

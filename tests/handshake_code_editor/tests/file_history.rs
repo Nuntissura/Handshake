@@ -1,44 +1,72 @@
 //! Earlier versions of files: putting back loses nothing, and the limits and the left out files hold.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use handshake_code_editor_file_history::{FileKey, History, Kept, Limits, Rules, Store, Version, Why};
+use handshake_code_editor_file_history::{Fault, FileKey, History, Limits, Rules, Store, Version, Why};
 
 #[derive(Default)]
-struct Memory(Mutex<BTreeMap<String, (Version, Vec<u8>)>>);
+struct Memory {
+    kept: Mutex<BTreeMap<String, (Version, Vec<u8>)>>,
+    is_away: AtomicBool,
+}
+
+impl Memory {
+    fn reach(&self) -> Result<std::sync::MutexGuard<'_, BTreeMap<String, (Version, Vec<u8>)>>, Fault> {
+        if self.is_away.load(Ordering::SeqCst) {
+            return Err(Fault::NotReached("The backend is away.".to_owned()));
+        }
+        Ok(self.kept.lock().unwrap())
+    }
+}
 
 impl Store for Memory {
-    fn versions(&self, file: &FileKey) -> Result<Vec<Version>, String> {
-        Ok(self.all()?.into_iter().filter(|version| version.file == *file).collect())
+    fn versions(&self, file: &FileKey) -> Result<Vec<Version>, Fault> {
+        Ok(self.reach()?.values().map(|(version, _)| version).filter(|version| version.file == *file).cloned().collect())
     }
-    fn all(&self) -> Result<Vec<Version>, String> {
-        Ok(self.0.lock().unwrap().values().map(|(version, _)| version.clone()).collect())
+    fn files(&self) -> Result<Vec<FileKey>, Fault> {
+        Ok(self.reach()?.values().map(|(version, _)| version.file.clone()).collect())
     }
-    fn size(&self) -> Result<u64, String> {
-        Ok(self.0.lock().unwrap().values().map(|(_, bytes)| bytes.len() as u64).sum())
+    fn content(&self, id: &str) -> Result<Vec<u8>, Fault> {
+        self.reach()?.get(id).map(|(_, bytes)| bytes.clone()).ok_or_else(|| Fault::Refused("missing".to_owned()))
     }
-    fn content(&self, id: &str) -> Result<Vec<u8>, String> {
-        self.0.lock().unwrap().get(id).map(|(_, bytes)| bytes.clone()).ok_or_else(|| "missing".to_owned())
-    }
-    fn keep(&self, version: &Version, content: &[u8]) -> Result<(), String> {
-        self.0.lock().unwrap().insert(version.id.clone(), (version.clone(), content.to_vec()));
+    fn keep(&self, version: &Version, content: &[u8], replaces: Option<&str>, _: &Limits) -> Result<(), Fault> {
+        let mut kept = self.reach()?;
+        kept.retain(|id, _| Some(id.as_str()) != replaces);
+        kept.insert(version.id.clone(), (version.clone(), content.to_vec()));
         Ok(())
     }
-    fn forget(&self, ids: &[String]) -> Result<(), String> {
-        self.0.lock().unwrap().retain(|id, _| !ids.contains(id));
+    fn forget(&self, ids: &[String]) -> Result<(), Fault> {
+        self.reach()?.retain(|id, _| !ids.contains(id));
         Ok(())
     }
-    fn moved(&self, from: &FileKey, to: &FileKey) -> Result<(), String> {
-        for (version, _) in self.0.lock().unwrap().values_mut().filter(|(version, _)| version.file == *from) {
+    fn forget_file(&self, file: &FileKey) -> Result<(), Fault> {
+        self.reach()?.retain(|_, (version, _)| version.file != *file);
+        Ok(())
+    }
+    fn moved(&self, from: &FileKey, to: &FileKey) -> Result<(), Fault> {
+        for (version, _) in self.reach()?.values_mut().filter(|(version, _)| version.file == *from) {
             version.file = to.clone();
         }
         Ok(())
     }
+    fn clean(&self, _: &Limits, _: i64) -> Result<(), Fault> {
+        Ok(())
+    }
+}
+
+fn over(store: &Arc<Memory>, limits: Limits) -> History {
+    History::new(store.clone(), Rules::new(limits, "*.log").unwrap(), || {}).unwrap()
 }
 
 fn history(limits: Limits) -> History {
-    History::new(Arc::new(Memory::default()), Rules::new(limits, "*.log").unwrap())
+    over(&Arc::default(), limits)
+}
+
+fn done(history: &History) {
+    assert_eq!(history.finish(Duration::from_secs(20)), 0);
 }
 
 fn key(name: &str) -> FileKey {
@@ -58,9 +86,10 @@ fn putting_back_keeps_what_was_in_the_file() {
     let (path, file) = (folder.path().join("a.txt"), key("a.txt"));
     let history = history(Limits::default());
     std::fs::write(&path, "first").unwrap();
-    history.before_save(&file, &path, 0).unwrap();
+    history.before_save(&file, &path, 0);
     std::fs::write(&path, "second").unwrap();
-    history.saved(&file, b"second", 0).unwrap();
+    history.saved(&file, b"second", 0);
+    done(&history);
     // Another program changes the file.
     std::fs::write(&path, "from outside").unwrap();
     let first = history.versions(&file).unwrap().pop().unwrap();
@@ -75,7 +104,8 @@ fn nothing_is_put_back_over_content_that_cannot_be_kept() {
     let folder = tempfile::tempdir().unwrap();
     let (path, file) = (folder.path().join("a.txt"), key("a.txt"));
     let history = history(Limits { file_bytes: 10, ..Limits::default() });
-    history.saved(&file, b"small", 0).unwrap();
+    history.saved(&file, b"small", 0);
+    done(&history);
     std::fs::write(&path, "much more than ten bytes").unwrap();
     let small = history.versions(&file).unwrap().pop().unwrap();
     assert!(history.put_back(&small, &path, MINUTE).is_err());
@@ -83,30 +113,53 @@ fn nothing_is_put_back_over_content_that_cannot_be_kept() {
 }
 
 #[test]
-fn limits_take_the_oldest_and_never_the_newest() {
-    let file = key("a.txt");
-    let history = history(Limits { per_file: 3, days: Some(1), all_bytes: 12, ..Limits::default() });
-    for (at, text) in ["one", "two", "three", "four"].iter().enumerate() {
-        history.saved(&file, text.as_bytes(), at as i64 * MINUTE).unwrap();
+fn saves_right_after_each_other_are_one_version() {
+    let (history, file) = (history(Limits::default()), key("a.txt"));
+    for (at, text) in [(0, "one"), (MINUTE, "two"), (MINUTE + 5000, "three"), (MINUTE + 11_000, "four")] {
+        history.saved(&file, text.as_bytes(), at);
     }
-    assert_eq!(contents(&history, &file), ["four", "three", "two"]);
-    // Saves right after each other are one version.
-    history.saved(&file, b"five", 3 * MINUTE + 5000).unwrap();
-    assert_eq!(contents(&history, &file), ["five", "three", "two"]);
-    // Too much in all: the oldest go, also when one version alone is too much.
-    history.saved(&file, b"a text that is too long", 9 * MINUTE).unwrap();
-    assert_eq!(contents(&history, &file), ["a text that is too long"]);
-    history.clean(3 * 24 * 60 * MINUTE).unwrap();
-    assert!(contents(&history, &file).is_empty());
+    done(&history);
+    assert_eq!(contents(&history, &file), ["four", "three", "one"]);
+}
+
+#[test]
+fn a_store_that_is_away_holds_nothing_up_and_leaves_a_gap_that_shows() {
+    let (store, file) = (Arc::new(Memory::default()), key("a.txt"));
+    let history = over(&store, Limits { file_bytes: 64 << 20, ..Limits::default() });
+    history.saved(&file, b"one", 0);
+    done(&history);
+    store.is_away.store(true, Ordering::SeqCst);
+    history.saved(&file, b"two", MINUTE);
+    // This does not fit beside the other in what may wait.
+    history.saved(&file, &vec![b'x'; 64 << 20], 2 * MINUTE);
+    history.moved(&file, &key("b.txt"));
+    assert_eq!(history.finish(Duration::from_secs(20)), 3);
+    let state = history.state(&file);
+    assert_eq!((state.waiting, state.trouble.as_deref()), (2, Some("The backend is away.")));
+    store.is_away.store(false, Ordering::SeqCst);
+    done(&history);
+    let moved = key("b.txt");
+    assert_eq!(history.state(&moved).missed, 1);
+    history.saved(&moved, b"three", 3 * MINUTE);
+    done(&history);
+    assert_eq!(contents(&history, &moved), ["three", "two", "one"]);
+    let missed: Vec<_> = history.versions(&moved).unwrap().iter().map(|version| version.missed).collect();
+    assert_eq!((missed, history.state(&moved).missed), (vec![1, 0, 0], 0));
 }
 
 #[test]
 fn secrets_and_left_out_files_are_not_kept() {
     let history = history(Limits::default());
+    let is_kept = |name: &str, bytes: &[u8]| {
+        history.saved(&key(name), bytes, 0);
+        done(&history);
+        let count = history.versions(&key(name)).unwrap().len();
+        assert_eq!(count == 0, history.state(&key(name)).left_out.is_some(), "{name}");
+        count > 0
+    };
     for name in [".env", "app/.env.local", "keys/server.pem", "home/.ssh/config", "secrets/db.txt", "debug.log"] {
-        assert!(matches!(history.saved(&key(name), b"x", 0).unwrap(), Kept::No(_)), "{name}");
+        assert!(!is_kept(name, b"x"), "{name}");
     }
-    let key_text = b"a = 1\n-----BEGIN RSA PRIVATE KEY-----\n";
-    assert!(matches!(history.saved(&key("notes.txt"), key_text, 0).unwrap(), Kept::No(_)));
-    assert!(matches!(history.saved(&key("environment.ts"), b"x", 0).unwrap(), Kept::Yes(_)));
+    assert!(!is_kept("notes.txt", b"a = 1\n-----BEGIN RSA PRIVATE KEY-----\n"));
+    assert!(is_kept("environment.ts", b"x"));
 }

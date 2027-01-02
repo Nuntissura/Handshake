@@ -1,6 +1,7 @@
 //! Writes elements as HTML, with line breaks and indentation.
 
 use crate::abbreviation::Quote;
+use crate::look::Look;
 use crate::pieces::Output;
 use crate::resolve::is_inline;
 use crate::tree::{Attribute, Node, Value};
@@ -21,6 +22,7 @@ const RESERVED: &[&str] = &[
 
 pub(crate) struct Writer<'a> {
     pub settings: &'a Settings,
+    pub look: Look,
     pub syntax: Syntax,
     /// Adds a comment with the id and the classes after an element.
     pub comments: bool,
@@ -67,7 +69,7 @@ impl Writer<'_> {
     /// Whether an element starts on a line of its own.
     fn own_line(&self, nodes: &[Node], at: usize, parent: Option<&Node>) -> bool {
         let node = &nodes[at];
-        if at == 0 && parent.is_none() || nodes.len() == 1 && parent.is_some_and(Node::is_text) {
+        if self.look.one_line || at == 0 && parent.is_none() || nodes.len() == 1 && parent.is_some_and(Node::is_text) {
             return false;
         }
         let beside = |at: Option<usize>| at.and_then(|at| nodes.get(at));
@@ -89,7 +91,7 @@ impl Writer<'_> {
         if beside_block {
             return true;
         }
-        let most = self.settings.inline_break;
+        let most = self.look.inline_break;
         if most > 0 {
             let row = nodes[..at].iter().rev().take_while(|node| inline(node)).count()
                 + nodes[at..].iter().take_while(|node| inline(node)).count();
@@ -103,8 +105,11 @@ impl Writer<'_> {
     fn node(&self, nodes: &[Node], at: usize, parent: Option<&Node>, out: &mut Output) {
         let node = &nodes[at];
         let own_line = self.own_line(nodes, at, parent);
-        // The content of `html` is not indented, and neither is that of a text.
-        let deeper = usize::from(parent.is_some_and(|parent| !parent.is_text() && parent.name.as_deref() != Some("html")));
+        // The content of a text is not indented, and neither is that of `html` as a rule.
+        let is_indented = |parent: &Node| {
+            !parent.is_text() && !parent.name.as_ref().is_some_and(|name| self.settings.not_indented.contains(name))
+        };
+        let deeper = usize::from(parent.is_some_and(is_indented));
         out.level += deeper;
         if own_line {
             out.line(out.level);
@@ -120,14 +125,18 @@ impl Writer<'_> {
     }
 
     fn element(&self, node: &Node, name: &str, out: &mut Output) {
-        out.raw(&format!("<{name}"));
+        let tag = self.look.tag_case.write(name);
+        if self.comments {
+            self.comment(node, &self.settings.comment.before, out);
+        }
+        out.raw(&format!("<{tag}"));
         for attribute in node.attributes.iter().flatten() {
             if shown(attribute) {
                 self.attribute(attribute, out);
             }
         }
         if node.closed && node.children.is_empty() && node.text.is_none() {
-            out.raw(match self.settings.closing.unwrap_or(self.syntax.closing()) {
+            out.raw(match self.look.closing {
                 Closing::Html => ">",
                 Closing::Xhtml => " />",
                 Closing::Xml => "/>",
@@ -135,10 +144,10 @@ impl Writer<'_> {
             return;
         }
         out.raw(">");
-        self.content(node, name == "body", out);
-        out.raw(&format!("</{name}>"));
+        self.content(node, self.settings.always_opened.iter().any(|own| own == name), out);
+        out.raw(&format!("</{tag}>"));
         if self.comments {
-            self.comment(node, out);
+            self.comment(node, &self.settings.comment.after, out);
         }
     }
 
@@ -178,35 +187,35 @@ impl Writer<'_> {
 
     fn attribute(&self, attribute: &Attribute, out: &mut Output) {
         let jsx = self.syntax == Syntax::Jsx;
-        let name = match (self.syntax, attribute.name.as_str(), attribute.double) {
-            (Syntax::Jsx, "class", true) => "styleName",
-            (Syntax::Jsx, "class", false) => "className",
-            (Syntax::Jsx, "for", _) => "htmlFor",
-            (Syntax::Vue, "class", true) => ":class",
-            (_, name, _) => name,
-        };
+        let name = self.look.attribute(&attribute.name, attribute.double);
         let mut value = attribute.value.clone();
-        if jsx && attribute.double && attribute.name == "class" {
-            if let Some([Value::Text(text)]) = value.as_deref_mut() {
-                let letter = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '$');
-                let is_name = text.chars().all(letter)
-                    && !text.starts_with(|ch: char| ch.is_ascii_digit())
-                    && !RESERVED.contains(&text.as_str());
-                *text = if is_name { format!("styles.{text}") } else { format!("styles['{text}']") };
-            }
+        let mut in_braces = jsx && attribute.double;
+        if let (Some(prefix), Some([Value::Text(text)])) =
+            (self.look.prefix(&attribute.name, attribute.double), value.as_deref_mut())
+        {
+            let letter = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '$');
+            let is_name = text.chars().all(letter)
+                && !text.starts_with(|ch: char| ch.is_ascii_digit())
+                && !RESERVED.contains(&text.as_str());
+            *text = if is_name { format!("{prefix}.{text}") } else { format!("{prefix}['{text}']") };
+            in_braces |= jsx;
         }
         out.raw(&format!(" {name}"));
-        let is_boolean = attribute.boolean || BOOLEAN.contains(&name.to_ascii_lowercase().as_str());
+        let is_boolean = attribute.boolean || BOOLEAN.contains(&attribute.name.to_ascii_lowercase().as_str());
         if value.is_none() && is_boolean {
-            if self.settings.short_booleans {
+            if self.look.short_booleans {
+                // XML has no attribute without a value.
+                if self.look.closing != Closing::Html {
+                    out.raw(if self.look.single_quotes { "=''" } else { "=\"\"" });
+                }
                 return;
             }
-            value = Some(vec![Value::Text(name.to_owned())]);
+            value = Some(vec![Value::Text(name)]);
         }
         let (open, close) = match attribute.quote {
             Quote::Braces => ("{", "}"),
-            _ if jsx && attribute.double => ("{", "}"),
-            _ if self.settings.single_quotes => ("'", "'"),
+            _ if in_braces => ("{", "}"),
+            _ if self.look.single_quotes => ("'", "'"),
             _ => ("\"", "\""),
         };
         out.raw(&format!("={open}"));
@@ -217,23 +226,66 @@ impl Writer<'_> {
         out.raw(close);
     }
 
-    fn comment(&self, node: &Node, out: &mut Output) {
-        let value = |name: &str| {
-            let attributes = node.attributes.iter().flatten();
-            attributes.filter(|own| own.name == name).find_map(|own| own.value.as_deref())
-        };
-        let (id, class) = (value("id"), value("class"));
-        if id.is_none() && class.is_none() {
+    fn comment(&self, node: &Node, text: &str, out: &mut Output) {
+        let attributes = || node.attributes.iter().flatten();
+        if !attributes().any(|own| self.settings.comment.triggers.contains(&own.name)) {
             return;
         }
-        out.line(out.level);
-        out.raw("<!-- /");
-        for (mark, value) in [("#", id), (".", class)] {
-            if let Some(value) = value {
-                out.raw(mark);
-                out.values(value);
+        for part in parts(text) {
+            match part {
+                Part::Text(text) => out.text(text),
+                Part::ValueOf { before, name, after } => {
+                    let own = attributes().filter(|own| own.name.to_uppercase() == name);
+                    if let Some(value) = own.filter_map(|own| own.value.as_deref()).last() {
+                        out.text(before);
+                        out.values(value);
+                        out.text(after);
+                    }
+                }
             }
         }
-        out.raw(" -->");
     }
+}
+
+/// A part of the text of a comment.
+enum Part<'t> {
+    Text(&'t str),
+    /// `[#ID]`
+    ValueOf { before: &'t str, name: &'t str, after: &'t str },
+}
+
+fn parts(text: &str) -> Vec<Part<'_>> {
+    let (mut out, mut from, mut at) = (Vec::new(), 0, 0);
+    while let Some(open) = text[at..].find('[').map(|found| at + found) {
+        at = open + 1;
+        let Some((length, part)) = value_of(&text[at..]) else { continue };
+        if from < open {
+            out.push(Part::Text(&text[from..open]));
+        }
+        out.push(part);
+        at += length;
+        from = at;
+    }
+    if from < text.len() {
+        out.push(Part::Text(&text[from..]));
+    }
+    out
+}
+
+/// Reads up to the bracket that closes, and gives how far that is. The name is the last one in capitals.
+fn value_of(text: &str) -> Option<(usize, Part<'_>)> {
+    let (mut depth, mut name, mut in_name) = (1, 0..0, false);
+    for (at, ch) in text.char_indices() {
+        let goes_on = ch.is_ascii_uppercase() || in_name && (ch.is_ascii_digit() || matches!(ch, '_' | '-'));
+        if goes_on {
+            name = if in_name { name.start..at + 1 } else { at..at + 1 };
+        }
+        in_name = goes_on;
+        depth += i32::from(ch == '[') - i32::from(ch == ']');
+        if depth == 0 {
+            let (before, after) = (&text[..name.start], &text[name.end..at]);
+            return Some((at + 1, Part::ValueOf { before, name: &text[name], after }));
+        }
+    }
+    None
 }

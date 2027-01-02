@@ -71,10 +71,10 @@ impl Emmet {
     fn is_noise(&self, typed: &str, snippet: &Snippet, syntax: Syntax) -> bool {
         if syntax.is_style() {
             let plain = |text: &str| text.replace(char::is_whitespace, "");
+            let (between, after) = crate::css::signs(syntax, &self.settings);
             let name = typed.trim_end_matches(':');
-            return snippet.body == format!("{name}: ${{0}};")
-                || snippet.body == format!("{name}: ${{0}}")
-                || plain(&snippet.body) == format!("{};", plain(typed));
+            return snippet.body == format!("{name}{between}${{0}}{after}")
+                || plain(&snippet.body) == plain(&format!("{typed}{after}"));
         }
         let small = typed.to_lowercase();
         if ELEMENTS.contains(&small.as_str()) {
