@@ -2374,10 +2374,19 @@
       "7ccbef9ef",
       "f13a97162",
       "58cf046bf",
-      "bab71ebc7"
+      "bab71ebc7",
+      "9763a86f4"
     ],
     "done": "State crates in use by the current app; typing, pairs, clicks and moving in wrapped text, Replace repaired.",
-    "open": "AC216-2: to be seen in the running app. AC216-4: the new window does not feed the composition input yet; the pinned Kumihimo (2b2648d) has the event, so no new release is needed. Unused file highlight/src/registry.rs is out of the build, deletion needs the Operator's yes. Independent check.",
+    "open": "AC216-2: to be seen in the running app. AC216-4: the new window does not feed the composition input yet; the pinned Kumihimo (2b2648d) has the event, so no new release is needed. Independent check.",
     "ac216_8": "The two gaps in reusable parts are recorded in MT-198.json as KG-12 and KG-13."
+  },
+  "operator_approval_deletion_20270102": {
+    "recorded_at_utc": "2027-01-02T03:44:34Z",
+    "operator_words": "Yes, delete it",
+    "covers": [
+      "src/frontend/handshake_code_editor/highlight/src/registry.rs"
+    ],
+    "done_in": "9763a86f4"
   }
 }
