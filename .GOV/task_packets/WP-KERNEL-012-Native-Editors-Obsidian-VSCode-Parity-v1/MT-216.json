@@ -2353,5 +2353,11 @@
       "Repeat on a build with 6bab32a2f"
     ],
     "next": "Repair, then repeat the open steps on the next release build"
+  },
+  "lead_decision_wrapped_click_20270102": {
+    "recorded_at_utc": "2027-01-02T02:21:46Z",
+    "fault": "panel.rs pointer_to_byte counts visual rows as lines; with word wrap a click or drag below a wrapped line can land on another line. Found by reading, not yet seen in the app.",
+    "decision": "host_lead_20261227_wrapped_hit_scope is released for this repair only. The host resolves the hit from the laid-out rows it draws; no change to the pinned asset, no second wrapping implementation.",
+    "state_of_MT-216": "Panel connected in eeb8c720f and 7ccbef9ef; parity list and the checks of the eight protections are in Handshake_Artifacts/WP-KERNEL-012/handover/MT-216.md. AC216-2 waits for the live run, AC216-4 for the Kumihimo release."
   }
 }
