@@ -1,0 +1,117 @@
+//! What a part may ask of the window while it handles something.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use handshake_shell_window::{CursorShape, EventTime, Origin};
+
+/// Something another part can open, for example a line of a file named in the terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OpenTarget {
+    /// A file, at a line and column counted from 1.
+    File { path: PathBuf, line: Option<u32>, column: Option<u32> },
+    /// Anything else, by the id that the backend gives it.
+    Record { kind: String, id: String },
+}
+
+/// Asks for a frame of the window, from any thread. Many asks before a frame become one.
+#[derive(Clone)]
+pub struct PartWaker(Arc<dyn Fn() + Send + Sync>);
+
+impl PartWaker {
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(wake))
+    }
+
+    pub fn wake(&self) {
+        (self.0)();
+    }
+}
+
+/// The clipboard of Windows as the window gives it to parts.
+pub trait WindowClipboard {
+    fn read(&self) -> Result<Option<String>, &'static str>;
+    /// Only for input of the person; a model's is refused.
+    fn write(&self, text: &str) -> Result<(), &'static str>;
+}
+
+/// What a part asked for during one call. The window carries it out after it.
+#[derive(Debug, Default)]
+pub struct Wishes {
+    pub redraw: bool,
+    pub cursor: Option<CursorShape>,
+    pub show: Option<&'static str>,
+    pub hide: bool,
+    pub open: Option<OpenTarget>,
+    pub close_window: bool,
+}
+
+/// The window, for the length of one call.
+pub struct PartContext<'a> {
+    /// When it happened. A clock that only goes forward.
+    pub at: EventTime,
+    /// Who did it: the person, a model or another program.
+    pub origin: Origin,
+    clipboard: &'a dyn WindowClipboard,
+    wishes: Wishes,
+}
+
+impl<'a> PartContext<'a> {
+    pub fn new(at: EventTime, origin: Origin, clipboard: &'a dyn WindowClipboard) -> Self {
+        Self { at, origin, clipboard, wishes: Wishes::default() }
+    }
+
+    /// Draw again. Only needed after [`crate::PartInput::PointerMoved`] and `PointerLeft`.
+    pub fn redraw(&mut self) {
+        self.wishes.redraw = true;
+    }
+
+    /// The pointer's shape, until it moves again.
+    pub fn cursor(&mut self, shape: CursorShape) {
+        self.wishes.cursor = Some(shape);
+    }
+
+    /// Show the part with this id and give it the keyboard.
+    pub fn show(&mut self, part: &'static str) {
+        self.wishes.show = Some(part);
+    }
+
+    /// Hide this part, when it is shown above the others.
+    pub fn hide(&mut self) {
+        self.wishes.hide = true;
+    }
+
+    /// Have the part that can open it do so.
+    pub fn open(&mut self, target: OpenTarget) {
+        self.wishes.open = Some(target);
+    }
+
+    /// Ask to close the window: every part is asked again with [`crate::Part::closing`].
+    pub fn close_window(&mut self) {
+        self.wishes.close_window = true;
+    }
+
+    /// The text on the clipboard of Windows.
+    ///
+    /// # Errors
+    ///
+    /// A code, for example while another program holds the clipboard.
+    pub fn paste(&self) -> Result<Option<String>, &'static str> {
+        self.clipboard.read()
+    }
+
+    /// Put text on the clipboard of Windows. Works while handling input of the person, once for one input.
+    ///
+    /// # Errors
+    ///
+    /// A code, for example for a model's input.
+    pub fn copy(&self, text: &str) -> Result<(), &'static str> {
+        self.clipboard.write(text)
+    }
+
+    /// For the window: what was asked.
+    pub fn into_wishes(self) -> Wishes {
+        self.wishes
+    }
+}
