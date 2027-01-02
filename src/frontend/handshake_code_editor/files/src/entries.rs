@@ -428,6 +428,26 @@ pub fn delete_to_recycle_bin(_path: &Path) -> Result<(), String> {
     Err("Deleting to the Recycle Bin is available on Windows.".to_owned())
 }
 
+/// Deletes a file, or a folder with everything in it, without the Recycle Bin. Of a link only the link goes, not what it
+/// leads to. The person was asked before, and told that it cannot be undone.
+pub fn delete_for_good(path: &Path) -> Result<(), String> {
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    // A name Windows rewrites would delete a different file.
+    if !path.is_absolute() || check_name(name).is_err() {
+        return Err(format!("{name} cannot be deleted from here. It was not deleted."));
+    }
+    let kind = path.symlink_metadata().map_err(|error| format!("{name} was not deleted: {error}"))?.file_type();
+    if kind.is_dir() {
+        return std::fs::remove_dir_all(path)
+            .map_err(|error| format!("{name} was not deleted as a whole, a part of it can be gone: {error}"));
+    }
+    // Windows has links that count as a folder and links that count as a file.
+    let deleted = std::fs::remove_file(path).or_else(|error| {
+        if kind.is_symlink() { std::fs::remove_dir(path) } else { Err(error) }
+    });
+    deleted.map_err(|error| format!("{name} was not deleted: {error}"))
+}
+
 /// Changes go only into the opened folder `root`: a link that leads out of it is no way in.
 pub fn keep_inside(root: Option<&Path>, dir: Option<&Path>) -> Result<(), String> {
     match (root, dir) {

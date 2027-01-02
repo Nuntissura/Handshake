@@ -2,14 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use handshake_code_documents::Actor;
+use handshake_code_documents::{Actor, FileInfo};
 use handshake_code_editor_explorer::{Edit, Kind, OpenFile, Row, Work};
 use handshake_shell_part::shortcuts::Command;
 use handshake_shell_part::{ClipboardFiles, OpenTarget, PartContext};
 use handshake_shell_window::Origin;
 
 use crate::field::Field;
-use crate::foot::Question;
+use crate::foot::{Asked, Question};
 use crate::part::{actor, ExplorerPart, Typing};
 use crate::PART;
 
@@ -27,6 +27,7 @@ pub(crate) const RUNS: &[&str] = &[
     "explorer_cancel_cut",
     "explorer_rename",
     "explorer_delete",
+    "explorer_delete_for_good",
     "explorer_copy_path",
     "explorer_copy_relative_path",
     "explorer_reveal",
@@ -40,6 +41,8 @@ pub(crate) const RUNS: &[&str] = &[
     "explorer_select_all",
 ];
 
+/// So many files are named before the question only counts the rest.
+const NAMED: usize = 6;
 const CLIPBOARD_BUSY: &str = "The clipboard cannot be used now. Another program may be using it.";
 const PERSON_ONLY: &str = "Only a person can change files here.";
 
@@ -67,6 +70,7 @@ impl ExplorerPart {
                 None => return false,
             },
             "explorer_delete" => return self.ask_to_delete(context.origin),
+            "explorer_delete_for_good" => return self.ask_to_delete_for_good(context.origin),
             "explorer_copy_path" | "explorer_copy_relative_path" => {
                 let text = self.explorer.paths_as_text(None, command.name == "explorer_copy_relative_path");
                 if text.is_empty() {
@@ -282,7 +286,39 @@ impl ExplorerPart {
         } else {
             format!("Move {} to the Recycle Bin?", what(&paths))
         };
-        self.question = Some(Question { text, yes: "Delete", work: Work::Delete { paths } });
+        self.question = Some(Question { text, yes: "Delete", asked: Asked::Work(Work::Delete { paths }) });
+        true
+    }
+
+    /// Names what goes. Notes are not on the disk, so this is not for them.
+    fn ask_to_delete_for_good(&mut self, origin: Origin) -> bool {
+        let paths = self.explorer.meant(None);
+        if paths.is_empty() || paths.iter().any(|path| self.explorer.is_in_place(path)) {
+            return false;
+        }
+        if actor(origin) != Actor::Person {
+            self.error = Some(PERSON_ONLY.to_owned());
+            return true;
+        }
+        if let Some(root) = paths.iter().find(|path| self.explorer.roots().any(|root| root == path.as_path())) {
+            self.error = Some(format!("“{}” is an opened folder, so it is not deleted here.", name_of(root)));
+            return true;
+        }
+        let named = |path: &PathBuf| {
+            if path.symlink_metadata().is_ok_and(|entry| entry.is_dir()) {
+                format!("the folder “{}” with everything in it", name_of(path))
+            } else {
+                format!("“{}”", name_of(path))
+            }
+        };
+        let mut names: Vec<_> = paths.iter().take(NAMED).map(named).collect();
+        if paths.len() > NAMED {
+            names.push(format!("{} more", paths.len() - NAMED));
+        }
+        let last = names.pop().unwrap_or_default();
+        let names = if names.is_empty() { last } else { format!("{} and {last}", names.join(", ")) };
+        let text = format!("Delete {names} permanently? It does not go to the Recycle Bin, and this cannot be undone.");
+        self.question = Some(Question { text, yes: "Delete", asked: Asked::DeleteForGood(paths) });
         true
     }
 
@@ -300,7 +336,7 @@ impl ExplorerPart {
             return;
         }
         let text = format!("Move {} into “{}”?", what(&from), name_of(&into));
-        self.question = Some(Question { text, yes: "Move", work: Work::Move { from, into } });
+        self.question = Some(Question { text, yes: "Move", asked: Asked::Work(Work::Move { from, into }) });
     }
 
     pub(crate) fn answer(&mut self, yes: bool, origin: Origin) {
@@ -308,7 +344,10 @@ impl ExplorerPart {
             return;
         }
         if let Some(question) = self.question.take().filter(|_| yes) {
-            self.start(question.work, origin);
+            match question.asked {
+                Asked::Work(work) => self.start(work, origin),
+                Asked::DeleteForGood(paths) => self.error = self.explorer.delete_for_good(paths, self.open_files()).err(),
+            }
         }
     }
 
@@ -317,8 +356,12 @@ impl ExplorerPart {
             self.error = Some(PERSON_ONLY.to_owned());
             return;
         }
-        let open = self.files.files().into_iter().filter_map(|file| Some(OpenFile { path: file.path?, unsaved: file.unsaved }));
-        self.error = self.explorer.start(work, open.collect()).err();
+        self.error = self.explorer.start(work, self.open_files()).err();
+    }
+
+    fn open_files(&self) -> Vec<OpenFile> {
+        let open = |file: FileInfo| Some(OpenFile { path: file.path?, unsaved: file.unsaved });
+        self.files.files().into_iter().filter_map(open).collect()
     }
 
     /// Takes the chosen folder, and what came of the work with files.

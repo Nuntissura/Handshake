@@ -1,5 +1,6 @@
 //! What stands under the tree: a question to the person, or why something did not work.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use handshake_code_editor_explorer::Work;
@@ -25,7 +26,14 @@ pub(crate) struct Question {
     pub text: String,
     /// The words of the button that does it.
     pub yes: &'static str,
-    pub work: Work,
+    pub asked: Asked,
+}
+
+/// What is done after a yes.
+pub(crate) enum Asked {
+    Work(Work),
+    /// Without the Recycle Bin.
+    DeleteForGood(Vec<PathBuf>),
 }
 
 /// Laid out for one drawing.

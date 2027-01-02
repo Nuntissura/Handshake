@@ -76,6 +76,10 @@ impl Background {
         self.run(move || Answer::Done(work::run(work, &open, &roots)))
     }
 
+    pub fn delete_for_good(&self, paths: Vec<PathBuf>, open: Vec<OpenFile>, roots: Vec<PathBuf>) -> Result<(), String> {
+        self.run(move || Answer::Done(work::run_for_good(paths, &open, &roots)))
+    }
+
     pub fn start_in(&self, work: Work, place: Arc<dyn Place>) -> Result<(), String> {
         self.run(move || Answer::Done(place.work(work)))
     }

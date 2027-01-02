@@ -573,12 +573,25 @@ impl Explorer {
             let place = Arc::clone(&self.places[root]);
             self.background.start_in(work, place)?;
         } else {
-            let on_disk = self.roots().filter(|root| !self.places.contains_key(*root));
-            let roots = on_disk.map(Path::to_owned).collect();
-            self.background.start(work, open, roots)?;
+            self.background.start(work, open, self.roots_on_disk())?;
         }
         self.working += 1;
         Ok(())
+    }
+
+    /// Deletes files and folders on disk without the Recycle Bin. Only for a person, who was asked and told that it cannot
+    /// be undone. As with [`Self::start`], a file with unsaved text stays.
+    pub fn delete_for_good(&mut self, paths: Vec<PathBuf>, open: Vec<OpenFile>) -> Result<(), String> {
+        if paths.iter().any(|path| self.is_in_place(path)) {
+            return Err("Only files on the disk can be deleted for good here.".to_owned());
+        }
+        self.background.delete_for_good(paths, open, self.roots_on_disk())?;
+        self.working += 1;
+        Ok(())
+    }
+
+    fn roots_on_disk(&self) -> Vec<PathBuf> {
+        self.roots().filter(|root| !self.places.contains_key(*root)).map(Path::to_owned).collect()
     }
 
     pub fn is_working(&self) -> bool {

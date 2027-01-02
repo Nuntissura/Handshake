@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use handshake_app_state_document_lifecycle::code_path;
-use handshake_code_editor_files::{copy_into, delete_to_recycle_bin, keep_inside, move_into, new_file, new_folder, rename};
+use handshake_code_editor_files::{copy_into, delete_for_good, delete_to_recycle_bin, keep_inside, move_into, new_file, new_folder, rename};
 
 /// Nothing here replaces another file, and deleting goes to the Recycle Bin.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +67,22 @@ impl Around<'_> {
         }
         Ok(())
     }
+
+    fn delete(&self, paths: Vec<PathBuf>, delete: fn(&Path) -> Result<(), String>, done: &mut Done) {
+        for path in paths {
+            match self.allow_leaving(&path).and_then(|()| delete(&path)) {
+                Ok(()) => done.moved.push((path, None)),
+                Err(why) => done.failed.push(why),
+            }
+        }
+    }
+}
+
+/// Without the Recycle Bin. It is no [`Work`], so that it is never done where the other ways to delete were meant.
+pub(crate) fn run_for_good(paths: Vec<PathBuf>, open: &[OpenFile], roots: &[PathBuf]) -> Done {
+    let mut done = Done::default();
+    Around { roots, open }.delete(paths, delete_for_good, &mut done);
+    done
 }
 
 pub(crate) fn run(work: Work, open: &[OpenFile], roots: &[PathBuf]) -> Done {
@@ -106,12 +122,7 @@ pub(crate) fn run(work: Work, open: &[OpenFile], roots: &[PathBuf]) -> Done {
             }
         }),
         Work::Delete { paths } => {
-            for path in paths {
-                match around.allow_leaving(&path).and_then(|()| delete_to_recycle_bin(&path)) {
-                    Ok(()) => done.moved.push((path, None)),
-                    Err(why) => done.failed.push(why),
-                }
-            }
+            around.delete(paths, delete_to_recycle_bin, &mut done);
             Ok(())
         }
     };
