@@ -1,0 +1,10 @@
+# WP-KERNEL-012 MT-295: the terminal on the screen.
+#
+# view turns the lines of a terminal into a Kumihimo display list. What a terminal does is in ../../handshake_terminal.
+[workspace]
+resolver = "2"
+members = ["view"]
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
