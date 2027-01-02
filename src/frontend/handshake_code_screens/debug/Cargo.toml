@@ -1,0 +1,11 @@
+# WP-KERNEL-012 MT-282: running and debugging programs on the screen.
+#
+# programs joins the debugger, the tasks and the questions to a person; it has no screen. screen draws it as a part of the
+# product window.
+[workspace]
+resolver = "2"
+members = ["programs"]
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

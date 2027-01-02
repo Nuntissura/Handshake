@@ -1,0 +1,15 @@
+[package]
+name = "handshake_code_programs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Running and debugging the programs of a project folder, without a screen: what to start, what to ask before, and what runs."
+
+[dependencies]
+handshake_app_state_language_host = { path = "../../../handshake_app_state/language_host" }
+handshake_code_editor_debug_adapter = { path = "../../../handshake_code_editor/debug_adapter" }
+handshake_code_editor_files = { path = "../../../handshake_code_editor/files" }
+handshake_code_editor_run_tasks = { path = "../../../handshake_code_editor/run_tasks" }
+handshake_left_running = { path = "../../../handshake_left_running" }
+serde_json = "1"
+tokio = { version = "1", features = ["fs", "macros", "rt", "sync", "time"] }

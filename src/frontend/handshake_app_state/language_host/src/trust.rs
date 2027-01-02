@@ -34,8 +34,8 @@ impl TrustedFolders {
     }
 
     /// Keeps what the person decided; nothing makes it undecided again. It counts at once, also when the file cannot be
-    /// written.
-    pub(crate) fn decide(&self, folder: &Path, decision: Option<bool>) -> io::Result<()> {
+    /// written. Only for an answer of the person: a model cannot give trust.
+    pub fn decide(&self, folder: &Path, decision: Option<bool>) -> io::Result<()> {
         // A folder that is gone can still be taken from the list.
         let folder = resolved(folder).unwrap_or_else(|_| folder.to_owned());
         let change = |decided: &mut BTreeMap<PathBuf, bool>| match decision {
