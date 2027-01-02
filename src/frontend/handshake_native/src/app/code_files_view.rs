@@ -21,7 +21,7 @@ pub(super) struct CodeFiles {
     last_look: Option<std::time::Instant>,
     pub(super) unsaved: super::code_recovery_view::UnsavedCodeHost,
     pub(super) explorer: super::code_explorer_view::Explorer,
-    pub(super) index: super::code_index_view::CodeIndex,
+    pub(super) index: super::code_index_view::CodeIndexHost,
 }
 
 impl CodeFiles {

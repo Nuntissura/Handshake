@@ -4,7 +4,7 @@ use handshake_app_state_document_lifecycle::code_path;
 use handshake_code_editor_files::{self as documents, DiskText};
 use super::code_files;
 use super::code_files_view::{is_dirty, named_button};
-use super::code_index_view::IndexLine;
+use handshake_app_state_code_index::Line as IndexLine;
 use super::*;
 use crate::code_explorer::{Entry, Row, Tree};
 use std::path::PathBuf;
