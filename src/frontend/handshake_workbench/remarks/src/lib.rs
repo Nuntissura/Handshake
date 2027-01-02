@@ -54,7 +54,7 @@ pub struct Place {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Remark {
     pub id: String,
-    /// As it was called when it wrote this.
+    /// The name of a model, or the id of a person's account.
     pub author: String,
     /// A model wrote it, and not a person.
     pub is_model: bool,
@@ -65,6 +65,17 @@ pub struct Remark {
     pub changed: Option<i64>,
     /// Markdown.
     pub text: String,
+}
+
+impl Remark {
+    /// Who wrote it, for the person who reads it. Of a person only an id is kept, which says nothing to others.
+    pub fn by(&self) -> &str {
+        match (self.is_model, self.own) {
+            (true, _) => &self.author,
+            (false, true) => "You",
+            (false, false) => "Another person",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

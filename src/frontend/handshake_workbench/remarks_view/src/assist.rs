@@ -79,7 +79,7 @@ fn words(located: &Located) -> String {
         many => format!(" ({} answers)", many - 1),
     };
     let resolved = if located.thread.resolved.is_some() { "resolved, " } else { "" };
-    format!("{resolved}{}: {words}{more}", first.author)
+    format!("{resolved}{}: {words}{more}", first.by())
 }
 
 impl Assist for RemarksAssist {

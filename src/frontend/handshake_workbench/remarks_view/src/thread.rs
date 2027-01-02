@@ -68,7 +68,7 @@ fn area(id: String, name: &str, value: &str) -> Block {
 }
 
 fn remark(remark: &Remark, text_of: &Text, choices: Choices) -> Block {
-    let mut head = vec![Words::new(&*remark.author, Look::Strong)];
+    let mut head = vec![Words::new(remark.by(), Look::Strong)];
     if remark.is_model {
         head.push(Words::new("model", Look::Quiet));
     }
@@ -94,7 +94,7 @@ fn remark(remark: &Remark, text_of: &Text, choices: Choices) -> Block {
         buttons.push(Button { ask, ..button(format!("{TAKE_AWAY}{id}"), "Take away") });
         blocks.push(Block::Buttons(buttons));
     }
-    Block::Card(Card { id: format!("remark.card.{id}"), name: remark.author.clone(), value: remark.text.clone(), blocks })
+    Block::Card(Card { id: format!("remark.card.{id}"), name: remark.by().to_owned(), value: remark.text.clone(), blocks })
 }
 
 impl ThreadPage {

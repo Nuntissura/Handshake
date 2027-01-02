@@ -47,7 +47,7 @@ fn row(thread: &Thread, relative: bool) -> Row {
     let text = first.text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut words = vec![
         Words::new(format!("{}, line {}   ", short(&thread.on), thread.place.first + 1), Look::Strong),
-        Words::new(format!("{}: ", first.author), Look::Quiet),
+        Words::new(format!("{}: ", first.by()), Look::Quiet),
         Words::new(text, Look::Normal),
     ];
     let answers = thread.remarks.len() - 1;
@@ -67,7 +67,7 @@ impl ListPage {
     fn choose(&mut self) {
         let words: Vec<String> = self.typed.split_whitespace().map(str::to_lowercase).collect();
         let fits = |thread: &&Thread| {
-            let remarks = thread.remarks.iter().map(|remark| format!("{} {}", remark.author, remark.text));
+            let remarks = thread.remarks.iter().map(|remark| format!("{} {}", remark.by(), remark.text));
             let all = format!("{} {}", thread.on.name, remarks.collect::<Vec<_>>().join(" ")).to_lowercase();
             (self.with_resolved || thread.resolved.is_none()) && words.iter().all(|word| all.contains(word))
         };

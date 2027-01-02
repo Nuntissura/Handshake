@@ -75,6 +75,7 @@ pub struct SettingsHost {
     decided: Option<BTreeMap<PathBuf, bool>>,
     /// Goes up when a decision about a folder changed.
     decisions: u64,
+    workspace: Option<String>,
     folder: Option<PathBuf>,
     /// The folder of now, and those before it that are still being written.
     files: BTreeMap<PathBuf, FolderFile>,
@@ -118,6 +119,7 @@ impl SettingsHost {
             trust: None,
             decided: None,
             decisions: 0,
+            workspace: None,
             folder: None,
             files: BTreeMap::new(),
             proposals: Vec::new(),
@@ -230,6 +232,13 @@ impl SettingsHost {
     // Changes.
 
     pub fn set_workspace(&mut self, id: Option<String>) {
+        if id != self.workspace {
+            // The backend answers about settings only while a workspace is open.
+            if id.is_some() && !self.saving.is_loaded() {
+                self.saving.try_again(Instant::now());
+            }
+            self.workspace.clone_from(&id);
+        }
         self.settings.set_workspace(id);
     }
 
