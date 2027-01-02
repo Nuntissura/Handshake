@@ -295,7 +295,12 @@ impl OpenFiles {
     /// The person logged out, and was asked about unsaved text before: nothing stays open.
     pub fn logged_out(&self) {
         self.keep(true);
-        self.inner().files.clear();
+        {
+            let mut inner = self.inner();
+            // From here on the empty window is not what is kept.
+            inner.place = None;
+            inner.files.clear();
+        }
         self.signed_out();
     }
 
@@ -1269,8 +1274,11 @@ impl Inner {
                     if is_front { first.push(id) } else { later.push(id) }
                     id
                 });
-                if let (Some(file), None) = (self.find(id), open) {
-                    file.cursors = vec![tab.cursor];
+                if let Some(file) = self.find(id) {
+                    file.held = None;
+                    if open.is_none() {
+                        file.cursors = vec![tab.cursor];
+                    }
                 }
                 if is_front {
                     front = Some(id);
