@@ -946,11 +946,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_code_folder"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_document_lifecycle"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "url",
 ]
+
+[[package]]
+name = "handshake_app_state_problems"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_code_editor_builtin_languages"
@@ -1004,6 +1013,20 @@ version = "0.1.0"
 dependencies = [
  "handshake_code_editor_snippets",
  "serde_json",
+]
+
+[[package]]
+name = "handshake_code_editor_explorer"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_code_folder",
+ "handshake_app_state_document_lifecycle",
+ "handshake_app_state_problems",
+ "handshake_code_editor_explorer_rules",
+ "handshake_code_editor_files",
+ "handshake_code_editor_folder_search",
+ "handshake_source_control",
+ "ignore",
 ]
 
 [[package]]
@@ -1354,6 +1377,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_git"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "similar",
+]
+
+[[package]]
 name = "handshake_lsp_wire"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=61d2481b1a01d7f1d400633e983e3244662db436#61d2481b1a01d7f1d400633e983e3244662db436"
@@ -1398,6 +1429,14 @@ version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=558844d5b81abe30651f94d193ac0bf76165b9cd#558844d5b81abe30651f94d193ac0bf76165b9cd"
 dependencies = [
  "lsp-types",
+]
+
+[[package]]
+name = "handshake_source_control"
+version = "0.1.0"
+dependencies = [
+ "handshake_git",
+ "serde",
 ]
 
 [[package]]

@@ -85,6 +85,107 @@ pub fn move_to(root: &Path, path: &Path, target: &Path) -> Result<(), String> {
     move_checked(path, target)
 }
 
+/// To `dir`, with its name. To another drive it is copied first, and then the original goes to the Recycle Bin.
+pub fn move_into(path: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let name = path.file_name().ok_or("This cannot be moved.")?;
+    if is_inside(path, dir) {
+        return Err(format!("{} cannot be moved into itself.", name.to_string_lossy()));
+    }
+    let target = dir.join(name);
+    match move_without_replacing(path, &target) {
+        Ok(()) => Ok(target),
+        Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
+            if target.symlink_metadata().is_ok() {
+                return Err(format!("{} is already there. It was not moved.", name.to_string_lossy()));
+            }
+            let (copy, left_out) = copy_into(path, dir)?;
+            if !left_out.is_empty() {
+                return Err(format!("{} was copied but not removed: links in it were left out.", name.to_string_lossy()));
+            }
+            delete_to_recycle_bin(path)?;
+            Ok(copy)
+        }
+        Err(error) => Err(format!("Cannot move {}: {error}", name.to_string_lossy())),
+    }
+}
+
+/// The name of the copy beside what is already there: `a.txt`, `a copy.txt`, `a copy 2.txt`.
+fn copy_name(name: &str, is_dir: bool, try_number: usize) -> String {
+    let (stem, ending) = match name.rfind('.') {
+        Some(at) if at > 0 && !is_dir => name.split_at(at),
+        _ => (name, ""),
+    };
+    match try_number {
+        0 => name.to_owned(),
+        1 => format!("{stem} copy{ending}"),
+        number => format!("{stem} copy {number}{ending}"),
+    }
+}
+
+/// A copy in `dir` that replaces nothing. Links are not followed; those that were left out are in the answer.
+pub fn copy_into(path: &Path, dir: &Path) -> Result<(PathBuf, Vec<PathBuf>), String> {
+    let name = path.file_name().and_then(|name| name.to_str()).ok_or("This cannot be copied.")?;
+    let fault = |error: std::io::Error| format!("Cannot copy {name}: {error}");
+    let kind = path.symlink_metadata().map_err(fault)?;
+    if kind.is_symlink() {
+        return Err(format!("{name} is a link. Links are not copied."));
+    }
+    if kind.is_dir() && is_inside(path, dir) {
+        return Err(format!("{name} cannot be copied into itself."));
+    }
+    for try_number in 0.. {
+        let target = dir.join(copy_name(name, kind.is_dir(), try_number));
+        let made = if kind.is_dir() { std::fs::create_dir(&target) } else { copy_file(path, &target) };
+        match made {
+            Ok(()) => {
+                let mut left_out = Vec::new();
+                if kind.is_dir() {
+                    copy_inside(path, &target, &mut left_out)
+                        .map_err(|error| format!("Only a part of {name} was copied to {}: {error}", plain(&target)))?;
+                }
+                return Ok((target, left_out));
+            }
+            Err(_) if target.symlink_metadata().is_ok() => {}
+            Err(error) => return Err(fault(error)),
+        }
+    }
+    unreachable!("one of the names is free")
+}
+
+fn copy_inside(from: &Path, to: &Path, left_out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (kind, target) = (entry.file_type()?, to.join(entry.file_name()));
+        if kind.is_symlink() {
+            left_out.push(entry.path());
+        } else if kind.is_dir() {
+            std::fs::create_dir(&target)?;
+            copy_inside(&entry.path(), &target, left_out)?;
+        } else {
+            copy_file(&entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Never over another file.
+#[cfg(windows)]
+fn copy_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::CopyFileW;
+    let (from, to) = (wide(from), wide(to));
+    // SAFETY: both are NUL-terminated wide strings that live through the call.
+    if unsafe { CopyFileW(from.as_ptr(), to.as_ptr(), 1) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn copy_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut target = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    std::io::copy(&mut std::fs::File::open(from)?, &mut target).map(drop)
+}
+
 /// Windows moves within one drive, as a whole or not at all. To a drive that is mounted in the folder it says no.
 fn move_checked(path: &Path, target: &Path) -> Result<(), String> {
     let name = target.file_name().and_then(|name| name.to_str()).ok_or("The new name is not usable.")?;

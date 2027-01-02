@@ -32,6 +32,15 @@ pub enum Row {
     Note { text: String, depth: usize },
 }
 
+/// What is known about a directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Directory<'a> {
+    Loading,
+    /// Folders first, then by name.
+    Ready(&'a [Entry]),
+    Failed(&'a str),
+}
+
 type Listed = (Vec<Entry>, Option<SystemTime>);
 
 enum Request {
@@ -158,6 +167,24 @@ impl Tree {
         }
         self.waiting += usize::from(self.requests.send(Request::List(dir.to_path_buf())).is_ok());
         self.stale = true;
+    }
+
+    /// What is in a directory that was opened.
+    pub fn directory(&self, dir: &Path) -> Directory<'_> {
+        match self.listings.get(dir) {
+            None | Some(Listing::Loading) => Directory::Loading,
+            Some(Listing::Ready(entries, _)) => Directory::Ready(entries),
+            Some(Listing::Failed(why)) => Directory::Failed(why),
+        }
+    }
+
+    /// The folders below the root that are open.
+    pub fn opened(&self) -> impl Iterator<Item = &Path> {
+        self.open.iter().map(PathBuf::as_path)
+    }
+
+    pub fn is_open(&self, dir: &Path) -> bool {
+        self.open.contains(dir)
     }
 
     /// Open or close a folder.
