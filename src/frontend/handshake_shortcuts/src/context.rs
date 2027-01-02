@@ -10,7 +10,7 @@ pub enum Value {
 }
 
 /// Where the person works, as the conditions of shortcuts ask for it. A name that is not set does not hold.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Context(HashMap<&'static str, Value>);
 
 impl Context {
@@ -58,6 +58,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("inSnippetMode", "a snippet is being filled in"),
     ("inlineSuggestionVisible", "a suggested text is shown in the line"),
     ("noteInList", "the cursor is in a list of a note"),
+    ("terminalSplitPaneActive", "the terminal stands beside another one in the same tab"),
     ("taskTerminalActive", "the terminal shows the output of a task"),
     ("terminalTextSelected", "text in the terminal is selected"),
     ("hasSearchResult", "there are search results"),

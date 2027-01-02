@@ -91,6 +91,7 @@ const EVERYWHERE: Table = ("", &[
 ]);
 
 const WORKBENCH: Table = ("!terminalFocus", &[
+    ("ctrl+shift+c", "open_outside_terminal", ""),
     ("ctrl+e", "quick_open", ""),
     ("ctrl+t", "go_to_symbol_in_workspace", ""),
     ("ctrl+shift+o", "go_to_symbol_in_file", ""),
@@ -318,6 +319,15 @@ const TERMINAL: Table = ("terminalFocus", &[
     ("shift+pagedown", "terminal_scroll_down", ""),
     ("ctrl+up", "terminal_previous_command", ""),
     ("ctrl+down", "terminal_next_command", ""),
+    ("ctrl+alt+r", "run_recent_command", ""),
+    ("ctrl+g", "go_to_recent_folder", ""),
+    ("ctrl+pagedown", "next_terminal", ""),
+    ("ctrl+pageup", "previous_terminal", ""),
+    ("alt+down", "next_terminal_pane", "terminalSplitPaneActive"),
+    ("alt+right", "next_terminal_pane", "terminalSplitPaneActive"),
+    ("alt+up", "previous_terminal_pane", "terminalSplitPaneActive"),
+    ("alt+left", "previous_terminal_pane", "terminalSplitPaneActive"),
+    ("ctrl+space", "terminal_suggestions", ""),
 ]);
 
 /// The keys of Obsidian. Where they differ from those above they win, but only in a note.
@@ -344,7 +354,7 @@ const NOTES: Table = ("(noteFocus || noteReading)", &[
     ("ctrl+alt+right", "navigate_forward", ""),
     ("ctrl+b", "toggle_bold", "noteFocus"),
     ("ctrl+i", "toggle_italic", "noteFocus"),
-    ("ctrl+u", "toggle_underline", "noteFocus"),
+    ("ctrl+u", "undo_cursors", "noteFocus"),
     ("ctrl+shift+x", "toggle_strike", "noteFocus"),
     ("ctrl+k", "insert_link", "noteFocus"),
     ("alt+enter", "follow_link", "noteFocus"),
