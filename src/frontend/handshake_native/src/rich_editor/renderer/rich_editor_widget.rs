@@ -3292,6 +3292,18 @@ impl RichEditorWidget {
                                 node.set_label(label.clone());
                             });
                         });
+                    } else if !block.kind.is_atom() {
+                        // A list, a table, a quote or a code block: its text to read, without an action.
+                        let path = [idx];
+                        ui.scope_builder(egui::UiBuilder::new().id_salt(block_node_id(&path)), |ui| {
+                            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                                node.set_role(BLOCK_ROLE);
+                                node.set_author_id(crate::rich_editor::scoped_author_id(block_author_id(&path)));
+                                node.set_label(crate::rich_editor::save::export::export_plain_text(
+                                    &BlockNode::doc(vec![block.clone()]),
+                                ));
+                            });
+                        });
                     }
 
                     top.y = next_block_y + extra_block_gap;

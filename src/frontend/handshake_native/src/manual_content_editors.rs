@@ -1281,7 +1281,8 @@ editor.fold.unfoldAtCursor / editor.fold.all / editor.fold.unfoldAll, Ctrl+Shift
     region at cursor, and Ctrl+K Ctrl+0 / Ctrl+K Ctrl+J for Fold All / Unfold All; a collapsed region renders its ellipsis summary \
     label while hidden body rows are absent. Code intelligence uses a language server for each language \
     and project, and Handshake itself for JSON, YAML, TOML, Markdown, HTML and CSS. No server starts for a folder before \
-    a person answers folder-trust.dialog with folder-trust.yes; a model cannot give trust. The visible AccessKit status \
+    a person trusts it in the window. While that question stands, folder-trust.dialog gives it and the folder as text to \
+    read; it has no action and its buttons are not in the tree, because a model cannot give trust. The visible AccessKit status \
     node code-editor.lsp-status says for the detected language whether its server runs, starts, is missing, is off \
     because the folder is not trusted, or is down and why; a click on it asks again about the folder or starts the \
     server again. An edit over several files, such as a rename, is shown in wanted-edit.dialog with every step; \

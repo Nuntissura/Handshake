@@ -130,7 +130,9 @@ impl HandshakeApp {
         }
     }
 
-    fn ask_about_folder(&mut self, ctx: &egui::Context) {
+    /// The tree for models gets the question as text. Only a person answers it, so its buttons are not in that tree.
+    pub(super) fn ask_about_folder(&mut self, ctx: &egui::Context) {
+        let for_models = self.capturing_snapshot;
         let Some(host) = self.language_host.as_mut() else { return };
         let Some(folder) = host.question().map(Path::to_owned) else { return };
         let shown = documents::plain(&folder);
@@ -139,17 +141,21 @@ impl HandshakeApp {
         centred(ctx, egui::Window::new("Do you trust this folder?")).id(id).collapsible(false).resizable(false).show(
             ctx,
             |ui| {
-                ui.ctx().accesskit_node_builder(id, |node| {
-                    node.set_role(egui::accesskit::Role::Dialog);
-                    node.set_author_id("folder-trust.dialog".to_owned());
-                    node.set_value(shown.clone());
-                });
                 ui.set_max_width(460.0);
-                ui.strong(&shown);
+                let question = ui.add(egui::Label::new(egui::RichText::new(&shown).strong()).selectable(false));
+                ui.ctx().accesskit_node_builder(question.id, |node| {
+                    node.set_role(egui::accesskit::Role::Label);
+                    node.set_author_id("folder-trust.dialog".to_owned());
+                    node.set_label(format!("Do you trust this folder? {shown}"));
+                });
                 ui.label(
                     "Language servers, tests and debuggers can run code that is in this folder. Without trust none of \
                      them starts here, and you can still read and edit everything.",
                 );
+                if for_models {
+                    ui.add(egui::Label::new("Only a person answers this question, in the window.").selectable(false));
+                    return;
+                }
                 ui.horizontal(|ui| {
                     if named_button(ui, true, "Trust this folder", "folder-trust.yes").clicked() {
                         answer = Some(true);
