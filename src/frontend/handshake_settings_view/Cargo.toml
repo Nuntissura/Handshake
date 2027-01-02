@@ -1,0 +1,20 @@
+# The settings as a part of the product window. What stands on its pages is data; handshake_page_view draws it.
+[workspace]
+
+[package]
+name = "handshake_settings_view"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The settings in the product window: the places at the left, the page of the chosen place beside it, and the page with the programs of Handshake."
+
+[dependencies]
+handshake_page_view = { path = "../handshake_page_view" }
+handshake_settings_dependencies_page = { path = "../handshake_settings/dependencies_page" }
+handshake_settings_registry = { path = "../handshake_settings/registry" }
+handshake_shell_part = { path = "../handshake_shell/part" }
+tokio = { version = "1", features = ["rt"] }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
