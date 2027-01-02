@@ -789,8 +789,43 @@ fn member_enrollment_request<T>(
     match request {
         Ok(axum::Json(request)) => Ok(request),
         // Never display/debug/log decoder errors or reflect submitted values.
-        Err(_) => Err(constant_denial()),
+        Err(_) => Err(member_enrollment_refused("input", "the body is not a valid request")),
     }
+}
+
+/// The log line of a refused member enrollment. The caller still gets only the constant answer.
+/// `reason` is the text of an error; it passes `without_values` first.
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+fn member_enrollment_refused(step: &'static str, reason: &str) -> (StatusCode, Json<Value>) {
+    tracing::warn!(target: "handshake_core::resource_authority", step,
+        reason = %without_values(reason), "a member enrollment request was refused");
+    constant_denial()
+}
+
+/// An engine error can repeat a submitted or stored value. Quoted parts and every word with a digit, `:` inside, `@`
+/// or more than 40 characters are left out, which covers ids, tokens, hashes and quoted names.
+#[cfg(all(feature = "runtime-full", feature = "os-keychain"))]
+fn without_values(text: &str) -> String {
+    let (mut open, mut plain) = (None, String::new());
+    for c in text.chars() {
+        match open {
+            Some(end) if c == end => open = None,
+            Some(_) => {}
+            None => match c {
+                // An apostrophe inside a word opens nothing.
+                '\'' if plain.ends_with(char::is_alphanumeric) => plain.push(c),
+                '\'' | '"' | '`' => { open = Some(c); plain.push('*'); }
+                '\u{27e8}' => { open = Some('\u{27e9}'); plain.push('*'); }
+                '{' => { open = Some('}'); plain.push('*'); }
+                _ => plain.push(c),
+            },
+        }
+    }
+    let words: Vec<&str> = plain.split_whitespace().map(|word| {
+        let inner = word.trim_end_matches(|c: char| c.is_ascii_punctuation());
+        if inner.len() > 40 || inner.contains([':', '@']) || inner.chars().any(|c| c.is_ascii_digit()) { "*" } else { word }
+    }).collect();
+    words.join(" ").chars().take(300).collect()
 }
 
 // NEW retained HTTP caller owner for api::authority.rs.
@@ -804,6 +839,17 @@ mod member_enrollment_http_owner {
     use std::{collections::HashMap, future::Future, sync::{Arc, Mutex, OnceLock}};
 
     pub(crate) enum WorkerFailure<E> { Outcome(E), Join(tokio::task::JoinError), Unobserved }
+    impl<E> WorkerFailure<E> {
+        /// Step and text for the log line of the refusal.
+        pub(super) fn reason(&self, of: impl FnOnce(&E) -> (&'static str, String)) -> (&'static str, String) {
+            match self {
+                Self::Outcome(failure) => of(failure),
+                Self::Join(error) if error.is_panic() => ("worker", "the worker panicked".into()),
+                Self::Join(_) => ("worker", "the worker was cancelled".into()),
+                Self::Unobserved => ("worker", "the worker was not started".into()),
+            }
+        }
+    }
     /// For the drain of the shutdown: a finished worker, and `settled` for its failure. A lost worker is not settled.
     fn worker_settled<T, E>(outcome: &Result<T, WorkerFailure<E>>, settled: impl FnOnce(&E) -> bool) -> bool {
         match outcome {
@@ -866,7 +912,30 @@ mod member_enrollment_http_owner {
         DifferentOriginal { retained: invitation::Ticket },
         RegistryPoisoned { retained: invitation::Ticket },
     }
+    fn admission_reason<E>(error: &invitation::InvitationAdmissionError<E>, writer: impl FnOnce(&E) -> String) -> String {
+        use invitation::InvitationAdmissionError as Refused;
+        match error {
+            Refused::Closed { .. } => "the invitation service is closed".into(),
+            Refused::RegistryPoisoned { .. } => "the invitation registry is poisoned".into(),
+            Refused::Writer { failure, .. } => writer(failure),
+            Refused::Service(_) => "the invitation service refused the original".into(),
+        }
+    }
     impl IssueFailure {
+        pub(super) fn reason(&self) -> (&'static str, String) {
+            use account::MemberInvitationIssueBoundaryError as Boundary;
+            match self {
+                Self::Capture(failure) => ("capture of the request", failure.error.to_string()),
+                Self::Admission(Boundary::Authentication { error, .. }) => ("password check", error.to_string()),
+                Self::Admission(Boundary::Observation { error }) =>
+                    ("look up of the original", admission_reason(error, |never| match *never {})),
+                Self::Admission(Boundary::Capture { error, .. }) => ("capture of the original", error.to_string()),
+                Self::Admission(Boundary::Configuration { error, .. }) => ("configuration of the writer", error.to_string()),
+                Self::Admission(Boundary::Admission(error)) => ("admission", admission_reason(error, |error| error.to_string())),
+                Self::DifferentOriginal { .. } => ("admission", "another original has this request".into()),
+                Self::RegistryPoisoned { .. } => ("admission", "the request registry is poisoned".into()),
+            }
+        }
         /// The capture only reads. Where a ticket exists, the drain of the invitation lifecycle judges its worker.
         fn settled_for_shutdown(&self) -> bool {
             match self {
@@ -915,6 +984,15 @@ mod member_enrollment_http_owner {
         Authority(account::ResourceAuthorityError),
         Deadline,
     }
+    impl ReadFailure {
+        pub(super) fn reason(&self) -> (&'static str, String) {
+            match self {
+                Self::Issuer(error) => ("read of the invitation", error.to_string()),
+                Self::Authority(error) => ("read of the revocation", error.to_string()),
+                Self::Deadline => ("read", "the time was over before the start".into()),
+            }
+        }
+    }
     enum ReadInput {
         Issuer { operation: uuid::Uuid, credentials: account::RoleAuthorityAuthInput },
         RevokeMetadata { operation: uuid::Uuid, workspace: String, administrator_resource: String,
@@ -953,6 +1031,17 @@ mod member_enrollment_http_owner {
     enum RejectionReason { Closing, Poisoned, DifferentOriginal, Seed(invitation::AccountError), Deadline }
     enum RejectedInput { Issue(IssueInput), Read(ReadInput) }
     pub(crate) struct Rejected { _input: RejectedInput, _reason: RejectionReason }
+    impl Rejected {
+        pub(super) fn reason(&self) -> String {
+            match &self._reason {
+                RejectionReason::Closing => "the store is closing".into(),
+                RejectionReason::Poisoned => "the request registry is poisoned".into(),
+                RejectionReason::DifferentOriginal => "another original has this request".into(),
+                RejectionReason::Seed(error) => error.to_string(),
+                RejectionReason::Deadline => "no time limit could be set".into(),
+            }
+        }
+    }
     struct Admissions {
         closing: bool,
         issues: HashMap<uuid::Uuid, Arc<IssueFrame>>,
@@ -1172,11 +1261,11 @@ fn member_enrollment_credentials(headers: &axum::http::HeaderMap)
     -> Result<crate::storage::surreal::resource_authority::RoleAuthorityAuthInput,
         (axum::http::StatusCode, axum::Json<serde_json::Value>)> {
     let channel = match crate::api::stage::capture_channel_binding(headers) {
-        Ok(channel) => channel, Err(_) => return Err(constant_denial()),
+        Ok(channel) => channel, Err(_) => return Err(member_enrollment_refused("headers", "no valid channel token")),
     };
     let token = headers.get(HSK_HEADER_SESSION_TOKEN).and_then(|value| value.to_str().ok())
         .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    let Some(token) = token else { return Err(constant_denial()); };
+    let Some(token) = token else { return Err(member_enrollment_refused("headers", "no valid session token")); };
     Ok(crate::storage::surreal::resource_authority::RoleAuthorityAuthInput::new(
         token.to_owned(), channel.binding_hash,
     ))
@@ -1210,20 +1299,27 @@ async fn observe_member_enrollment(
     headers: axum::http::HeaderMap,
 ) -> Result<axum::Json<MemberEnrollmentMetadataResponse>,
     (axum::http::StatusCode, axum::Json<serde_json::Value>)> {
-    let Some(axum::Extension(owner)) = owner else { return Err(constant_denial()); };
+    let Some(axum::Extension(owner)) = owner else {
+        return Err(member_enrollment_refused("start", "no enrollment service in this backend"));
+    };
     let axum::extract::Path(operation) = match path {
-        Ok(path) => path, Err(_) => return Err(constant_denial()),
+        Ok(path) => path, Err(_) => return Err(member_enrollment_refused("input", "the path is not a valid id")),
     };
     let credentials = match member_enrollment_credentials(&headers) {
         Ok(credentials) => credentials, Err(denial) => return Err(denial),
     };
     let frame = match owner.issuer_metadata(operation, credentials) {
-        Ok(frame) => frame, Err(_retained) => return Err(constant_denial()),
+        Ok(frame) => frame,
+        Err(rejected) => return Err(member_enrollment_refused("start", &rejected.reason())),
     };
     let result = frame.worker.wait().await;
     match result.as_ref() {
         Ok(member_enrollment_http_owner::ReadOutput::Issuer(metadata)) => Ok(axum::Json(metadata.into())),
-        _ => Err(constant_denial()),
+        Ok(_) => Err(member_enrollment_refused("read", "another kind of answer")),
+        Err(failure) => {
+            let (step, reason) = failure.reason(member_enrollment_http_owner::ReadFailure::reason);
+            Err(member_enrollment_refused(step, &reason))
+        }
     }
 }
 
@@ -1262,7 +1358,9 @@ async fn issue_member_enrollment(
 ) -> Result<(axum::http::StatusCode, axum::Json<MemberEnrollmentIssueResponse>),
     (axum::http::StatusCode, axum::Json<serde_json::Value>)> {
     use crate::model_runtime::cloud::member_enrollment::CustodyObservation;
-    let Some(axum::Extension(owner)) = owner else { return Err(constant_denial()); };
+    let Some(axum::Extension(owner)) = owner else {
+        return Err(member_enrollment_refused("start", "no enrollment service in this backend"));
+    };
     let request = match member_enrollment_request(request) {
         Ok(request) => request, Err(denial) => return Err(denial),
     };
@@ -1270,30 +1368,43 @@ async fn issue_member_enrollment(
         Ok(credentials) => credentials, Err(denial) => return Err(denial),
     };
     let frame = match owner.begin_issue(request, credentials.clone()) {
-        Ok(frame) => frame, Err(_retained) => return Err(constant_denial()),
+        Ok(frame) => frame,
+        Err(rejected) => return Err(member_enrollment_refused("start", &rejected.reason())),
     };
     let admitted = frame.worker.wait().await;
     let ticket = match admitted.as_ref() {
-        Ok(ticket) => ticket, Err(_retained) => return Err(constant_denial()),
+        Ok(ticket) => ticket,
+        Err(failure) => {
+            let (step, reason) = failure.reason(member_enrollment_http_owner::IssueFailure::reason);
+            return Err(member_enrollment_refused(step, &reason));
+        }
     };
     let custody = ticket.drain().await;
     let metadata_frame = match owner.issuer_metadata(frame.operation_id(), credentials) {
-        Ok(frame) => frame, Err(_retained) => return Err(constant_denial()),
+        Ok(frame) => frame,
+        Err(rejected) => return Err(member_enrollment_refused("start", &rejected.reason())),
     };
     let metadata_result = metadata_frame.worker.wait().await;
     let metadata = match metadata_result.as_ref() {
         Ok(member_enrollment_http_owner::ReadOutput::Issuer(metadata)) => metadata,
-        _ => return Err(constant_denial()),
+        Ok(_) => return Err(member_enrollment_refused("read", "another kind of answer")),
+        Err(failure) => {
+            let (step, reason) = failure.reason(member_enrollment_http_owner::ReadFailure::reason);
+            return Err(member_enrollment_refused(step, &reason));
+        }
     };
     match custody.observation {
         CustodyObservation::Unknown { .. } => Ok((axum::http::StatusCode::ACCEPTED,
             axum::Json(MemberEnrollmentIssueResponse::Metadata(metadata.into())))),
         CustodyObservation::Completed(_) => {
             let delivery_frame = match owner.delivery(&frame) {
-                Some(Ok(frame)) => frame, _ => return Err(constant_denial()),
+                Some(Ok(frame)) => frame,
+                Some(Err(error)) => return Err(member_enrollment_refused("delivery", &error.to_string())),
+                None => return Err(member_enrollment_refused("delivery", "the request is not registered")),
             };
             let delivery = match delivery_frame.deliver().await {
-                Ok(delivery) => delivery, Err(_retained) => return Err(constant_denial()),
+                Ok(delivery) => delivery,
+                Err(denied) => return Err(member_enrollment_refused("delivery", &denied.error().to_string())),
             };
             Ok((axum::http::StatusCode::OK, axum::Json(MemberEnrollmentIssueResponse::Issued(
                 MemberEnrollmentIssuedResponse { operation_id: frame.operation_id(), delivery },
@@ -1331,13 +1442,13 @@ async fn redeem_member_enrollment(
     (axum::http::StatusCode, axum::Json<MemberEnrollmentRedemptionResponse>),
     (axum::http::StatusCode, axum::Json<serde_json::Value>),
 > {
-    use crate::storage::surreal::resource_authority::MemberRecipientOutcome;
+    use crate::storage::surreal::resource_authority::{MemberRecipientFailure, MemberRecipientOutcome};
     let Some(axum::Extension(runtime)) = runtime else {
-        return Err(constant_denial());
+        return Err(member_enrollment_refused("start", "no redemption service in this backend"));
     };
     let axum::extract::Path(operation_id) = match path {
         Ok(path) => path,
-        Err(_) => return Err(constant_denial()),
+        Err(_) => return Err(member_enrollment_refused("input", "the path is not a valid id")),
     };
     let request = match member_enrollment_request(request) {
         Ok(request) => request,
@@ -1349,14 +1460,14 @@ async fn redeem_member_enrollment(
         Ok(retained) => retained,
         // This is a borrowed projection of an Arc also retained by the runtime.
         // The complete rejected input/error remains in the same runtime owner.
-        Err(_retained_rejection) => return Err(constant_denial()),
+        Err(_retained_rejection) => return Err(member_enrollment_refused("start", "the redemption was not accepted")),
     };
     let admitted = retained.wait().await;
     let controller = match admitted.as_ref() {
         Ok(controller) => controller,
         // The original request still owns the actual preparation/admission/join
-        // outcome. No error payload is removed, formatted, logged or reissued.
-        Err(_retained_failure) => return Err(constant_denial()),
+        // outcome, and it is private: the log names the step only.
+        Err(_retained_failure) => return Err(member_enrollment_refused("redemption", "the preparation failed")),
     };
     let completed = controller.wait().await;
     let outcome = match completed.as_ref() {
@@ -1366,7 +1477,13 @@ async fn redeem_member_enrollment(
             MemberEnrollmentRedemptionObservation::SameAttemptAlreadyConsumed,
         // Includes genuine unknown settlement. Denial asserts neither rollback
         // nor retry permission; the same controller retains the whole outcome.
-        Err(_retained_failure) => return Err(constant_denial()),
+        Err(failure) => return Err(member_enrollment_refused("redemption", &match failure {
+            MemberRecipientFailure::Authority(error) => error.to_string(),
+            MemberRecipientFailure::Storage(error) => error.to_string(),
+            MemberRecipientFailure::Rollback { original, .. } => original.to_string(),
+            MemberRecipientFailure::RetainedTransaction(_) => "the end of the transaction is not known".into(),
+            MemberRecipientFailure::Join(_) => "the worker did not finish".into(),
+        })),
     };
     Ok((axum::http::StatusCode::OK, axum::Json(MemberEnrollmentRedemptionResponse {
         operation_id, outcome,
@@ -1393,11 +1510,15 @@ async fn revoke_member_enrollment(
     request: Result<axum::Json<MemberEnrollmentRevokeRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Result<axum::Json<MemberEnrollmentRevocationResponse>,
     (axum::http::StatusCode, axum::Json<serde_json::Value>)> {
-    use crate::storage::surreal::resource_authority::MemberRevocationServerInput;
-    let Some(axum::Extension(owner)) = owner else { return Err(constant_denial()); };
-    let Some(axum::Extension(revocations)) = revocations else { return Err(constant_denial()); };
+    use crate::storage::surreal::resource_authority::{MemberRevocationFailure, MemberRevocationSeedFailure, MemberRevocationServerInput};
+    let Some(axum::Extension(owner)) = owner else {
+        return Err(member_enrollment_refused("start", "no enrollment service in this backend"));
+    };
+    let Some(axum::Extension(revocations)) = revocations else {
+        return Err(member_enrollment_refused("start", "no revocation service in this backend"));
+    };
     let axum::extract::Path(operation) = match path {
-        Ok(path) => path, Err(_) => return Err(constant_denial()),
+        Ok(path) => path, Err(_) => return Err(member_enrollment_refused("input", "the path is not a valid id")),
     };
     let request = match member_enrollment_request(request) {
         Ok(request) => request, Err(denial) => return Err(denial),
@@ -1407,12 +1528,17 @@ async fn revoke_member_enrollment(
     };
     let metadata = match owner.revoke_metadata(operation, request.workspace_id.clone(),
         request.administrator_resource.clone(), credentials.clone()) {
-        Ok(frame) => frame, Err(_retained) => return Err(constant_denial()),
+        Ok(frame) => frame,
+        Err(rejected) => return Err(member_enrollment_refused("start", &rejected.reason())),
     };
     let current = metadata.worker.wait().await;
     let status = match current.as_ref() {
         Ok(member_enrollment_http_owner::ReadOutput::RevokeMetadata(value)) => value.status(),
-        _ => return Err(constant_denial()),
+        Ok(_) => return Err(member_enrollment_refused("read", "another kind of answer")),
+        Err(failure) => {
+            let (step, reason) = failure.reason(member_enrollment_http_owner::ReadFailure::reason);
+            return Err(member_enrollment_refused(step, &reason));
+        }
     };
     if status == "active" {
         let seed = match revocations.begin(owner.registry(), MemberRevocationServerInput {
@@ -1420,22 +1546,35 @@ async fn revoke_member_enrollment(
             workspace: request.workspace_id.clone(), administrator_resource: request.administrator_resource.clone(),
             credentials: credentials.clone(), password: request.current_password.into_zeroizing(),
         }) {
-            Ok(seed) => seed, Err(_retained) => return Err(constant_denial()),
+            Ok(seed) => seed,
+            Err(_retained) => return Err(member_enrollment_refused("start", "the revocation was not accepted")),
         };
         let prepared = seed.wait().await;
         let controller = match prepared.as_ref() {
-            Ok(controller) => controller, Err(_retained) => return Err(constant_denial()),
+            Ok(controller) => controller,
+            Err(failure) => return Err(member_enrollment_refused("revocation", &match failure {
+                MemberRevocationSeedFailure::Preparation(error) => error.to_string(),
+                MemberRevocationSeedFailure::Admission(_) => "the revocation was not admitted".into(),
+                MemberRevocationSeedFailure::Join(_) => "the worker did not finish".into(),
+            })),
         };
         let result = controller.wait().await;
-        if result.as_ref().is_err() { return Err(constant_denial()); }
+        if let Err(failure) = result.as_ref() {
+            return Err(member_enrollment_refused("revocation", &match failure {
+                MemberRevocationFailure::Authority(error) | MemberRevocationFailure::ReadbackMismatch(error) => error.to_string(),
+                MemberRevocationFailure::Storage(error) | MemberRevocationFailure::Readback(error) => error.to_string(),
+                MemberRevocationFailure::Join(_) => "the worker did not finish".into(),
+            }));
+        }
     } else if status != "revoked" {
-        return Err(constant_denial());
+        return Err(member_enrollment_refused("revocation", "the enrollment is not active"));
     }
     // Every outward observation uses current Update authorization. The
     // canonical receipt read also handles an already-revoked original on restart.
     let frame = match owner.revoke_receipt(operation, request.request_id, request.workspace_id,
         request.administrator_resource, credentials) {
-        Ok(frame) => frame, Err(_retained) => return Err(constant_denial()),
+        Ok(frame) => frame,
+        Err(rejected) => return Err(member_enrollment_refused("start", &rejected.reason())),
     };
     let result = frame.worker.wait().await;
     match result.as_ref() {
@@ -1445,7 +1584,11 @@ async fn revoke_member_enrollment(
                 event_id: value.event_id().to_owned(), event_sequence: value.event_sequence(),
             },
         )),
-        _ => Err(constant_denial()),
+        Ok(_) => Err(member_enrollment_refused("read", "another kind of answer")),
+        Err(failure) => {
+            let (step, reason) = failure.reason(member_enrollment_http_owner::ReadFailure::reason);
+            Err(member_enrollment_refused(step, &reason))
+        }
     }
 }
 
