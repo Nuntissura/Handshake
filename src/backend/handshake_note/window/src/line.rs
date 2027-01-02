@@ -13,9 +13,13 @@ use crate::{Broken, Link, Said, ToWindow};
 
 /// From here on the person is told that saving does not work.
 const PATIENCE: Duration = Duration::from_secs(10);
-const PAUSE: Duration = Duration::from_millis(500);
+/// Before trying again; it grows while the line stays broken.
+const PAUSE: (Duration, Duration) = (Duration::from_millis(500), Duration::from_secs(5));
 /// Requests in one message, so that a long time without a connection does not end in one that is too large.
 const AT_ONCE: usize = 256;
+
+const SENDER: usize = 0;
+const LISTENER: usize = 1;
 
 struct Line {
     link: Arc<dyn Link>,
@@ -25,7 +29,8 @@ struct Line {
     to_window: ToWindow,
     /// How many times the window was opened again, and what was safe the last time.
     again: Mutex<(u64, u64)>,
-    broken_since: Mutex<Option<Instant>>,
+    /// For the sender and for the listener.
+    broken_since: Mutex<[Option<Instant>; 2]>,
     /// The window is closed and everything is sent, or nothing helps any more.
     over: AtomicBool,
 }
@@ -79,7 +84,7 @@ impl Line {
             let requests = Requests { requests: waiting.iter().take(AT_ONCE).map(|own| own.0.clone()).collect() };
             let saved = match self.link.send(&self.note, self.window, &requests) {
                 Ok(sent) => sent.saved,
-                Err(broken) => match self.repair(broken, &mut round) {
+                Err(broken) => match self.repair(SENDER, broken, &mut round) {
                     Some(saved) => saved,
                     None => return,
                 },
@@ -89,7 +94,7 @@ impl Line {
                 made = waiting.pop_front().map(|own| own.1);
             }
             if let Some(made) = made {
-                self.works();
+                self.works(SENDER);
                 self.to_window.say(Said::Saved(made));
             }
         }
@@ -100,6 +105,7 @@ impl Line {
         while !self.over.load(Ordering::Acquire) {
             match self.link.wait(&self.note, self.window, &Wait { after }) {
                 Ok(news) => {
+                    self.works(LISTENER);
                     for remote in news.news {
                         after = remote.number;
                         let message = ToKeeper::Remote { update: remote.update.0, by: Some(remote.by) };
@@ -111,7 +117,7 @@ impl Line {
                 Err(_) if self.over.load(Ordering::Acquire) => return,
                 Err(broken) => {
                     let before = round;
-                    if self.repair(broken, &mut round).is_none() {
+                    if self.repair(LISTENER, broken, &mut round).is_none() {
                         return;
                     }
                     if round != before {
@@ -123,7 +129,7 @@ impl Line {
     }
 
     /// Waits or opens again. Gives the last own request that is known to be safe, or nothing when it is over.
-    fn repair(&self, broken: Broken, round: &mut u64) -> Option<u64> {
+    fn repair(&self, side: usize, broken: Broken, round: &mut u64) -> Option<u64> {
         match broken {
             Broken::Refused(why) => {
                 self.over.store(true, Ordering::Release);
@@ -131,8 +137,8 @@ impl Line {
                 None
             }
             Broken::Away(why) => {
-                self.does_not_work(&why);
-                std::thread::sleep(PAUSE);
+                let broken = self.does_not_work(side, &why);
+                std::thread::sleep((broken / 4).clamp(PAUSE.0, PAUSE.1));
                 Some(0)
             }
             Broken::Gone => {
@@ -143,7 +149,7 @@ impl Line {
                         Ok(opened) if opened.window != self.window => {
                             drop(again);
                             let why = "Another login works in this window now. Open the note again.";
-                            return self.repair(Broken::Refused(why.to_owned()), round);
+                            return self.repair(side, Broken::Refused(why.to_owned()), round);
                         }
                         Ok(opened) => {
                             let _ = self.keeper.send(ToKeeper::Remote { update: opened.state.0, by: None });
@@ -151,15 +157,19 @@ impl Line {
                         }
                         Err(Broken::Refused(why)) => {
                             drop(again);
-                            return self.repair(Broken::Refused(why), round);
+                            return self.repair(side, Broken::Refused(why), round);
                         }
                         Err(Broken::Gone) => {
                             drop(again);
-                            return self.repair(Broken::Away("The note cannot be opened again.".to_owned()), round);
+                            return self.repair(
+                                side,
+                                Broken::Away("The note cannot be opened again.".to_owned()),
+                                round,
+                            );
                         }
                         Err(Broken::Away(why)) => {
                             drop(again);
-                            return self.repair(Broken::Away(why), round);
+                            return self.repair(side, Broken::Away(why), round);
                         }
                     }
                 }
@@ -169,16 +179,20 @@ impl Line {
         }
     }
 
-    fn works(&self) {
-        if self.broken_since.lock().unwrap_or_else(PoisonError::into_inner).take().is_some() {
+    fn works(&self, side: usize) {
+        let mut since = self.broken_since.lock().unwrap_or_else(PoisonError::into_inner);
+        if since[side].take().is_some() && since.iter().all(Option::is_none) {
             self.to_window.say(Said::Trouble(None));
         }
     }
 
-    fn does_not_work(&self, why: &str) {
+    /// For how long this side has not worked.
+    fn does_not_work(&self, side: usize, why: &str) -> Duration {
         let mut since = self.broken_since.lock().unwrap_or_else(PoisonError::into_inner);
-        if since.get_or_insert_with(Instant::now).elapsed() > PATIENCE {
+        let broken = since[side].get_or_insert_with(Instant::now).elapsed();
+        if broken > PATIENCE {
             self.to_window.say(Said::Trouble(Some(why.to_owned())));
         }
+        broken
     }
 }

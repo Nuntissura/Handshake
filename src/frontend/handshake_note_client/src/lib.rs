@@ -4,7 +4,7 @@
 mod folder;
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use handshake_app_state_session::{context::ENDED, AuthenticatedContext};
@@ -27,7 +27,8 @@ const LONG: Duration = Duration::from_secs(30 * 60);
 pub struct NoteClient {
     address: String,
     workspace: String,
-    account: Arc<AuthenticatedContext>,
+    /// The same for all clones, so for every open note.
+    account: Arc<RwLock<Arc<AuthenticatedContext>>>,
     who: Actor,
     runtime: tokio::runtime::Handle,
 }
@@ -41,7 +42,19 @@ impl NoteClient {
         who: Actor,
         runtime: tokio::runtime::Handle,
     ) -> Self {
+        let account = Arc::new(RwLock::new(account));
         NoteClient { address: address.into(), workspace: workspace.into(), account, who, runtime }
+    }
+
+    /// The same account signed in again: every open note goes on with it and sends what waits. Says whether it did; the
+    /// sign-in of another account never takes over an open note.
+    pub fn signed_in(&self, account: Arc<AuthenticatedContext>) -> bool {
+        let mut current = self.account.write().unwrap_or_else(PoisonError::into_inner);
+        let is_same = current.account_id == account.account_id && current.principal_id == account.principal_id;
+        if is_same {
+            *current = account;
+        }
+        is_same
     }
 
     fn me(&self) -> By {
@@ -55,20 +68,22 @@ impl NoteClient {
         body: Option<&impl Serialize>,
         patience: Duration,
     ) -> Result<R, Broken> {
+        let account = self.account.read().unwrap_or_else(PoisonError::into_inner).clone();
         let answer = self.runtime.block_on(async {
             let address = format!("{}/workspaces/{}/notes{path}", self.address, self.workspace);
             let mut request = shared_client().request(method, address).timeout(patience);
             if let Some(body) = body {
                 request = request.json(body);
             }
-            let request = AuthenticatedRequest::new(shared_client(), Some(self.account.clone()), request);
+            let request = AuthenticatedRequest::new(shared_client(), Some(account.clone()), request);
             let answer = request.send().await?;
             let status = answer.status();
             Ok((status, answer.bytes().await.map_err(|error| error.to_string())?))
         });
         let (status, body) = match answer {
             Ok(answer) => answer,
-            Err(_) if !self.account.is_active() => return Err(Broken::Refused(ENDED.to_owned())),
+            // The person may sign in again; until then the text waits.
+            Err(_) if !account.is_active() => return Err(Broken::Away(ENDED.to_owned())),
             Err(why) => return Err(Broken::Away(why)),
         };
         if status.is_success() {
@@ -81,7 +96,9 @@ impl NoteClient {
         let reason = reason.unwrap_or_else(|| format!("The backend answered with {status}."));
         Err(match status {
             StatusCode::GONE => Broken::Gone,
-            _ if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS => Broken::Away(reason),
+            // A sign-in that ends is refused before this side knows of it.
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => Broken::Away(reason),
+            _ if status.is_server_error() => Broken::Away(reason),
             _ => Broken::Refused(reason),
         })
     }
