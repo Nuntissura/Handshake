@@ -66,7 +66,7 @@ DEFINE FIELD OVERWRITE takes_back ON TABLE note_actions TYPE option<string> READ
 DEFINE TABLE OVERWRITE note_indexed SCHEMAFULL PERMISSIONS NONE;
 DEFINE FIELD OVERWRITE number ON TABLE note_indexed TYPE int;
 
-DEFINE ANALYZER OVERWRITE note_words TOKENIZERS class FILTERS lowercase;
+-- No index for words: the search keeps the texts in memory, and such an index costs a write to disk for every new row.
 DEFINE TABLE OVERWRITE note_parts SCHEMAFULL PERMISSIONS NONE;
 DEFINE FIELD OVERWRITE workspace ON TABLE note_parts TYPE string;
 DEFINE FIELD OVERWRITE note ON TABLE note_parts TYPE string;
@@ -74,7 +74,6 @@ DEFINE FIELD OVERWRITE key ON TABLE note_parts TYPE string;
 DEFINE FIELD OVERWRITE target ON TABLE note_parts TYPE string;
 DEFINE FIELD OVERWRITE text ON TABLE note_parts TYPE string;
 DEFINE FIELD OVERWRITE count ON TABLE note_parts TYPE int;
-DEFINE INDEX OVERWRITE note_parts_text ON TABLE note_parts FIELDS text FULLTEXT ANALYZER note_words BM25;
 
 DEFINE TABLE OVERWRITE note_links SCHEMAFULL PERMISSIONS NONE;
 DEFINE FIELD OVERWRITE workspace ON TABLE note_links TYPE string;
