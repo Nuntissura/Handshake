@@ -32,6 +32,7 @@ pub(crate) mod drawer;
 mod engine_profiles;
 mod flight_recorder;
 mod stage;
+mod locus;
 mod session_limit;
 mod settings_saving;
 mod backend_watch;
@@ -8723,35 +8724,7 @@ impl HandshakeApp {
                                     crate::interop::locus_interop::parse_locus_ref(&target)
                                 });
                             match parsed {
-                                Some(locus) => {
-                                    self.emit_locus_interop_events(ctx, locus.clone());
-                                    let locus_outcome = match locus.kind {
-                                        crate::interop::locus_interop::LocusRefKind::WorkPacket => {
-                                            crate::quick_switcher::ShellNavigator::open_work_packet(
-                                                self, &locus.id,
-                                            )
-                                        }
-                                        crate::interop::locus_interop::LocusRefKind::Microtask => {
-                                            crate::quick_switcher::ShellNavigator::open_micro_task(
-                                                self, &locus.id, None,
-                                            )
-                                        }
-                                    };
-                                    // MT-068 V5: record the EXACT navigation this activation performed so
-                                    // the durable Locus completion observer terminalizes against a real
-                                    // routed identity rather than the click merely being consumed. Only a
-                                    // successful `Opened` outcome is recorded; any other outcome leaves the
-                                    // previous routed identity untouched and the observer times out into a
-                                    // TYPED rejection.
-                                    if matches!(
-                                        locus_outcome,
-                                        crate::quick_switcher::NavDispatchOutcome::Opened { .. }
-                                    ) {
-                                        self.observed.routed_locus =
-                                            Some(routed_locus_ref(&locus));
-                                    }
-                                    locus_outcome
-                                }
+                                Some(locus) => self.open_locus(ctx, &locus),
                                 // Unparseable locus ref: open as a Loom block reference so the click
                                 // surfaces a typed status rather than silently dropping.
                                 None => crate::quick_switcher::ShellNavigator::open_loom_block(
@@ -9248,85 +9221,6 @@ impl HandshakeApp {
         self.name_journal_tabs();
     }
 
-    /// MT-068: resolve the exact clicked WP/MT reference and run its reverse lookup against the live
-    /// backend. Flight Recorder events are emitted only after the corresponding production read succeeds;
-    /// a navigation click never fabricates a resolution or reverse-lookup result.
-    fn emit_locus_interop_events(
-        &self,
-        ctx: &egui::Context,
-        locus: crate::interop::locus_interop::LocusRef,
-    ) {
-        let Some(rt) = self.runtime_handle.clone() else {
-            return;
-        };
-        let workspace = self.active_project_id.clone();
-        if workspace.trim().is_empty() {
-            return;
-        }
-        let base_url = self.rich_doc_base_url.clone();
-        let reverse_lookup = Arc::new(
-            crate::interop::cross_ref::FindNotesHttp::new(base_url.clone())
-                .with_authenticated_context(self.local_account.context().cloned()),
-        );
-        // MT-154: the Locus record read carries the same account session as the reverse lookup.
-        let service = crate::interop::locus_interop::LocusInteropService::with_base_url(
-            base_url,
-            workspace.clone(),
-            reverse_lookup,
-        )
-        .with_authenticated_context(self.local_account.context().cloned());
-        let repaint = ctx.clone();
-        rt.spawn(async move {
-            let record = match service.resolve_locus_ref(&locus).await {
-                Ok(record) => record,
-                Err(error) => {
-                    tracing::warn!(locus = %locus.to_uri(), ?error, "locus resolution failed");
-                    repaint.request_repaint();
-                    return;
-                }
-            };
-            let pane_id = "pane-rich";
-            let target_kind = match record.kind {
-                crate::interop::locus_interop::LocusRefKind::WorkPacket => "work_packet",
-                crate::interop::locus_interop::LocusRefKind::Microtask => "microtask",
-            };
-            let resolved = crate::event_emitter::NativeEditorEvent::locus_ref_resolved(
-                locus.to_uri(),
-                target_kind,
-                record.id,
-                pane_id,
-                crate::event_emitter::native_editor_actor_id(pane_id),
-                workspace.clone(),
-            );
-            crate::event_emitter::dispatch_event_from_frame(&repaint, resolved);
-
-            match service.find_documents_referencing(&locus).await {
-                Ok(documents) => {
-                    let mut document_ids = documents
-                        .into_iter()
-                        .map(|document| document.document_id)
-                        .collect::<Vec<_>>();
-                    document_ids.sort();
-                    document_ids.dedup();
-                    if !document_ids.is_empty() {
-                        let reverse = crate::event_emitter::NativeEditorEvent::locus_reverse_lookup(
-                            locus.to_uri(),
-                            document_ids,
-                            pane_id,
-                            crate::event_emitter::native_editor_actor_id(pane_id),
-                            workspace,
-                        );
-                        crate::event_emitter::dispatch_event_from_frame(&repaint, reverse);
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(locus = %locus.to_uri(), ?error, "locus reverse lookup failed");
-                }
-            }
-            repaint.request_repaint();
-        });
-    }
-
     fn drive_graph_and_canvas_feeds(&mut self, ctx: &egui::Context) {
         if self.capturing_snapshot {
             return;
@@ -9473,34 +9367,9 @@ impl HandshakeApp {
                 if let Some(locus_uri) = locus_ref {
                     match crate::interop::locus_interop::parse_locus_ref(&locus_uri) {
                         Some(locus) => {
-                            self.emit_locus_interop_events(ctx, locus.clone());
                             self.nav_pending_label = Some(locus.id.clone());
-                            let outcome = match locus.kind {
-                                crate::interop::locus_interop::LocusRefKind::WorkPacket => {
-                                    crate::quick_switcher::ShellNavigator::open_work_packet(
-                                        self, &locus.id,
-                                    )
-                                }
-                                crate::interop::locus_interop::LocusRefKind::Microtask => {
-                                    crate::quick_switcher::ShellNavigator::open_micro_task(
-                                        self, &locus.id, None,
-                                    )
-                                }
-                            };
+                            let outcome = self.open_locus(ctx, &locus);
                             self.nav_pending_label = None;
-                            // MT-068 V5: record the EXACT navigation this drain performed so the durable
-                            // Locus completion observer can terminalize against a real routed identity
-                            // instead of the click merely having been consumed. Only a successful
-                            // `Opened` outcome is recorded; a `NoTargetPane`/`Unsupported` outcome leaves
-                            // the previous routed identity untouched and the observer times out into a
-                            // TYPED rejection.
-                            if matches!(
-                                outcome,
-                                crate::quick_switcher::NavDispatchOutcome::Opened { .. }
-                            ) {
-                                self.observed.routed_locus =
-                                    Some(routed_locus_ref(&locus));
-                            }
                             self.surface_nav_outcome(&outcome);
                         }
                         None => {

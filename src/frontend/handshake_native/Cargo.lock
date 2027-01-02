@@ -2002,6 +2002,7 @@ dependencies = [
  "handshake_app_state_folders",
  "handshake_app_state_graph",
  "handshake_app_state_layout",
+ "handshake_app_state_locus",
  "handshake_app_state_memory_proposals",
  "handshake_app_state_model_launch",
  "handshake_app_state_motion",
@@ -2032,6 +2033,7 @@ dependencies = [
  "handshake_backend_graph",
  "handshake_backend_health",
  "handshake_backend_layout",
+ "handshake_backend_locus",
  "handshake_backend_loom",
  "handshake_backend_memory_proposals",
  "handshake_backend_model_launch",
@@ -2223,6 +2225,13 @@ dependencies = [
 
 [[package]]
 name = "handshake_app_state_layout"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_app_state_locus"
 version = "0.1.0"
 dependencies = [
  "serde_json",
@@ -2498,6 +2507,17 @@ dependencies = [
  "handshake_app_state_session",
  "handshake_backend_connection",
  "reqwest",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_locus"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_locus",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde",
  "serde_json",
 ]
 

@@ -32,14 +32,6 @@ pub mod interaction_bus;
 // the verified loom search-v2 route, feeding the code pane's NoteRefsPanel.
 pub mod cross_ref;
 pub mod stage_interop;
-// WP-KERNEL-012 MT-068 (E10 — Locus/Pillar 6 interop): the editors <-> Locus cross-reference edge. A
-// `locus://wp/{id}` / `locus://mt/{id}` ref in a note/comment is the EXISTING `hsLink` atom
-// (ref_kind="locus", the SIBLING of the MT-034 code_ref node); clicking it dispatches `open-locus-ref` on
-// the MT-031 bus (routed via the same MT-030 nav seam). `resolve_locus_ref` reads a WP/MT record's
-// title/summary via the bound READ API — ABSENT in this build, so it returns the typed blocker
-// `LocusReadApiUnavailable` (the designed empty-state path). The reverse direction
-// (`find_documents_referencing`) reuses the MT-034 loom search-v2 mechanism keyed on the normalized
-// `locus://` ref. READ + REFERENCE ONLY: no Locus record is ever created/mutated/transitioned/deleted.
 pub mod locus_interop;
 
 pub use interaction_bus::{
@@ -69,10 +61,7 @@ pub use cross_ref::{
     NOTE_REFS_DWELL_MS, NOTE_REFS_SEARCH_LIMIT,
 };
 
-pub use locus_interop::{
-    normalize_locus_id, parse_locus_ref, DocumentRef, LocusInteropError, LocusInteropService,
-    LocusRecord, LocusRef, LocusRefKind, LocusResult, LOCUS_REF_KIND, LOCUS_URI_SCHEME,
-};
+pub use locus_interop::{parse_locus_ref, LocusRef, LocusRefKind, LOCUS_REF_KIND, LOCUS_URI_SCHEME};
 
 pub use stage_interop::register_embed_stage_capture_command;
 

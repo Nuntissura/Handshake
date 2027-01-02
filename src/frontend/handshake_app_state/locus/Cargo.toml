@@ -1,0 +1,9 @@
+[package]
+name = "handshake_app_state_locus"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "References to work packets and microtasks in notes and code."
+
+[dependencies]
+serde_json = "1"
