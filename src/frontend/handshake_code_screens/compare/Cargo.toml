@@ -1,0 +1,33 @@
+# WP-KERNEL-012 MT-291: what changed between two texts, on the screen, and the older versions of a file.
+[workspace]
+
+[package]
+name = "handshake_compare_screen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Shows what changed between two texts, or between many, as a part of the product window."
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+handshake_code_documents = { path = "../editor/documents" }
+handshake_code_editor_text_encoding = { path = "../../handshake_code_editor/text_encoding" }
+handshake_code_editor_view_model = { path = "../../handshake_code_editor/view_model" }
+handshake_file_dialog = { path = "../../handshake_file_dialog" }
+handshake_git = { path = "../../../backend/handshake_git", default-features = false }
+handshake_kept_saves = { path = "saves" }
+handshake_page_view = { path = "../../handshake_page_view" }
+handshake_shell_part = { path = "../../handshake_shell/part" }
+handshake_shell_window = { path = "../../handshake_shell/window" }
+handshake_source_control_screen = { path = "../source_control/screen" }
+handshake_text_drawing = { path = "../../handshake_text_view/drawing" }
+handshake_text_look = { path = "../../handshake_text_view/look" }
+handshake_text_pane = { path = "../../handshake_text_view/pane" }
+handshake_text_view_session = { path = "../../handshake_text_view/session" }
+kumihimo-ui = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c", version = "=0.3.0", default-features = false }
+serde_json = "1"
+similar = "2"
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

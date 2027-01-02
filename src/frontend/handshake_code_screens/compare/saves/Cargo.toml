@@ -1,0 +1,14 @@
+# WP-KERNEL-012 MT-291: what was saved in the product window goes to the file history of the account.
+[package]
+name = "handshake_kept_saves"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Feeds the file history of the signed-in account with every save, and finds the history of a file."
+
+[dependencies]
+handshake_app_state_session = { path = "../../../handshake_app_state/session" }
+handshake_backend_editor_store = { path = "../../../handshake_backend/editor_store" }
+handshake_code_documents = { path = "../../editor/documents" }
+handshake_code_editor_file_history = { path = "../../../handshake_code_editor/file_history" }
+tokio = { version = "1", features = ["rt"] }
