@@ -1,4 +1,4 @@
-//! The commands by name, with the keys that VS Code gives them on Windows. `Mod` is Ctrl there and Command on a Mac.
+//! The commands by name. Their keys are in `handshake_shortcuts`, under the same names.
 
 use handshake_code_editor_selection::ColumnStep;
 
@@ -6,7 +6,7 @@ use crate::case::Case;
 use crate::{Place, Typing};
 
 macro_rules! commands {
-    ($($(#[$note:meta])* $name:ident, $id:literal, $label:literal, $keys:literal;)*) => {
+    ($($(#[$note:meta])* $name:ident, $id:literal, $label:literal;)*) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Command {
             $($(#[$note])* $name,)*
@@ -15,7 +15,7 @@ macro_rules! commands {
         impl Command {
             pub const ALL: &'static [Command] = &[$(Command::$name,)*];
 
-            /// The stable name for settings and for models.
+            /// The stable name for shortcuts, settings and models.
             pub fn id(self) -> &'static str {
                 match self { $(Command::$name => $id,)* }
             }
@@ -24,68 +24,62 @@ macro_rules! commands {
             pub fn label(self) -> &'static str {
                 match self { $(Command::$name => $label,)* }
             }
-
-            /// The key, or two keys with a space between them, in the writing of the shortcut settings. Empty
-            /// for a command that has none.
-            pub fn keys(self) -> &'static str {
-                match self { $(Command::$name => $keys,)* }
-            }
         }
     };
 }
 
 commands! {
-    DeleteLeft, "delete_left", "Delete Left", "Backspace";
-    DeleteRight, "delete_right", "Delete Right", "Delete";
-    DeleteWordLeft, "delete_word_left", "Delete Word Left", "Mod+Backspace";
-    DeleteWordRight, "delete_word_right", "Delete Word Right", "Mod+Delete";
+    DeleteLeft, "delete_left", "Delete Left";
+    DeleteRight, "delete_right", "Delete Right";
+    DeleteWordLeft, "delete_word_left", "Delete Word Left";
+    DeleteWordRight, "delete_word_right", "Delete Word Right";
     /// What Cut takes away. The host first puts [`crate::copy_text`] on the clipboard.
-    Cut, "cut", "Cut", "Mod+X";
-    NewLine, "insert_newline", "Insert Line Break", "Enter";
-    LineBelow, "insert_line_below", "Insert Line Below", "Mod+Enter";
-    LineAbove, "insert_line_above", "Insert Line Above", "Mod+Shift+Enter";
-    Tab, "insert_tab", "Insert Tab", "Tab";
-    IndentLines, "indent_line", "Indent Line", "Mod+]";
-    OutdentLines, "dedent_line", "Outdent Line", "Shift+Tab";
-    ToggleLineComment, "toggle_comment", "Toggle Line Comment", "Mod+/";
-    ToggleBlockComment, "toggle_block_comment", "Toggle Block Comment", "Alt+Shift+A";
-    MoveLinesUp, "move_line_up", "Move Line Up", "Alt+Up";
-    MoveLinesDown, "move_line_down", "Move Line Down", "Alt+Down";
-    CopyLinesUp, "copy_line_up", "Copy Line Up", "Alt+Shift+Up";
-    CopyLinesDown, "copy_line_down", "Copy Line Down", "Alt+Shift+Down";
-    Duplicate, "duplicate_line", "Duplicate Selection", "";
-    DeleteLines, "delete_line", "Delete Line", "Mod+Shift+K";
-    JoinLines, "join_lines", "Join Lines", "";
-    SortAscending, "sort_lines_ascending", "Sort Lines Ascending", "";
-    SortDescending, "sort_lines_descending", "Sort Lines Descending", "";
-    TrimLineEnds, "trim_trailing_whitespace", "Trim Trailing Whitespace", "Mod+K Mod+X";
-    UpperCase, "transform_to_uppercase", "Transform to Uppercase", "";
-    LowerCase, "transform_to_lowercase", "Transform to Lowercase", "";
-    TitleCase, "transform_to_titlecase", "Transform to Title Case", "";
-    SnakeCase, "transform_to_snakecase", "Transform to Snake Case", "";
-    CamelCase, "transform_to_camelcase", "Transform to Camel Case", "";
-    PascalCase, "transform_to_pascalcase", "Transform to Pascal Case", "";
-    KebabCase, "transform_to_kebabcase", "Transform to Kebab Case", "";
-    ToggleOvertype, "toggle_overtype", "Toggle Overtype/Insert Mode", "Insert";
-    Home, "move_cursor_line_start", "Move to Line Start", "Home";
-    SelectHome, "select_line_start", "Select to Line Start", "Shift+Home";
-    SelectLines, "select_lines", "Expand Line Selection", "Mod+L";
-    CaretsAtLineEnds, "carets_at_line_ends", "Add Cursors to Line Ends", "Alt+Shift+I";
-    SelectNextOccurrence, "select_next_occurrence", "Add Selection to Next Find Match", "Mod+D";
-    SkipOccurrence, "skip_occurrence", "Move Last Selection to Next Find Match", "Mod+K Mod+D";
-    SelectAllOccurrences, "select_all_occurrences", "Select All Occurrences", "Mod+Shift+L";
-    UndoCursors, "undo_cursors", "Cursor Undo", "Mod+U";
-    RedoCursors, "redo_cursors", "Cursor Redo", "";
-    Expand, "expand_selection", "Expand Selection", "Alt+Shift+Right";
-    Shrink, "shrink_selection", "Shrink Selection", "Alt+Shift+Left";
-    JumpToBracket, "jump_to_bracket", "Go to Bracket", "Mod+Shift+\\";
-    SelectToBracket, "select_to_bracket", "Select to Bracket", "";
-    ColumnLeft, "column_select_left", "Column Select Left", "Mod+Alt+Shift+Left";
-    ColumnRight, "column_select_right", "Column Select Right", "Mod+Alt+Shift+Right";
-    ColumnUp, "column_select_up", "Column Select Up", "Mod+Alt+Shift+Up";
-    ColumnDown, "column_select_down", "Column Select Down", "Mod+Alt+Shift+Down";
+    Cut, "cut", "Cut";
+    NewLine, "insert_newline", "Insert Line Break";
+    LineBelow, "insert_line_below", "Insert Line Below";
+    LineAbove, "insert_line_above", "Insert Line Above";
+    Tab, "insert_tab", "Insert Tab";
+    IndentLines, "indent_line", "Indent Line";
+    OutdentLines, "dedent_line", "Outdent Line";
+    ToggleLineComment, "toggle_comment", "Toggle Line Comment";
+    ToggleBlockComment, "toggle_block_comment", "Toggle Block Comment";
+    MoveLinesUp, "move_line_up", "Move Line Up";
+    MoveLinesDown, "move_line_down", "Move Line Down";
+    CopyLinesUp, "copy_line_up", "Copy Line Up";
+    CopyLinesDown, "copy_line_down", "Copy Line Down";
+    Duplicate, "duplicate_line", "Duplicate Selection";
+    DeleteLines, "delete_line", "Delete Line";
+    JoinLines, "join_lines", "Join Lines";
+    SortAscending, "sort_lines_ascending", "Sort Lines Ascending";
+    SortDescending, "sort_lines_descending", "Sort Lines Descending";
+    TrimLineEnds, "trim_trailing_whitespace", "Trim Trailing Whitespace";
+    UpperCase, "transform_to_uppercase", "Transform to Uppercase";
+    LowerCase, "transform_to_lowercase", "Transform to Lowercase";
+    TitleCase, "transform_to_titlecase", "Transform to Title Case";
+    SnakeCase, "transform_to_snakecase", "Transform to Snake Case";
+    CamelCase, "transform_to_camelcase", "Transform to Camel Case";
+    PascalCase, "transform_to_pascalcase", "Transform to Pascal Case";
+    KebabCase, "transform_to_kebabcase", "Transform to Kebab Case";
+    ToggleOvertype, "toggle_overtype", "Toggle Overtype/Insert Mode";
+    Home, "move_cursor_line_start", "Move to Line Start";
+    SelectHome, "select_line_start", "Select to Line Start";
+    SelectLines, "select_lines", "Expand Line Selection";
+    CaretsAtLineEnds, "carets_at_line_ends", "Add Cursors to Line Ends";
+    SelectNextOccurrence, "select_next_occurrence", "Add Selection to Next Find Match";
+    SkipOccurrence, "skip_occurrence", "Move Last Selection to Next Find Match";
+    SelectAllOccurrences, "select_all_occurrences", "Select All Occurrences";
+    UndoCursors, "undo_cursors", "Cursor Undo";
+    RedoCursors, "redo_cursors", "Cursor Redo";
+    Expand, "expand_selection", "Expand Selection";
+    Shrink, "shrink_selection", "Shrink Selection";
+    JumpToBracket, "jump_to_bracket", "Go to Bracket";
+    SelectToBracket, "select_to_bracket", "Select to Bracket";
+    ColumnLeft, "column_select_left", "Column Select Left";
+    ColumnRight, "column_select_right", "Column Select Right";
+    ColumnUp, "column_select_up", "Column Select Up";
+    ColumnDown, "column_select_down", "Column Select Down";
     /// Until it is switched off, the mouse and Shift with an arrow key select columns.
-    ToggleColumnMode, "toggle_column_selection", "Column Selection Mode", "";
+    ToggleColumnMode, "toggle_column_selection", "Column Selection Mode";
 }
 
 impl Typing {

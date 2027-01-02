@@ -223,6 +223,7 @@ name = "handshake_code_editor_text_input"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "handshake_shortcuts",
  "serde",
  "serde_json",
  "tracing",
@@ -439,6 +440,15 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "uuid",
+]
+
+[[package]]
+name = "handshake_shortcuts"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -378,6 +378,7 @@ name = "handshake_code_editor_text_input"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "handshake_shortcuts",
  "serde",
  "serde_json",
  "tracing",
@@ -435,6 +436,15 @@ source = "git+https://github.com/Nuntissura/assets.git?rev=cf676f2422aedcfef1e21
 dependencies = [
  "handshake_text_mechanics",
  "regex",
+]
+
+[[package]]
+name = "handshake_shortcuts"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

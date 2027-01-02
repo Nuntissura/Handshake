@@ -970,6 +970,7 @@ name = "handshake_code_editor_text_input"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "handshake_shortcuts",
  "serde",
  "serde_json",
  "tracing",
@@ -1074,6 +1075,15 @@ dependencies = [
  "thiserror 2.0.27",
  "uuid",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "handshake_shortcuts"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

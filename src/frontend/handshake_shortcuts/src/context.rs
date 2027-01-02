@@ -60,6 +60,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("terminalTextSelected", "text in the terminal is selected"),
     ("hasSearchResult", "there are search results"),
     ("inDebugMode", "a program is being debugged"),
+    ("disassemblyViewFocus", "the keyboard is in the disassembly of a program"),
     ("debugState", "what the debugged program does: inactive, running or stopped"),
     ("inQuickOpen", "a list to choose from is open"),
     ("inZenMode", "only the text is shown"),
