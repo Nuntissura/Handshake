@@ -24,6 +24,7 @@ handshake_command_list = { path = "../../handshake_workbench/command_list" }
 handshake_git = { path = "../../../backend/handshake_git", default-features = false }
 handshake_menus = { path = "../../handshake_workbench/menus" }
 handshake_messages = { path = "../../handshake_workbench/messages" }
+handshake_note_presentation = { path = "../../handshake_note_editor/presentation" }
 handshake_settings_backend = { path = "../../handshake_settings/backend" }
 handshake_settings_catalogue = { path = "../../handshake_settings/catalogue" }
 handshake_settings_registry = { path = "../../handshake_settings/registry" }

@@ -31,15 +31,17 @@ mod platform {
     use std::path::PathBuf;
 
     use windows::core::{Interface, Result, HSTRING, PCWSTR};
-    use windows::Win32::Foundation::ERROR_CANCELLED;
+    use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
     };
+    use windows::Win32::System::Threading::GetCurrentProcessId;
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{
         FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog, FOS_FILEMUSTEXIST,
         FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
     };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
     use crate::Files;
 
@@ -92,6 +94,14 @@ mod platform {
         ask().map_err(|error| error.message())
     }
 
+    /// The window of this program that the person is in. The dialog stays above it, and it takes no input meanwhile.
+    fn own_window() -> Option<HWND> {
+        let mut process = 0;
+        let window = unsafe { GetForegroundWindow() };
+        unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+        (process == unsafe { GetCurrentProcessId() }).then_some(window)
+    }
+
     fn choose(dialog: &IFileDialog, title: &str, files: Option<Files<'_>>) -> Result<Option<PathBuf>> {
         let files = files.map(|(words, pattern)| (HSTRING::from(words), HSTRING::from(pattern)));
         let kinds = files.as_ref().map(|(words, pattern)| COMDLG_FILTERSPEC {
@@ -105,7 +115,7 @@ mod platform {
             if let Some(kinds) = kinds {
                 dialog.SetFileTypes(&[kinds])?;
             }
-            match dialog.Show(None) {
+            match dialog.Show(own_window()) {
                 Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
                 shown => shown?,
             }

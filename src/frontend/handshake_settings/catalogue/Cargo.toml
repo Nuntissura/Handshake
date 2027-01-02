@@ -28,6 +28,7 @@ handshake_dependencies = { path = "../../handshake_dependencies" }
 handshake_git = { path = "../../../backend/handshake_git", default-features = false }
 handshake_menus = { path = "../../handshake_workbench/menus" }
 handshake_messages = { path = "../../handshake_workbench/messages" }
+handshake_note_presentation = { path = "../../handshake_note_editor/presentation" }
 handshake_settings_registry = { path = "../registry" }
 handshake_settings_values = { path = "../values" }
 handshake_terminal_panel = { path = "../../handshake_terminal/panel" }
