@@ -16,4 +16,4 @@ mod values;
 
 pub use area::part;
 pub use handshake_code_programs::TrustedFolders;
-pub use state::Home;
+pub use state::{Home, HomeNow};

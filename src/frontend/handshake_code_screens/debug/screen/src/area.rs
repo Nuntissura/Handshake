@@ -16,7 +16,7 @@ use serde_json::Value as Json;
 
 use crate::results::ResultsPage;
 use crate::source::SourcePage;
-use crate::state::{Home, Results, State};
+use crate::state::{HomeNow, Results, State};
 use crate::steer::SteerPage;
 
 /// The commands of the shortcuts that this part carries out.
@@ -42,8 +42,8 @@ const NARROW: f32 = 760.0;
 const PAGES: usize = 3;
 
 /// The part for running and debugging.
-pub fn part(home: Home) -> Box<dyn Part> {
-    let state = Rc::new(RefCell::new(State::new(home)));
+pub fn part(home_now: HomeNow) -> Box<dyn Part> {
+    let state = Rc::new(RefCell::new(State::new(home_now)));
     let pages = [
         PageView::new("debug.steer", "Run and debug", Box::new(SteerPage::new(state.clone()))),
         PageView::new("debug.source", "Source", Box::new(SourcePage(state.clone()))),

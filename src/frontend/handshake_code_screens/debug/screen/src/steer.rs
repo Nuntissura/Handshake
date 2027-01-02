@@ -104,10 +104,18 @@ impl Page for SteerPage {
         self.state.borrow_mut().started(waker);
     }
 
+    fn update(&mut self) {
+        self.state.borrow_mut().follow_account();
+    }
+
     fn blocks(&self) -> Vec<Block> {
         let state = self.state.borrow();
         let mut drawn = self.drawn.borrow_mut();
         let mut blocks = vec![heading("Run and debug")];
+        if state.home.is_none() {
+            blocks.push(text("Sign in to run and debug programs.", Look::Normal));
+            return blocks;
+        }
         let Some(programs) = &state.programs else {
             blocks.push(text("Open the folder of a project: write its path, or drop it here.", Look::Normal));
             blocks.extend(folder(&state));

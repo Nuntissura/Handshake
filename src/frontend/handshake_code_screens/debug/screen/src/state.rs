@@ -12,7 +12,7 @@ use tokio::runtime::Handle;
 
 use crate::source::Shown;
 
-/// What the app gives.
+/// What the app gives for the signed-in person.
 #[derive(Clone)]
 pub struct Home {
     /// A folder of Handshake, outside all projects.
@@ -33,8 +33,12 @@ pub(crate) enum Results {
 /// Where the program stood still when its source was shown last.
 type Place = (SessionId, String, Option<usize>);
 
+/// Gives it as it is now: none while nobody is signed in. Asked before every drawing.
+pub type HomeNow = Box<dyn Fn() -> Option<Home>>;
+
 pub(crate) struct State {
-    home: Home,
+    home_now: HomeNow,
+    pub home: Option<Home>,
     waker: Option<PartWaker>,
     pub programs: Option<Programs>,
     pub shown: Option<Shown>,
@@ -51,10 +55,15 @@ pub(crate) struct State {
     stood: Option<Place>,
 }
 
+fn last_folder(home: &Home) -> PathBuf {
+    home.data.join("debug").join("last-folder.txt")
+}
+
 impl State {
-    pub fn new(home: Home) -> Self {
+    pub fn new(home_now: HomeNow) -> Self {
         Self {
-            home,
+            home_now,
+            home: None,
             waker: None,
             programs: None,
             shown: None,
@@ -68,17 +77,39 @@ impl State {
         }
     }
 
-    fn last_folder(&self) -> PathBuf {
-        self.home.data.join("debug").join("last-folder.txt")
+    fn home(&self) -> Result<Home, String> {
+        self.home.clone().ok_or_else(|| "Sign in first.".to_owned())
     }
 
-    /// The window is there: open the folder of the last time.
     pub fn started(&mut self, waker: PartWaker) {
         self.waker = Some(waker);
-        if let Ok(folder) = fs::read_to_string(self.last_folder()) {
+    }
+
+    /// Somebody signed in or out: what ran for the other one ends, and the folder of the last time opens.
+    pub fn follow_account(&mut self) {
+        let now = (self.home_now)();
+        let same = match (&now, &self.home) {
+            (Some(now), Some(before)) => Arc::ptr_eq(&now.trust, &before.trust) && now.data == before.data,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.close_folder();
+        self.home = now;
+        let Some(home) = &self.home else { return };
+        if let Ok(folder) = fs::read_to_string(last_folder(home)) {
             // It may be gone; then the page asks for one.
             let _ = self.open_folder(Path::new(&folder));
         }
+    }
+
+    fn close_folder(&mut self) {
+        self.programs = None;
+        (self.shown, self.line, self.rule_of, self.run, self.stood) = (None, 0, None, None, None);
+        self.typed.clear();
+        self.chosen.clear();
     }
 
     pub fn open_folder(&mut self, folder: &Path) -> Result<(), String> {
@@ -86,20 +117,18 @@ impl State {
             return Err(format!("There is no folder {}. Write its whole path.", folder.display()));
         }
         let waker = self.waker.clone().ok_or("The window is not open yet.")?;
+        let home = self.home()?;
+        let kept = last_folder(&home);
         let setup = Setup {
             project: folder.to_path_buf(),
-            data: self.home.data.clone(),
-            trust: self.home.trust.clone(),
-            runtime: self.home.runtime.clone(),
+            data: home.data,
+            trust: home.trust,
+            runtime: home.runtime,
             wake: Arc::new(move || waker.wake()),
         };
         // What runs for the other folder ends here.
-        self.programs = None;
+        self.close_folder();
         self.programs = Some(Programs::open(setup));
-        (self.shown, self.line, self.rule_of, self.run, self.stood) = (None, 0, None, None, None);
-        self.typed.clear();
-        self.chosen.clear();
-        let kept = self.last_folder();
         fs::create_dir_all(kept.parent().unwrap_or(&kept))
             .and_then(|()| fs::write(&kept, folder.to_string_lossy().as_bytes()))
             .map_err(|error| format!("The folder is open, but will not be known the next time: {error}"))
@@ -144,7 +173,7 @@ impl State {
         }
         if self.file().is_none_or(|shown| !same_file(shown, &file)) {
             let waker = self.waker.clone().ok_or("The window is not open yet.")?;
-            self.shown = Some(Shown::of_file(file, &self.home.runtime, waker));
+            self.shown = Some(Shown::of_file(file, &self.home()?.runtime, waker));
         }
         self.line = line;
         Ok(())
@@ -180,8 +209,9 @@ impl State {
             return;
         }
         // Only the debugger has this one, such as the inside of a library.
-        if let Some(waker) = self.waker.clone().filter(|_| source.source_reference.unwrap_or(0) != 0) {
-            self.shown = Some(Shown::of_debugger(source.clone(), session.clone(), &self.home.runtime, waker));
+        let waker = self.waker.clone().filter(|_| source.source_reference.unwrap_or(0) != 0);
+        if let (Some(waker), Some(home)) = (waker, &self.home) {
+            self.shown = Some(Shown::of_debugger(source.clone(), session.clone(), &home.runtime, waker));
             self.line = line;
         }
     }
