@@ -22,9 +22,6 @@ pub struct Place {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FromNote {
     pub note: NoteInfo,
-    /// In milliseconds since 1970.
-    pub made_at: i64,
-    pub changed_at: i64,
     pub places: Vec<Place>,
 }
 

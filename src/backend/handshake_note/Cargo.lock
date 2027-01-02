@@ -675,6 +675,7 @@ dependencies = [
  "async-trait",
  "axum",
  "handshake_note_interface",
+ "handshake_note_links",
  "handshake_note_parse",
  "handshake_note_sync",
  "serde",

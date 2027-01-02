@@ -9,6 +9,7 @@ description = "The notes at the backend: an append-only log with a chain of hash
 async-trait = "0.1"
 axum = "0.7"
 handshake_note_interface = { path = "../interface" }
+handshake_note_links = { path = "../links" }
 handshake_note_parse = { path = "../parse" }
 handshake_note_sync = { path = "../sync" }
 serde = { version = "1", features = ["derive"] }

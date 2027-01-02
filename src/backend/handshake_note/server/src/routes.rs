@@ -2,6 +2,8 @@
 //! `handshake_note_sync::wire`; titles and texts are in the body, because addresses end up in logs.
 //!
 //! - `GET /workspaces/:workspace/notes`: the list; `POST` makes notes;
+//! - `GET .../notes/folders` and `/deleted`; `GET .../notes/revision`: another number after every change;
+//! - `POST .../notes/arrange`: one action on notes and folders;
 //! - `POST .../notes/rebuild`: search, links, tags and properties again from the texts;
 //! - `POST .../notes/actions/:action/take-back`;
 //! - `POST .../notes/:note/rename`, `/history`, `/check`, and `GET .../notes/:note/text` (as it is now) and
@@ -13,7 +15,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use handshake_note_interface::{Actor, NoteError};
+use handshake_note_interface::{Actor, Arrange, NoteError};
 use handshake_note_sync::wire::{may_say, Made, Make, Open, Page, Rename, Send as Requests, Sent, Wait};
 use serde::Serialize;
 use serde_json::json;
@@ -38,6 +40,10 @@ pub trait Host: Clone + Send + Sync + 'static {
 pub fn routes<H: Host>(host: H) -> Router {
     Router::new()
         .route("/workspaces/:workspace/notes", get(list::<H>).post(make::<H>))
+        .route("/workspaces/:workspace/notes/folders", get(folders::<H>))
+        .route("/workspaces/:workspace/notes/deleted", get(deleted::<H>))
+        .route("/workspaces/:workspace/notes/revision", get(revision::<H>))
+        .route("/workspaces/:workspace/notes/arrange", post(arrange::<H>))
         .route("/workspaces/:workspace/notes/rebuild", post(rebuild::<H>))
         .route("/workspaces/:workspace/notes/actions/:action/take-back", post(take_back::<H>))
         .route("/workspaces/:workspace/notes/:note/rename", post(rename::<H>))
@@ -53,7 +59,7 @@ pub fn routes<H: Host>(host: H) -> Router {
         .with_state(host)
 }
 
-type Answer = Result<Response, Response>;
+pub(crate) type Answer = Result<Response, Response>;
 
 fn refused(status: StatusCode, error: &str, reason: &str) -> Response {
     (status, Json(json!({"error": error, "reason": reason}))).into_response()
@@ -71,7 +77,7 @@ fn failed(error: NoteError) -> Response {
     }
 }
 
-fn answer(value: Result<impl Serialize, NoteError>) -> Answer {
+pub(crate) fn answer(value: Result<impl Serialize, NoteError>) -> Answer {
     value.map(|value| Json(value).into_response()).map_err(failed)
 }
 
@@ -94,6 +100,31 @@ async fn make<H: Host>(
     answer(made.map(|(notes, left)| Made { notes, left }))
 }
 
+async fn folders<H: Host>(State(host): State<H>, Path(workspace): Path<String>, headers: HeaderMap) -> Answer {
+    host.login(&headers, &workspace, false).await?;
+    answer(host.house().await?.folders(&workspace).await)
+}
+
+async fn deleted<H: Host>(State(host): State<H>, Path(workspace): Path<String>, headers: HeaderMap) -> Answer {
+    host.login(&headers, &workspace, false).await?;
+    answer(host.house().await?.store.deleted(&workspace).await)
+}
+
+async fn revision<H: Host>(State(host): State<H>, Path(workspace): Path<String>, headers: HeaderMap) -> Answer {
+    host.login(&headers, &workspace, false).await?;
+    Ok(Json(host.house().await?.revision()).into_response())
+}
+
+async fn arrange<H: Host>(
+    State(host): State<H>,
+    Path(workspace): Path<String>,
+    headers: HeaderMap,
+    Json(what): Json<Arrange>,
+) -> Answer {
+    let login = host.login(&headers, &workspace, true).await?;
+    answer(host.house().await?.arrange(&workspace, what, &login).await)
+}
+
 async fn rebuild<H: Host>(State(host): State<H>, Path(workspace): Path<String>, headers: HeaderMap) -> Answer {
     host.login(&headers, &workspace, true).await?;
     answer(host.house().await?.rebuild(&workspace).await)
@@ -109,7 +140,7 @@ async fn take_back<H: Host>(
 }
 
 /// The notes, after the login and that the note is in the workspace.
-async fn at<H: Host>(
+pub(crate) async fn at<H: Host>(
     host: &H,
     headers: &HeaderMap,
     (workspace, note): (&str, &str),
