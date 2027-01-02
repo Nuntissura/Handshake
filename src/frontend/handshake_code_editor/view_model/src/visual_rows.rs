@@ -23,18 +23,35 @@ pub struct RowInputs {
 }
 
 impl RowInputs {
-    /// Floats compare by their bits, which gives an exact and total comparison.
-    fn layout(&self) -> (bool, Option<usize>, u32, u32) {
-        (
-            self.wrap.enabled,
-            self.wrap.wrap_column,
-            self.wrap.viewport_width_px.to_bits(),
-            self.glyph_width.to_bits(),
-        )
+    /// The characters that fit in a row, or `None` without word wrap. The rows depend on nothing else, so a change of
+    /// the width by less than a character keeps them.
+    fn columns(&self) -> Option<usize> {
+        self.wrap.wrap_columns(self.glyph_width)
     }
 
     fn count(&self, buffer: &TextBuffer, line: usize) -> usize {
         count_visual_rows_for_line(buffer, line, &self.wrap, self.glyph_width)
+    }
+
+    /// The rows of every line. Only a line that may be longer than a row is read.
+    fn count_all(&self, buffer: &TextBuffer) -> Vec<usize> {
+        let lines = buffer.len_lines();
+        let Some(columns) = self.columns() else {
+            return vec![1; lines];
+        };
+        let mut start = 0;
+        (0..lines)
+            .map(|line| {
+                let end = buffer.line_to_byte(line + 1).unwrap_or_else(|| buffer.len_bytes());
+                let bytes = end - std::mem::replace(&mut start, end);
+                // A character is at least one byte.
+                if bytes <= columns {
+                    1
+                } else {
+                    self.count(buffer, line)
+                }
+            })
+            .collect()
     }
 }
 
@@ -72,11 +89,7 @@ impl VisualRowIndex {
         let mut index = Self {
             inputs,
             text: buffer.clone(),
-            lines: LineRows::new(
-                (0..buffer.len_lines())
-                    .map(|line| inputs.count(buffer, line))
-                    .collect(),
-            ),
+            lines: LineRows::new(inputs.count_all(buffer)),
             folded: Vec::new(),
             folds_current: false,
         };
@@ -86,7 +99,7 @@ impl VisualRowIndex {
 
     /// Follows the document. Returns how many lines were laid out for it.
     pub fn update(&mut self, inputs: RowInputs, buffer: &TextBuffer, folds: &FoldSet) -> usize {
-        if self.inputs.layout() != inputs.layout() {
+        if self.inputs.columns() != inputs.columns() {
             *self = Self::build(inputs, buffer, folds);
             return buffer.len_lines();
         }
