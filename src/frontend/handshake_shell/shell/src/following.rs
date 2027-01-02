@@ -235,10 +235,7 @@ impl WindowKeeper for Following {
         }
         let mut layout = self.keeper.restore();
         self.arrived.append(&mut self.arrivals.take());
-        if !self.arrived.is_empty() {
-            for (path, line, column) in std::mem::take(&mut self.arrived) {
-                self.files.open(&path, line, column);
-            }
+        if self.files.open_arrived(std::mem::take(&mut self.arrived)) {
             self.text_in_front = true;
             layout = layout.or_else(|| Some(self.layout.clone().unwrap_or(Layout { share: 0.5, ..Layout::default() })));
         }
