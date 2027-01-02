@@ -19,6 +19,10 @@ pub fn sql_packages(lock: &str) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
     for package in packages {
         let name = package.get("name").and_then(|n| n.as_str()).ok_or("package without a name")?;
+        // The query language of SurrealDB itself, a part of it since 3.3.
+        if name == "surrealdb-sql" {
+            continue;
+        }
         if SQL_PARTS.iter().any(|part| name.contains(part)) || SQL_NAMES.contains(&name) {
             found.push(name.to_string());
         }
@@ -137,19 +141,29 @@ pub fn vulnerabilities(report: &str, excepted: &str, today: &str) -> Result<Vuln
 }
 
 /// The licences in a ScanCode JSON report that `deny.toml` does not allow, each with the files that carry it.
-/// An unknown licence is not on the list either. Every part of "A OR B" must be allowed.
+/// An unknown licence is not on the list either. Every part of "A OR B" must be allowed. A licence that `deny.toml`
+/// allows for one package only passes in a folder with the name of that package, and nowhere else.
 pub fn refused_licences(report: &str, deny: &str) -> Result<Vec<String>, String> {
     let deny: toml::Table = deny.parse().map_err(|e| format!("unreadable deny.toml: {e}"))?;
     let allowed = deny.get("licenses").and_then(|l| l.get("allow")).and_then(|a| a.as_array());
     let allowed: BTreeSet<&str> = allowed.ok_or("deny.toml allows no licence")?.iter().filter_map(|l| l.as_str()).collect();
+    let exceptions = deny["licenses"].get("exceptions").and_then(|e| e.as_array());
+    let exceptions: BTreeSet<(&str, &str)> = exceptions
+        .into_iter()
+        .flatten()
+        .filter_map(|e| Some((e.get("crate")?.as_str()?.split('@').next()?, e.get("allow")?.as_array()?)))
+        .flat_map(|(package, allow)| allow.iter().filter_map(move |l| Some((package, l.as_str()?))))
+        .collect();
     let report: Value = serde_json::from_str(report).map_err(|e| format!("unreadable report: {e}"))?;
     let files = report["files"].as_array().ok_or("this is no ScanCode report")?;
     let mut found = BTreeSet::new();
     for file in files {
         let expression = file["detected_license_expression_spdx"].as_str().unwrap_or("");
+        let path = file["path"].as_str().unwrap_or("?");
+        let excepted = |licence: &str| path.split('/').any(|folder| exceptions.contains(&(folder, licence)));
         for licence in expression.split(|c: char| c.is_whitespace() || c == '(' || c == ')') {
-            if !matches!(licence, "" | "AND" | "OR" | "WITH") && !allowed.contains(licence) {
-                found.insert(format!("{licence}: {}", file["path"].as_str().unwrap_or("?")));
+            if !matches!(licence, "" | "AND" | "OR" | "WITH") && !allowed.contains(licence) && !excepted(licence) {
+                found.insert(format!("{licence}: {path}"));
             }
         }
     }

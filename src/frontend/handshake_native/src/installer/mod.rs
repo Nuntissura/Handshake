@@ -42,6 +42,8 @@ pub const BUNDLED_GRAMMARS_SUBDIR: &str = "grammars";
 pub const BUNDLED_LICENSES_SUBDIR: &str = "licenses";
 pub const SURREALDB_LICENSE_NOTICE: &str = "licenses/SurrealDB-3.0-BUSL-1.1.txt";
 pub const SURREALDB_PROTOCOL_LICENSE_NOTICE: &str = "licenses/SurrealDB-Protocol-2.0-BUSL-1.1.txt";
+/// The licence texts of all packages and fonts from others; scripts/third_party_licenses.ps1 generates it.
+pub const THIRD_PARTY_LICENSES: &str = "licenses/THIRD-PARTY-LICENSES.txt";
 
 /// The native shell binary's own file name. Verified present so a corrupt/partial install (exe deleted
 /// but launcher shortcut intact) is caught by `--self-check` rather than surfacing as a vague OS error.
@@ -127,6 +129,10 @@ pub const REQUIRED_ASSETS: &[RequiredAsset] = &[
     },
     RequiredAsset {
         rel_path: SURREALDB_PROTOCOL_LICENSE_NOTICE,
+        kind: AssetKind::File,
+    },
+    RequiredAsset {
+        rel_path: THIRD_PARTY_LICENSES,
         kind: AssetKind::File,
     },
 ];

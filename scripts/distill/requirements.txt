@@ -3,11 +3,11 @@
 # is responsible for invoking the script under a Handshake-managed
 # Python environment (cluster-B sandbox + MT-069 process ledger).
 #
-# Versions track current PEFT/Transformers/PyTorch as of WP-KERNEL-004.
+# The lowest versions are the first ones without a known vulnerability (2027-01-02).
 
-torch>=2.4,<3.0
-transformers>=4.45,<5.0
-peft>=0.13,<1.0
-datasets>=3.0,<4.0
-accelerate>=1.0,<2.0
-sentencepiece>=0.2,<1.0
+torch>=2.13,<3.0
+transformers>=5.25,<6.0
+peft>=0.18,<1.0
+datasets>=5.0.1,<6.0
+accelerate>=1.15,<2.0
+sentencepiece>=0.2.1,<1.0

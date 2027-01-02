@@ -33,7 +33,7 @@ fn sql_packages_are_refused_and_surrealdb_is_not() {
     for name in ["rusqlite", "libsqlite3-sys", "sqlx-core", "tokio-postgres", "duckdb", "diesel", "mysql_async", "pq-sys"] {
         assert_eq!(sql_packages(&lock(name)).unwrap(), [name]);
     }
-    for name in ["surrealdb", "surrealdb-core", "surrealdb-rocksdb"] {
+    for name in ["surrealdb", "surrealdb-core", "surrealdb-rocksdb", "surrealdb-sql"] {
         assert!(sql_packages(&lock(name)).unwrap().is_empty(), "{name}");
     }
     assert!(sql_packages("").is_err());
@@ -111,4 +111,13 @@ fn a_licence_outside_the_list_is_refused() {
     assert_eq!(judge("\"MIT AND GPL-3.0-only\""), ["GPL-3.0-only: a.rs"]);
     assert_eq!(judge("\"LicenseRef-scancode-unknown\"").len(), 1);
     assert!(refused_licences("{}", deny).is_err());
+
+    // A licence for one package only.
+    let deny = format!("{deny}[[licenses.exceptions]]\nallow = [\"bzip2-1.0.6\"]\ncrate = \"libbz2-rs-sys\"\n");
+    let at = |path: &str| {
+        let report = format!(r#"{{"files":[{{"path":"{path}","detected_license_expression_spdx":"bzip2-1.0.6"}}]}}"#);
+        refused_licences(&report, &deny).unwrap()
+    };
+    assert!(at("vendor/libbz2-rs-sys/LICENSE").is_empty());
+    assert_eq!(at("vendor/other/LICENSE"), ["bzip2-1.0.6: vendor/other/LICENSE"]);
 }

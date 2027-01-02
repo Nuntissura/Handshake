@@ -53,6 +53,7 @@ stay in sync with that constant (the constant is authoritative).
   licenses/
     SurrealDB-3.0-BUSL-1.1.txt
     SurrealDB-Protocol-2.0-BUSL-1.1.txt
+    THIRD-PARTY-LICENSES.txt    # generated from the lock files by scripts/third_party_licenses.ps1
 ```
 
 </topic>

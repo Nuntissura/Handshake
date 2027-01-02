@@ -45,6 +45,12 @@ license-files = [
   { path = "../../../../LICENSE", hash = 0x3fca3e3e },
 ]
 
+# The unpacking of the Git package (handshake_dependencies) uses bzip2, whose Rust decoder has the licence of the
+# original bzip2: permissive like BSD-3-Clause, it asks that its text comes along. third_party_licenses.ps1 takes it.
+[[licenses.exceptions]]
+allow = ["bzip2-1.0.6"]
+crate = "libbz2-rs-sys"
+
 # These crates say MIT but have no licence file: tree-sitter and its grammars cpp, diff, hlsl, html, java, json, julia,
 # lua, make, md, objc, properties, ruby, toml-ng, typescript and xml. The licence texts from their repositories are in
 # src/frontend/handshake_code_editor/highlight/grammar_licenses.txt, with those of the TextMate grammars beside it.
@@ -83,8 +89,18 @@ crate = "surrealdb-types-derive@3.2.0"
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# A folder of this repository or an exact commit of a git source needs no version.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Our own private sources, and GenieX for the local models. Each dependency names an exact commit.
+allow-git = [
+  "https://github.com/Nuntissura/assets.git",
+  "https://github.com/Nuntissura/Handshake.git",
+  "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git",
+  "https://github.com/qualcomm/GenieX.git",
+]
+required-git-spec = "rev"

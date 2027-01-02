@@ -301,16 +301,20 @@ jobs:
       - name: Install cargo-deny
         run: cargo install cargo-deny
 
+      # vuln_scan judges the vulnerabilities of every lock file, with the exceptions in tests/supply_chain.
       - name: Rust dependency policy
-        run: cargo deny --manifest-path src/backend/handshake_core/Cargo.toml check advisories licenses bans sources
+        run: cargo deny --manifest-path src/backend/handshake_core/Cargo.toml check -A vulnerability advisories licenses bans sources
 
       - name: Licences of the packages in every lock file
         if: always()
         run: |
           failed=0
+          # deny.toml lets our own packages go without a licence. Here a licence that one of them does name is judged.
+          sed '/^private = /d' deny.toml > deny-private.toml
           for lock in $(git ls-files '*Cargo.lock'); do
             echo "$lock"
             cargo deny --locked --manifest-path "${lock%.lock}.toml" --config deny.toml check licenses || failed=1
+            cargo deny --locked --manifest-path "${lock%.lock}.toml" --config deny-private.toml check -A unlicensed licenses || failed=1
           done
           exit "$failed"
 

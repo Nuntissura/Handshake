@@ -225,6 +225,9 @@ foreach ($notice in @('SurrealDB-3.0-BUSL-1.1.txt', 'SurrealDB-Protocol-2.0-BUSL
     Copy-Item $source (Join-Path $LicenseDst $notice) -Force
 }
 
+# 2e. the licence texts of all packages and fonts from others, generated from the lock files
+& (Join-Path $PSScriptRoot 'third_party_licenses.ps1') -OutFile (Join-Path $LicenseDst 'THIRD-PARTY-LICENSES.txt')
+
 # --- 3. Produce the single installer artifact ------------------------------------------------------
 $OutDir = Join-Path (Join-Path $ShortTargetDir 'release-native') 'installer'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

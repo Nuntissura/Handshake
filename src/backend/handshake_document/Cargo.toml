@@ -3,6 +3,7 @@ name = "handshake_document"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+publish = false
 [dependencies]
 handshake_storage_support = { path = "../handshake_storage_support" }
 async-trait = "0.1"
