@@ -125,6 +125,10 @@ fn run() -> ExitCode {
                     messages: mounted.messages,
                     languages: mounted.languages,
                     typing: mounted.typing,
+                    notes_in_tree: handshake_notes_in_tree::NotesInTree::new(
+                        mounted.file_views.signs.clone(),
+                        handshake_note_part::FOLDER,
+                    ),
                     file_views: mounted.file_views,
                 }),
                 backend: Some(backend),

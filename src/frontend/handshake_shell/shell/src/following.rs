@@ -19,6 +19,7 @@ use handshake_compare_screen::{Comparison, Comparisons};
 use handshake_explorer_screen::Signs;
 use handshake_kept_saves::Saves;
 use handshake_messages::{Messages, Weight};
+use handshake_notes_in_tree::NotesInTree;
 use handshake_settings_catalogue::{editor, terminal};
 use handshake_shell::palmistry::Watch;
 use handshake_shell_app::App;
@@ -117,11 +118,13 @@ pub(crate) struct Following {
     pub(crate) languages: Languages,
     pub(crate) typing: CodeHelp,
     pub(crate) file_views: FileViews,
+    pub(crate) notes_in_tree: NotesInTree,
 }
 
 impl Following {
     fn follow(&mut self) {
         self.follow_owner();
+        self.notes_in_tree.follow(&self.backend, self.app.seen().workspace.as_deref());
         let workspace = self.owner.borrow().clone().flatten().map(|(_, workspace)| workspace);
         let folders = self.files.folders();
         let project = workspace.zip(folders.first().cloned());
