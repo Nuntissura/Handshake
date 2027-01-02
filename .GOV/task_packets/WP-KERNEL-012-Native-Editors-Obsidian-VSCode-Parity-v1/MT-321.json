@@ -5,7 +5,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-321",
   "created_at_utc": "2027-01-02T05:43:42Z",
-  "updated_at_utc": "2027-01-02T06:00:47Z",
+  "updated_at_utc": "2027-01-02T06:01:29Z",
   "identity": {
     "mt_id": "MT-321",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -226,9 +226,7 @@
       "MT-290.json#/operator_direction_cabinet_handpick_20270102"
     ]
   },
-  "open_points": [
-    "Temporary branches for a change of the Handpick asset (as with Kumihimo, MT-213): not yet named and approved by the Operator."
-  ],
+  "open_points": [],
   "lead_decision_save_20270102": {
     "recorded_at_utc": "2027-01-02T05:45:30Z",
     "decision": "What is typed in a quick note is kept in the database at once, without a button. The Save button gives it a name and a place among the notes of the workspace; the small menu beside it saves a copy as a Markdown file in a folder that the person chooses. The card shows which of the two has happened.",
@@ -251,5 +249,15 @@
     "unverified": [
       "Whether Loom reads the tags of the new note server."
     ]
+  },
+  "operator_approval_branches_20270102": {
+    "recorded_at_utc": "2027-01-02T06:01:29Z",
+    "question": "Changing Handpick and Cabinet needs temporary branches, just like Kumihimo did.",
+    "answer": "branches approved if the get merged and removed after.",
+    "covers": "The temporary branches of the Library workflow for the change of Handpick in this microtask, with their private clones, as in MT-213.",
+    "condition": "Removed after the change is merged into feat/WP-KERNEL-012 and the released revision stands in the Portal Library and was read back.",
+    "not_covered": "Branches for other assets or other work.",
+    "branches_made": [],
+    "branches_removed": []
   }
 }

@@ -5,7 +5,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-322",
   "created_at_utc": "2027-01-02T06:00:47Z",
-  "updated_at_utc": "2027-01-02T06:00:47Z",
+  "updated_at_utc": "2027-01-02T06:01:29Z",
   "identity": {
     "mt_id": "MT-322",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -233,7 +233,16 @@
     ]
   },
   "open_points": [
-    "Temporary branches for a change of the Cabinet asset (as with Kumihimo, MT-213): not yet named and approved by the Operator.",
     "Loom (MT-257 and later) has to know media as items before \"which notes use it\" can be shown."
-  ]
+  ],
+  "operator_approval_branches_20270102": {
+    "recorded_at_utc": "2027-01-02T06:01:29Z",
+    "question": "Changing Handpick and Cabinet needs temporary branches, just like Kumihimo did.",
+    "answer": "branches approved if the get merged and removed after.",
+    "covers": "The temporary branches of the Library workflow for the change of Cabinet in this microtask, with their private clones, as in MT-213.",
+    "condition": "Removed after the change is merged into feat/WP-KERNEL-012 and the released revision stands in the Portal Library and was read back.",
+    "not_covered": "Branches for other assets or other work.",
+    "branches_made": [],
+    "branches_removed": []
+  }
 }
