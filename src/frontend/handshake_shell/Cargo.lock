@@ -1721,6 +1721,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_arrivals"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_highlight",
+ "handshake_page_view",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "handshake_code_assist"
 version = "0.1.0"
 dependencies = [
@@ -2866,6 +2877,7 @@ dependencies = [
  "handshake_app_state_settings_host",
  "handshake_backend_editor_store",
  "handshake_backend_loom",
+ "handshake_code_arrivals",
  "handshake_code_assist_view",
  "handshake_code_choices",
  "handshake_code_debug_screen",

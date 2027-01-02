@@ -118,6 +118,7 @@ pub(crate) fn parts(
     let more = vec![
         entry("settings.profiles", "Profiles", Box::new(ProfilesPage::new(Rc::clone(&settings))) as Box<dyn Page>),
         entry("settings.proposals", "Proposals of models", Box::new(ProposalsPage::new(Rc::clone(&settings)))),
+        entry("settings.windows", "Opening from Windows", handshake_code_arrivals::page()),
         entry("settings.json", "Settings as JSON", Box::new(JsonPage::new(Rc::clone(&settings)))),
     ];
     let bring = bring(backend, app, files, trust.clone(), &pages);
@@ -232,12 +233,13 @@ pub(crate) fn at_start(
     pages: &AppPages,
     messages: &Rc<RefCell<Messages>>,
     keeper: Box<dyn WindowKeeper>,
+    opened_with_file: bool,
 ) -> Box<dyn WindowKeeper> {
     let messages = Rc::clone(messages);
     let say = move |text| {
         messages.borrow_mut().say(Weight::Info, "Start", text, Vec::new(), Instant::now());
     };
-    pages.at_start(keeper, StartPages { pages: Vec::new(), notes: Some("notes"), opened_with_file: false, say: Box::new(say) })
+    pages.at_start(keeper, StartPages { pages: Vec::new(), notes: Some("notes"), opened_with_file, say: Box::new(say) })
 }
 
 /// Who is signed in, the open workspace, its folder and whether that is trusted, for the settings and the health page.

@@ -118,7 +118,7 @@ impl WindowKeeper for AtStart {
 }
 
 /// The part takes the place of the one that had the keyboard.
-fn in_front(mut layout: Layout, part: &str) -> Layout {
+pub fn in_front(mut layout: Layout, part: &str) -> Layout {
     if !layout.beside.iter().any(|id| id == part) {
         match layout.beside.iter().position(|id| *id == layout.focus) {
             Some(at) if layout.beside.len() > 1 => layout.beside[at] = part.to_owned(),

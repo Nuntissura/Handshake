@@ -54,6 +54,10 @@ fn run() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let outcome = run_product(|authority| -> Result<_, &'static str> {
         println!("{}", authority.receipt());
+        // A window that is open already gets the files that this start was given.
+        if handshake_code_arrivals::hand_over(&arguments) {
+            return Ok(None);
+        }
         // A `--diag-ring` without a path is a usage error before anything starts, never the next flag taken as a path.
         let ring_path = palmistry::diag_ring_argument(&arguments)?;
         // First: it gives this process the name of the computer that the backend gets too, before there are other threads.
@@ -73,6 +77,9 @@ fn run() -> ExitCode {
         let terminals = handshake_terminal_part::Door::default();
         let owner = following::SharedOwner::default();
         let waker = following::Waker::default();
+        let wake = waker.wake();
+        let arrivals = handshake_code_arrivals::Arrivals::listen(&arguments, move || wake());
+        let arrived = arrivals.take();
         let mounted = mounted::parts(&backend, &app, &files, &terminals, &owner, &waker).map_err(|problem| {
             eprintln!("{problem}");
             "the window cannot start"
@@ -94,13 +101,17 @@ fn run() -> ExitCode {
                 menus: mounted.menus,
                 title: "Handshake".to_owned(),
                 keeper: Box::new(following::Following {
-                    keeper: mounted::at_start(&mounted.pages, &mounted.messages, Box::new(keeper::Keeper::new(std::rc::Rc::clone(&app)))),
+                    keeper: mounted::at_start(&mounted.pages, &mounted.messages, Box::new(keeper::Keeper::new(std::rc::Rc::clone(&app))), !arrived.is_empty()),
                     backend: std::rc::Rc::clone(&backend),
                     app,
                     files,
                     terminals,
                     owner,
                     left: false,
+                    arrivals,
+                    arrived,
+                    layout: None,
+                    text_in_front: false,
                     project: None,
                     folders: Vec::new(),
                     waker,
@@ -119,7 +130,7 @@ fn run() -> ExitCode {
         );
         // The lease is held until the program has returned.
         drop(lease);
-        Ok(outcome)
+        Ok(Some(outcome))
     });
     match outcome {
         Err(refusal) => {
@@ -130,7 +141,8 @@ fn run() -> ExitCode {
             eprintln!("usage: {message}");
             ExitCode::from(ExitKind::Usage.code())
         }
-        Ok(Ok(outcome)) => {
+        Ok(Ok(None)) => ExitCode::SUCCESS,
+        Ok(Ok(Some(outcome))) => {
             if let Some(state) = &outcome.unavailable {
                 println!("{}", state.line());
                 told::cannot_start(&state.text());

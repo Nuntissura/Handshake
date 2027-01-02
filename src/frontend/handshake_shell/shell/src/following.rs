@@ -7,7 +7,9 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
+use handshake_app_pages::in_front;
 use handshake_app_state_settings_host::{SettingsHost, Shared};
+use handshake_code_arrivals::Arrivals;
 use handshake_code_assist_view::CodeHelp;
 use handshake_code_editor_explorer::View;
 use handshake_code_editor_files::recovery_dir;
@@ -26,6 +28,9 @@ use handshake_text_part::OpenFiles;
 /// Whose the lists are that an earlier version kept without an account. No account has this id: theirs are longer.
 pub(crate) const THIS_COMPUTER: &str = "this-computer";
 const NOT_YOURS: &str = "Somebody else's text is not saved in this window. Sign in with that account first, and save it.";
+
+/// The id of the part that shows files.
+const TEXT: &str = "text";
 
 /// The account and the workspace whose lists are open; `None` after a log out.
 pub(crate) type Owner = Option<(String, String)>;
@@ -81,6 +86,13 @@ pub(crate) struct Following {
     pub(crate) owner: SharedOwner,
     /// The one whose work was open left it, and the parts were not told yet.
     pub(crate) left: bool,
+    pub(crate) arrivals: Arrivals,
+    /// Files from outside the window, which wait until somebody's work is open: path, line and column.
+    pub(crate) arrived: Vec<(PathBuf, Option<u32>, Option<u32>)>,
+    /// How the window is divided now.
+    pub(crate) layout: Option<Layout>,
+    /// Such a file was opened, and the person did not go elsewhere since.
+    pub(crate) text_in_front: bool,
     /// The workspace and the folder that the terminals were told of.
     pub(crate) project: Option<(String, PathBuf)>,
     /// The open folders that the terminals were told of.
@@ -193,7 +205,23 @@ impl WindowKeeper for Following {
 
     fn restore(&mut self) -> Option<Layout> {
         self.follow();
-        if self.is_open() { self.keeper.restore() } else { None }
+        if !self.is_open() {
+            return None;
+        }
+        let mut layout = self.keeper.restore();
+        self.arrived.append(&mut self.arrivals.take());
+        if !self.arrived.is_empty() {
+            for (path, line, column) in std::mem::take(&mut self.arrived) {
+                self.files.open(&path, line, column);
+            }
+            self.text_in_front = true;
+            layout = layout.or_else(|| Some(self.layout.clone().unwrap_or(Layout { share: 0.5, ..Layout::default() })));
+        }
+        let layout = layout.map(|layout| if self.text_in_front { in_front(layout, TEXT) } else { layout });
+        if layout.is_some() {
+            self.layout.clone_from(&layout);
+        }
+        layout
     }
 
     fn is_open(&self) -> bool {
@@ -211,6 +239,8 @@ impl WindowKeeper for Following {
     }
 
     fn changed(&mut self, layout: &Layout) {
+        self.layout = Some(layout.clone());
+        self.text_in_front = false;
         self.keeper.changed(layout);
     }
 

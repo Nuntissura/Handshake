@@ -18,7 +18,7 @@ use handshake_shortcuts_page::ShortcutsPage;
 use tokio::runtime::Handle;
 
 use kept::keep;
-pub use start::StartPages;
+pub use start::{in_front, StartPages};
 
 /// The pages, all with the one settings host and the one set of shortcuts of the window.
 pub struct AppPages {

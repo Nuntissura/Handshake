@@ -33,6 +33,7 @@ handshake_code_assist_view = { path = "../../handshake_code_screens/assist_view"
 handshake_code_search = { path = "../../handshake_code_screens/search" }
 handshake_code_tools = { path = "../../handshake_code_screens/tools" }
 handshake_code_choices = { path = "../../handshake_code_screens/editor/choices" }
+handshake_code_arrivals = { path = "../../handshake_code_screens/editor/arrivals" }
 handshake_code_places = { path = "../../handshake_code_screens/language/places" }
 handshake_search_bar = { path = "../../handshake_workbench/search_bar" }
 handshake_compare_screen = { path = "../../handshake_code_screens/compare" }
