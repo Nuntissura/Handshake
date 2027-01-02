@@ -1,5 +1,5 @@
-//! The open folders and files follow who is signed in and which workspace is open. Without an account the lists of this
-//! computer count, so that folders and files work without a backend.
+//! The open folders and files follow who is signed in and which workspace is open. Before that the window shows nothing of
+//! them. Folders that an earlier version opened on this computer without an account are offered after the first sign-in.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -18,10 +18,11 @@ use handshake_shell_part::{Layout, MotionPreference, PartWaker, WindowKeeper};
 use handshake_terminal_part::Door;
 use handshake_text_part::OpenFiles;
 
-/// The lists while nobody is signed in. No account has this id: theirs are longer.
+/// Whose the lists are that an earlier version kept without an account. No account has this id: theirs are longer.
 pub(crate) const THIS_COMPUTER: &str = "this-computer";
+const NOT_YOURS: &str = "Somebody else's text is not saved in this window. Sign in with that account first, and save it.";
 
-/// The account and the workspace whose lists are open; inside, `None` for those of this computer.
+/// The account and the workspace whose lists are open; `None` after a log out.
 pub(crate) type Owner = Option<(String, String)>;
 /// `None` before the first look. Parts compare it with who is signed in, so that no folder reaches another account.
 pub(crate) type SharedOwner = Rc<RefCell<Option<Owner>>>;
@@ -84,29 +85,49 @@ impl Following {
                 }
                 Err(problem) => told.push(problem),
             }
+            if let Err(problem) = handshake_code_choices::follow(&host, &self.files) {
+                told.push(problem);
+            }
         }
         for told in told {
             self.messages.borrow_mut().say(Weight::Warning, "Settings", told, Vec::new(), Instant::now());
         }
     }
 
+    fn now(&self) -> Owner {
+        let account = self.backend.account()?;
+        Some((account.account_id.clone(), self.app.seen().workspace.clone()?))
+    }
+
     fn follow_owner(&self) {
-        let account = self.backend.account();
-        let workspace = self.app.seen().workspace.clone();
-        let owner = account.as_ref().zip(workspace).map(|(account, workspace)| (account.account_id.clone(), workspace));
-        // Signed in, but no workspace is open yet: the lists stay as they are until then.
-        let before = self.owner.borrow().clone();
-        if before.as_ref() == Some(&owner) || (account.is_some() && owner.is_none() && before == Some(None)) {
+        let before = self.owner.borrow().clone().flatten();
+        let Some(now) = self.now() else {
+            // A session that ended by itself is no log out: the open work waits behind the sign-in page.
+            if before.is_some() && self.backend.was_logged_out() {
+                *self.owner.borrow_mut() = Some(None);
+                self.files.logged_out();
+            }
+            return;
+        };
+        if before.as_ref() == Some(&now) {
             return;
         }
-        *self.owner.borrow_mut() = Some(owner.clone());
-        if before.is_some() {
+        if let Some(before) = before {
+            if before.0 != now.0 && self.files.files().iter().any(|file| file.unsaved) {
+                if !self.backend.is_leaving() {
+                    self.backend.refuse(NOT_YOURS);
+                }
+                return;
+            }
             self.files.signed_out();
         }
-        let (account, workspace) = owner.unwrap_or_else(|| (THIS_COMPUTER.to_owned(), THIS_COMPUTER.to_owned()));
-        if let Some(dir) = recovery_dir(&account) {
-            self.files.belongs_to(dir, &workspace);
+        if let Some(dir) = recovery_dir(&now.0) {
+            self.files.belongs_to(dir, &now.1);
         }
+        if let Some(dir) = recovery_dir(THIS_COMPUTER) {
+            self.files.offer_folders_of(&dir);
+        }
+        *self.owner.borrow_mut() = Some(Some(now));
     }
 }
 
@@ -123,7 +144,12 @@ impl WindowKeeper for Following {
 
     fn restore(&mut self) -> Option<Layout> {
         self.follow();
-        self.keeper.restore()
+        if self.is_open() { self.keeper.restore() } else { None }
+    }
+
+    fn is_open(&self) -> bool {
+        let now = self.now();
+        now.is_some() && !self.backend.is_leaving() && self.owner.borrow().as_ref() == Some(&now)
     }
 
     fn changed(&mut self, layout: &Layout) {

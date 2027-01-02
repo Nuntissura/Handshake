@@ -12,6 +12,7 @@ use handshake_app_state_debug_export::App as Program;
 use handshake_app_state_settings_host::{SettingsHost, Shared};
 use handshake_backend_loom::LoomBackend;
 use handshake_code_editor_files::recovery_dir;
+use handshake_code_choices::Chosen;
 use handshake_code_debug_screen::AccountTrust;
 use handshake_code_language::{Home, Languages};
 use handshake_code_search::{Rules, SearchRules};
@@ -121,10 +122,12 @@ pub(crate) fn parts(
         in_front: handshake_note_part::InFront::default(),
         links: None,
     };
+    let chosen = || Box::new(Chosen { settings: Rc::clone(&settings), languages: languages.clone() });
+    let given = handshake_text_part::Given { choices: Some(chosen()), format: Some(chosen()), ..Default::default() };
     let rules: Rules = Rc::new(SearchRules::default);
     let mut parts = vec![
         handshake_explorer_screen::part(files.clone(), Signs::default()),
-        handshake_text_part::part(files.clone(), Box::new(|| Box::new(PlainTyping))),
+        handshake_text_part::part_with(files.clone(), Box::new(|| Box::new(PlainTyping)), given),
         handshake_note_part::part(notes),
         handshake_terminal_part::part(runtime.clone(), handshake_terminal_part::Settings::default(), terminals),
         source_control,

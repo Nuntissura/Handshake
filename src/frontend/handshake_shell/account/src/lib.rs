@@ -1,7 +1,7 @@
 //! The account page of the product window: sign in, make the first account, choose or make a workspace, sign out.
 //!
-//! It stands above the other parts and only when asked for, so that folders and files work without an account and
-//! without a backend. Everything it does goes through [`Backend`] and [`App`]; it keeps nothing itself.
+//! While nobody is signed in and no workspace is open, the window shows only this page; later it stands above the other
+//! parts when asked for. Everything it does goes through [`Backend`] and [`App`]; it keeps nothing itself.
 
 use std::rc::Rc;
 
@@ -187,7 +187,9 @@ impl Page for AccountPage {
         blocks.push(Block::Heading(Words::new("Account", Look::Strong)));
         if down || can_start {
             blocks.push(message("account.backend", line, Look::Bad));
-            blocks.push(text("Folders and files on this computer work without it.", Look::Quiet));
+            if account {
+                blocks.push(text("Your open work stays, and files on this computer can be saved.", Look::Quiet));
+            }
         }
         if !down && !account && self.backend.is_of_another() {
             let text = "The backend was started by another program, and signs in people only there. Close that program, \
@@ -212,7 +214,13 @@ impl Page for AccountPage {
                 blocks.push(message("account.error", error, Look::Bad));
             }
         });
-        blocks.push(Block::Buttons(vec![button(CLOSE, "Close", None)]));
+        if let Some(why) = self.backend.refused() {
+            blocks.push(message("account.refused", why, Look::Bad));
+        }
+        // Before that there is nothing behind the page.
+        if account && seen.workspace.is_some() && !leaving {
+            blocks.push(Block::Buttons(vec![button(CLOSE, "Close", None)]));
+        }
         blocks
     }
 

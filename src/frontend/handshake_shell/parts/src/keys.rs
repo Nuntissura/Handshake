@@ -90,7 +90,7 @@ impl State {
         let others = (0..self.slots.len()).filter(|part| *part != self.focus && !only_here);
         let parts: Vec<usize> = std::iter::once(self.focus).chain(others).collect();
         parts.into_iter().any(|part| {
-            if !self.slots[part].part.runs().contains(&command.name) {
+            if !self.is_free(part) || !self.slots[part].part.runs().contains(&command.name) {
                 return false;
             }
             let (ran, wishes) = self.call(control, by, part, |part, context| part.run(command, args, context));

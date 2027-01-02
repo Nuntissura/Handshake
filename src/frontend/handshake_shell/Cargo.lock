@@ -1674,6 +1674,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_choices"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_settings_host",
+ "handshake_code_documents",
+ "handshake_code_editor_editor_config",
+ "handshake_code_editor_highlight",
+ "handshake_code_language",
+ "handshake_settings_catalogue",
+ "handshake_text_pane",
+ "handshake_text_part",
+]
+
+[[package]]
 name = "handshake_code_debug_screen"
 version = "0.1.0"
 dependencies = [
@@ -2693,6 +2707,7 @@ dependencies = [
  "handshake_app_state_debug_export",
  "handshake_app_state_settings_host",
  "handshake_backend_loom",
+ "handshake_code_choices",
  "handshake_code_debug_screen",
  "handshake_code_editor_files",
  "handshake_code_language",

@@ -20,7 +20,7 @@ use kumihimo_ui::tokens::Theme;
 
 use crate::keys::Keys;
 use crate::menus::Menus;
-use crate::route::Pointer;
+use crate::route::{Pointer, ACCOUNT};
 
 /// The line above the part that has the keyboard, in logical pixels.
 const MARK: f32 = 2.0;
@@ -28,6 +28,8 @@ const MARK: f32 = 2.0;
 pub(crate) const FOOT: f32 = 24.0;
 /// The narrowest column, in logical pixels.
 const NARROWEST: f32 = 80.0;
+const NOT_SAVED: &str = "Text is not saved. Sign in to save it. Closing the window again gives it up.";
+const NOT_YET: &str = "Text is not saved. Wait until the workspace is open, save it, and log out then.";
 
 pub(crate) struct Slot {
     pub(crate) part: Box<dyn Part>,
@@ -64,6 +66,14 @@ pub(crate) struct State {
     /// The parts beside each other, from the left: one or two.
     pub(crate) beside: Vec<usize>,
     pub(crate) above: Option<usize>,
+    /// The sign-in page. Without one everything is always shown.
+    gate: Option<usize>,
+    /// Only the sign-in page is shown, and nothing else gets input or commands.
+    pub(crate) locked: bool,
+    /// The parts are asked because the person logs out, not because the window closes.
+    leaving: bool,
+    /// The window was to be closed while text of the locked parts is not saved.
+    close_told: bool,
     /// The part with the keyboard, among those shown.
     pub(crate) focus: usize,
     /// The part beside that had it before one was shown above.
@@ -106,13 +116,20 @@ impl State {
             .collect();
         let keys_of = Keys::new(shortcuts, slots.iter().flat_map(|slot| slot.part.runs().iter().copied()));
         let beside: Vec<usize> = (0..slots.len()).filter(|at| slots[*at].place == Place::Beside).take(2).collect();
+        let gate = slots.iter().position(|slot| slot.id == ACCOUNT);
+        let locked = gate.is_some() && !keeper.is_open();
+        let first = beside.first().copied();
         let mut state = Self {
             scale,
             size: (0.0, 0.0),
-            focus: beside.first().copied().unwrap_or(0),
-            before: None,
+            gate,
+            locked,
+            leaving: false,
+            close_told: false,
+            focus: gate.filter(|_| locked).or(first).unwrap_or(0),
+            before: first.filter(|_| locked),
             beside,
-            above: None,
+            above: gate.filter(|_| locked),
             slots,
             keyboard: false,
             share: 0.28,
@@ -140,9 +157,55 @@ impl State {
 
     /// The shown parts, in the order they are drawn.
     pub(crate) fn shown(&self) -> Vec<usize> {
+        if self.locked {
+            return self.gate.into_iter().collect();
+        }
         let corner = (0..self.slots.len())
             .filter(|part| self.slots[*part].place.is_corner() && !self.slots[*part].area.is_empty());
         self.beside.iter().copied().chain(self.above).chain(corner).collect()
+    }
+
+    /// Whether this part may do something now.
+    pub(crate) fn is_free(&self, part: usize) -> bool {
+        !self.locked || self.gate == Some(part)
+    }
+
+    /// Shows only the sign-in page, or the work again, as the keeper says.
+    fn follow_gate(&mut self, control: &Control) {
+        let Some(gate) = self.gate else { return };
+        let locked = !self.keeper.is_open();
+        if locked == self.locked {
+            return;
+        }
+        self.locked = locked;
+        self.close_told = false;
+        self.keys_of.forget();
+        self.close_menus();
+        self.pointer.let_go();
+        self.todo.redraw = true;
+        if locked {
+            self.leaving = false;
+            if self.slots[self.focus].place == Place::Beside {
+                self.before = Some(self.focus);
+            }
+            self.above = Some(gate);
+            self.move_focus(control, By::window(control), gate);
+        } else if self.backend.sign_in_seen(|sign_in| sign_in.error().is_none()) {
+            self.hide(control, By::window(control), gate);
+        }
+    }
+
+    /// The person wants to log out: first the parts ask about what would be lost.
+    fn leave(&mut self, control: &Control) {
+        self.leaving = true;
+        if self.locked && self.slots.iter_mut().any(|slot| slot.part.closing() == Closing::Asks) {
+            self.leaving = false;
+            self.keys_of.said = Some(NOT_YET.to_owned());
+            self.todo.redraw = true;
+        } else if self.locked || self.are_ready(control) {
+            self.leaving = false;
+            self.backend.log_out();
+        }
     }
 
     fn layout(&self) -> Layout {
@@ -154,7 +217,12 @@ impl State {
 
     /// Put back the layout that the keeper has, and tell it of a change that was made here.
     pub(crate) fn keep(&mut self, control: &Control) {
-        if let Some(layout) = self.keeper.restore() {
+        let layout = self.keeper.restore();
+        self.follow_gate(control);
+        if self.locked {
+            return;
+        }
+        if let Some(layout) = layout {
             let find = |id: &String| self.slots.iter().position(|slot| slot.id == id && slot.place == Place::Beside);
             let mut beside: Vec<usize> = Vec::new();
             for part in layout.beside.iter().filter_map(find) {
@@ -259,8 +327,15 @@ impl State {
     }
 
     pub(crate) fn carry_out(&mut self, control: &Control, by: By<'_>, part: usize, wishes: Wishes) {
+        if !self.is_free(part) {
+            return;
+        }
         self.todo.redraw |= wishes.redraw;
         self.todo.cursor = wishes.cursor.or(self.todo.cursor);
+        if wishes.close_window && self.leaving {
+            self.leave(control);
+            return;
+        }
         self.todo.close |= wishes.close_window;
         if wishes.hide {
             self.hide(control, by, part);
@@ -285,7 +360,7 @@ impl State {
 
     /// Shows a part beside the one with the keyboard.
     fn reveal(&mut self, part: usize) {
-        if self.slots[part].place != Place::Beside || self.beside.contains(&part) {
+        if self.locked || self.slots[part].place != Place::Beside || self.beside.contains(&part) {
             return;
         }
         let under = self.before.filter(|_| self.above.is_some()).unwrap_or(self.focus);
@@ -298,6 +373,9 @@ impl State {
     }
 
     fn open(&mut self, control: &Control, by: By<'_>, target: &OpenTarget) {
+        if self.locked {
+            return;
+        }
         for part in 0..self.slots.len() {
             let (opened, mut wishes) = self.call(control, by, part, |part, context| part.open(target, context));
             // A part that is asked to open something must not hand it on again.
@@ -315,7 +393,7 @@ impl State {
     }
 
     pub(crate) fn show(&mut self, control: &Control, by: By<'_>, part: usize) {
-        if self.slots[part].place.is_corner() {
+        if self.slots[part].place.is_corner() || !self.is_free(part) {
             return;
         }
         if matches!(self.slots[part].place, Place::Above { .. }) {
@@ -338,7 +416,7 @@ impl State {
     }
 
     pub(crate) fn hide(&mut self, control: &Control, by: By<'_>, part: usize) {
-        if self.above == Some(part) {
+        if self.above == Some(part) && !self.locked {
             self.above = None;
             self.todo.redraw = true;
             let next = self.before.filter(|part| self.beside.contains(part)).or(self.beside.first().copied());
@@ -350,7 +428,7 @@ impl State {
 
     pub(crate) fn move_focus(&mut self, control: &Control, by: By<'_>, part: usize) {
         // What is in the corner never takes the keyboard.
-        if self.focus == part || self.slots[part].place.is_corner() {
+        if self.focus == part || self.slots[part].place.is_corner() || !self.is_free(part) {
             return;
         }
         self.keys_of.forget();
@@ -395,9 +473,29 @@ impl State {
                 self.carry_out(control, by, part, wishes);
             }
         }
+        if self.backend.take_log_out_asked() {
+            self.leave(control);
+        }
     }
 
+    /// Whether the window may close now.
     pub(crate) fn may_close(&mut self, control: &Control) -> bool {
+        self.leaving = false;
+        if !self.locked {
+            return self.are_ready(control);
+        }
+        // The question would show the work of somebody who is not signed in.
+        let asks = self.slots.iter_mut().any(|slot| slot.part.closing() == Closing::Asks);
+        if asks && !std::mem::replace(&mut self.close_told, true) {
+            self.keys_of.said = Some(NOT_SAVED.to_owned());
+            self.todo.redraw = true;
+            return false;
+        }
+        true
+    }
+
+    /// Shows the first part that has something to ask; true when none has.
+    fn are_ready(&mut self, control: &Control) -> bool {
         for part in 0..self.slots.len() {
             if self.slots[part].part.closing() == Closing::Asks {
                 self.show(control, By::window(control), part);

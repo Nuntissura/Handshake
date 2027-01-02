@@ -78,7 +78,7 @@ impl State {
         if self.menu_request(control, by, key, request.action()) {
             return;
         }
-        let Some(part) = self.keys.get(&key).copied() else {
+        let Some(part) = self.keys.get(&key).copied().filter(|part| self.is_free(*part)) else {
             return;
         };
         let salt = self.slots[part].salt;

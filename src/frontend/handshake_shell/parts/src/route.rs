@@ -17,7 +17,7 @@ const GRAB: f32 = 4.0;
 const DOUBLE: u64 = 500_000_000;
 const NEAR: f32 = 4.0;
 /// The part with the account page.
-const ACCOUNT: &str = "account";
+pub(crate) const ACCOUNT: &str = "account";
 
 #[derive(Default)]
 pub(crate) struct Pointer {
@@ -29,6 +29,13 @@ pub(crate) struct Pointer {
     contact: Option<u64>,
     click: Option<(Point, u64, PointerButton, u32)>,
     mods: Modifiers,
+}
+
+impl Pointer {
+    /// What it was over is not shown any more.
+    pub(crate) fn let_go(&mut self) {
+        (self.over, self.divider, self.click) = (None, false, None);
+    }
 }
 
 fn mods(held: Modifiers) -> Mods {
@@ -72,7 +79,7 @@ impl State {
             Input::Text(text) => self.give(control, by, self.focus, &PartInput::Text(text.as_str())),
             Input::Ime(ime) => {
                 let known = self.targets.iter().rev().find(|known| known.0 == ime.target).copied();
-                if let Some((_, part, field)) = known {
+                if let Some((_, part, field)) = known.filter(|known| self.is_free(known.1)) {
                     let change = composed(&ime.change);
                     self.give(control, by, part, &PartInput::Compose { field, change });
                 }

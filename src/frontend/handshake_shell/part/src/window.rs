@@ -32,6 +32,12 @@ pub trait WindowKeeper {
         None
     }
 
+    /// Whether the work of a person may be seen and used now. While it may not, the window shows only its sign-in page.
+    /// Asked after [`restore`](Self::restore).
+    fn is_open(&self) -> bool {
+        true
+    }
+
     /// The person changed the layout. Dragging the divider counts once, when it is let go.
     fn changed(&mut self, layout: &Layout) {
         let _ = layout;

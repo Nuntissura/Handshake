@@ -6,6 +6,9 @@
 //! next hidden part in the place of this one, Escape closes the part above. Every other key is looked up in the
 //! shortcuts, which `open` gets, and goes to the part when it is none there.
 //!
+//! While the keeper says that nobody's work may be seen, only the part "account" is shown, and no other part gets input
+//! or commands.
+//!
 //! The program calls it on the window's thread, with its loop's events; it never waits.
 
 mod access;

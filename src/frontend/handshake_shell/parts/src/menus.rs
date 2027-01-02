@@ -157,6 +157,9 @@ impl State {
     /// Before the parts get their places.
     pub(crate) fn lay_out_bar(&mut self) {
         self.menus.how = (self.menus.source.bar)();
+        if self.locked {
+            self.menus.how.shown = Shown::Never;
+        }
         let mut x = EDGE;
         let mut titles = Vec::new();
         for menu in &self.menus.bar {
@@ -178,7 +181,7 @@ impl State {
         self.menus.at.is_some() || !self.menus.open.is_empty()
     }
 
-    fn close_menus(&mut self) {
+    pub(crate) fn close_menus(&mut self) {
         if self.menus_open() {
             self.menus.at = None;
             self.menus.open.clear();
@@ -547,7 +550,7 @@ impl State {
 
     /// Whether the node is of a menu; then it did what was asked.
     pub(crate) fn menu_request(&mut self, control: &Control, by: By<'_>, key: NodeKey, action: Action) -> bool {
-        let Some(asked) = self.menus.nodes.get(&key).copied() else { return false };
+        let Some(asked) = self.menus.nodes.get(&key).copied().filter(|_| !self.locked) else { return false };
         if action == Action::Click {
             match asked {
                 Asked::Title(number) if self.menus.at == Some(number) && !self.menus.open.is_empty() => self.close_menus(),

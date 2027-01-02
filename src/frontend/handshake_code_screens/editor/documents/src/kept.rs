@@ -34,6 +34,18 @@ impl Kept {
         }
     }
 
+    /// Reads the list and puts it aside under another name; `None` when there is none.
+    pub fn take(dir: &Path) -> Result<Option<Self>, String> {
+        let file = dir.join(FILE);
+        if !file.exists() {
+            return Ok(None);
+        }
+        let kept = Self::read(dir)?;
+        std::fs::rename(&file, file.with_extension("taken.json"))
+            .map_err(|error| format!("The list of opened folders cannot be put aside: {error}"))?;
+        Ok(Some(kept))
+    }
+
     /// In one step: a forced end leaves the old list or the new one.
     pub fn write(&self, dir: &Path) -> Result<(), String> {
         let write = || {
@@ -46,6 +58,13 @@ impl Kept {
             std::fs::rename(&temporary, dir.join(FILE))
         };
         write().map_err(|error: std::io::Error| format!("The list of opened folders cannot be kept: {error}"))
+    }
+
+    /// After those that are known.
+    pub fn folder_offered(&mut self, folder: PathBuf) {
+        if self.recent_folders.len() < MOST_FOLDERS && !self.recent_folders.iter().any(|known| crate::is_same(known, &folder)) {
+            self.recent_folders.push(folder);
+        }
     }
 
     pub fn folder_opened(&mut self, folder: &Path) {

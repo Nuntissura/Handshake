@@ -75,6 +75,12 @@ struct Inner {
     pressed: Option<Action>,
     /// A log out waits until everything is stored.
     leaving: Option<Arc<AtomicBool>>,
+    /// The person pressed "Log out", and the window has not asked its parts yet.
+    log_out_asked: bool,
+    /// The session ends, or ended, because of a log out.
+    logged_out: bool,
+    /// Why the account that signed in was sent away again.
+    refused: Option<String>,
     reach: BackendReach,
     sender: mpsc::Sender<Result<HealthInfo, String>>,
     answers: mpsc::Receiver<Result<HealthInfo, String>>,
@@ -130,6 +136,9 @@ impl Backend {
                 sign_in,
                 pressed: None,
                 leaving: None,
+                log_out_asked: false,
+                logged_out: false,
+                refused: None,
                 reach: BackendReach::default(),
                 sender,
                 answers,
@@ -204,14 +213,53 @@ impl Backend {
     }
 
     /// Do this step of the sign-in. Before the backend answers, a log in waits for it.
+    /// A log out begins once the window asked its parts, see [`Backend::take_log_out_asked`].
     pub fn press(&self, action: Action) {
-        self.inner.borrow_mut().pressed = Some(action);
+        {
+            let mut inner = self.inner.borrow_mut();
+            match action {
+                Action::LogOut => inner.log_out_asked = true,
+                action => inner.pressed = Some(action),
+            }
+        }
         (self.wake)();
     }
 
-    /// Everything is being stored before the log out.
+    /// For the window, once for each press: ask about unsaved work, then call [`Backend::log_out`].
+    pub fn take_log_out_asked(&self) -> bool {
+        std::mem::take(&mut self.inner.borrow_mut().log_out_asked)
+    }
+
+    /// Nothing is lost any more: store what waits and end the session.
+    pub fn log_out(&self) {
+        {
+            let mut inner = self.inner.borrow_mut();
+            (inner.pressed, inner.logged_out) = (Some(Action::LogOut), true);
+        }
+        (self.wake)();
+    }
+
+    /// Sends the account that just signed in away again, and says why on the sign-in page.
+    pub fn refuse(&self, why: &str) {
+        self.inner.borrow_mut().refused = Some(why.to_owned());
+        self.log_out();
+    }
+
+    /// Why the last account was sent away.
+    pub fn refused(&self) -> Option<String> {
+        self.inner.borrow().refused.clone()
+    }
+
+    /// The person is logging out.
     pub fn is_leaving(&self) -> bool {
-        self.inner.borrow().leaving.is_some()
+        let inner = self.inner.borrow();
+        inner.logged_out && inner.account.is_some()
+    }
+
+    /// Nobody is signed in because the person logged out, and not because the session ended by itself.
+    pub fn was_logged_out(&self) -> bool {
+        let inner = self.inner.borrow();
+        inner.logged_out && inner.account.is_none() && inner.refused.is_none()
     }
 
     /// How the backend is doing, and whether the person can start it again.
@@ -235,8 +283,9 @@ impl Backend {
         };
         match (answers, signed_in) {
             (true, true) => "Signed in. Click here for the account and the workspaces.".to_owned(),
-            (true, false) => "Nobody is signed in: click here to sign in. Folders and files on this computer work.".to_owned(),
-            (false, _) => "No backend: nobody can sign in now. Folders and files on this computer work. Click here for more.".to_owned(),
+            (true, false) => "Nobody is signed in.".to_owned(),
+            (false, true) => "The backend does not answer. Your open work stays, and files can be saved. Click here for more.".to_owned(),
+            (false, false) => "The backend does not answer: nobody can sign in now.".to_owned(),
         }
     }
 
@@ -294,8 +343,15 @@ impl Backend {
             _ => false,
         };
         if !same {
+            if now.is_some() {
+                (inner.refused, inner.logged_out) = (None, false);
+            }
             inner.account = now.cloned();
             events.push(Event::Account(inner.account.clone()));
+        }
+        // A log out that failed: the session still holds.
+        if inner.account.is_some() && inner.pressed.is_none() && inner.leaving.is_none() && !inner.sign_in.is_pending() {
+            inner.logged_out = false;
         }
         // The next look without an event: the next question to the backend, or the end of the sign-in time.
         let after = [reach.wake.map(|wake| wake.after), inner.sign_in.wake_after()].into_iter().flatten().min();

@@ -279,6 +279,33 @@ impl OpenFiles {
         self.0.changed();
     }
 
+    /// The person logged out, and was asked about unsaved text before: nothing stays open.
+    pub fn logged_out(&self) {
+        self.inner().files.clear();
+        self.signed_out();
+    }
+
+    /// Adds the folders of another list to those opened lately, once: then that list is put aside. Nothing is opened.
+    pub fn offer_folders_of(&self, dir: &Path) {
+        if self.inner().place.is_none() {
+            return;
+        }
+        let offered = match Kept::take(dir) {
+            Ok(Some(kept)) => kept.folders.into_values().flatten().chain(kept.recent_folders).collect::<Vec<_>>(),
+            Ok(None) => return,
+            Err(problem) => return self.inner().problem = Some(problem),
+        };
+        {
+            let mut inner = self.inner();
+            for folder in offered {
+                inner.kept.folder_offered(folder);
+            }
+            inner.is_to_keep = true;
+        }
+        self.keep();
+        self.0.changed();
+    }
+
     /// The folder with the lists of the account that is signed in; `None` while nobody is.
     pub fn account_dir(&self) -> Option<PathBuf> {
         self.inner().place.as_ref().map(|(dir, _)| dir.clone())
