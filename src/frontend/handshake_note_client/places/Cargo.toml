@@ -1,0 +1,17 @@
+# WP-KERNEL-012 MT-287: the notes of a workspace as a place in the one file tree of Handshake.
+[workspace]
+
+[package]
+name = "handshake_note_places"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Notes and their folders in the file tree: names in the chosen order, and making, moving, copying and deleting them."
+
+[dependencies]
+handshake_code_editor_explorer = { path = "../../handshake_code_editor/explorer" }
+handshake_note_interface = { path = "../../../backend/handshake_note/interface" }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
