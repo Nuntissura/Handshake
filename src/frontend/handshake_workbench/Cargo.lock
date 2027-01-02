@@ -1252,6 +1252,7 @@ dependencies = [
  "handshake_git",
  "handshake_menus",
  "handshake_messages",
+ "handshake_note_presentation",
  "handshake_settings_backend",
  "handshake_settings_catalogue",
  "handshake_settings_registry",
@@ -1664,6 +1665,31 @@ name = "handshake_messages"
 version = "0.1.0"
 
 [[package]]
+name = "handshake_note_parse"
+version = "0.1.0"
+dependencies = [
+ "pulldown-cmark",
+ "serde",
+ "serde_json",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "handshake_note_presentation"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_highlight",
+ "handshake_note_structure",
+]
+
+[[package]]
+name = "handshake_note_structure"
+version = "0.1.0"
+dependencies = [
+ "handshake_note_parse",
+]
+
+[[package]]
 name = "handshake_own_backend"
 version = "0.1.0"
 dependencies = [
@@ -1685,6 +1711,16 @@ dependencies = [
  "handshake_window_keys",
  "kumihimo-text",
  "kumihimo-ui",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_remarks"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "handshake_code_editor_highlight",
+ "serde",
  "serde_json",
 ]
 
@@ -1749,9 +1785,11 @@ dependencies = [
  "handshake_git",
  "handshake_menus",
  "handshake_messages",
+ "handshake_note_presentation",
  "handshake_settings_registry",
  "handshake_settings_values",
  "handshake_terminal_panel",
+ "handshake_text_look",
  "serde",
  "serde_json",
 ]
@@ -1954,6 +1992,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_text_look"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_text_mechanics"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=cd2acf846766b3af8ab36b2538369c269047ea28#cd2acf846766b3af8ab36b2538369c269047ea28"
@@ -2039,6 +2081,15 @@ dependencies = [
  "allocator-api2",
  "equivalent",
  "foldhash 0.2.0",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7382cf6263419f2d8df38c55d7da83da5c18aef87fc7a7fc1fb1e344edfe14c1"
+dependencies = [
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
@@ -5566,6 +5617,17 @@ name = "xkeysym"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
+
+[[package]]
+name = "yaml-rust2"
+version = "0.10.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2462ea039c445496d8793d052e13787f2b90e750b833afee748e601c17621ed9"
+dependencies = [
+ "arraydeque",
+ "encoding_rs",
+ "hashlink",
+]
 
 [[package]]
 name = "yaml_parser"
