@@ -66,6 +66,12 @@ enum Came {
     Done(Result<Acted, String>, bool),
 }
 
+/// What an action did, and what it left as it was.
+pub(crate) fn told(what: String, acted: &Acted) -> Words {
+    let left = acted.left.iter().map(|left| format!(" {}: {}", left.name, left.reason));
+    Words::new(what + &left.collect::<String>(), if acted.left.is_empty() { Look::Good } else { Look::Bad })
+}
+
 pub(crate) struct LinksPage {
     desk: Desk,
     /// The note that the lists are about, and its title.
@@ -182,9 +188,7 @@ impl LinksPage {
                 self.due = Instant::now();
                 let what = many(acted.places, "place", "places");
                 let what = if is_link { format!("{what} linked.") } else { format!("Taken back in {what}.") };
-                let left = acted.left.iter().map(|left| format!(" {}: {}", left.name, left.reason));
-                let look = if acted.left.is_empty() { Look::Good } else { Look::Bad };
-                self.said = Some(Words::new(what + &left.collect::<String>(), look));
+                self.said = Some(told(what, &acted));
                 self.action = Some(acted.action).filter(|_| is_link && acted.places > 0);
             }
             Came::Done(Err(why), _) => self.said = Some(Words::new(why, Look::Bad)),

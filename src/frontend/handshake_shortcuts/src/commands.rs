@@ -337,6 +337,7 @@ commands! {
     "replace_in_files", "workbench.action.replaceInFiles", "Replace in Files";
     "show_note_search", "", "Search in Notes";
     "show_note_links", "", "Show Links of the Note";
+    "show_note_outline", "", "Show Headings of the Note";
     "quick_search", "workbench.action.quickTextSearch", "Search in Files While Typing";
     "show_todos", "", "Show TODO Comments";
     "show_source_control", "workbench.view.scm", "Show Source Control";

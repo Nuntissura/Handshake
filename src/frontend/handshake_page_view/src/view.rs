@@ -449,7 +449,23 @@ impl PageView {
                 self.pointer_moved(*at, context);
                 true
             }
-            PartInput::PointerLeft => {
+            PartInput::Carried { at, what } => {
+                let row = self.row_under(*at);
+                if row.is_some_and(|(list, row)| self.question.is_none() && self.page.takes(&list, row, what)) {
+                    context.cursor(CursorShape::Move);
+                }
+                true
+            }
+            PartInput::Dropped { at, what } => {
+                if let Some((list, row)) = self.row_under(*at).filter(|_| self.question.is_none()) {
+                    if self.page.takes(&list, row, what) {
+                        self.refused = self.page.dropped(&list, row, what, by).err();
+                    }
+                }
+                self.interaction.hovered = None;
+                true
+            }
+            PartInput::PointerLeft | PartInput::CarriedAway => {
                 if self.interaction.hovered.take().is_some() {
                     context.redraw();
                 }
@@ -491,6 +507,13 @@ impl PageView {
             }
             _ => false,
         }
+    }
+
+    /// The list and the row at this point, which is then drawn as the one under the pointer.
+    fn row_under(&mut self, at: Point) -> Option<(String, usize)> {
+        self.interaction.pointer_move(self.panel.tree(), at);
+        let (list, row, _) = self.cell(self.interaction.hovered.as_deref()?)?;
+        Some((list, row))
     }
 
     fn pointer_moved(&mut self, at: Point, context: &mut PartContext<'_>) {

@@ -1,11 +1,13 @@
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 
 use handshake_note_client::NoteClient;
-use handshake_note_interface::{Actor, NoteError};
+use handshake_note_interface::{Actor, NoteError, NoteId};
 use handshake_note_link_finding::Finder;
 use handshake_note_link_typing::{Choices, Source};
+use handshake_note_links::{find_heading, Heading, Spot};
 use handshake_note_part::{InFront, Links};
 use handshake_shell_backend::Backend;
 use handshake_shell_part::OpenTarget;
@@ -44,6 +46,8 @@ pub(crate) type Led = Result<OpenTarget, String>;
 struct Inner {
     given: Given,
     open: RefCell<Option<(Owner, Notes)>>,
+    /// The headings of the note in the outline, for those that are dragged out of it.
+    headings: RefCell<Option<(NoteId, Rc<Vec<Heading>>)>>,
     led: (mpsc::Sender<Led>, mpsc::Receiver<Led>),
 }
 
@@ -59,9 +63,25 @@ pub(crate) fn why(error: NoteError) -> String {
     }
 }
 
+/// The text of a heading, with as many of those above it as are needed to mean no other one.
+fn names_of(all: &[Heading], index: usize) -> Vec<String> {
+    let mut names = vec![all[index].text.clone()];
+    let mut level = all[index].level;
+    for above in all[..index].iter().rev() {
+        if find_heading(all, &names).and_then(|found| found.last().copied()) == Some(index) {
+            break;
+        }
+        if above.level < level {
+            level = above.level;
+            names.insert(0, above.text.clone());
+        }
+    }
+    names
+}
+
 impl Desk {
     pub fn new(given: Given) -> Self {
-        Self(Rc::new(Inner { given, open: RefCell::default(), led: mpsc::channel() }))
+        Self(Rc::new(Inner { given, open: RefCell::default(), headings: RefCell::default(), led: mpsc::channel() }))
     }
 
     /// For the lists while typing, in any editor of a note.
@@ -111,6 +131,18 @@ impl Desk {
         let notes = Notes { finder: Arc::new(Finder::new(Arc::new(client.clone()))), client };
         *open = Some((owner, notes.clone()));
         Some(notes)
+    }
+
+    pub(crate) fn set_headings(&self, headings: Option<(NoteId, Rc<Vec<Heading>>)>) {
+        *self.0.headings.borrow_mut() = headings;
+    }
+
+    /// How a link names the heading of the outline at this place.
+    pub(crate) fn heading_at(&self, note: &str, place: &Range<usize>) -> Option<Spot> {
+        let headings = self.0.headings.borrow();
+        let (_, all) = headings.as_ref().filter(|(own, _)| own.0 == note)?;
+        let index = all.iter().position(|heading| heading.range == *place)?;
+        Some(Spot::Heading(names_of(all, index)))
     }
 
     /// Does work that waits for the backend on a thread of its own, and asks for a frame when it is done.

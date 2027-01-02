@@ -26,6 +26,8 @@ const SOME: &[(&str, &[&str])] = &[
             "show_outline",
             "show_search",
             "show_note_search",
+            "show_note_links",
+            "show_note_outline",
             "show_todos",
             "show_source_control",
             "show_debug",
@@ -156,9 +158,6 @@ impl Source for CommandSource {
             if query.text.is_empty() {
                 found.sort_by_key(|entry| names.iter().position(|name| *name == entry.command.name));
             }
-        }
-        if query.settings_only {
-            found.retain(|entry| entry.command.name.contains("settings"));
         }
         self.made_from = Some(now);
         Found {

@@ -93,10 +93,11 @@ impl Links for Following {
         if let OpenTarget::File { path, .. } = target {
             return self.to_file(note, path);
         }
-        let (to, _) = read_target(target)?;
+        let (to, place) = read_target(target)?;
+        let spot = place.and_then(|place| self.desk.heading_at(to, &place));
         let notes = self.desk.notes()?;
         let style = (self.desk.given().choices)().style;
-        let text = notes.finder.known_names().and_then(|names| write(&names, &note.0, to, None, None, style));
+        let text = notes.finder.known_names().and_then(|names| write(&names, &note.0, to, spot.as_ref(), None, style));
         if text.is_none() {
             self.read_names(notes);
         }

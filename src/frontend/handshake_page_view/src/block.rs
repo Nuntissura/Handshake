@@ -39,6 +39,16 @@ pub trait Page {
         None
     }
 
+    /// Whether this can be dropped on a row of a list.
+    fn takes(&self, _list: &str, _row: usize, _what: &[OpenTarget]) -> bool {
+        false
+    }
+
+    /// It was dropped there. An error is shown to the person.
+    fn dropped(&mut self, _list: &str, _row: usize, _what: &[OpenTarget], _by: Actor) -> Result<(), String> {
+        Ok(())
+    }
+
     /// The commands of `handshake_shortcuts` that it carries out. Asked once.
     fn runs(&self) -> &[&'static str] {
         &[]
