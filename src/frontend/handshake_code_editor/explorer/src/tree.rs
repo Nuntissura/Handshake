@@ -17,7 +17,7 @@ use crate::picked::without_covered;
 use crate::place::{self, Place, Read};
 use crate::rows::{inside, root_name, Build};
 use crate::shown::{Line, Lines, Shown, What};
-use crate::{filter, Done, Keys, Kind, OpenFile, Row, Work};
+use crate::{filter, Back, Done, Keys, Kind, OpenFile, Row, Work};
 
 /// How long a change on disk can stay unseen.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
@@ -82,6 +82,8 @@ pub struct Explorer {
     scroll_to: Option<PathBuf>,
     working: usize,
     done: Vec<Done>,
+    /// The last work at the end.
+    to_undo: Vec<Vec<Back>>,
     rows: Vec<Row>,
     /// Something else was read than `rows` shows.
     stale: bool,
@@ -111,6 +113,7 @@ impl Explorer {
             scroll_to: None,
             working: 0,
             done: Vec::new(),
+            to_undo: Vec::new(),
             rows: Vec::new(),
             stale: true,
             turned: true,
@@ -621,6 +624,29 @@ impl Explorer {
         Ok(())
     }
 
+    /// Takes back what was done last, in a folder that is still open here. False: there is nothing to take back.
+    /// Deleting for good cannot be taken back.
+    pub fn undo(&mut self, open: Vec<OpenFile>) -> Result<bool, String> {
+        if self.is_working() {
+            return Err("The files are still being changed. Undo again after that.".to_owned());
+        }
+        while let Some(steps) = self.to_undo.pop() {
+            let Some(root) = steps.first().and_then(|step| self.root_of(step.path())) else { continue };
+            match (self.places.get(root), steps.first()) {
+                (Some(place), Some(Back::InPlace { action, .. })) => self.background.undo_in(action.clone(), Arc::clone(place))?,
+                _ => self.background.undo(steps, open, self.roots_on_disk())?,
+            }
+            self.working += 1;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// What one person did is not taken back by the next one.
+    pub fn forget_undo(&mut self) {
+        self.to_undo.clear();
+    }
+
     fn roots_on_disk(&self) -> Vec<PathBuf> {
         self.roots().filter(|root| !self.places.contains_key(*root)).map(Path::to_owned).collect()
     }
@@ -641,6 +667,9 @@ impl Explorer {
             self.reveal = new;
         }
         self.refresh();
+        if !done.undo.is_empty() {
+            self.to_undo.push(done.undo.clone());
+        }
         self.done.push(done);
     }
 }

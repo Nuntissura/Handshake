@@ -139,7 +139,7 @@ pub(crate) struct ExplorerPart {
     pub head: f32,
     foot: f32,
     caret: Option<PartText>,
-    focused: bool,
+    pub focused: bool,
     revision: u64,
 }
 
@@ -343,6 +343,7 @@ impl Part for ExplorerPart {
         if self.name.is_some() {
             self.cancel_name();
         }
+        self.explorer.forget_undo();
         (self.question, self.held, self.to_compare, self.error) = (None, None, None, None);
     }
 

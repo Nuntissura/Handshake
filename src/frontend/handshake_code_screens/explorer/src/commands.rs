@@ -9,7 +9,7 @@ use handshake_shell_part::{ClipboardFiles, OpenTarget, PartContext};
 use handshake_shell_window::Origin;
 
 use crate::field::Field;
-use crate::foot::{Asked, Question};
+use crate::foot::Question;
 use crate::part::{actor, ExplorerPart, Typing};
 use crate::PART;
 
@@ -40,6 +40,7 @@ pub(crate) const RUNS: &[&str] = &[
     "explorer_collapse_all",
     "explorer_refresh",
     "explorer_select_all",
+    "undo",
 ];
 
 /// So many files are named before the question only counts the rest.
@@ -70,7 +71,8 @@ impl ExplorerPart {
                 Some(path) => self.rename(path, context),
                 None => return false,
             },
-            "explorer_delete" => return self.ask_to_delete(context.origin),
+            "explorer_delete" => return self.delete(context.origin),
+            "undo" => return self.undo(context.origin),
             "explorer_delete_for_good" => return self.ask_to_delete_for_good(context.origin),
             "explorer_copy_path" | "explorer_copy_relative_path" => {
                 let text = self.explorer.paths_as_text(None, command.name == "explorer_copy_relative_path");
@@ -290,21 +292,25 @@ impl ExplorerPart {
         self.explorer.cancel_edit();
     }
 
-    fn ask_to_delete(&mut self, origin: Origin) -> bool {
+    /// Without a question, because [`undo`](Self::undo) brings it back.
+    fn delete(&mut self, origin: Origin) -> bool {
         let paths = self.explorer.meant(None);
         if paths.is_empty() {
             return false;
         }
-        if actor(origin) != Actor::Person {
-            self.error = Some(PERSON_ONLY.to_owned());
-            return true;
+        self.start(Work::Delete { paths }, origin);
+        true
+    }
+
+    /// Only while the tree has the keyboard. Then no other part may take a change of its text back instead.
+    fn undo(&mut self, origin: Origin) -> bool {
+        if !self.focused || self.typing.is_some() {
+            return false;
         }
-        let text = if self.explorer.is_in_place(&paths[0]) {
-            format!("Delete {}?", what(&paths))
-        } else {
-            format!("Move {} to the Recycle Bin?", what(&paths))
+        self.error = match actor(origin) {
+            Actor::Person => self.explorer.undo(self.open_files()).err(),
+            _ => Some(PERSON_ONLY.to_owned()),
         };
-        self.question = Some(Question { text, yes: "Delete", asked: Asked::Work(Work::Delete { paths }) });
         true
     }
 
@@ -336,7 +342,7 @@ impl ExplorerPart {
         let last = names.pop().unwrap_or_default();
         let names = if names.is_empty() { last } else { format!("{} and {last}", names.join(", ")) };
         let text = format!("Delete {names} permanently? It does not go to the Recycle Bin, and this cannot be undone.");
-        self.question = Some(Question { text, yes: "Delete", asked: Asked::DeleteForGood(paths) });
+        self.question = Some(Question { text, yes: "Delete", delete_for_good: paths });
         true
     }
 
@@ -356,10 +362,7 @@ impl ExplorerPart {
             return;
         }
         if let Some(question) = self.question.take().filter(|_| yes) {
-            match question.asked {
-                Asked::Work(work) => self.start(work, origin),
-                Asked::DeleteForGood(paths) => self.error = self.explorer.delete_for_good(paths, self.open_files()).err(),
-            }
+            self.error = self.explorer.delete_for_good(question.delete_for_good, self.open_files()).err();
         }
     }
 
@@ -406,11 +409,4 @@ impl ExplorerPart {
 
 fn name_of(path: &Path) -> String {
     path.file_name().map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy()).into_owned()
-}
-
-fn what(paths: &[PathBuf]) -> String {
-    match paths {
-        [one] => format!("“{}”", name_of(one)),
-        many => format!("these {} files and folders", many.len()),
-    }
 }

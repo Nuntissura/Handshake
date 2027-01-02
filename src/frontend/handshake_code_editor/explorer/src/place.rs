@@ -30,6 +30,9 @@ pub trait Place: Send + Sync {
     /// Carries out what the person did. Every path in it is of this place.
     fn work(&self, work: Work) -> Done;
 
+    /// Takes back work whose [`Done`] had [`Back::InPlace`](crate::Back::InPlace) with this action.
+    fn take_back(&self, action: &str) -> Done;
+
     /// Another number than before: the lists are read again.
     fn revision(&self) -> u64;
 

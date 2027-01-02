@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use handshake_code_editor_explorer::Work;
 use kumihimo_ui::design::{Design, MetricToken as M};
 use kumihimo_ui::display::DisplayList;
 use kumihimo_ui::geom::{Point, Rect};
@@ -26,14 +25,8 @@ pub(crate) struct Question {
     pub text: String,
     /// The words of the button that does it.
     pub yes: &'static str,
-    pub asked: Asked,
-}
-
-/// What is done after a yes.
-pub(crate) enum Asked {
-    Work(Work),
-    /// Without the Recycle Bin.
-    DeleteForGood(Vec<PathBuf>),
+    /// What goes without the Recycle Bin after a yes.
+    pub delete_for_good: Vec<PathBuf>,
 }
 
 /// Laid out for one drawing.

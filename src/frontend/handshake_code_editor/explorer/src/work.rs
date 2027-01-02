@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use handshake_app_state_document_lifecycle::code_path;
-use handshake_code_editor_files::{copy_into, delete_for_good, delete_to_recycle_bin, keep_inside, move_into, new_file, new_folder, rename};
+use handshake_code_editor_files::{copy_into, delete_for_good, keep_inside, move_into, new_file, new_folder, recycle, rename};
+
+use crate::undo::Back;
 
 /// Nothing here replaces another file, and deleting goes to the Recycle Bin.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,29 +34,43 @@ pub struct Done {
     pub to_open: Option<PathBuf>,
     /// Old and new place; without a new place it was deleted. Tabs and the file history follow these.
     pub moved: Vec<(PathBuf, Option<PathBuf>)>,
+    /// How it is taken back, in the order in which it was done.
+    pub undo: Vec<Back>,
     /// Sentences for the person.
     pub failed: Vec<String>,
 }
 
-fn name_of(path: &Path) -> String {
+impl Done {
+    fn made(&mut self, path: PathBuf) {
+        self.undo.push(Back::Remove { path: path.clone() });
+        self.made.push(path);
+    }
+
+    fn moved(&mut self, from: PathBuf, to: PathBuf) {
+        self.undo.push(Back::Move { from: to.clone(), to: from.clone() });
+        self.moved.push((from, Some(to)));
+    }
+}
+
+pub(crate) fn name_of(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// Opened folders, and the files in tabs.
-struct Around<'a> {
-    roots: &'a [PathBuf],
-    open: &'a [OpenFile],
+pub(crate) struct Around<'a> {
+    pub roots: &'a [PathBuf],
+    pub open: &'a [OpenFile],
 }
 
 impl Around<'_> {
-    fn allow_dir(&self, dir: Option<&Path>) -> Result<(), String> {
+    pub fn allow_dir(&self, dir: Option<&Path>) -> Result<(), String> {
         let root = self.roots.iter().find(|root| keep_inside(Some(root), dir).is_ok());
         keep_inside(root.map(PathBuf::as_path), dir)
     }
 
     /// Only what lies in an opened folder leaves its place, never an opened folder itself, and no file whose text in
     /// a tab is not saved.
-    fn allow_leaving(&self, path: &Path) -> Result<(), String> {
+    pub fn allow_leaving(&self, path: &Path) -> Result<(), String> {
         if self.roots.iter().any(|root| root == path) {
             return Err(format!("{} is an opened folder. It was not changed.", name_of(path)));
         }
@@ -67,21 +83,18 @@ impl Around<'_> {
         }
         Ok(())
     }
-
-    fn delete(&self, paths: Vec<PathBuf>, delete: fn(&Path) -> Result<(), String>, done: &mut Done) {
-        for path in paths {
-            match self.allow_leaving(&path).and_then(|()| delete(&path)) {
-                Ok(()) => done.moved.push((path, None)),
-                Err(why) => done.failed.push(why),
-            }
-        }
-    }
 }
 
 /// Without the Recycle Bin. It is no [`Work`], so that it is never done where the other ways to delete were meant.
 pub(crate) fn run_for_good(paths: Vec<PathBuf>, open: &[OpenFile], roots: &[PathBuf]) -> Done {
     let mut done = Done::default();
-    Around { roots, open }.delete(paths, delete_for_good, &mut done);
+    let around = Around { roots, open };
+    for path in paths {
+        match around.allow_leaving(&path).and_then(|()| delete_for_good(&path)) {
+            Ok(()) => done.moved.push((path, None)),
+            Err(why) => done.failed.push(why),
+        }
+    }
     done
 }
 
@@ -90,21 +103,21 @@ pub(crate) fn run(work: Work, open: &[OpenFile], roots: &[PathBuf]) -> Done {
     let mut done = Done::default();
     let result = match work {
         Work::NewFile { dir, name } => around.allow_dir(Some(&dir)).and_then(|()| new_file(&dir, &name)).map(|path| {
-            done.made.push(path.clone());
+            done.made(path.clone());
             done.to_open = Some(path);
         }),
         Work::NewFolder { dir, name } => {
-            around.allow_dir(Some(&dir)).and_then(|()| new_folder(&dir, &name)).map(|path| done.made.push(path))
+            around.allow_dir(Some(&dir)).and_then(|()| new_folder(&dir, &name)).map(|path| done.made(path))
         }
         Work::Rename { path, name } => around
             .allow_leaving(&path)
             .and_then(|()| rename(&path, &name))
-            .map(|new| done.moved.push((path, Some(new)))),
+            .map(|new| done.moved(path, new)),
         Work::Copy { from, into } => around.allow_dir(Some(&into)).map(|()| {
             for path in from {
                 match copy_into(&path, &into) {
                     Ok((copy, left_out)) => {
-                        done.made.push(copy);
+                        done.made(copy);
                         if !left_out.is_empty() {
                             done.failed.push(format!("{} links in {} were not copied.", left_out.len(), name_of(&path)));
                         }
@@ -116,13 +129,21 @@ pub(crate) fn run(work: Work, open: &[OpenFile], roots: &[PathBuf]) -> Done {
         Work::Move { from, into } => around.allow_dir(Some(&into)).map(|()| {
             for path in from.into_iter().filter(|path| path.parent() != Some(into.as_path())) {
                 match around.allow_leaving(&path).and_then(|()| move_into(&path, &into)) {
-                    Ok(new) => done.moved.push((path, Some(new))),
+                    Ok(new) => done.moved(path, new),
                     Err(why) => done.failed.push(why),
                 }
             }
         }),
         Work::Delete { paths } => {
-            around.delete(paths, delete_to_recycle_bin, &mut done);
+            for path in paths {
+                match around.allow_leaving(&path).and_then(|()| recycle(&path)) {
+                    Ok(in_the_bin) => {
+                        done.undo.push(Back::Restore { in_the_bin, path: path.clone() });
+                        done.moved.push((path, None));
+                    }
+                    Err(why) => done.failed.push(why),
+                }
+            }
             Ok(())
         }
     };

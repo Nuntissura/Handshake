@@ -10,6 +10,7 @@ use ignore::gitignore::GitignoreBuilder;
 use ignore::Match;
 
 use crate::place::Place;
+use crate::undo::{self, Back};
 use crate::work::{self, Done, OpenFile, Work};
 
 /// A directory with its entries, and whether each is a folder.
@@ -82,6 +83,14 @@ impl Background {
 
     pub fn start_in(&self, work: Work, place: Arc<dyn Place>) -> Result<(), String> {
         self.run(move || Answer::Done(place.work(work)))
+    }
+
+    pub fn undo(&self, steps: Vec<Back>, open: Vec<OpenFile>, roots: Vec<PathBuf>) -> Result<(), String> {
+        self.run(move || Answer::Done(undo::run(steps, &open, &roots)))
+    }
+
+    pub fn undo_in(&self, action: String, place: Arc<dyn Place>) -> Result<(), String> {
+        self.run(move || Answer::Done(place.take_back(&action)))
     }
 }
 

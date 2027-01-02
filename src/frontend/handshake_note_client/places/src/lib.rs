@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use handshake_code_editor_explorer::{Done, Entry, Place, Work};
+use handshake_code_editor_explorer::{Back, Done, Entry, Place, Work};
 use handshake_note_interface::{Acted, AllNotes, Arrange, NoteError, NoteId, NoteInfo};
 
 pub use order::Order;
@@ -195,6 +195,20 @@ impl NotePlace {
                 acted
             }
         };
+        done.undo.push(Back::InPlace { root: Self::root(), action: acted.action });
+        done.failed.extend(acted.left.into_iter().map(|left| format!("{}: {}", left.name, left.reason)));
+        Ok(done)
+    }
+
+    fn taken_back(&self, action: &str) -> Result<Done, String> {
+        let before = self.shown().paths.clone();
+        let acted = self.0.notes.take_back(action).map_err(why)?;
+        self.read().map_err(why)?;
+        let after = self.shown().paths.clone();
+        let mut done = Done::default();
+        done.made.extend(after.iter().filter(|(id, _)| !before.contains_key(*id)).map(|(_, path)| path.clone()));
+        let moved = before.into_iter().map(|(id, path)| (path, after.get(&id).cloned()));
+        done.moved.extend(moved.filter(|(from, to)| to.as_ref() != Some(from)));
         done.failed.extend(acted.left.into_iter().map(|left| format!("{}: {}", left.name, left.reason)));
         Ok(done)
     }
@@ -249,6 +263,10 @@ impl Place for NotePlace {
 
     fn work(&self, work: Work) -> Done {
         self.done(work).unwrap_or_else(|why| Done { failed: vec![why], ..Done::default() })
+    }
+
+    fn take_back(&self, action: &str) -> Done {
+        self.taken_back(action).unwrap_or_else(|why| Done { failed: vec![why], ..Done::default() })
     }
 
     fn revision(&self) -> u64 {

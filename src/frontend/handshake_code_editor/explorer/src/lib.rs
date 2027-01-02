@@ -19,6 +19,7 @@ mod place;
 mod rows;
 mod shown;
 mod tree;
+mod undo;
 mod work;
 
 pub use choices::{Choices, Order, Separator};
@@ -27,4 +28,5 @@ pub use picked::Keys;
 pub use place::{Entry, Place};
 pub use rows::{Kind, Row};
 pub use tree::{Edit, Explorer, Move, View};
+pub use undo::Back;
 pub use work::{Done, OpenFile, Work};
