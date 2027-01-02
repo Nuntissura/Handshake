@@ -23,6 +23,18 @@ use crate::value::{fault_words, in_words, Editing};
 
 /// The ids of the settings begin with it, then comes the key.
 pub(crate) const VALUE: &str = "settings.value.";
+
+/// The id of a setting on the screen. An id has no capitals: `editor.fontSize` is `settings.value.editor.font-size`.
+pub(crate) fn value_id(key: &str) -> String {
+    let mut id = VALUE.to_owned();
+    for letter in key.chars() {
+        if letter.is_ascii_uppercase() {
+            id.push('-');
+        }
+        id.push(letter.to_ascii_lowercase());
+    }
+    id
+}
 const LEVEL: &str = "settings.for";
 const LANGUAGE: &str = "settings.language";
 const AGAIN: &str = "settings.load-again";
@@ -162,7 +174,7 @@ impl ValuesPage {
     }
 
     fn card(&self, settings: &Settings, setting: &Setting, level: Level, language: Option<&str>) -> Block {
-        let id = format!("{VALUE}{}", setting.key);
+        let id = value_id(setting.key);
         let chosen = settings.chosen(level, setting.key, language).is_some();
         let mark = chosen.then(|| Words::new("Changed", Look::Good));
         let mut blocks =
@@ -190,11 +202,11 @@ impl ValuesPage {
         }
         if chosen {
             let name = format!("{}: take this choice away", setting.name);
-            blocks.push(Block::Buttons(vec![button(format!("{id}:reset"), "Take this choice away", name)]));
+            blocks.push(Block::Buttons(vec![button(format!("{id}.reset"), "Take this choice away", name)]));
         }
         blocks.push(text(setting.key, Look::Code));
         let value = if chosen { "changed" } else { "" }.to_owned();
-        Block::Card(Card { id: format!("{id}:card"), name: setting.name.to_owned(), value, blocks })
+        Block::Card(Card { id: format!("{id}.card"), name: setting.name.to_owned(), value, blocks })
     }
 
     fn controls(&self, settings: &Settings, setting: &Setting, level: Level, language: Option<&str>, id: &str, blocks: &mut Vec<Block>) {
@@ -204,9 +216,9 @@ impl ValuesPage {
         blocks.extend(editing.blocks(&setting.kind, &value, id, setting.name));
         if let Some(fault) = editing.value.as_ref().and_then(|value| setting.kind.faults(value).into_iter().next()) {
             let words = Words::new(format!("Not used yet. {}", fault_words(&fault)), Look::Bad);
-            blocks.push(Block::Message { id: format!("{id}:fault"), words });
+            blocks.push(Block::Message { id: format!("{id}.fault"), words });
             let name = format!("{}: take back what was typed", setting.name);
-            blocks.push(Block::Buttons(vec![button(format!("{id}:back"), "Take back", name)]));
+            blocks.push(Block::Buttons(vec![button(format!("{id}.back"), "Take back", name)]));
         }
         if !setting.kind.is_added_to() {
             return;
@@ -275,8 +287,8 @@ impl ValuesPage {
         }
     }
 
-    /// Something was done to a setting. `rest` is the id without [`VALUE`].
-    fn change(&mut self, rest: &str, act: &Act, by: Actor) -> Result<(), String> {
+    /// Something was done to the block `id` of a setting.
+    fn change(&mut self, id: &str, act: &Act, by: Actor) -> Result<(), String> {
         if by == Actor::Model {
             return Err("Only a person can change settings. A model can propose a change.".to_owned());
         }
@@ -285,20 +297,22 @@ impl ValuesPage {
             let host = self.host.borrow();
             let settings = host.settings();
             // Keys have dots too, so it is the longest key that the id begins with.
-            let begins = |key: &str| rest.strip_prefix(key).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', ':']));
+            let begins = |key: &str| id.strip_prefix(&value_id(key)).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
             let setting = settings.registry().all().filter(|setting| begins(setting.key)).max_by_key(|setting| setting.key.len());
             setting.map(|setting| (setting.clone(), value_at(settings, setting, level, language.as_deref())))
         };
         let Some((setting, value)) = found else { return Ok(()) };
-        let (key, rest) = (setting.key, &rest[setting.key.len()..]);
+        let key = setting.key;
+        let own = value_id(key);
+        let rest = &id[own.len()..];
         let place = (level, language.clone(), key.to_owned());
-        if matches!(rest, ":back" | ":reset") {
+        if matches!(rest, ".back" | ".reset") {
             self.editing.remove(&place);
-            return if rest == ":reset" { self.keep(level, key, language, None) } else { Ok(()) };
+            return if rest == ".reset" { self.keep(level, key, language, None) } else { Ok(()) };
         }
         let editing = self.editing.entry(place).or_default();
         let value = editing.value.clone().unwrap_or(value);
-        let Some(new) = editing.change(&setting.kind, &value, &format!("{VALUE}{key}"), rest, act)? else { return Ok(()) };
+        let Some(new) = editing.change(&setting.kind, &value, &own, rest, act)? else { return Ok(()) };
         if !setting.kind.faults(&new).is_empty() {
             editing.value = Some(new);
             return Ok(());
@@ -357,8 +371,8 @@ impl Page for ValuesPage {
             Act::Press(id) | Act::Type(id, _) | Act::Switch(id, _) | Act::Choose(id, _) => id.as_str(),
             _ => "",
         };
-        if let Some(rest) = id.strip_prefix(VALUE) {
-            return self.change(&rest.to_owned(), &act, by);
+        if id.starts_with(VALUE) {
+            return self.change(&id.to_owned(), &act, by);
         }
         if let Some(id) = id.strip_prefix(GO) {
             self.wishes.push(Wish::Open(OpenTarget::Record { kind: KIND.to_owned(), id: id.to_owned() }));

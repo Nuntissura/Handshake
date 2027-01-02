@@ -18,7 +18,7 @@ use handshake_shell_part::{
 use serde_json::Value;
 
 use crate::places::{Places, PlacesPage};
-use crate::values::{ValuesPage, VALUE};
+use crate::values::{value_id, ValuesPage, VALUE};
 
 /// The kind of [`OpenTarget::Record`] that this part opens.
 pub const KIND: &str = "settings";
@@ -233,7 +233,8 @@ impl Part for SettingsPart {
         // A setting stands on the page of its place.
         let key = id.strip_prefix(VALUE);
         let place = key.and_then(|key| self.host.borrow().settings().registry().get(key).map(|setting| setting.place.id()));
-        let (row, id) = (if place.is_some() { format!("{id}:card") } else { id.clone() }, place.unwrap_or(id));
+        let row = key.filter(|_| place.is_some()).map_or_else(|| id.clone(), |key| format!("{}.card", value_id(key)));
+        let id = place.unwrap_or(id);
         // The longest id that it begins with: "settings.notes" is also the start of the pages under it.
         let begins = |page: &str| id.strip_prefix(page).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
         let found = self.pages.iter().enumerate().filter(|(_, (page, _))| begins(page));

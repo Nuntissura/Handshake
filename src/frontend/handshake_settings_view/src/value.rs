@@ -1,7 +1,7 @@
 //! A value of a setting as blocks of a page, by its [`Kind`], and a change of it back into the value.
 //!
-//! The id of a block is the id of the setting, then a dot and a number for every step into the value, then a colon and
-//! what a button does: `settings.value.todo.tags.2:remove`.
+//! The id of a block is the id of the setting, then a dot and a number for every step into the value, then a dot and
+//! what a button does: `settings.value.todo.tags.2.remove`.
 
 use std::collections::BTreeMap;
 
@@ -105,11 +105,11 @@ impl<'a> Spot<'a> {
     }
 
     fn card(self, blocks: Vec<Block>) -> Block {
-        Block::Card(Card { id: format!("{}:card", self.id), name: self.name, value: String::new(), blocks })
+        Block::Card(Card { id: format!("{}.card", self.id), name: self.name, value: String::new(), blocks })
     }
 
     fn button(&self, what: &str, label: &str, ask: Option<Ask>) -> Button {
-        button(format!("{}:{what}", self.id), label, format!("{label}: {}", self.name), ask)
+        button(format!("{}.{what}", self.id), label, format!("{label}: {}", self.name), ask)
     }
 }
 
@@ -193,7 +193,7 @@ impl Editing {
                     let inner = spot.into(at, Step::Name(field.name.to_owned()));
                     let Some(item) = value.get(field.name) else {
                         let name = format!("Choose {}: {}", inner.name, field.explanation);
-                        more.push(button(format!("{}:add", inner.id), field.name, name, None));
+                        more.push(button(format!("{}.add", inner.id), field.name, name, None));
                         continue;
                     };
                     let mut inside = vec![
@@ -215,7 +215,7 @@ impl Editing {
             Kind::Either(kinds) => {
                 let chosen = self.sort(&id, kinds, value);
                 let options = kinds.iter().map(|kind| sort_name(kind).to_owned()).collect();
-                let (id, name) = (format!("{id}:sort"), format!("{name}: what it is"));
+                let (id, name) = (format!("{id}.sort"), format!("{name}: what it is"));
                 blocks.push(Block::Choice(Choice { id, name, options, chosen }));
                 if let Some(kind) = kinds.get(chosen) {
                     self.add(kind, value, spot, blocks);
@@ -231,8 +231,9 @@ impl Editing {
     /// Does to `value` what was done to one of its blocks. `rest` is the id after that of the setting. `None`: nothing
     /// has to change.
     pub fn change(&mut self, kind: &Kind, value: &Value, id: &str, rest: &str, act: &Act) -> Result<Option<Value>, String> {
-        let (steps, what) = rest.split_once(':').unwrap_or((rest, ""));
-        let steps: Vec<usize> = steps.split('.').filter_map(|step| step.parse().ok()).collect();
+        // Steps are numbers; what a button does is a word.
+        let what = rest.rsplit('.').next().filter(|last| last.parse::<usize>().is_err()).unwrap_or_default();
+        let steps: Vec<usize> = rest.split('.').filter_map(|step| step.parse().ok()).collect();
         let mut new = value.clone();
         match (what, act) {
             ("", act) => {
