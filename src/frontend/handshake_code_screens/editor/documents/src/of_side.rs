@@ -4,7 +4,7 @@ use std::ops::Deref;
 
 use document_state::Actor;
 
-use crate::{Asked, FileId, FileInfo, OpenFiles, SideId};
+use crate::{Asked, FileId, FileInfo, OpenFiles, SideId, Zone};
 
 /// The open files with the tabs and the front of one side. Everything else is that of the whole window.
 #[derive(Clone)]
@@ -42,7 +42,22 @@ impl OfSide {
 
     /// The pinned ones, which stand before the others.
     pub fn pinned(&self) -> Vec<FileId> {
-        self.all.files_of(self.side).into_iter().filter(|(_, pinned)| *pinned).map(|(file, _)| file.id).collect()
+        self.all.files_of(self.side).into_iter().filter(|(_, tab)| tab.pinned).map(|(file, _)| file.id).collect()
+    }
+
+    /// The one that is only looked at: its tab gives way to the next.
+    pub fn preview(&self) -> Option<FileId> {
+        self.all.files_of(self.side).into_iter().find(|(_, tab)| tab.preview).map(|(file, _)| file.id)
+    }
+
+    /// The tab stays when another file is looked at.
+    pub fn keep(&self, id: FileId) {
+        self.change(|side| side.keep(id));
+    }
+
+    /// Takes a tab of this side to a place in this or another one, and goes there.
+    pub fn drop_tab(&self, id: FileId, to: SideId, zone: Zone) {
+        self.all.change_sides(|sides| sides.drop_tab(self.side, id, to, zone));
     }
 
     pub fn front(&self) -> Option<FileId> {

@@ -1,4 +1,5 @@
-//! What is kept for the next start: the opened folders of each workspace, and the folders and files opened lately.
+//! What is kept for the next start: the opened folders and the tabs of each workspace, and the folders and files opened
+//! lately. Each account has a list of its own.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -18,6 +19,42 @@ pub(crate) struct Kept {
     pub folders: BTreeMap<String, Vec<PathBuf>>,
     pub recent_folders: Vec<PathBuf>,
     pub recent_files: Vec<String>,
+    /// The tabs by workspace.
+    pub tabs: BTreeMap<String, KeptSides>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct KeptSides {
+    pub sides: Vec<KeptSide>,
+    /// The number of the one where the person worked.
+    pub at: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct KeptSide {
+    pub below: bool,
+    pub tabs: Vec<KeptTab>,
+    /// The number of its tab.
+    pub front: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct KeptTab {
+    pub path: PathBuf,
+    pub pinned: bool,
+    pub preview: bool,
+    /// The byte where the cursor was.
+    pub cursor: usize,
+}
+
+/// A cursor that moved is no reason to write the list.
+impl PartialEq for KeptTab {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.path, self.pinned, self.preview) == (&other.path, other.pinned, other.preview)
+    }
 }
 
 impl Kept {

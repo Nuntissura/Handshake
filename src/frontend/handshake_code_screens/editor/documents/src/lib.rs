@@ -29,7 +29,7 @@ pub use file::{FileId, FileInfo, Outside, State};
 pub use open_files::{Asked, AutoSave, OpenFiles, Options, SaveWatch};
 pub use of_side::OfSide;
 pub use recent::Recent;
-pub use sides::SideId;
+pub use sides::{Direction, SideId, Zone};
 pub use handshake_text_view_session::TextDocument;
 
 /// The line ends of a new file when no setting says another.
