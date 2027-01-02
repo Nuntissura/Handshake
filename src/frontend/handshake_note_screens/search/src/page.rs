@@ -426,8 +426,8 @@ impl Search {
             }));
         }
         blocks.push(Block::Message { id: STATUS.to_owned(), words: self.status() });
+        self.recent_blocks(&mut blocks);
         if self.typed.trim().is_empty() {
-            self.recent_blocks(&mut blocks);
             return blocks;
         }
         self.copy_blocks(&mut blocks);
@@ -461,7 +461,8 @@ impl Search {
         let row = |typed: &String| Row { words: vec![Words::new(typed.clone(), Look::Normal)], ..Row::default() };
         let rows = Rc::new(self.recent.iter().map(row).collect());
         blocks.push(Block::Heading(Words::new("Recent searches", Look::Strong)));
-        blocks.push(list(RECENT, "Recent searches", rows, None, self.recent.len()));
+        let shown = if self.typed.trim().is_empty() { self.recent.len() } else { self.recent.len().min(3) };
+        blocks.push(list(RECENT, "Recent searches", rows, None, shown));
     }
 
     fn copy_blocks(&self, blocks: &mut Vec<Block>) {

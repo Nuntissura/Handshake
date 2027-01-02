@@ -2390,6 +2390,26 @@ fn page_notes_loom_surface() -> NewUserManualPage {
             ),
             section(
                 "workflows",
+                "Search in Notes",
+                "Sign in and open a workspace. Choose **Search in Notes** from the command palette \
+                 (show_note_search), or press Ctrl+Shift+F with a note focused. Selecting text in \
+                 the note first prefills the search. Enter a query and press Enter to keep it in \
+                 **Recent searches**. With a query present, the list shows up to three rows at a \
+                 time and scrolls to the rest. Selecting a prior query runs it again. Recents are \
+                 kept in the current window for the current account and workspace.\n\n\
+                 Results show matching notes and excerpts. Use Up, Down, and Enter in the search \
+                 field to open a result. If the panel asks for a workspace, open one. If it reports \
+                 a query error, correct the query. If it stays on Searching, check the workspace \
+                 connection and submit the query again. Inspect note-search.find, \
+                 note-search.recent, note-search.status, and note-search.results to verify \
+                 the interaction. The authenticated read uses POST /workspaces/:workspace/loom/notes/search.\n\n\
+                 Diagnostic posture: Flight Recorder/EventLedger is NOT_APPLICABLE to the local \
+                 recent-search list and read-only query because this action changes no durable note \
+                 state. Internal diagnostics and Palmistry are WIRED at the shared native window \
+                 boundary for runtime faults and freezes.",
+            ),
+            section(
+                "workflows",
                 "Block Collection Views — table, Kanban, and calendar",
                 "Open the mounted Block Collections pane with `menu.view.open-block-collections` \
                  / command `view.block-collections`, or open a Loom search result whose \
