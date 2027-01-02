@@ -1,0 +1,18 @@
+# The backend that lies beside the app: started with it, and ended by itself when the app's process is gone.
+# The present app still has its own copy in handshake_native/src/own_backend.rs, which goes with that app.
+[workspace]
+
+[package]
+name = "handshake_own_backend"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Starts the Handshake backend that lies beside the app and says how it is doing."
+
+[dependencies]
+dirs = "5"
+handshake_runtime_instance = { path = "../../backend/handshake_runtime_instance" }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }

@@ -25,10 +25,6 @@ mod keeper;
 #[cfg(windows)]
 mod mounted;
 
-/// Where the backend of this computer answers.
-#[cfg(windows)]
-const BACKEND: &str = "http://127.0.0.1:37501";
-
 fn main() -> ExitCode {
     run()
 }
@@ -53,9 +49,18 @@ fn run() -> ExitCode {
         println!("{}", authority.receipt());
         // A `--diag-ring` without a path is a usage error before anything starts, never the next flag taken as a path.
         let ring_path = palmistry::diag_ring_argument(&arguments)?;
-        let app = handshake_shell_app::App::start(BACKEND.to_owned())
+        // First: it gives this process the name of the computer that the backend gets too, before there are other threads.
+        let backend = match handshake_shell_backend::Backend::open() {
+            Ok(backend) => std::rc::Rc::new(backend),
+            Err(message) => {
+                eprintln!("{message}");
+                return Err("the window cannot start");
+            }
+        };
+        let app = handshake_shell_app::App::start(backend.address().to_owned())
             .map_err(|_| "Windows gave no thread for the state of the app; close other programs and start again")?;
         let app = std::rc::Rc::new(app);
+        mounted::connect(&backend, &app);
         // The Palmistry session: the lease, the version 2 ring, the signed launch and its handshake marker. A refusal at any
         // step is a degrade (no watcher), never a failed start.
         let started = palmistry::start(ring_path);
@@ -66,18 +71,16 @@ fn run() -> ExitCode {
             lease,
             ..
         } = started;
-        let runtime = tokio::runtime::Runtime::new().map_err(|_| "the threads for background work could not be started")?;
         let outcome = run_program(
             ProgramConfig {
-                parts: mounted::parts(&runtime),
+                parts: mounted::parts(&backend),
                 keeper: Box::new(keeper::Keeper::new(std::rc::Rc::clone(&app))),
+                backend: Some(backend),
                 ..ProgramConfig::operator_root(ring)
             },
             authority,
             Box::new(watcher),
         );
-        // Work that still runs, such as a download, goes on from where it was at the next start.
-        runtime.shutdown_background();
         // The lease is held until the program has returned.
         drop(lease);
         Ok(outcome)

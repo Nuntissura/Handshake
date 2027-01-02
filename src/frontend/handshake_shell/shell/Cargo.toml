@@ -21,6 +21,7 @@ handshake_shell_input = { path = "../input" }
 handshake_shell_accessibility = { path = "../accessibility" }
 # The parts of the root window: what one implements, and who divides the window among them.
 handshake_shell_part = { path = "../part" }
+handshake_shell_backend = { path = "../backend" }
 handshake_shell_parts = { path = "../parts" }
 # MT-218: the workspaces, and the settings and the layout of the open one.
 handshake_shell_app = { path = "../app" }
@@ -28,7 +29,6 @@ handshake_shortcuts = { path = "../../handshake_shortcuts" }
 # The parts of the product window that src/mounted.rs puts into it.
 handshake_settings_registry = { path = "../../handshake_settings/registry" }
 handshake_settings_view = { path = "../../handshake_settings_view" }
-tokio = { version = "1", features = ["rt-multi-thread"] }
 ui_heartbeat = { path = "../../handshake_host_ports/ui_heartbeat" }
 frame_capture = { path = "../../handshake_host_ports/frame_capture" }
 mcp_wire = { path = "../../handshake_host_ports/mcp_wire" }

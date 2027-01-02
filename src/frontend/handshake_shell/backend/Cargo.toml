@@ -1,0 +1,18 @@
+# WP-KERNEL-012: the one way from the product window to the person's backend. No drawing: the sign-in page is ../account.
+[package]
+name = "handshake_shell_backend"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The person's session at the backend, watching whether it answers, and the client that every part of the window uses."
+
+[dependencies]
+getrandom = "0.3"
+handshake_app_state_background = { path = "../../handshake_app_state/background" }
+handshake_app_state_session = { path = "../../handshake_app_state/session" }
+handshake_backend_account = { path = "../../handshake_backend/account" }
+handshake_backend_connection = { path = "../../handshake_backend/connection" }
+handshake_backend_health = { path = "../../handshake_backend/health" }
+handshake_own_backend = { path = "../../handshake_own_backend" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }

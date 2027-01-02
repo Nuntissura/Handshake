@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use handshake_shell_accessibility::{AccessRequest, SemanticFrame};
+use handshake_shell_backend::Backend;
 use handshake_shell_input::{FocusBy, InputEvent, InputTracker};
 use handshake_shell_part::{Part, PartWaker, WindowKeeper};
 use handshake_shell_surface::{ContentRefusal, Shell};
@@ -40,6 +41,9 @@ pub struct PartHost {
     state: Rc<RefCell<State>>,
     window: WindowKey,
     lane: WakeLane,
+    /// Frames asked for after a time. Apart, because a later request replaces an earlier one of the same lane.
+    timer: WakeLane,
+    calls: WakeLane,
 }
 
 impl PartHost {
@@ -54,10 +58,17 @@ impl PartHost {
         parts: Vec<Box<dyn Part>>,
         keeper: Box<dyn WindowKeeper>,
         shortcuts: Rc<RefCell<Shortcuts>>,
-        lane: WakeLane,
+        backend: Rc<Backend>,
+        [lane, timer, calls]: [WakeLane; 3],
     ) -> Result<Self, &'static str> {
         let scale = shell.control().window_state(window).map_or(1.0, |state| state.scale.factor());
-        let mut state = State::new(scale, parts, keeper, shortcuts, fonts::text()?);
+        let mut state = State::new(scale, parts, keeper, shortcuts, backend, fonts::text()?);
+        let call = calls.waker();
+        state.backend.woken_with(move || {
+            let _ = call.wake(0);
+        });
+        // The first look at the backend.
+        let _ = calls.request(0, Duration::ZERO);
         let waker = lane.waker();
         let waker = PartWaker::new(move || {
             let _ = waker.wake(0);
@@ -76,7 +87,7 @@ impl PartHost {
             ContentRefusal::AlreadyInstalled => "content.already_installed",
             ContentRefusal::Window(refusal) => refusal.code(),
         })?;
-        Ok(Self { state, window, lane })
+        Ok(Self { state, window, lane, timer, calls })
     }
 
     pub fn window(&self) -> WindowKey {
@@ -85,14 +96,21 @@ impl PartHost {
 
     /// Whether this is a wake of this host: a part has something new, or asked for a frame after a time.
     pub fn owns(&self, wake: &DispatchedWake<'_>) -> bool {
-        wake.lane() == self.lane.id()
+        [&self.lane, &self.timer, &self.calls].iter().any(|lane| wake.lane() == lane.id())
     }
 
     /// Take a wake that it owns. Says whether a part asks to close the window.
     pub fn woken(&self, shell: &Shell<'_>, wake: &DispatchedWake<'_>, tracker: &RefCell<InputTracker>) -> bool {
         if wake.inside_host_call() {
-            let _ = self.lane.request(0, Duration::from_millis(1));
+            let lane = [&self.timer, &self.calls].into_iter().find(|lane| wake.lane() == lane.id()).unwrap_or(&self.lane);
+            let _ = lane.request(0, Duration::from_millis(1));
             return false;
+        }
+        if wake.lane() == self.calls.id() {
+            self.state.borrow_mut().follow_backend(shell.control());
+            // A part's own call can have ended.
+            self.state.borrow_mut().woken(shell.control());
+            return self.settle(shell, tracker, FocusBy::Host);
         }
         let _ = shell.damage(self.window);
         self.state.borrow_mut().woken(shell.control());
@@ -101,7 +119,9 @@ impl PartHost {
 
     /// The window closes now.
     pub fn ending(&self) {
-        self.state.borrow_mut().keeper.ending();
+        let mut state = self.state.borrow_mut();
+        state.backend.end();
+        state.keeper.ending();
     }
 
     /// Follow an event of the loop, with the typed input made of it. Says whether a part asks to close the window.
@@ -184,7 +204,7 @@ impl PartHost {
             let _ = control.command(&self.source(), self.window, WindowCommand::SetCursor(shape));
         }
         if let Some(after) = todo.again {
-            let _ = self.lane.request(0, after);
+            let _ = self.timer.request(0, after);
         }
         if todo.redraw {
             let _ = shell.damage(self.window);

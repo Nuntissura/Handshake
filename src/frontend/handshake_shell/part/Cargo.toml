@@ -8,6 +8,7 @@ publish = false
 description = "One small trait with which a part registers itself in the product window: drawing in its own area, keys, pointer, text input, accessibility, focus and closing."
 
 [dependencies]
+handshake_shell_backend = { path = "../backend" }
 handshake_shell_window = { path = "../window" }
 handshake_shell_input = { path = "../input" }
 handshake_shell_accessibility = { path = "../accessibility" }

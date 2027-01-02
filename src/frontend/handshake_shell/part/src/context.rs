@@ -1,9 +1,11 @@
 //! What a part may ask of the window while it handles something.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use handshake_menus::Spot;
+use handshake_shell_backend::Backend;
 use handshake_shell_window::{CursorShape, EventTime, Origin};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::geom::Point;
@@ -65,6 +67,8 @@ pub struct PartContext<'a> {
     pub design: &'a Design,
     pub text: &'a mut Text,
     pub motion: MotionPreference,
+    /// The person's backend: who is signed in, whether it answers, and requests to it. Also without one, a part works.
+    pub backend: &'a Rc<Backend>,
     clipboard: &'a dyn WindowClipboard,
     wishes: Wishes,
 }
@@ -76,9 +80,10 @@ impl<'a> PartContext<'a> {
         design: &'a Design,
         text: &'a mut Text,
         motion: MotionPreference,
+        backend: &'a Rc<Backend>,
         clipboard: &'a dyn WindowClipboard,
     ) -> Self {
-        Self { at, origin, design, text, motion, clipboard, wishes: Wishes::default() }
+        Self { at, origin, design, text, motion, backend, clipboard, wishes: Wishes::default() }
     }
 
     /// Draw again. Only needed after [`crate::PartInput::PointerMoved`] and `PointerLeft`.

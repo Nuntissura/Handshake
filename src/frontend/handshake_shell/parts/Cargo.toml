@@ -9,6 +9,7 @@ description = "Divides the product window among its parts, draws them as one fra
 
 [dependencies]
 handshake_shell_part = { path = "../part" }
+handshake_shell_backend = { path = "../backend" }
 handshake_shell_window = { path = "../window" }
 handshake_shell_input = { path = "../input" }
 handshake_shell_accessibility = { path = "../accessibility" }

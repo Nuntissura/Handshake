@@ -36,6 +36,7 @@ use std::time::Duration;
 
 pub use context::{OpenTarget, PartContext, PartWaker, Wishes, WindowClipboard};
 pub use handshake_menus::Spot;
+pub use handshake_shell_backend as backend;
 pub use handshake_shell_accessibility as accessibility;
 pub use handshake_shell_input::{CaretPlace, LogicalRect};
 pub use handshake_shell_window::CursorShape;
@@ -133,6 +134,12 @@ pub trait Part {
     /// A waker of the window was used, by this part or another one: take what is ready, for example close the window after
     /// saving.
     fn woken(&mut self, context: &mut PartContext<'_>) {
+        let _ = context;
+    }
+
+    /// Called at the start, after every sign-in and sign-out, and when the backend went away or answers again: look at
+    /// `context.backend`. What belongs to a person who is no longer signed in must go.
+    fn backend_changed(&mut self, context: &mut PartContext<'_>) {
         let _ = context;
     }
 

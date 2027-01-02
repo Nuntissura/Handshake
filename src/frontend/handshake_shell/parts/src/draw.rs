@@ -11,7 +11,7 @@ use kumihimo_ui::tokens::{ColorToken, TextToken};
 use kumihimo_vulkan::prepare::{prepare_frame, FrameCaps};
 use kumihimo_vulkan::UiLimits;
 
-use crate::state::{Slot, State};
+use crate::state::{Slot, State, FOOT};
 
 /// A picture's number is the part's own in the low bits and the part in the high ones.
 const PICTURE: u32 = 24;
@@ -144,14 +144,21 @@ impl State {
         let mut list = DisplayList::default();
         if let (Some(x), None) = (self.divider(), self.above) {
             let seam = self.design.color(ColorToken::EdgeSeam);
-            list.push(Prim::Rect { rect: Rect::new(x, 0.0, x + 1.0, self.size.1), color: seam });
+            list.push(Prim::Rect { rect: Rect::new(x, 0.0, x + 1.0, self.size.1 - FOOT), color: seam });
             let area = self.slots[self.focus].area;
             let color = self.design.color(ColorToken::AccentBase);
             list.push(Prim::Rect { rect: Rect::new(area.x0, 0.0, area.x1, area.y0), color });
         }
+        let foot = Rect::new(0.0, (self.size.1 - FOOT).max(0.0), self.size.0, self.size.1);
+        list.push(Prim::Rect { rect: foot, color: self.design.color(ColorToken::SurfaceFrame) });
+        let text = self.text.ellipsize(&self.foot, TextToken::Body, 0, (foot.w() - 24.0).max(0.0));
+        if let Ok(line) = self.text.shape(&text, TextToken::Body, 0) {
+            let (origin, color) = (Point::new(12.0, foot.y0 + 16.0), self.design.color(ColorToken::TextPrimary));
+            list.push(Prim::Glyphs { origin, token: TextToken::Body, glyphs: line.glyphs, color });
+        }
         if let Some(line) = self.keys_of.said.as_ref().and_then(|said| self.text.shape(said, TextToken::Body, 0).ok()) {
             let (width, height) = (line.width + 24.0, 32.0);
-            let rect = Rect::xywh(((self.size.0 - width) / 2.0).round().max(0.0), self.size.1 - height - 16.0, width, height);
+            let rect = Rect::xywh(((self.size.0 - width) / 2.0).round().max(0.0), self.size.1 - FOOT - height - 16.0, width, height);
             list.push(Prim::Rect { rect, color: self.design.color(ColorToken::SurfaceRaised) });
             let (origin, color) = (Point::new(rect.x0 + 12.0, rect.y0 + 21.0), self.design.color(ColorToken::TextPrimary));
             list.push(Prim::Glyphs { origin, token: TextToken::Body, glyphs: line.glyphs, color });

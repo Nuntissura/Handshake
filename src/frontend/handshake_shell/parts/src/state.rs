@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use handshake_shell_accessibility::NodeKey;
+use handshake_shell_backend::Backend;
 use handshake_shell_input::{CaretPlace, LogicalRect, TextFocus, TextTarget};
 use handshake_shell_part::{Closing, CursorShape, Layout, OpenTarget, Part, PartContext, PartInput, Place, WindowClipboard, WindowKeeper, Wishes};
 use handshake_shell_window::{CommandSource, Control, EventTime, InputStamp, Origin};
@@ -22,6 +23,8 @@ use crate::route::Pointer;
 
 /// The line above the part that has the keyboard, in logical pixels.
 const MARK: f32 = 2.0;
+/// The line at the foot of the window, in logical pixels.
+pub(crate) const FOOT: f32 = 24.0;
 /// The narrowest column, in logical pixels.
 const NARROWEST: f32 = 80.0;
 
@@ -82,6 +85,11 @@ pub(crate) struct State {
     /// Text targets given out, newest last: composed text can still come for one that lost the focus.
     pub(crate) targets: Vec<(TextTarget, usize, NodeKey)>,
     pub(crate) keeper: Box<dyn WindowKeeper>,
+    pub(crate) backend: Rc<Backend>,
+    /// Whether the parts were told of the backend at the start.
+    told: bool,
+    /// What the foot of the window says.
+    pub(crate) foot: String,
     /// The layout as the keeper knows it.
     kept: Layout,
     pub(crate) commands: u64,
@@ -89,7 +97,7 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub(crate) fn new(scale: f64, parts: Vec<Box<dyn Part>>, keeper: Box<dyn WindowKeeper>, shortcuts: Rc<RefCell<Shortcuts>>, text: Text) -> Self {
+    pub(crate) fn new(scale: f64, parts: Vec<Box<dyn Part>>, keeper: Box<dyn WindowKeeper>, shortcuts: Rc<RefCell<Shortcuts>>, backend: Rc<Backend>, text: Text) -> Self {
         let slots: Vec<Slot> = parts
             .into_iter()
             .map(|part| Slot { id: part.id(), salt: fnv64(part.id()), place: part.place(), area: Rect::default(), part })
@@ -105,7 +113,7 @@ impl State {
             above: None,
             slots,
             keyboard: false,
-            share: 0.5,
+            share: 0.28,
             pointer: Pointer::default(),
             keys_of,
             text,
@@ -116,6 +124,9 @@ impl State {
             given: None,
             targets: Vec::new(),
             keeper,
+            backend,
+            told: false,
+            foot: String::new(),
             kept: Layout::default(),
             commands: 0,
             todo: Todo::default(),
@@ -180,7 +191,7 @@ impl State {
 
     pub(crate) fn lay_out(&mut self, size: (f32, f32)) {
         self.size = size;
-        let (width, height) = size;
+        let (width, height) = (size.0, (size.1 - FOOT).max(0.0));
         match (self.divider(), self.beside.as_slice()) {
             (Some(x), &[left, right]) => {
                 self.slots[left].area = Rect::new(0.0, MARK, x.min(width), height.max(MARK));
@@ -226,7 +237,7 @@ impl State {
     ) -> (R, Wishes) {
         self.commands += 1;
         let clipboard = Clipboard { control, by, id: crate::FIRST_COMMAND + self.commands };
-        let mut context = PartContext::new(by.at, by.origin, self.design, &mut self.text, self.keeper.motion(), &clipboard);
+        let mut context = PartContext::new(by.at, by.origin, self.design, &mut self.text, self.keeper.motion(), &self.backend, &clipboard);
         let result = does(self.slots[part].part.as_mut(), &mut context);
         (result, context.into_wishes())
     }
@@ -252,6 +263,13 @@ impl State {
             // A part that is asked to open something must not hand it on again.
             wishes.open = None;
             if opened {
+                // It does not take the place of the part that asked, such as the tree of files.
+                let asked = self.beside.iter().position(|shown| *shown == self.focus);
+                if let (2, Some(at)) = (self.beside.len(), asked) {
+                    if !self.beside.contains(&part) && self.slots[part].place == Place::Beside {
+                        self.beside[1 - at] = part;
+                    }
+                }
                 self.show(control, by, part);
             }
             self.carry_out(control, by, part, wishes);
@@ -318,6 +336,22 @@ impl State {
             let by = By::window(control);
             let ((), wishes) = self.call(control, by, part, |part, context| part.woken(context));
             self.carry_out(control, by, part, wishes);
+        }
+    }
+
+    /// Take in what came from the backend, and tell the parts of a change.
+    pub(crate) fn follow_backend(&mut self, control: &Control) {
+        let driven = self.backend.drive();
+        self.backend.tell(&driven);
+        let foot = self.backend.foot();
+        self.todo.redraw |= driven.changed || driven.redraw || foot != self.foot;
+        self.foot = foot;
+        if driven.changed || !std::mem::replace(&mut self.told, true) {
+            for part in 0..self.slots.len() {
+                let by = By::window(control);
+                let ((), wishes) = self.call(control, by, part, |part, context| part.backend_changed(context));
+                self.carry_out(control, by, part, wishes);
+            }
         }
     }
 
