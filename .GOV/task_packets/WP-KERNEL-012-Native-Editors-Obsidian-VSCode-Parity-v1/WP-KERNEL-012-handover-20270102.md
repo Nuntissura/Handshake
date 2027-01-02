@@ -67,5 +67,9 @@ Places, all under `Handshake Worktrees/`:
 - A typing test of five minutes in the new window, once it opens.
 - Decided by the Operator on 2 January ("Yes, use both"): the new window uses Cabinet for file trees and Handpick for the search bar. MT-291 (Cabinet) and MT-290 with MT-201 (Handpick). Keep what the tree and the search bar can do today.
 - MT-299: four groups of settings are left out without the Operator's agreement: telemetry, "Override config folder", "Saved secrets", GitHub sign-in. They count as open, not as left out, until the Operator decides.
+- Asked on 2 January, no answer yet: delete src/frontend/handshake_app_pages/start_page (65 lines, made on 2 January in 38fe1959e, no users found).
+- To ask once the notes are mounted: delete api/knowledge_crdt.rs (three old routes without a caller).
+- Ready to do: the note trial of MT-284 has succeeded, renaming included (15,000 links in 5,000 notes: 14 s). The Operator approved the text of WP-KERNEL-012-spec-changes-draft-20270101.md for that moment; it can go into the Master Spec now.
+- Without an owner: the overview of models in the window (AC280-2).
 
 </topic>
