@@ -266,7 +266,7 @@ impl TextPart {
         self.as_text.retain(|id| files.iter().any(|file| file.id == *id));
         self.wanted.retain(|wanted| files.iter().any(|file| file.id == wanted.id));
         if self.files.front().is_none() {
-            self.files.set_front(files.last().map(|file| file.id));
+            self.files.set_front(self.files.next_front());
         }
         let front = self.files.front();
         if let Some(id) = front {

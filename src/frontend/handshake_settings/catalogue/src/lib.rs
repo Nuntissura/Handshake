@@ -19,6 +19,7 @@ pub mod saving;
 pub mod search;
 pub mod snippets;
 pub mod spelling;
+pub mod tabs;
 pub mod tasks;
 pub mod terminal;
 pub mod todo;
@@ -45,6 +46,7 @@ pub fn registry() -> Result<Registry, String> {
         todo::settings(),
         terminal::settings(),
         tasks::settings(),
+        tabs::settings(),
         git::settings(),
         notes::settings(),
         media::settings(),

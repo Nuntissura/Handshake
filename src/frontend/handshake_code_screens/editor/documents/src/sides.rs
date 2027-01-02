@@ -1,7 +1,7 @@
 //! Which files have a tab in which of the sides, and the one in front of each. Sides stand in columns from the left, and in
 //! a column one below the other.
 
-use crate::FileId;
+use crate::{FileId, NewTab};
 
 /// One of the sides, as long as it is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -71,6 +71,18 @@ impl Side {
         }
     }
 
+    /// The number of the tab of a newly opened file.
+    fn place_of_new(&self, new_tab: NewTab) -> usize {
+        let last = self.tabs.len();
+        let front = self.front.and_then(|front| self.position(front));
+        match new_tab {
+            NewTab::First => 0,
+            NewTab::Last => last,
+            NewTab::Before => front.unwrap_or(last),
+            NewTab::Behind => front.map_or(last, |at| at + 1),
+        }
+    }
+
     pub fn show(&mut self, file: FileId) {
         self.add(file);
         self.front = Some(file);
@@ -112,11 +124,13 @@ impl Side {
 
     /// The tab of a file that is only looked at takes the place of the one before, which is given.
     pub fn preview(&mut self, file: FileId) -> Option<FileId> {
+        // A new tab is in its place already.
+        let own = self.position(file).unwrap_or(self.tabs.len());
         let mut tab = self.remove(file).unwrap_or(Tab::new(file));
         tab.preview = true;
         let before = self.tabs.iter().position(|tab| tab.preview);
         let left = before.map(|at| self.tabs.remove(at).file);
-        self.put(tab, before.unwrap_or(self.tabs.len()));
+        self.put(tab, before.unwrap_or(own));
         self.front = Some(file);
         left
     }
@@ -129,11 +143,12 @@ pub(crate) struct Sides {
     /// Where the person works.
     at: usize,
     next: u64,
+    pub new_tab: NewTab,
 }
 
 impl Default for Sides {
     fn default() -> Self {
-        Self { all: vec![Side { id: SideId(0), below: false, tabs: Vec::new(), front: None }], at: 0, next: 1 }
+        Self { all: vec![Side { id: SideId(0), below: false, tabs: Vec::new(), front: None }], at: 0, next: 1, new_tab: NewTab::default() }
     }
 }
 
@@ -172,7 +187,9 @@ impl Sides {
         }
         for (file, _) in open {
             if !self.all.iter().any(|side| side.has(*file)) {
-                self.now().add(*file);
+                let new_tab = self.new_tab;
+                let side = self.now();
+                side.put(Tab::new(*file), side.place_of_new(new_tab));
             }
         }
         if self.all.iter().all(|side| !side.tabs.is_empty()) {

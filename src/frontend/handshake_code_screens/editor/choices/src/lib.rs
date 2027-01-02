@@ -13,7 +13,7 @@ use handshake_code_editor_editor_config::settings_for;
 use handshake_code_editor_highlight::Language;
 use handshake_code_language::Languages;
 use handshake_settings_catalogue::saving::{self, When};
-use handshake_settings_catalogue::{editor, files, language_name};
+use handshake_settings_catalogue::{editor, files, language_name, tabs};
 use handshake_text_pane::TextPane;
 use handshake_text_part::{Choices, Format, FormatChoice};
 
@@ -36,7 +36,8 @@ pub fn follow(host: &SettingsHost, files: &OpenFiles) -> Result<(), String> {
         let language = associations.language_for(&path.to_string_lossy()).or_else(|| Language::by_path(&path.to_string_lossy())).unwrap_or_else(Language::plain);
         files::on_save(&settings, language, settings_for(path)?)
     };
-    files.set_options(Options { auto_save, other: options.other_encoding, on_save: Arc::new(on_save), typing });
+    let tabs = tabs::choices(host.settings())?;
+    files.set_options(Options { auto_save, other: options.other_encoding, on_save: Arc::new(on_save), typing, tabs });
     Ok(())
 }
 

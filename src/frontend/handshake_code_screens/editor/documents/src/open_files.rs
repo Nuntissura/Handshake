@@ -17,7 +17,7 @@ use crate::form::{self, FileForm, WriteError};
 use crate::kept::{Kept, KeptSide, KeptSides, KeptTab};
 use crate::sides::{Direction, SideId, Sides, Tab};
 use crate::viewer::Viewer;
-use crate::{is_same, Recent};
+use crate::{is_same, Recent, TabChoices};
 
 /// How often is looked whether a file has to be saved by itself.
 const TICK: Duration = Duration::from_millis(200);
@@ -47,6 +47,7 @@ pub struct Options {
     pub on_save: Arc<dyn Fn(&Path) -> Result<OnSave, String> + Send + Sync>,
     /// The indent where neither an .editorconfig nor the text says it, and the language of files by their name.
     pub typing: Arc<TypingSettings>,
+    pub tabs: TabChoices,
 }
 
 /// Who wants to know when a text is written, such as the history of files. A save is told on the thread that writes.
@@ -211,6 +212,7 @@ impl OpenFiles {
         let (before, open) = {
             let mut inner = self.inner();
             let before = std::mem::replace(&mut inner.options, options.clone());
+            inner.sides.new_tab = options.tabs.new_tab;
             let open = inner.files.iter().filter_map(|file| Some((file.id, file.path.clone()?, file.text.clone()?)));
             (before, open.collect::<Vec<_>>())
         };
@@ -463,6 +465,21 @@ impl OpenFiles {
         self.inner().sides().now().front
     }
 
+    /// The file to show after the one in front of this side was closed.
+    pub(crate) fn next_front(&self, side: SideId) -> Option<FileId> {
+        let mut inner = self.inner();
+        let goes_to_recent = inner.options.tabs.goes_to_recent;
+        let tabs = inner.sides().get(side)?.tabs.clone();
+        let last = tabs.last().map(|tab| tab.file);
+        if !goes_to_recent {
+            return last;
+        }
+        let Inner { files, recent, .. } = &*inner;
+        let has = |file: &&File| tabs.iter().any(|tab| tab.file == file.id);
+        let used = |key: &String| files.iter().filter(has).find(|file| file.is_at(key.as_ref())).map(|file| file.id);
+        recent.keys().iter().find_map(used).or(last)
+    }
+
     /// The person works in this file now.
     pub fn set_front(&self, id: Option<FileId>) {
         let side = self.side();
@@ -554,8 +571,13 @@ impl OpenFiles {
     /// Opens a file in the side to the right of the one where the person works, which is made when there is none.
     pub fn open_beside(&self, path: &Path) -> FileId {
         let id = self.open_or_find(path, false, |_| None);
+        let is_below = self.inner().options.tabs.beside_is_below;
         self.change_sides(|sides| {
-            sides.show_beside(id);
+            if is_below {
+                sides.show_below(id);
+            } else {
+                sides.show_beside(id);
+            }
             true
         });
         id
@@ -621,10 +643,17 @@ impl OpenFiles {
     /// Opens a file to look at it: its tab gives way to the next one that is opened so, until something is typed in it or it
     /// is [opened](Self::open).
     pub fn open_preview(&self, path: &Path) -> FileId {
+        if !self.inner().options.tabs.previews {
+            return self.open(path, None, None);
+        }
         let has_tab = {
             let mut inner = self.inner();
             let found = inner.files.iter().find(|file| file.held.is_none() && file.is_at(path)).map(|file| file.id);
-            found.is_some_and(|id| inner.sides().now().has(id))
+            let shows_where_open = inner.options.tabs.shows_where_open;
+            found.is_some_and(|id| {
+                let sides = inner.sides();
+                sides.now().has(id) || (shows_where_open && sides.all().iter().any(|side| side.has(id)))
+            })
         };
         let id = self.open_or_find(path, false, |_| Some((None, None)));
         if !has_tab {
@@ -681,6 +710,9 @@ impl OpenFiles {
                 }
             };
             if let Some((line, column)) = asks(id) {
+                if inner.options.tabs.shows_where_open {
+                    inner.sides().go_to_file(id);
+                }
                 inner.ask(id, line, column);
             }
             (id, reads)
@@ -1164,6 +1196,8 @@ impl OpenFiles {
                 continue;
             }
             let Ok(there) = disk_hash(&path) else { continue };
+            let closes_deleted = self.inner().options.tabs.closes_deleted;
+            let mut is_over = false;
             let reads = self.with(id, |file| {
                 // Saved, read or renamed meanwhile.
                 if file.saving || file.stamp != seen || file.path.as_deref() != Some(path.as_path()) {
@@ -1173,6 +1207,7 @@ impl OpenFiles {
                 if there.is_none() {
                     // A save makes the file again.
                     (file.outside, file.hash) = (Some(Outside::Gone), None);
+                    is_over = closes_deleted && !file.is_unsaved();
                     return false;
                 }
                 if file.text.is_some() && there == file.hash {
@@ -1185,7 +1220,9 @@ impl OpenFiles {
                 }
                 !unsaved
             });
-            if reads == Some(true) {
+            if is_over {
+                self.remove(id);
+            } else if reads == Some(true) {
                 self.read_now(id, None, Actor::Person);
             }
         }

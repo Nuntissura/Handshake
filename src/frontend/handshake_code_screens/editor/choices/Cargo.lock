@@ -1215,6 +1215,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "handpick"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=944a306ff436e1aa53d67ac17f0680c423e7597a#944a306ff436e1aa53d67ac17f0680c423e7597a"
+dependencies = [
+ "serde",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
 name = "handshake-diag-ring"
 version = "0.1.0"
 dependencies = [
@@ -1279,6 +1289,7 @@ dependencies = [
  "handshake_code_editor_explorer_rules",
  "handshake_code_editor_file_history",
  "handshake_code_editor_files",
+ "handshake_code_editor_folder_search",
  "handshake_code_editor_language_server",
  "handshake_code_editor_run_tasks",
  "handshake_code_editor_spelling",
@@ -1289,6 +1300,7 @@ dependencies = [
  "handshake_git",
  "handshake_menus",
  "handshake_messages",
+ "handshake_note_links",
  "handshake_note_presentation",
  "handshake_remarks",
  "handshake_settings_backend",
@@ -1728,6 +1740,7 @@ dependencies = [
  "handshake_code_editor_quick_open",
  "handshake_code_editor_snippets",
  "handshake_page_view",
+ "handshake_search_source",
  "handshake_shell_part",
  "serde_json",
 ]
@@ -1840,6 +1853,22 @@ name = "handshake_messages"
 version = "0.1.0"
 
 [[package]]
+name = "handshake_note_interface"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "handshake_note_links"
+version = "0.1.0"
+dependencies = [
+ "handshake_note_interface",
+ "handshake_note_parse",
+ "serde",
+]
+
+[[package]]
 name = "handshake_note_parse"
 version = "0.1.0"
 dependencies = [
@@ -1931,6 +1960,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_search_source"
+version = "0.1.0"
+dependencies = [
+ "document_state",
+ "handpick",
+]
+
+[[package]]
 name = "handshake_settings_backend"
 version = "0.1.0"
 dependencies = [
@@ -1948,6 +1985,7 @@ version = "0.1.0"
 dependencies = [
  "document_state",
  "handshake_app_state_start_page",
+ "handshake_code_documents",
  "handshake_code_editor_builtin_languages",
  "handshake_code_editor_editor_config",
  "handshake_code_editor_emmet",
@@ -1968,6 +2006,7 @@ dependencies = [
  "handshake_loom_search_query",
  "handshake_menus",
  "handshake_messages",
+ "handshake_note_links",
  "handshake_note_presentation",
  "handshake_remarks",
  "handshake_settings_registry",
@@ -5303,6 +5342,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
 
 [[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
 name = "unicode-script"
 version = "0.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5328,9 +5376,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.9"
+version = "2.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
+checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
 dependencies = [
  "form_urlencoded",
  "idna",

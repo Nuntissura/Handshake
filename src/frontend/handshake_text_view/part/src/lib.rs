@@ -18,7 +18,7 @@ mod views;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use handshake_code_documents::{AutoSave, Options};
+use handshake_code_documents::{AutoSave, Options, TabChoices};
 use handshake_code_editor_editor_config::settings_for;
 use handshake_code_editor_text_encoding::Encoding;
 use handshake_shell_part::Part;
@@ -33,7 +33,7 @@ pub use handshake_text_view_session::{Assist, PathAbove, TextDocument};
 ///
 /// Windows gives no thread.
 pub fn open_files() -> std::io::Result<OpenFiles> {
-    OpenFiles::new(Options { auto_save: AutoSave::Off, other: Encoding::default(), on_save: Arc::new(settings_for), typing: Arc::default() })
+    OpenFiles::new(Options { auto_save: AutoSave::Off, other: Encoding::default(), on_save: Arc::new(settings_for), typing: Arc::default(), tabs: TabChoices::default() })
 }
 
 /// Gives each view of a file what helps with typing in it.

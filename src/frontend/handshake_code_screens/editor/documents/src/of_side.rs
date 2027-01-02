@@ -64,6 +64,11 @@ impl OfSide {
         self.all.with_sides(|sides| sides.get(self.side)?.front)
     }
 
+    /// The file to show when there is none in front: the one that was used last, or the last tab, as the person chose.
+    pub fn next_front(&self) -> Option<FileId> {
+        self.all.next_front(self.side)
+    }
+
     pub fn set_front(&self, id: Option<FileId>) {
         self.all.bring(self.side, id, true);
     }

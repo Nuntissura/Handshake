@@ -17,6 +17,7 @@ mod open_files;
 mod of_side;
 mod recent;
 mod sides;
+mod tabs;
 pub mod viewer;
 
 use std::path::Path;
@@ -30,6 +31,7 @@ pub use open_files::{Asked, AutoSave, OpenFiles, Options, SaveWatch};
 pub use of_side::OfSide;
 pub use recent::Recent;
 pub use sides::{Direction, SideId, Zone};
+pub use tabs::{NewTab, TabChoices};
 pub use handshake_text_view_session::TextDocument;
 
 /// The line ends of a new file when no setting says another.
