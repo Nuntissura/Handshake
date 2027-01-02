@@ -1,0 +1,19 @@
+# WP-KERNEL-012 MT-288: what fits after [[ and # in a note, without a screen. ../link_typing shows it in the text.
+[workspace]
+
+[package]
+name = "handshake_note_link_finding"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The notes, other names, headings, blocks and tags that fit what is typed after [[ and # in a note, and the text that each choice writes."
+
+[dependencies]
+handshake_loom_search_query = { path = "../../../backend/handshake_loom_search/query" }
+handshake_note_interface = { path = "../../../backend/handshake_note/interface" }
+handshake_note_links = { path = "../../../backend/handshake_note/links" }
+handshake_note_parse = { path = "../../../backend/handshake_note/parse" }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
