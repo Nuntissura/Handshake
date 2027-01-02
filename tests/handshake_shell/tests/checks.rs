@@ -69,17 +69,21 @@ fn lost_and_missing_devices_recover_or_end_readably() {
             wrong.push(format!("one loss: {none}"));
         }
     }
+    // The program opens its first device on the window's thread, before there is a window.
+    let step = |line: &str| line.split("thread=").nth(1).and_then(|rest| rest.split(' ').next()).map(str::to_owned);
+    let window = once.output.lines().find(|line| line.contains("vkCreateInstance")).and_then(step);
+    let elsewhere = |line: Option<&str>| window.is_some() && line.and_then(step).is_some_and(|thread| Some(thread) != window);
     // The calls that can take long are not the window thread's, so the window answers meanwhile.
     let recovery = once.output.split("vkCreateInstance").nth(2);
     for call in ["vkCreateDevice", "vkCreateSwapchainKHR"] {
         let first = recovery.and_then(|after| after.lines().find(|line| line.contains(call)));
-        if first.is_none_or(|line| line.contains("thread=ThreadId(1) ")) {
+        if !elsewhere(first) {
             wrong.push(format!("recovery: {call} on the window's thread, or not at all: {first:?}"));
         }
     }
     // The first swapchain of the program as well.
     let first = once.output.lines().find(|line| line.contains("vkCreateSwapchainKHR"));
-    if first.is_none_or(|line| line.contains("thread=ThreadId(1) ")) {
+    if !elsewhere(first) {
         wrong.push(format!("start: the first swapchain on the window's thread, or not at all: {first:?}"));
     }
     let always = Host::start("lose", &[("HSK_LOSE_AT", "1"), ("HSK_LOSSES", "1000")]).finish(330);

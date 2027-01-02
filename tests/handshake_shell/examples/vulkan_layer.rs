@@ -82,8 +82,10 @@ fn timed<T>(name: &str, least: Duration, call: impl FnOnce() -> T) -> T {
     let result = call();
     let took = start.elapsed();
     if took >= least {
-        let thread = std::thread::current().id();
-        println!("STEP from={} thread={thread:?} {name} ms={}", from.as_millis(), took.as_millis());
+        // The system's number: this library counts its own threads from 1 again each time it is loaded.
+        // SAFETY: takes nothing and gives a number.
+        let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+        println!("STEP from={} thread={thread} {name} ms={}", from.as_millis(), took.as_millis());
     }
     result
 }
