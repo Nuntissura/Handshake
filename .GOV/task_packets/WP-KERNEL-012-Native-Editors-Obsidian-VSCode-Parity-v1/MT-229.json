@@ -440,5 +440,24 @@
       "DummyEchoModelAdapter",
       "InMemoryGovernanceArtifactRegistryStore"
     ]
+  },
+  "build_record_20270102": {
+    "recorded_at_utc": "2027-01-02T02:12:53Z",
+    "commit": "b9a844282",
+    "done": "The uncalled stand-ins and other helpers without a caller are removed from core, native, the editor crates and palmistry.",
+    "product_functions_without_implementation": [
+      "SessionFlagStore",
+      "GovernanceArtifactRegistryStore",
+      "KeyProvider of self_improve/corpus",
+      "ForegroundWarningSink",
+      "ControlledWindowSurface"
+    ],
+    "their_place": "To be built with the HSKernel microtasks MT-233 to MT-255 that own the area; the development lead assigns each at the start of that block.",
+    "whole_files_without_caller_waiting_for_operator": [
+      "src/backend/handshake_core/src/mcp/transport/duplex.rs",
+      "src/backend/handshake_core/src/kernel/sandbox/hard_isolation_microvm.rs",
+      "src/backend/handshake_core/src/kernel/sandbox/hard_isolation_container.rs"
+    ],
+    "open": "independent recheck of AC229-1"
   }
 }
