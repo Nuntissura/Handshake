@@ -175,16 +175,29 @@ impl HandshakeApp {
         }
     }
 
-    fn show_wanted_edit(&mut self, ctx: &egui::Context) {
+    /// Its text is one node, so a model reads every line without opening the steps. The tree for models has no Apply
+    /// for an edit that deletes files, because only a person can say yes to that.
+    pub(super) fn show_wanted_edit(&mut self, ctx: &egui::Context) {
+        let for_models = self.capturing_snapshot;
         let Some(shown) = self.language_host.as_ref().and_then(LanguageHost::shown) else { return };
         let id = egui::Id::new("wanted-edit-dialog");
         let (mut yes, mut no) = (false, false);
         let colours = self.current_theme.palette();
         centred(ctx, egui::Window::new(&shown.label)).id(id).collapsible(false).default_width(560.0).show(ctx, |ui| {
-            ui.ctx().accesskit_node_builder(id, |node| {
-                node.set_role(egui::accesskit::Role::Dialog);
+            let head = ui.add(egui::Label::new("Nothing has changed yet.").selectable(false));
+            ui.ctx().accesskit_node_builder(head.id, |node| {
+                let mut lines = vec![shown.label.clone()];
+                for step in &shown.steps {
+                    lines.push(step.sentence.clone());
+                    for place in &step.places {
+                        lines.push(format!("Line {}", place.line));
+                        lines.extend(place.before.iter().map(|line| format!("- {line}")));
+                        lines.extend(place.after.iter().map(|line| format!("+ {line}")));
+                    }
+                }
+                node.set_role(egui::accesskit::Role::Label);
                 node.set_author_id("wanted-edit.dialog".to_owned());
-                node.set_value(shown.steps.iter().map(|step| step.sentence.as_str()).collect::<Vec<_>>().join("\n"));
+                node.set_label(lines.join("\n"));
             });
             egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                 for (at, step) in shown.steps.iter().enumerate() {
@@ -206,10 +219,17 @@ impl HandshakeApp {
                 }
             });
             ui.horizontal(|ui| {
-                yes = named_button(ui, true, "Apply", "wanted-edit.apply").clicked();
+                if for_models && shown.deletes {
+                    ui.add(egui::Label::new("This edit deletes files, so a person has to say yes.").selectable(false));
+                } else {
+                    yes = named_button(ui, true, "Apply", "wanted-edit.apply").clicked();
+                }
                 no = named_button(ui, true, "Cancel", "wanted-edit.cancel").clicked();
             });
         });
+        if for_models {
+            return;
+        }
         no |= ctx.input(|input| input.key_pressed(egui::Key::Escape));
         if yes || no {
             let tabs = self.code_tabs();

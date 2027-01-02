@@ -18,6 +18,8 @@ use crate::{By, TrustedFolders};
 pub struct Shown {
     pub label: String,
     pub steps: Vec<ShownStep>,
+    /// It deletes files, so only a person can say yes.
+    pub deletes: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,7 +184,8 @@ impl Edits {
             Ok(plan) => {
                 let steps = plan.sentences().into_iter().zip(plan.steps());
                 let steps = steps.map(|(sentence, step)| ShownStep { sentence, places: places(step) }).collect();
-                let shown = Shown { label: wanted.label.clone(), steps };
+                let deletes = plan.steps().iter().any(|step| matches!(step, Step::Delete { .. }));
+                let shown = Shown { label: wanted.label.clone(), steps, deletes };
                 self.phase = Phase::Asking(wanted, plan, shown);
                 None
             }
@@ -209,7 +212,7 @@ impl Edits {
             wanted.refused("The person did not want it.");
             return Ok(());
         }
-        if by == By::Model && plan.steps().iter().any(|step| matches!(step, Step::Delete { .. })) {
+        if by == By::Model && shown.deletes {
             self.phase = Phase::Asking(wanted, plan, shown);
             return Err("This edit deletes files, so a person has to say yes.".to_owned());
         }

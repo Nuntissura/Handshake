@@ -1285,8 +1285,9 @@ editor.fold.unfoldAtCursor / editor.fold.all / editor.fold.unfoldAll, Ctrl+Shift
     read; it has no action and its buttons are not in the tree, because a model cannot give trust. The visible AccessKit status \
     node code-editor.lsp-status says for the detected language whether its server runs, starts, is missing, is off \
     because the folder is not trusted, or is down and why; a click on it asks again about the folder or starts the \
-    server again. An edit over several files, such as a rename, is shown in wanted-edit.dialog with every step; \
-    wanted-edit.apply does all of it or nothing and wanted-edit.undo takes all of it back as one action. Server \
+    server again. An edit over several files, such as a rename, is shown in wanted-edit.dialog, whose text has every step and line; \
+    wanted-edit.apply does all of it or nothing (it is missing for models when files would be deleted: a person says yes \
+    to that) and wanted-edit.undo takes all of it back as one action. Server \
     processes launch without a foreground console and end when the editor closes. Document synchronization is serialized \
     as didOpen/didChange/didClose before completion, hover, definition, and reference requests. Completion opens \
     immediately from Ctrl+Space or after a bound trigger-character debounce into code_editor_completion_popup with \

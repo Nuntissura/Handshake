@@ -115,6 +115,7 @@ impl HandshakeApp {
     pub(super) fn drive_editor_mounts(&mut self, ctx: &egui::Context) {
         if self.capturing_snapshot {
             self.ask_about_folder(ctx);
+            self.show_wanted_edit(ctx);
             return;
         }
         self.retry_pending_backlink_open_events(ctx);
