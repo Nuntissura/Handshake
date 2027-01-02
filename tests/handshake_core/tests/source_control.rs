@@ -109,7 +109,7 @@ async fn steps() {
         surreal: store.surreal.clone(),
         flight_recorder: recorder(),
         diagnostics: recorder(),
-        llm_client: Arc::new(DisabledLlmClient::new("none".to_owned(), "no model in this check".to_owned())),
+        llm_client: Arc::new(DisabledLlmClient::new_recorded("none".to_owned(), "no model in this check".to_owned(), recorder())),
         capability_registry: Arc::new(CapabilityRegistry::new()),
         session_registry: Arc::new(SessionRegistry::new(SessionSchedulerConfig::default())),
     };
