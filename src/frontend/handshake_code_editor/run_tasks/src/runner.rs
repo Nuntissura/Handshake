@@ -2,12 +2,13 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use handshake_code_editor_helper_process::{FolderTrust, Framing, Helper, Limits, StartError, Stream};
+use handshake_code_editor_helper_process::{FolderTrust, Framing, Helper, Hidden, Limits, StartError, Stream};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::cargo_build::{read_line, BuiltProgram};
 use crate::matcher::Work;
+use crate::task::Command;
 use crate::{Answers, Input, Place, Problem, ProblemReader, Question, Severity, Shell, Task};
 
 const KEPT_LINES: usize = 20_000;
@@ -17,13 +18,17 @@ const LINE_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Debug, Clone)]
 pub struct Plan {
     task: String,
+    /// With dots for the hidden answers once it is filled in.
     tasks: HashMap<String, Task>,
+    /// The real commands, where they differ from those of `tasks`.
+    commands: HashMap<String, Command>,
+    hidden: Hidden,
 }
 
 impl Plan {
     /// `all` are the tasks of the project: of tasks.json first, and then those found by themselves.
     pub fn new(label: &str, all: &[Task]) -> Result<Self, String> {
-        let mut plan = Self { task: label.to_owned(), tasks: HashMap::new() };
+        let mut plan = Self { task: label.to_owned(), tasks: HashMap::new(), commands: HashMap::new(), hidden: Hidden::default() };
         plan.add(label, all, &mut Vec::new())?;
         Ok(plan)
     }
@@ -61,13 +66,28 @@ impl Plan {
         Ok(all)
     }
 
-    pub fn fill(mut self, place: &Place, answers: &Answers) -> Result<Self, String> {
-        for task in self.tasks.values_mut() {
-            let reports_json = task.reports_json;
-            *task = task.filled(place, answers)?;
-            task.reports_json = reports_json;
+    /// `shown` are the same answers with [`Hidden::DOTS`] for those that nobody may read.
+    pub fn fill(mut self, place: &Place, answers: &Answers, shown: &Answers) -> Result<Self, String> {
+        let hidden = answers.iter().filter(|(key, answer)| shown.get(*key) != Some(*answer));
+        self.hidden = Hidden::new(hidden.map(|(_, answer)| answer.as_str()));
+        for (label, task) in &mut self.tasks {
+            let mut filled = task.filled(place, shown)?;
+            let real = task.filled(place, answers).map_err(|error| self.hidden.cover(&error).into_owned())?;
+            self.commands.extend(real.command.map(|command| (label.clone(), command)));
+            // The plan knows the tasks by the names in the file.
+            filled.depends_on = std::mem::take(&mut task.depends_on);
+            filled.reports_json = task.reports_json;
+            *task = filled;
         }
         Ok(self)
+    }
+
+    /// A plan of one task that is filled in already, and the same task with dots for the hidden answers.
+    pub(crate) fn of_filled(real: Task, shown: Task, hidden: Hidden) -> Result<Self, String> {
+        let mut plan = Self::of(shown)?;
+        plan.commands.extend(real.command.map(|command| (plan.task.clone(), command)));
+        plan.hidden = hidden;
+        Ok(plan)
     }
 }
 
@@ -111,7 +131,7 @@ pub struct OutputLine {
 #[derive(Debug, Default)]
 pub struct TaskState {
     pub phase: TaskPhase,
-    /// The command line that runs.
+    /// The command line that runs, with dots for the hidden answers.
     pub command: String,
     pub output: VecDeque<OutputLine>,
     /// Of a watcher: those of its last round.
@@ -150,6 +170,7 @@ impl TaskRun {
         self.id
     }
 
+    /// With dots for the hidden answers.
     pub fn task(&self) -> &Task {
         &self.task
     }
@@ -251,9 +272,10 @@ impl TaskRunner {
 
     /// Starts a task after those it depends on. A watcher among those that runs already is used as it is. Nothing of a
     /// folder runs that the person does not trust.
-    pub fn start(&self, plan: Plan, project: &Path) -> Arc<TaskRun> {
+    pub fn start(&self, mut plan: Plan, project: &Path) -> Arc<TaskRun> {
         let project = std::path::absolute(project).unwrap_or_else(|_| project.to_path_buf());
-        let round = Arc::new(Round { plan, project, started: Mutex::default() });
+        let commands = Mutex::new(std::mem::take(&mut plan.commands));
+        let round = Arc::new(Round { plan, commands, project, started: Mutex::default() });
         self.inner.begin(&round, &round.plan.task)
     }
 
@@ -277,6 +299,8 @@ impl Drop for TaskRunner {
 /// One start of a plan. Two tasks that depend on the same third one share its run.
 struct Round {
     plan: Plan,
+    /// The real commands. Each is taken out when its task starts.
+    commands: Mutex<HashMap<String, Command>>,
     project: PathBuf,
     started: Mutex<HashMap<String, Arc<TaskRun>>>,
 }
@@ -313,12 +337,20 @@ impl Inner {
         drop(started);
         let (inner, round, this) = (Arc::clone(self), Arc::clone(round), Arc::clone(&run));
         self.runtime.spawn(async move {
-            let end = tokio::select! {
-                before = inner.before(&round, &this) => match before {
-                    Ok(()) => inner.run(&this).await,
-                    Err(end) => end,
+            let before = tokio::select! {
+                before = inner.before(&round, &this) => before,
+                () = this.stopped() => Err(TaskEnd::Stopped),
+            };
+            let command = lock(&round.commands).remove(&this.task.label);
+            let hidden = round.plan.hidden.clone();
+            // With the last task of the round the real commands are gone.
+            drop(round);
+            let end = match before {
+                Ok(()) => tokio::select! {
+                    end = inner.run(&this, command, hidden) => end,
+                    () = this.stopped() => TaskEnd::Stopped,
                 },
-                () = this.stopped() => TaskEnd::Stopped,
+                Err(end) => end,
             };
             this.finish(end);
         });
@@ -358,28 +390,32 @@ impl Inner {
         }
     }
 
-    async fn run(&self, run: &TaskRun) -> TaskEnd {
+    /// `real` is the command to start; the run itself knows only the one with dots for the hidden answers.
+    async fn run(&self, run: &TaskRun, real: Option<Command>, hidden: Hidden) -> TaskEnd {
         // A task may only hold others together.
-        let Some(command) = &run.task.command else { return TaskEnd::Code(Some(0)) };
+        let Some(shown) = &run.task.command else { return TaskEnd::Code(Some(0)) };
+        let command = real.unwrap_or_else(|| shown.clone());
+        let not_started = |error: &str| TaskEnd::NotStarted(hidden.cover(error).into_owned());
         let shell = lock(&self.shell).clone().or_else(|| Shell::of_this_system(&run.project));
         let program = match command.program(&run.project, shell.as_ref()) {
             Ok(program) => program,
-            Err(error) => return TaskEnd::NotStarted(error),
+            Err(error) => return not_started(&error),
         };
         let limits = Limits { framing: Framing::Lines, message_bytes: LINE_BYTES, live_stderr: true, ..Limits::default() };
         let (helper, mut output) = match Helper::start(&program, &limits, &*self.trust) {
             Ok((helper, output)) => (Arc::new(helper), output),
             Err(StartError::NotTrusted(folder)) => return TaskEnd::NotTrusted(folder),
-            Err(error) => return TaskEnd::NotStarted(error.to_string()),
+            Err(error) => return not_started(&error.to_string()),
         };
         *lock(&run.helper) = Some(Arc::clone(&helper));
         let folder = command.folder(&run.project);
+        drop((program, command, hidden));
         let mut readers = [(); 2].map(|()| ProblemReader::new(&run.task.matchers, &folder));
         let watches = run.task.background;
         let knows_its_rounds = run.task.matchers.iter().any(crate::Matcher::watches);
         let idle = watches && knows_its_rounds && !readers[0].active_on_start();
         run.update(|state| {
-            state.command = command.text(shell.as_ref());
+            state.command = shown.text(shell.as_ref());
             state.phase = if idle { TaskPhase::Idle } else { TaskPhase::Working };
         });
         if watches && !knows_its_rounds {

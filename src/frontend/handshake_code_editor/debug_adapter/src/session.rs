@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use handshake_code_editor_helper_process::Hidden;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 use tokio::sync::watch;
@@ -35,6 +36,8 @@ pub struct StartRequest {
     pub attach: bool,
     /// The launch configuration with its variables filled in; the debugger gets it as it is.
     pub configuration: Map<String, Value>,
+    /// Hidden answers in the configuration: what the debugger tells of them is shown with dots.
+    pub hidden: Hidden,
     pub endpoint: Endpoint,
     /// The project folder that the person must trust.
     pub project: PathBuf,
@@ -418,7 +421,7 @@ impl Session {
             match self.run_once(again, &mut allowed).await {
                 Ok(Some(with)) => again = Some(with),
                 Ok(None) => break None,
-                Err(failure) => break Some(failure),
+                Err(failure) => break Some(self.request.hidden.cover(&failure).into_owned()),
             }
             // The console stays readable over a restart.
             self.update(|state| {
@@ -650,8 +653,12 @@ impl Session {
     }
 
     fn write(&self, kind: EntryKind, text: &str, source: Option<(Source, usize)>, value: Option<NodeId>) {
+        let covered = match kind {
+            EntryKind::Error => self.request.hidden.cover(text),
+            _ => text.into(),
+        };
         self.update(|state| {
-            for id in state.console.add(kind, text, source, value) {
+            for id in state.console.add(kind, &covered, source, value) {
                 state.values.remove(&id);
             }
         });

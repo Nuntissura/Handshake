@@ -52,7 +52,7 @@ pub use breakpoints::{
 pub use connection::Endpoint;
 pub use debugger::{Debugger, SavedDebug, Watch};
 pub use expression::expression_at;
-pub use handshake_code_editor_helper_process::{FolderTrust, RunningProcess};
+pub use handshake_code_editor_helper_process::{FolderTrust, Hidden, RunningProcess};
 pub use handshake_dependencies::Places;
 pub use host::{DebugHost, RunInTerminal, StartDebugging, TerminalAnswer};
 pub use inspect::{Disassembly, Instruction, Memory};

@@ -123,6 +123,7 @@ impl Session {
             }
             "progressStart" | "progressUpdate" => {
                 let Some(id) = text("progressId") else { return };
+                let text = |name: &str| text(name).map(|text| self.request().hidden.cover(&text).into_owned());
                 self.change(|state| {
                     let progress: &mut Progress = state.progress.entry(id).or_default();
                     progress.title = text("title").unwrap_or(std::mem::take(&mut progress.title));
@@ -176,7 +177,7 @@ impl Session {
         self.shared().runtime.spawn(loading);
     }
 
-    fn wrote(&self, output: WireOutput) {
+    fn wrote(&self, mut output: WireOutput) {
         let kind = match output.category.as_deref() {
             Some("stdout") => EntryKind::Stdout,
             Some("stderr") => EntryKind::Stderr,
@@ -185,6 +186,10 @@ impl Session {
             Some("telemetry") => return,
             _ => EntryKind::Debugger,
         };
+        // A debugger tells which command line it starts. What the program itself writes stays as it is.
+        if !matches!(kind, EntryKind::Stdout | EntryKind::Stderr) {
+            output.output = self.request().hidden.cover(&output.output).into_owned();
+        }
         if output.group.as_deref() == Some("end") {
             self.change(|state| state.console.group(false));
         }
@@ -269,7 +274,7 @@ impl Session {
         let endpoint = self.shared().host.start_debugging(&request)?;
         let text = |name: &str| request.configuration.get(name).and_then(Value::as_str).map(str::to_owned);
         let start = StartRequest {
-            name: text("name").unwrap_or_else(|| self.request().name.clone()),
+            name: text("name").map_or_else(|| self.request().name.clone(), |name| self.request().hidden.cover(&name).into_owned()),
             adapter: text("type").unwrap_or_else(|| self.request().adapter.clone()),
             attach: request.attach,
             endpoint,
@@ -277,6 +282,7 @@ impl Session {
             without_debugging: self.request().without_debugging,
             end_with: None,
             configuration: request.configuration,
+            hidden: self.request().hidden.clone(),
         };
         self.shared().start(start, Some(Arc::clone(self)));
         Ok(())

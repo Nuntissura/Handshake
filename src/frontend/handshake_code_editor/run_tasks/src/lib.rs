@@ -8,7 +8,8 @@
 //! - [`run_file`], [`debug_file`]: the open file. For a file in C or C++ the configuration names the task of
 //!   [`build_file`] as its `preLaunchTask`.
 //! - [`Plan`]: a task with those it depends on. `plan.questions(..)` says what to ask the person, `plan.fill(..)` puts
-//!   the answers and the [`Place`] of the person into it. For a [`Configuration`], [`questions`] and [`fill`] do this
+//!   the answers and the [`Place`] of the person into it. It takes the answers twice, the second time with dots for the
+//!   hidden ones: a run keeps and shows only that text. For a [`Configuration`], [`questions`] and [`fill`] do this
 //!   with its `fields`.
 //! - [`TaskRunner`]: `start(plan, project)` gives a [`TaskRun`]; `run.read(|state| ..)` is what to draw: output, problems,
 //!   phase. `run.ready().await` is for a `preLaunchTask`.
@@ -42,7 +43,7 @@ mod variables;
 pub use cargo_build::CargoBuild;
 pub use detect::detect_tasks;
 pub use detect_tools::detect_tool_tasks;
-pub use handshake_code_editor_helper_process::FolderTrust;
+pub use handshake_code_editor_helper_process::{FolderTrust, Hidden};
 pub use launch::{Compound, Configuration, LaunchFile};
 pub use matcher::{Matcher, Problem, ProblemReader, Severity, Work};
 pub use run_file::{build_file, debug_file, needs_static, project_python, run_file, terminal_input};

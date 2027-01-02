@@ -3,14 +3,13 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 
 use crate::detect::task;
-use crate::{Configuration, Task, TaskRun};
+use crate::{Configuration, Hidden, Plan, Task, TaskRun};
 
 /// Builds the Rust program that a launch configuration names with `cargo` instead of `program`, as CodeLLDB has it:
 /// `"cargo": { "args": ["build", "--bin", "app"], "filter": { "name": "app", "kind": "bin" } }`.
 #[derive(Debug, Clone)]
 pub struct CargoBuild {
-    /// Start it like any other task, and wait until it has ended.
-    pub task: Task,
+    task: Task,
     name: Option<String>,
     kind: Option<String>,
 }
@@ -53,7 +52,13 @@ impl CargoBuild {
         Ok(Some(Self { task, name: filter("name"), kind: filter("kind") }))
     }
 
-    /// Puts the built program into the configuration. `run` is the ended run of [`Self::task`].
+    /// Start it like any other plan, and wait until it has ended. `shown` is the same build, of the configuration with
+    /// dots for the hidden answers.
+    pub fn plan(&self, shown: Self, hidden: Hidden) -> Result<Plan, String> {
+        Plan::of_filled(self.task.clone(), shown.task, hidden)
+    }
+
+    /// Puts the built program into the configuration. `run` is the ended run of [`Self::plan`].
     pub fn finish(&self, run: &TaskRun, configuration: &mut Configuration) -> Result<(), String> {
         let program = run.read(|state| {
             let fits = |program: &&BuiltProgram| {

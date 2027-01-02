@@ -27,6 +27,7 @@
 //! - [`Supervisor`]: the same start, for a program that may be started again after a crash. It waits longer after each
 //!   crash and refuses after too many. `supervisor.allow_again()` is for a person who asks to try again.
 //! - [`run_to_end`]: starts a program, gives it its input and returns its output, within a time limit.
+//! - [`Hidden`]: puts dots in place of the hidden answers of the person in a text that is shown or kept.
 //! - [`Limits`], [`Framing`]: sizes, time limits, and whether a message is a `Content-Length` frame (language servers and
 //!   debug adapters) or a line of text.
 //!
@@ -40,6 +41,7 @@
 //! - A program that stops reading its input, or writes a broken frame, is ended and does not hang the caller.
 
 mod framing;
+mod hidden;
 mod once;
 mod processes;
 mod program;
@@ -49,6 +51,7 @@ mod tree;
 mod trust;
 
 pub use framing::Framing;
+pub use hidden::Hidden;
 pub use once::{run_to_end, Output, RunError, RunLimits};
 pub use processes::RunningProcess;
 pub use program::{Limits, Program, StartError};

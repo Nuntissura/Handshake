@@ -5,7 +5,7 @@ use std::sync::Arc;
 use handshake_code_documents::Actor;
 use handshake_code_editor_debug_adapter::{adapters_for, find, prepare, Session, StartRequest, ADAPTERS};
 use handshake_code_editor_run_tasks::{
-    build_file, debug_file, fill, project_python, questions, run_file, Answers, CargoBuild, Configuration, Input,
+    build_file, debug_file, fill, project_python, questions, run_file, Answers, CargoBuild, Configuration, Hidden, Input,
     InputKind, LaunchFile, Place, Plan, Question, TaskRun, TasksFile,
 };
 use serde_json::Value;
@@ -89,7 +89,7 @@ fn place(inner: &Inner, tasks: &TasksFile) -> Place {
 
 async fn run_task(inner: &Inner, plan: Plan, tasks: &TasksFile) -> Result<Arc<TaskRun>, String> {
     let answers = ask_all(inner, plan.questions(&tasks.inputs)?).await?;
-    let plan = plan.fill(&place(inner, tasks), &answers.0)?;
+    let plan = plan.fill(&place(inner, tasks), &answers.real, &answers.shown)?;
     drop(answers);
     Ok(inner.tasks.start(plan, &inner.project))
 }
@@ -114,16 +114,20 @@ async fn debug_one(
 ) -> Result<(), String> {
     let fields = Value::Object(configuration.fields.clone());
     let answers = ask_all(inner, questions(&fields, inputs)?).await?;
-    let Value::Object(fields) = fill(&fields, &place(inner, tasks), &answers.0)? else {
-        return Err(format!("{} cannot be read", configuration.name));
+    let filled = |answers: &Answers| match fill(&fields, &place(inner, tasks), answers)? {
+        Value::Object(fields) => Configuration::from_fields(fields),
+        _ => Err(format!("{} cannot be read", configuration.name)),
     };
+    // What people read comes from the one with dots for the hidden answers.
+    let shown = filled(&answers.shown)?;
+    let mut configuration = filled(&answers.real)?;
+    let hidden = answers.hidden();
     drop(answers);
-    let mut configuration = Configuration::from_fields(fields)?;
-    if let Some(label) = &configuration.pre_task {
+    if let Some(label) = &shown.pre_task {
         before(inner, label, tasks).await?;
     }
-    if let Some(build) = CargoBuild::of(&configuration)? {
-        let run = inner.tasks.start(Plan::of(build.task.clone())?, &inner.project);
+    if let (Some(shown), Some(build)) = (CargoBuild::of(&shown)?, CargoBuild::of(&configuration)?) {
+        let run = inner.tasks.start(build.plan(shown, hidden.clone())?, &inner.project);
         run.ready().await?;
         build.finish(&run, &mut configuration)?;
     }
@@ -131,18 +135,19 @@ async fn debug_one(
     let (places, python) = (places(&inner.project), project_python(&inner.project));
     let found = adapters_for(&kind).find_map(|adapter| find(adapter, &places, &inner.project, python.as_deref()));
     let found = found.ok_or_else(|| missing(&kind))?;
-    let (endpoint, fields) = prepare(&found, configuration.fields, &inner.project)?;
+    let (endpoint, fields) = prepare(&found, configuration.fields, &inner.project).map_err(|why| hidden.cover(&why).into_owned())?;
     let session = inner.debugger.start(StartRequest {
-        name: configuration.name,
+        name: shown.name,
         adapter: kind,
         attach: configuration.attach,
         configuration: fields,
+        hidden,
         endpoint,
         project: inner.project.clone(),
         without_debugging: !debug,
         end_with,
     });
-    if let Some(label) = configuration.post_task {
+    if let Some(label) = shown.post_task {
         after(inner, session, Plan::new(&label, &tasks.tasks)?, tasks.clone());
     }
     Ok(())
@@ -178,17 +183,34 @@ fn after(inner: &Arc<Inner>, session: Arc<Session>, task: Plan, tasks: TasksFile
     });
 }
 
-/// The answers of the person, of which some can be secret: wiped once they are filled in.
-struct Given(Answers);
+/// The answers of the person. The real ones are wiped once they are filled in.
+#[derive(Default)]
+struct Given {
+    real: Answers,
+    /// With dots for the hidden ones.
+    shown: Answers,
+}
+
+impl Given {
+    fn add(&mut self, key: String, text: String, hidden: bool) {
+        self.shown.insert(key.clone(), if hidden { Hidden::DOTS.to_owned() } else { text.clone() });
+        self.real.insert(key, text);
+    }
+
+    fn hidden(&self) -> Hidden {
+        let hidden = self.real.iter().filter(|(key, text)| self.shown.get(*key) != Some(*text));
+        Hidden::new(hidden.map(|(_, text)| text.as_str()))
+    }
+}
 
 impl Drop for Given {
     fn drop(&mut self) {
-        self.0.values_mut().for_each(Zeroize::zeroize);
+        self.real.values_mut().for_each(Zeroize::zeroize);
     }
 }
 
 async fn ask_all(inner: &Inner, all: Vec<Question>) -> Result<Given, String> {
-    let mut answers = Given(Answers::new());
+    let mut answers = Given::default();
     for question in all {
         let key = question.key();
         let ask = match question {
@@ -209,8 +231,9 @@ async fn ask_all(inner: &Inner, all: Vec<Question>) -> Result<Given, String> {
                 Ask::Text { question: format!("The value of the setting {name}"), start: String::new(), hidden: false }
             }
         };
+        let hidden = matches!(ask, Ask::Text { hidden: true, .. });
         match inner.asks.ask(ask).await {
-            Answer::Text(text) => drop(answers.0.insert(key, text)),
+            Answer::Text(text) => answers.add(key, text, hidden),
             Answer::Yes | Answer::No => return Err(NOT_WANTED),
         }
     }
