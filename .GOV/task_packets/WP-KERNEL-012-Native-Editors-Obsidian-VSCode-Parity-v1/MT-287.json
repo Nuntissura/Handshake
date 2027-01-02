@@ -221,5 +221,19 @@
     "non_goals": [
       "Extension stores and third-party extensions"
     ]
+  },
+  "lead_decisions_20270102": {
+    "recorded_at_utc": "2027-01-02T05:32:19Z",
+    "decisions": [
+      {
+        "criterion": "AC287-3",
+        "decision": "\"How long\" sets how far back the history shows versions; the default is everything. Nothing is ever removed from the log, because every change must stay traceable to who made it. The setting says so in its text. \"How often\" sets the steps in time between shown versions."
+      },
+      {
+        "criterion": "AC287-4",
+        "decision": "\"Moved\" is the place in the list, changed by dragging or a command. A workspace has no folder of its own, because notes live in the database."
+      }
+    ],
+    "known_fault": "arrange.rs: after a move into new folders is taken back, those folders stay, empty. Repair before the check."
   }
 }
