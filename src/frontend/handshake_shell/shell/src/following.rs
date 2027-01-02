@@ -221,6 +221,10 @@ impl WindowKeeper for Following {
         self.keeper.motion()
     }
 
+    fn is_list(&self, part: &str) -> bool {
+        crate::mounted::LISTS.contains(&part)
+    }
+
     fn restore(&mut self) -> Option<Layout> {
         self.follow();
         if !self.is_open() {

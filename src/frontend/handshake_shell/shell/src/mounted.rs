@@ -39,6 +39,20 @@ use handshake_workbench_pages::Workbench;
 
 use crate::following::{FileViews, SharedOwner, Waker, THIS_COMPUTER};
 
+/// The parts that are lists and fit in the narrow side of the window.
+pub(crate) const LISTS: [&str; 10] = [
+    handshake_explorer_screen::PART,
+    handshake_note_links_screen::ID,
+    handshake_note_links_screen::OUTLINE,
+    handshake_note_search::ID,
+    handshake_remarks_view::LIST,
+    handshake_source_control_screen::PART,
+    "outline",
+    "references",
+    "search",
+    "todos",
+];
+
 /// The parts, and what the window itself needs of them.
 pub(crate) struct Mounted {
     pub(crate) parts: Vec<Box<dyn Part>>,
@@ -188,10 +202,19 @@ pub(crate) fn parts(
         })
     };
     let threads = remarks.clone();
+    let authors = handshake_source_control_screen::Authors::new(margin.clone());
     let given = handshake_text_part::Given {
         choices: Some(chosen()),
         format: Some(chosen()),
         path_above: Some(Box::new(places.clone())),
+        authors: Some(Box::new(move |file, document, line| {
+            let (text, revision) = document.text();
+            match authors.of_line(file, revision, || text.to_string(), line as u32) {
+                handshake_source_control_screen::Author::Nobody => handshake_text_part::LineAuthor::Nobody,
+                handshake_source_control_screen::Author::Later(after) => handshake_text_part::LineAuthor::Later(after),
+                handshake_source_control_screen::Author::Says(says) => handshake_text_part::LineAuthor::Says(says),
+            }
+        })),
         inset: Some(Box::new(move |document, seen| {
             Some(threads.inset(document, seen)?.map(|inset| (inset.line, inset.part)))
         })),

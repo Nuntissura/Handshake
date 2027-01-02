@@ -49,6 +49,13 @@ pub trait WindowKeeper {
         let _ = layout;
     }
 
+    /// Whether the part with this id is a list that fits in the narrow side, such as the tree of files. Lists and other
+    /// parts do not take each other's side.
+    fn is_list(&self, part: &str) -> bool {
+        let _ = part;
+        false
+    }
+
     /// The window closes now, whatever this does: send what is unsaved, within a second.
     fn ending(&mut self) {}
 }

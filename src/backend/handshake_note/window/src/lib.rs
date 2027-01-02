@@ -207,8 +207,9 @@ impl NoteText for NoteWindow {
 
     fn saved(&self) -> Saved {
         match &self.trouble {
+            // Without a connection too, everything that was typed is safe then.
+            _ if self.saved >= self.made => Saved::Yes,
             Some(reason) => Saved::Failed(reason.clone()),
-            None if self.saved >= self.made => Saved::Yes,
             None => Saved::Waiting((self.made - self.saved) as usize),
         }
     }

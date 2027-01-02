@@ -30,6 +30,8 @@ const MARK: f32 = 2.0;
 pub(crate) const FOOT: f32 = 24.0;
 /// The narrowest column, in logical pixels.
 const NARROWEST: f32 = 80.0;
+/// Narrower than this, a text or a page cannot be read.
+const READABLE: f32 = 360.0;
 const NOT_SAVED: &str = "Text is not saved. Sign in to save it. Closing the window again gives it up.";
 const NOT_YET: &str = "Text is not saved. Wait until the workspace is open, save it, and log out then.";
 
@@ -405,6 +407,25 @@ impl State {
         }
     }
 
+    /// The side that a part takes when there are two: a list the one with a list, everything else one without that is
+    /// wide enough. `wished` is the one that it gets when both would do.
+    fn side_for(&self, part: usize, wished: usize) -> usize {
+        let wide = |at: usize| {
+            let left = self.divider().unwrap_or(0.0);
+            if at == 0 { left } else { self.size.0 - left }
+        };
+        let is_list = self.keeper.is_list(self.slots[part].id);
+        let has_list = |at: usize| self.keeper.is_list(self.slots[self.beside[at]].id);
+        let fits = |at: usize| has_list(at) == is_list && (is_list || wide(at) >= READABLE);
+        let wider = usize::from(wide(1) > wide(0));
+        match (fits(wished), fits(1 - wished)) {
+            (true, _) => wished,
+            (false, true) => 1 - wished,
+            (false, false) if is_list => 1 - wider,
+            (false, false) => wider,
+        }
+    }
+
     /// Shows a part beside the one with the keyboard.
     fn reveal(&mut self, part: usize) {
         if self.locked || self.slots[part].place != Place::Beside || self.beside.contains(&part) {
@@ -412,7 +433,10 @@ impl State {
         }
         let under = self.under();
         match self.beside.iter().position(|shown| *shown == under) {
-            Some(at) if self.beside.len() == 2 => self.beside[1 - at] = part,
+            Some(at) if self.beside.len() == 2 => {
+                let at = self.side_for(part, 1 - at);
+                self.beside[at] = part;
+            }
             _ if self.beside.len() < 2 => self.beside.push(part),
             _ => return,
         }
@@ -454,9 +478,12 @@ impl State {
             let under = if self.slots[self.focus].place.is_top() { self.under() } else { self.focus };
             self.above = None;
             if !self.beside.contains(&part) {
-                let at = self.beside.iter().position(|shown| *shown == under);
-                match at.or(self.beside.len().checked_sub(1)) {
-                    Some(at) if self.beside.len() == 2 => self.beside[at] = part,
+                match self.beside.len() {
+                    2 => {
+                        let at = usize::from(self.beside[1] == under);
+                        let at = self.side_for(part, at);
+                        self.beside[at] = part;
+                    }
                     _ => self.beside.push(part),
                 }
             }
