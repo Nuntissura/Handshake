@@ -1256,6 +1256,7 @@ dependencies = [
  "serde_json",
  "strip-ansi-escapes",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -1555,6 +1556,7 @@ dependencies = [
  "handshake_left_running",
  "serde_json",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

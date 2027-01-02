@@ -125,7 +125,7 @@ impl Page for ResultsPage {
                     }
                 }
             },
-            Act::Type(id, text) => drop(state.typed.insert(id, text)),
+            Act::Type(id, text) => drop(state.typed.insert(id, text.into())),
             Act::Enter(id) => {
                 let text = state.typed.remove(&id).unwrap_or_default();
                 if id == TYPED {

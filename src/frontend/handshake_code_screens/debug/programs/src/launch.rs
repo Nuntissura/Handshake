@@ -9,6 +9,7 @@ use handshake_code_editor_run_tasks::{
     InputKind, LaunchFile, Place, Plan, Question, TaskRun, TasksFile,
 };
 use serde_json::Value;
+use zeroize::Zeroize;
 
 use crate::asks::{running_programs, Answer, Ask};
 use crate::programs::{default_build, places, Inner, What};
@@ -88,7 +89,8 @@ fn place(inner: &Inner, tasks: &TasksFile) -> Place {
 
 async fn run_task(inner: &Inner, plan: Plan, tasks: &TasksFile) -> Result<Arc<TaskRun>, String> {
     let answers = ask_all(inner, plan.questions(&tasks.inputs)?).await?;
-    let plan = plan.fill(&place(inner, tasks), &answers)?;
+    let plan = plan.fill(&place(inner, tasks), &answers.0)?;
+    drop(answers);
     Ok(inner.tasks.start(plan, &inner.project))
 }
 
@@ -112,9 +114,10 @@ async fn debug_one(
 ) -> Result<(), String> {
     let fields = Value::Object(configuration.fields.clone());
     let answers = ask_all(inner, questions(&fields, inputs)?).await?;
-    let Value::Object(fields) = fill(&fields, &place(inner, tasks), &answers)? else {
+    let Value::Object(fields) = fill(&fields, &place(inner, tasks), &answers.0)? else {
         return Err(format!("{} cannot be read", configuration.name));
     };
+    drop(answers);
     let mut configuration = Configuration::from_fields(fields)?;
     if let Some(label) = &configuration.pre_task {
         before(inner, label, tasks).await?;
@@ -175,8 +178,17 @@ fn after(inner: &Arc<Inner>, session: Arc<Session>, task: Plan, tasks: TasksFile
     });
 }
 
-async fn ask_all(inner: &Inner, all: Vec<Question>) -> Result<Answers, String> {
-    let mut answers = Answers::new();
+/// The answers of the person, of which some can be secret: wiped once they are filled in.
+struct Given(Answers);
+
+impl Drop for Given {
+    fn drop(&mut self) {
+        self.0.values_mut().for_each(Zeroize::zeroize);
+    }
+}
+
+async fn ask_all(inner: &Inner, all: Vec<Question>) -> Result<Given, String> {
+    let mut answers = Given(Answers::new());
     for question in all {
         let key = question.key();
         let ask = match question {
@@ -198,7 +210,7 @@ async fn ask_all(inner: &Inner, all: Vec<Question>) -> Result<Answers, String> {
             }
         };
         match inner.asks.ask(ask).await {
-            Answer::Text(text) => drop(answers.insert(key, text)),
+            Answer::Text(text) => drop(answers.0.insert(key, text)),
             Answer::Yes | Answer::No => return Err(NOT_WANTED),
         }
     }

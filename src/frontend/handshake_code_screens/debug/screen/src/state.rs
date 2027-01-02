@@ -9,6 +9,7 @@ use handshake_code_programs::{Actor, OpenFiles, Programs, Setup, TrustedFolders,
 use handshake_code_trust::AccountTrust;
 use handshake_shell_part::PartWaker;
 use tokio::runtime::Handle;
+use zeroize::Zeroizing;
 
 use crate::source::Shown;
 
@@ -45,7 +46,7 @@ pub(crate) struct State {
     /// The line that the keys are at.
     pub line: usize,
     /// What stands in the fields, and which option of a list counts, by their ids.
-    pub typed: BTreeMap<String, String>,
+    pub typed: BTreeMap<String, Zeroizing<String>>,
     pub chosen: BTreeMap<String, usize>,
     pub results: Results,
     /// The breakpoint whose rule is changed.
@@ -153,7 +154,7 @@ impl State {
     }
 
     pub fn text(&self, field: &str) -> &str {
-        self.typed.get(field).map_or("", String::as_str)
+        self.typed.get(field).map_or("", |text| text.as_str())
     }
 
     pub fn choice(&self, id: &str) -> usize {

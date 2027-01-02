@@ -148,7 +148,7 @@ impl Page for SteerPage {
             Act::Type(id, value) => match id.strip_prefix(CHANGE) {
                 Some(wanted) => change(&state, &drawn, wanted, value),
                 None => {
-                    state.typed.insert(id, value);
+                    state.typed.insert(id, value.into());
                     Ok(())
                 }
             },
@@ -194,10 +194,10 @@ fn question(state: &State, waiting: &Waiting) -> Block {
         ),
         Asked::Text { question, start, hidden } => {
             let answer = id("text");
-            let value = state.typed.get(&answer).unwrap_or(start).clone();
-            let hint = if *hidden { "It can be read here while you type" } else { "" }.to_owned();
-            let field = Field { id: answer, name: question.clone(), value, hint, error: None };
-            (question.as_str(), vec![Block::Field(field), buttons("OK", "Cancel")])
+            let value = state.typed.get(&answer).map_or(start.as_str(), |typed| typed.as_str()).to_owned();
+            let field = Field { id: answer, name: question.clone(), value, hint: String::new(), error: None };
+            let field = if *hidden { Block::Secret(field) } else { Block::Field(field) };
+            (question.as_str(), vec![field, buttons("OK", "Cancel")])
         }
         Asked::Choice { question, options } => {
             let answer = id("choice");
@@ -504,6 +504,10 @@ fn change(state: &State, drawn: &Drawn, wanted: &str, value: String) -> Result<(
 }
 
 fn entered(state: &mut State, id: &str, by: Actor) -> Result<(), String> {
+    // First: the answer can be a secret, of which no copy is made.
+    if let Some(number) = id.strip_prefix("debug.ask.text-") {
+        return press(state, &format!("debug.ask.yes-{number}"), by);
+    }
     let typed = state.text(id).trim().to_owned();
     match id {
         FILE if typed.trim().is_empty() => Ok(()),
@@ -519,10 +523,7 @@ fn entered(state: &mut State, id: &str, by: Actor) -> Result<(), String> {
             Ok(())
         }
         CONDITION | COUNT | MESSAGE => press(state, "debug.rule.keep", by),
-        _ => match id.strip_prefix("debug.ask.text-") {
-            Some(number) => press(state, &format!("debug.ask.yes-{number}"), by),
-            None => Ok(()),
-        },
+        _ => Ok(()),
     }
 }
 
@@ -665,12 +666,14 @@ fn press_numbered(state: &mut State, name: &str, number: u64, by: Actor) -> Resu
             if by != Actor::Person {
                 return Err(ONLY_A_PERSON.to_owned());
             }
+            // Taken out, not copied; what is not sent is wiped.
+            let typed = state.typed.remove(&format!("debug.ask.text-{number}"));
             let programs = state.programs()?;
             let Some(waiting) = programs.asks().into_iter().find(|waiting| waiting.id == number) else { return Ok(()) };
             let answer = match waiting.ask {
                 _ if name == "debug.ask.no" => Answer::No,
                 Asked::Text { start, .. } => {
-                    Answer::Text(state.typed.get(&format!("debug.ask.text-{number}")).cloned().unwrap_or(start))
+                    Answer::Text(typed.map_or(start, |mut typed| std::mem::take(&mut *typed)))
                 }
                 Asked::Choice { options, .. } => {
                     let at = state.choice(&format!("debug.ask.choice-{number}"));
@@ -679,8 +682,6 @@ fn press_numbered(state: &mut State, name: &str, number: u64, by: Actor) -> Resu
                 Asked::Trust(_) | Asked::Attach(_) | Asked::StartAnyway(_) => Answer::Yes,
             };
             programs.answer(number, answer);
-            // An answer may be a secret.
-            state.typed.remove(&format!("debug.ask.text-{number}"));
         }
         "debug.left.end" => {
             if by != Actor::Person {
@@ -700,7 +701,7 @@ fn press_numbered(state: &mut State, name: &str, number: u64, by: Actor) -> Resu
             });
             let Some(rule) = rule else { return Ok(()) };
             for (field, value) in [(CONDITION, rule.condition), (COUNT, rule.hit_count), (MESSAGE, rule.log_message)] {
-                state.typed.insert(field.to_owned(), value.unwrap_or_default());
+                state.typed.insert(field.to_owned(), value.unwrap_or_default().into());
             }
             state.rule_of = Some(number);
         }

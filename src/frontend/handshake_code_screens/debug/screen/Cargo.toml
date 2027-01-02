@@ -14,3 +14,4 @@ handshake_shell_window = { path = "../../../handshake_shell/window" }
 serde_json = "1"
 strip-ansi-escapes = "0.2"
 tokio = { version = "1", features = ["fs", "rt", "time"] }
+zeroize = "1"
