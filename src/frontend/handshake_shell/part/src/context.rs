@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use handshake_shell_window::{CursorShape, EventTime, Origin};
+use kumihimo_ui::design::Design;
+use kumihimo_ui::text::Text;
 
 /// Something another part can open, for example a line of a file named in the terminal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,13 +55,22 @@ pub struct PartContext<'a> {
     pub at: EventTime,
     /// Who did it: the person, a model or another program.
     pub origin: Origin,
+    /// The same as in [`crate::PartFrame`]: text fields measure text when a key moves their caret.
+    pub design: &'a Design,
+    pub text: &'a mut Text,
     clipboard: &'a dyn WindowClipboard,
     wishes: Wishes,
 }
 
 impl<'a> PartContext<'a> {
-    pub fn new(at: EventTime, origin: Origin, clipboard: &'a dyn WindowClipboard) -> Self {
-        Self { at, origin, clipboard, wishes: Wishes::default() }
+    pub fn new(
+        at: EventTime,
+        origin: Origin,
+        design: &'a Design,
+        text: &'a mut Text,
+        clipboard: &'a dyn WindowClipboard,
+    ) -> Self {
+        Self { at, origin, design, text, clipboard, wishes: Wishes::default() }
     }
 
     /// Draw again. Only needed after [`crate::PartInput::PointerMoved`] and `PointerLeft`.
