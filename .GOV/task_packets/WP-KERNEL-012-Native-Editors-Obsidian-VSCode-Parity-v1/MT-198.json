@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-30T15:25:52.990511+00:00",
+  "updated_at_utc": "2027-01-02T03:43:49Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -625,16 +625,27 @@
       {
         "check_id": "UI198-OWNING-PROOF",
         "executor_role": "asset owner /root/kg03_owner and consumer /root/text_consumer",
-        "covered_mts": ["MT-198"],
+        "covered_mts": [
+          "MT-198"
+        ],
         "command_result": "Locked owner batch and parity, stock sync and verifier, two locked host no-run targets passed on matched trees.",
-        "inputs_and_evidence": ["#/kg03_owner_proof_20261229", "#/kg03_consumer_20261229", "#/kg03_publication_20261229"]
+        "inputs_and_evidence": [
+          "#/kg03_owner_proof_20261229",
+          "#/kg03_consumer_20261229",
+          "#/kg03_publication_20261229"
+        ]
       },
       {
         "check_id": "UI198-GAPS-20261125",
         "executor_role": "independent readback /root/kumihimo_coder and WP_VALIDATOR /root/mt198_validator",
-        "covered_mts": ["MT-198"],
+        "covered_mts": [
+          "MT-198"
+        ],
         "command_result": "Published revision 8 resolved. Existing GPU case 1/1 passed. Six observations at c8dcfe42.",
-        "inputs_and_evidence": ["#/qualification_20261229", "#/standalone_source_gaps_20261125/rows"]
+        "inputs_and_evidence": [
+          "#/qualification_20261229",
+          "#/standalone_source_gaps_20261125/rows"
+        ]
       }
     ],
     "implementation_result": "Published and independently reread. Standalone source and consumer proof supplied for review."
@@ -753,8 +764,22 @@
       },
       "qualification": {
         "pin": "c8dcfe426094a7230b760f99e774829763af1d3e",
-        "packages": ["kumihimo-ui 0.3.0", "kumihimo-vulkan 0.3.0", "hsk-studio-ui-text 0.3.0", "kumihimo-text 0.1.0", "handshake_text_mechanics 0.1.1"],
-        "api": ["borrowed", "prepare_frame", "AuthorIdPolicy", "Design", "TextPort", "FontText", "CompositionEvent"],
+        "packages": [
+          "kumihimo-ui 0.3.0",
+          "kumihimo-vulkan 0.3.0",
+          "hsk-studio-ui-text 0.3.0",
+          "kumihimo-text 0.1.0",
+          "handshake_text_mechanics 0.1.1"
+        ],
+        "api": [
+          "borrowed",
+          "prepare_frame",
+          "AuthorIdPolicy",
+          "Design",
+          "TextPort",
+          "FontText",
+          "CompositionEvent"
+        ],
         "proof": "#/qualification_20261229",
         "rollback": "Restore host manifests and locks to the pin above (95daa7d35). Prior Library release r5 at 69c7c605. Keep host policy and storage in Handshake."
       },
@@ -1034,6 +1059,36 @@
         "state": "CLOSED",
         "next_actor": null,
         "closure_ref": "#/kg11_publication_20261230"
+      },
+      {
+        "id": "KG-12",
+        "asset": "handshake_text_mechanics",
+        "gap": "CursorSet::remove_overlap merges cursors that only touch (cur.min() <= prev.max()), and a merge loses the direction of the selection",
+        "required": "Selections side by side stay separate; a real merge keeps the direction",
+        "evidence": "cursor.rs, CursorSet::remove_overlap; found by the MT-216 agent, handover/MT-216.md",
+        "priority": 2,
+        "blocks": [
+          "MT-216 AC216-8 (record only)"
+        ],
+        "state": "OPEN",
+        "next_actor": "asset owner; temporary asset branch needs the Operator's yes",
+        "closure_ref": null,
+        "recorded_at_utc": "2027-01-02T03:43:49Z"
+      },
+      {
+        "id": "KG-13",
+        "asset": "handshake_diff_merge",
+        "gap": "Merged text loses the last line end and CRLF",
+        "required": "Merging keeps every line end as it was",
+        "evidence": "merge.rs at 7e6c64c: lines.join(\"\\n\") at line 158, text.lines() at line 322; found by the MT-216 agent, handover/MT-216.md",
+        "priority": 2,
+        "blocks": [
+          "MT-216 AC216-8 (record only)"
+        ],
+        "state": "OPEN",
+        "next_actor": "asset owner; temporary asset branch needs the Operator's yes",
+        "closure_ref": null,
+        "recorded_at_utc": "2027-01-02T03:43:49Z"
       }
     ],
     "no_gap_evidenced": "HANDPICK-ASSET-001 core is toolkit-free; MT-201 owns its native presentation and records a gap only if one is found.",
