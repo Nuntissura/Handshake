@@ -449,15 +449,17 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "60c9f4abc4ac7e81a994ebc3f0860a37a
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 0313dfc331ca5c167ff37b918f804be69253b7cce2a3d64e7008a6c1d3721ae1.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 42d943b4b3a0542fee61ad4bb5ffffbdfadada7afc8b12ec10e1fb5605133b66.
 // Revision 177 (MT-230), MEASURED by the engine on a fresh store; previous 2c79fb0ab54e1dd7df925283ef36d6d97e4084a6f9d8ee2e994803eaeb8047d3.
+// Revision 181 (MT-225, the event on kernel_event_ledger): MEASURED by the engine at the start of the backend; previous 1ab7560c23d9f08c8249fb6490ed52716d3c4041eb63cfd6b5b5d6ce868fed10.
 const PRODUCTION_ATELIER_CATALOG_SHA256: &str =
-    "1ab7560c23d9f08c8249fb6490ed52716d3c4041eb63cfd6b5b5d6ce868fed10";
+    "7b0d1c583da95d8ea5d5b3f56b4780c9ed4e2ae935e670aa727bf6c79e211e95";
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 38558bd763c3ff7d879c91ff1ce4f8f8815f84ae0adbf05354f265c49f05f6d0.
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous ece924e9bca87ffd107318842510d85c0af4ac00b6197bafb68bb55edebb7ab5.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous bbc96713ff87a5af055a546a079a953c7adf9ce53b536389ba8578d3b1606a9c.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 8519899ceb0fdc18487f4c56b6f61163972aea0403dda3cba3b6574534073be8.
 // Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 869e5e8a494e322fc109812d3c3a50bcd99617b47acb92e0409ea7b75b47fc51.
+// Revision 181 (MT-225, the event on kernel_event_ledger): MEASURED by the engine on a fresh store; previous 2d81760bcd8e6f58b3b6e1bfffdad88385fd1b798a524e64db5a11beb3ba0b40.
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "2d81760bcd8e6f58b3b6e1bfffdad88385fd1b798a524e64db5a11beb3ba0b40";
+    "2444b0ecbab244729d24ce284001fd89d9b6b3ed531dad66d445d51b4b4263e0";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -983,7 +985,8 @@ fn atelier_schema_ddl() -> String {
             .starts_with("DEFINE SEQUENCE IF NOT EXISTS kernel_event_sequence ")
             || trimmed.starts_with("DEFINE TABLE OVERWRITE kernel_event_ledger ")
             || ((trimmed.starts_with("DEFINE FIELD OVERWRITE ")
-                || trimmed.starts_with("DEFINE INDEX OVERWRITE "))
+                || trimmed.starts_with("DEFINE INDEX OVERWRITE ")
+                || trimmed.starts_with("DEFINE EVENT OVERWRITE "))
                 && trimmed.contains(" ON TABLE kernel_event_ledger"));
         let starts_authority_member = (trimmed.starts_with("DEFINE FIELD OVERWRITE ")
             || trimmed.starts_with("DEFINE INDEX OVERWRITE ")
