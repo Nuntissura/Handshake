@@ -105,6 +105,13 @@ impl Assist for Several {
         self.all.iter().find_map(|one| one.tip())
     }
 
+    fn lines_below_words(&self) -> Vec<usize> {
+        let mut lines: Vec<_> = self.all.iter().flat_map(|one| one.lines_below_words()).collect();
+        lines.sort_unstable();
+        lines.dedup();
+        lines
+    }
+
     fn extras(&self, lines: Range<usize>) -> Extras {
         let mut all = Extras::default();
         let mut counts = Vec::new();

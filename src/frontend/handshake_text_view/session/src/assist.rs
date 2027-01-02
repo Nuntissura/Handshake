@@ -212,6 +212,11 @@ pub trait Assist {
         None
     }
 
+    /// The lines with words above them, of the whole text, in order. Asked before every drawing.
+    fn lines_below_words(&self) -> Vec<usize> {
+        Vec::new()
+    }
+
     /// What to show in and around `lines`. Asked before every drawing, so it only gives what is there already.
     fn extras(&self, lines: Range<usize>) -> Extras {
         Extras::default()
