@@ -69,6 +69,12 @@ const REFUSALS_BEFORE_DROP: u32 = 3;
 const REFUSED_BEFORE_PAUSE: usize = 3;
 /// The result window of a bounded event read.
 const EVENT_WINDOW: &str = " LIMIT 200";
+const EVENT_WINDOW_SIZE: usize = 200;
+/// How many events of an index are checked before all are; a little more than one result window,
+/// because a page starts with events that the page before it has already shown.
+const FIRST_LOOK: usize = 250;
+const LATEST_CONDITION: &str = "timestamp <= $latest";
+const FROM_CONDITION: &str = "timestamp >= $from";
 /// The rows that one delete statement removes.
 const DELETE_BATCH: usize = 500;
 /// At most one stored notice of lost rows in this time.
@@ -787,11 +793,11 @@ fn filter_conditions(filter: &EventFilter, bindings: &mut Object) -> Vec<String>
     // The store takes only the first bound on the time as the start of a read from the newest event
     // on, so the upper bound comes first.
     if let Some(latest) = latest_time(filter) {
-        conditions.push("timestamp <= $latest".to_string());
+        conditions.push(LATEST_CONDITION.to_string());
         bind(bindings, "latest", latest);
     }
     if let Some(from) = filter.from {
-        conditions.push("timestamp >= $from".to_string());
+        conditions.push(FROM_CONDITION.to_string());
         bind(bindings, "from", from);
     }
     if let Some((timestamp, sequence)) = filter.before {
@@ -842,18 +848,103 @@ enum IndexBase {
     All,
 }
 
+/// The statements that run before a read, and how many they are.
+#[derive(Default)]
+struct Statements {
+    text: String,
+    count: usize,
+}
+
+impl Statements {
+    /// With what a surface filter of `filter` needs.
+    fn of(filter: &EventFilter) -> Self {
+        let mut statements = Self::default();
+        if filter.surface.is_some() {
+            statements.add(surface_diagnostics());
+        }
+        statements
+    }
+
+    /// Adds one statement, which must end with `; `.
+    fn add(&mut self, statement: String) {
+        self.text.push_str(&statement);
+        self.count += 1;
+    }
+}
+
 /// One read over one index of the events, with the condition that belongs to it alone.
 struct EventRead {
     source: String,
+    /// The columns before the time in the index; `None` when the source is no index.
+    columns: Option<Vec<&'static str>>,
     condition: Option<&'static str>,
+}
+
+impl EventRead {
+    /// Whether the index itself answers `condition`, so that no event has to be read for it.
+    fn answers(&self, condition: &str) -> bool {
+        let Some(columns) = &self.columns else {
+            return false;
+        };
+        condition == LATEST_CONDITION
+            // Only an index that starts with the time takes both bounds.
+            || (columns.is_empty() && condition == FROM_CONDITION)
+            || condition
+                .split_once(" = ")
+                .is_some_and(|(column, value)| columns.contains(&column) && !value.contains(' '))
+    }
+
+    /// The newest events of this read that meet `conditions`, at most one result window. The store
+    /// reads much faster when it can stop after a number of index entries, and nearly all events
+    /// that an index finds also meet the other conditions. So the newest events of the index are
+    /// checked first, and all of them only when those did not fill the window. These steps go to
+    /// `before`: inside one expression the store would read all events for each of them.
+    fn newest(&self, columns: &str, conditions: &[String], before: &mut Statements) -> String {
+        let source = &self.source;
+        let all: Vec<String> = self
+            .condition
+            .iter()
+            .map(|condition| condition.to_string())
+            .chain(conditions.iter().cloned())
+            .collect();
+        let full = format!(
+            "(SELECT {columns} FROM {source}{}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW})",
+            where_clause(&all)
+        );
+        let (index, other): (Vec<String>, Vec<String>) =
+            all.into_iter().partition(|condition| self.answers(condition));
+        let bound = |column: &&str| {
+            index.iter().any(|condition| {
+                condition.split_once(" = ").is_some_and(|(name, _)| name == *column)
+            })
+        };
+        if other.is_empty() || !self.columns.iter().flatten().all(|column| bound(column)) {
+            return full;
+        }
+        let step = before.count;
+        before.add(format!(
+            "LET $newest{step} = (SELECT VALUE id FROM {source}{}{NEWEST_EVENTS_FIRST} LIMIT {FIRST_LOOK}); ",
+            where_clause(&index)
+        ));
+        before.add(format!(
+            "LET $met{step} = (SELECT {columns} FROM $newest{step}{}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW}); ",
+            where_clause(&other)
+        ));
+        before.add(format!(
+            "LET $found{step} = IF array::len($newest{step}) < {FIRST_LOOK} \
+             OR array::len($met{step}) >= {EVENT_WINDOW_SIZE} {{ $met{step} }} ELSE {{ {full} }}; "
+        ));
+        format!("$found{step}")
+    }
 }
 
 /// The reads that together find all events of `filter`, each from the newest event on over the
 /// index that binds the narrowest column. Only the events that match are walked through, so the
 /// cost does not grow with the other events.
 fn event_reads(filter: &EventFilter, base: IndexBase) -> Vec<EventRead> {
-    let read = |index: &str, condition| EventRead {
+    let read = |index: &str, columns: Vec<&'static str>, condition| EventRead {
         source: format!("{EVENTS} WITH INDEX idx_flight_recorder_events_{index}"),
+        columns: Some(columns),
         condition,
     };
     let short_window = matches!(
@@ -873,14 +964,21 @@ fn event_reads(filter: &EventFilter, base: IndexBase) -> Vec<EventRead> {
         None
     };
     if let Some(index) = general {
-        return vec![read(index, None)];
+        let columns = if index == "timestamp" { Vec::new() } else { vec![index] };
+        return vec![read(index, columns, None)];
     }
-    let base = match base {
-        IndexBase::Owner => "owner",
-        IndexBase::Workspace => "workspace",
-        IndexBase::All => return vec![read("timestamp", None)],
+    let (base, base_columns) = match base {
+        IndexBase::Owner => ("owner", vec!["owner_account_id", "scope_workspace_id"]),
+        IndexBase::Workspace => ("workspace", vec!["owner_workspace_id"]),
+        IndexBase::All => return vec![read("timestamp", Vec::new(), None)],
     };
-    let of = |column: &str, condition| read(&format!("{base}_{column}"), condition);
+    let of = |column: &'static str, condition| {
+        let mut columns = base_columns.clone();
+        if column != "time" {
+            columns.push(column);
+        }
+        read(&format!("{base}_{column}"), columns, condition)
+    };
     if filter.event_type.is_some() {
         return vec![of("event_type", None)];
     }
@@ -904,21 +1002,16 @@ fn event_reads(filter: &EventFilter, base: IndexBase) -> Vec<EventRead> {
 }
 
 /// The newest events of `reads` that meet `conditions`, at most one result window, as a source.
-/// `columns` must name the columns of the order.
-fn newest_events(columns: &str, reads: &[EventRead], conditions: &[String]) -> String {
+/// `columns` must name the columns of the order; `before` must run before the read.
+fn newest_events(
+    columns: &str,
+    reads: &[EventRead],
+    conditions: &[String],
+    before: &mut Statements,
+) -> String {
     let parts: Vec<String> = reads
         .iter()
-        .map(|EventRead { source, condition }| {
-            let conditions: Vec<String> = condition
-                .iter()
-                .map(|condition| condition.to_string())
-                .chain(conditions.iter().cloned())
-                .collect();
-            format!(
-                "(SELECT {columns} FROM {source}{}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW})",
-                where_clause(&conditions)
-            )
-        })
+        .map(|read| read.newest(columns, conditions, before))
         .collect();
     match parts.as_slice() {
         [one] => one.clone(),
@@ -935,6 +1028,7 @@ fn one_event(bindings: &mut Object, event_id: Uuid) -> Vec<EventRead> {
     bind(bindings, "event_row", event_record(EVENTS, event_id));
     vec![EventRead {
         source: "$event_row".to_string(),
+        columns: None,
         condition: None,
     }]
 }
@@ -1137,6 +1231,25 @@ impl SurrealFlightRecorder {
             .map_err(sink)
     }
 
+    /// The rows of `statement`, which the writer reads after `before`.
+    async fn rows_after<T>(
+        &self,
+        before: Statements,
+        statement: String,
+        bindings: Object,
+    ) -> Result<Vec<T>, RecorderError>
+    where
+        T: SurrealValue,
+    {
+        self.rows(
+            RecorderSession::Writer,
+            before.text + &statement,
+            bindings,
+            before.count,
+        )
+        .await
+    }
+
     async fn stored_content(&self, event_id: Uuid) -> Result<Option<String>, RecorderError> {
         let mut bindings = Object::new();
         bind(&mut bindings, "event_row", event_record(EVENTS, event_id));
@@ -1199,23 +1312,15 @@ impl SurrealFlightRecorder {
             .collect())
     }
 
-    /// Runs `statement` on those of the events `$found` that the login of the request may read. The
-    /// rule of the store depends only on the login and the workspaces of an event, and it takes
-    /// milliseconds. So the login asks for one event of each set of workspaces, and the writer reads
-    /// the events of the sets that the store allowed.
-    async fn readable<T>(
+    /// Those of the events `found` that the login of the request may read, in `order`. The rule of
+    /// the store depends only on the login and the workspaces of an event, and it takes
+    /// milliseconds. So the writer reads the events, the login asks for one event of each set of
+    /// workspaces, and only the events of the sets that the store allowed go on.
+    async fn readable(
         &self,
-        statement: String,
+        order: &str,
         found: &[Uuid],
-    ) -> Result<Vec<T>, RecorderError>
-    where
-        T: SurrealValue,
-    {
-        #[derive(SurrealValue)]
-        struct Workspaces {
-            event_id: Uuid,
-            wsids: Vec<String>,
-        }
+    ) -> Result<Vec<StoredEventRow>, RecorderError> {
         let of = |ids: Vec<Uuid>| {
             let mut bindings = Object::new();
             let records: Vec<_> = ids.iter().map(|id| event_record(EVENTS, *id)).collect();
@@ -1225,19 +1330,19 @@ impl SurrealFlightRecorder {
         if found.is_empty() {
             return Ok(Vec::new());
         }
-        let mut sets: BTreeMap<Vec<String>, Vec<Uuid>> = BTreeMap::new();
-        for event in self
-            .rows::<Workspaces>(
+        let mut events = self
+            .rows::<StoredEventRow>(
                 RecorderSession::Writer,
-                "SELECT event_id, wsids FROM $found;".to_string(),
+                format!("SELECT {EVENT_COLUMNS} FROM $found{order};"),
                 of(found.to_vec()),
                 0,
             )
-            .await?
-        {
-            sets.entry(event.wsids).or_default().push(event.event_id);
+            .await?;
+        let mut sets: BTreeMap<Vec<String>, Uuid> = BTreeMap::new();
+        for event in &events {
+            sets.entry(event.wsids.clone()).or_insert(event.event_id);
         }
-        let asked = sets.values().filter_map(|ids| ids.first().copied()).collect();
+        let asked = sets.values().copied().collect();
         let allowed: Vec<Uuid> = self
             .rows(
                 RecorderSession::Request,
@@ -1246,16 +1351,8 @@ impl SurrealFlightRecorder {
                 0,
             )
             .await?;
-        let readable: Vec<Uuid> = sets
-            .into_values()
-            .filter(|ids| ids.first().is_some_and(|id| allowed.contains(id)))
-            .flatten()
-            .collect();
-        if readable.is_empty() {
-            return Ok(Vec::new());
-        }
-        self.rows(RecorderSession::Writer, statement, of(readable), 0)
-            .await
+        events.retain(|event| sets.get(&event.wsids).is_some_and(|id| allowed.contains(id)));
+        Ok(events)
     }
 
     /// The events that match `conditions`, lie in `scope` and may be read by the login, oldest first.
@@ -1274,10 +1371,7 @@ impl SurrealFlightRecorder {
             )
             .await?;
         let mut events: Vec<_> = self
-            .readable::<StoredEventRow>(
-                format!("SELECT {EVENT_COLUMNS} FROM $found{OLDEST_EVENTS_FIRST};"),
-                &found,
-            )
+            .readable(OLDEST_EVENTS_FIRST, &found)
             .await?
             .into_iter()
             .map(decode_event)
@@ -1319,12 +1413,7 @@ impl SurrealFlightRecorder {
             None => self.settle().await,
         }
         let mut bindings = Object::new();
-        let mut statement = String::new();
-        let mut index = 0;
-        if filter.surface.is_some() {
-            statement.push_str(&surface_diagnostics());
-            index = 1;
-        }
+        let mut statements = Statements::of(&filter);
         let mut conditions = filter_conditions(&filter, &mut bindings);
         let resource_scope = filter.resource_scope.clone();
 
@@ -1348,12 +1437,15 @@ impl SurrealFlightRecorder {
             bind(&mut bindings, "space", reader.access_space_id.to_string());
         }
         if !scoped.is_empty() {
-            let mut condition = format!("({})", scoped.join(" AND "));
             if !proven.is_empty() && !by_owner {
-                condition = format!("({condition} OR event_id IN $proven)");
+                conditions.push(format!(
+                    "(({}) OR event_id IN $proven)",
+                    scoped.join(" AND ")
+                ));
                 bind(&mut bindings, "proven", proven.to_vec());
+            } else {
+                conditions.extend(scoped);
             }
-            conditions.push(condition);
             // Nobody reads an event without a workspace, so it must not fill the window.
             conditions.push("wsids != []".to_string());
         }
@@ -1364,44 +1456,44 @@ impl SurrealFlightRecorder {
             None => event_reads(&filter, IndexBase::All),
         };
         let mut events = if resource_scope.is_some() {
-            if by_owner && !proven.is_empty() {
+            let newest = if by_owner && !proven.is_empty() {
                 let records: Vec<_> = proven.iter().map(|id| event_record(EVENTS, *id)).collect();
                 bind(&mut bindings, "proven", records);
-                statement.push_str(&format!(
-                    "LET $own = (SELECT VALUE id FROM {}); \
-                     LET $candidates = array::distinct(array::concat($own, $proven)); ",
-                    newest_events("id, timestamp, ingest_sequence", &reads, &conditions)
-                ));
-                index += 2;
+                let own = newest_events(
+                    "id, timestamp, ingest_sequence",
+                    &reads,
+                    &conditions,
+                    &mut statements,
+                );
+                statements.add(format!("LET $own = (SELECT VALUE id FROM {own}); "));
+                statements.add(
+                    "LET $candidates = array::distinct(array::concat($own, $proven)); ".to_string(),
+                );
                 let candidates = [EventRead {
                     source: "$candidates".to_string(),
+                    columns: None,
                     condition: None,
                 }];
-                statement.push_str(&format!(
-                    "SELECT VALUE event_id FROM {};",
-                    newest_events(EVENT_ORDER_COLUMNS, &candidates, &common)
-                ));
+                newest_events(EVENT_ORDER_COLUMNS, &candidates, &common, &mut statements)
             } else {
-                statement.push_str(&format!(
-                    "SELECT VALUE event_id FROM {};",
-                    newest_events(EVENT_ORDER_COLUMNS, &reads, &conditions)
-                ));
-            }
-            let found = self
-                .rows::<Uuid>(RecorderSession::Writer, statement, bindings, index)
+                newest_events(EVENT_ORDER_COLUMNS, &reads, &conditions, &mut statements)
+            };
+            let found: Vec<Uuid> = self
+                .rows_after(
+                    statements,
+                    format!("SELECT VALUE event_id FROM {newest};"),
+                    bindings,
+                )
                 .await?;
-            self.readable::<StoredEventRow>(
-                format!("SELECT {EVENT_COLUMNS} FROM $found{NEWEST_EVENTS_FIRST};"),
-                &found,
+            self.readable(NEWEST_EVENTS_FIRST, &found).await?
+        } else {
+            let newest = newest_events(EVENT_COLUMNS, &reads, &conditions, &mut statements);
+            self.rows_after::<StoredEventRow>(
+                statements,
+                format!("SELECT * FROM {newest};"),
+                bindings,
             )
             .await?
-        } else {
-            statement.push_str(&format!(
-                "SELECT * FROM {};",
-                newest_events(EVENT_COLUMNS, &reads, &conditions)
-            ));
-            self.rows::<StoredEventRow>(RecorderSession::Writer, statement, bindings, index)
-                .await?
         }
         .into_iter()
         .map(decode_event)
@@ -1439,21 +1531,26 @@ impl SurrealFlightRecorder {
     /// scope in `filter` is not used: this names rows of every author and is not for a caller.
     pub(crate) async fn memory_event_receipts(
         &self,
-        filter: EventFilter,
+        mut filter: EventFilter,
     ) -> Result<Vec<(Uuid, String)>, RecorderError> {
         #[derive(SurrealValue)]
         struct Receipt {
             event_id: Uuid,
             memory_receipt_key: String,
         }
+        // Each read names its kind. The type of the filter beside it would make the store read all
+        // events of both.
+        let wanted = filter.event_type.take();
+        let kinds: Vec<&str> = MEMORY_RECEIPT_KINDS
+            .into_iter()
+            .filter(|kind| wanted.as_deref().is_none_or(|wanted| wanted == *kind))
+            .collect();
+        if kinds.is_empty() {
+            return Ok(Vec::new());
+        }
         self.settle().await;
         let mut bindings = Object::new();
-        let mut statement = String::new();
-        let mut index = 0;
-        if filter.surface.is_some() {
-            statement.push_str(&surface_diagnostics());
-            index = 1;
-        }
+        let mut statements = Statements::of(&filter);
         let mut conditions = filter_conditions(&filter, &mut bindings);
         if let Some(event_id) = filter.event_id {
             conditions.push("event_id = $event_id".to_string());
@@ -1461,19 +1558,19 @@ impl SurrealFlightRecorder {
         }
         conditions.push("memory_receipt_key != NONE".to_string());
         // One read over the index for each kind that has a receipt, instead of one over all events.
-        for kind in MEMORY_RECEIPT_KINDS {
-            statement.push_str(&format!(
+        for kind in &kinds {
+            statements.text.push_str(&format!(
                 "SELECT event_id, memory_receipt_key FROM {EVENTS} \
                  WITH INDEX idx_flight_recorder_events_event_type{} AND event_type = '{kind}'; ",
                 where_clause(&conditions)
             ));
         }
         let mut results = self
-            .run(RecorderSession::Writer, statement, bindings)
+            .run(RecorderSession::Writer, statements.text, bindings)
             .await?;
         let mut receipts = Vec::new();
-        for kind in 0..MEMORY_RECEIPT_KINDS.len() {
-            let found: Vec<Receipt> = results.take(index + kind).map_err(sink)?;
+        for kind in 0..kinds.len() {
+            let found: Vec<Receipt> = results.take(statements.count + kind).map_err(sink)?;
             receipts.extend(
                 found
                     .into_iter()
@@ -1485,7 +1582,8 @@ impl SurrealFlightRecorder {
 
     /// The newest events that match `filter` and were recorded inside a request of one of
     /// `sessions` for the workspace of `filter`, at most one result window. The scope in `filter`
-    /// is not used: the caller must take the sessions from the authorized login.
+    /// is not used: the caller must take the sessions from the authorized login. This only names the
+    /// events; [`Self::list_events_of_reader`] reads them, with the permissions of the login.
     pub(crate) async fn events_of_sessions(
         &self,
         filter: EventFilter,
@@ -1496,12 +1594,7 @@ impl SurrealFlightRecorder {
         };
         self.settle().await;
         let mut bindings = Object::new();
-        let mut statement = String::new();
-        let mut index = 0;
-        if filter.surface.is_some() {
-            statement.push_str(&surface_diagnostics());
-            index = 1;
-        }
+        let mut statements = Statements::of(&filter);
         let mut conditions = filter_conditions(&filter, &mut bindings);
         if let Some(event_id) = filter.event_id {
             conditions.push("event_id = $event_id".to_string());
@@ -1516,15 +1609,13 @@ impl SurrealFlightRecorder {
             Some(event_id) => one_event(&mut bindings, event_id),
             None => event_reads(&filter, IndexBase::Workspace),
         };
-        statement.push_str(&format!(
-            "SELECT VALUE event_id FROM {};",
-            newest_events(EVENT_ORDER_COLUMNS, &reads, &conditions)
-        ));
-        let found = self
-            .rows::<Uuid>(RecorderSession::Writer, statement, bindings, index)
-            .await?;
-        self.readable("SELECT VALUE event_id FROM $found;".to_string(), &found)
-            .await
+        let newest = newest_events(EVENT_ORDER_COLUMNS, &reads, &conditions, &mut statements);
+        self.rows_after(
+            statements,
+            format!("SELECT VALUE event_id FROM {newest};"),
+            bindings,
+        )
+        .await
     }
 
     /// The newest events that match `filter` and belong to no workspace: those that were recorded
@@ -1537,12 +1628,7 @@ impl SurrealFlightRecorder {
     ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
         self.settle().await;
         let mut bindings = Object::new();
-        let mut statement = String::new();
-        let mut index = 0;
-        if filter.surface.is_some() {
-            statement.push_str(&surface_diagnostics());
-            index = 1;
-        }
+        let mut statements = Statements::of(&filter);
         let mut conditions = filter_conditions(&filter, &mut bindings);
         conditions.push("wsids = []".to_string());
         if let Some(sessions) = sessions {
@@ -1556,12 +1642,13 @@ impl SurrealFlightRecorder {
             None if sessions.is_some() => event_reads(&filter, IndexBase::Workspace),
             None => event_reads(&filter, IndexBase::All),
         };
-        statement.push_str(&format!(
-            "SELECT * FROM {};",
-            newest_events(EVENT_COLUMNS, &reads, &conditions)
-        ));
-        self.events_from(RecorderSession::Writer, statement, bindings, index)
-            .await
+        let newest = newest_events(EVENT_COLUMNS, &reads, &conditions, &mut statements);
+        Ok(self
+            .rows_after(statements, format!("SELECT * FROM {newest};"), bindings)
+            .await?
+            .into_iter()
+            .map(decode_event)
+            .collect())
     }
 
     /// The model instances that recorded events, one entry each, for the local session list.

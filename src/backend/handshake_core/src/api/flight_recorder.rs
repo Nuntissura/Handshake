@@ -2490,15 +2490,15 @@ async fn list_events(
             })?;
             if !own_sessions.is_empty() {
                 let sessions = session_keys(own_sessions);
+                let (own_requests, candidates) = tokio::join!(
+                    store.events_of_sessions(internal_filter.clone(), &sessions),
+                    store.memory_event_receipts(internal_filter.clone()),
+                );
                 own_events.extend(
-                    store
-                        .events_of_sessions(internal_filter.clone(), &sessions)
-                        .await
+                    own_requests
                         .map_err(|error| db_error(format!("events of own requests: {error}")))?,
                 );
-                let candidates = store
-                    .memory_event_receipts(internal_filter.clone())
-                    .await
+                let candidates = candidates
                     .map_err(|error| db_error(format!("memory events: {error}")))?;
                 own_events.extend(
                     own_memory_events(&state, &authority, own_sessions, candidates)
