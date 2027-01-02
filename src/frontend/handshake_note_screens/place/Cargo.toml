@@ -1,0 +1,16 @@
+# WP-KERNEL-012 MT-289: how a part of the window asks for a note, and for a place in it.
+[workspace]
+
+[package]
+name = "handshake_note_place"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A note and a place in its text, as what one part of the window asks another to open."
+
+[dependencies]
+handshake_shell_part = { path = "../../handshake_shell/part" }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
