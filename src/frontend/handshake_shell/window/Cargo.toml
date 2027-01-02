@@ -10,6 +10,8 @@ publish = false
 description = "Native windows and the event loop of the kernel-owned shell: typed commands and events, quiet windows, wakes inside modal loops. No toolkit or window-library type in its interface."
 
 [target.'cfg(windows)'.dependencies]
+# Keeps winit's event window alive when somebody asks every window of the program to close.
+event_window = { path = "../../handshake_host_ports/event_window" }
 # Private (MT-214 S1): window creation, keyboard and pointer translation, DPI changes, the outer message pump. What it
 # does not do, or does not do quietly, is direct Win32 in src/platform (README.md, "Why winit and Win32").
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }

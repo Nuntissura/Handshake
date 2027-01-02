@@ -39,6 +39,9 @@ pub(crate) fn run(config: LoopConfig, host: Rc<dyn ShellHost>) -> Result<RunRepo
         .with_any_thread(true)
         .build()
         .map_err(refused)?;
+    if !event_window::keep_alive() {
+        return Err(LoopError::Library("no event window"));
+    }
     let core = Core::new(config, host, event_loop.create_proxy());
     place::lower_own_windows();
     let running = Running {

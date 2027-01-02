@@ -457,6 +457,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "event_window"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.52.0",
+]
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -711,6 +718,7 @@ dependencies = [
 name = "handshake_shell_window"
 version = "0.1.0"
 dependencies = [
+ "event_window",
  "windows-sys 0.52.0",
  "winit",
 ]

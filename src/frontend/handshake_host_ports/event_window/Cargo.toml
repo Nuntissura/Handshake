@@ -1,0 +1,17 @@
+# Keeps winit's invisible event window alive, for both hosts. It knows that window by its class name only: no GUI toolkit
+# or window library is in its closure (HBR-HOST-001).
+[package]
+name = "event_window"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Keeps the invisible window alive through which winit's event loop wakes itself."
+
+[target.'cfg(windows)'.dependencies]
+# The revision winit 0.30.13 binds: neither host gets another one for this.
+windows-sys = { version = "=0.52.0", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

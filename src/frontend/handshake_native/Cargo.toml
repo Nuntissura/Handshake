@@ -142,6 +142,7 @@ handshake_rich_editor_layout_requests = { path = "../handshake_rich_editor/layou
 handshake_rich_editor_embed_model = { path = "../handshake_rich_editor/embed_model" }
 handshake_rich_editor_drafts = { path = "../handshake_rich_editor/drafts" }
 action_port = { path = "../handshake_host_ports/action_port" }
+event_window = { path = "../handshake_host_ports/event_window" }
 frame_capture = { path = "../handshake_host_ports/frame_capture" }
 mcp_wire = { path = "../handshake_host_ports/mcp_wire" }
 semantic_snapshot = { path = "../handshake_host_ports/semantic_snapshot" }

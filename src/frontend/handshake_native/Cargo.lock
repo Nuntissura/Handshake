@@ -1500,6 +1500,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "event_window"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.52.0",
+]
+
+[[package]]
 name = "failspot"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1900,6 +1907,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_tiles",
+ "event_window",
  "frame_capture",
  "handpick",
  "handshake-account-activation",

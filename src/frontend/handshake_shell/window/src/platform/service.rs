@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Power::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, RegisterClassExW,
     SetWindowLongPtrW, DEVICE_NOTIFY_WINDOW_HANDLE, GWLP_USERDATA, PBT_APMRESUMEAUTOMATIC,
-    PBT_APMSUSPEND, SPI_SETWORKAREA, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_POWERBROADCAST,
+    PBT_APMSUSPEND, SPI_SETWORKAREA, WM_CLOSE, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_POWERBROADCAST,
     WM_QUERYENDSESSION, WM_SETTINGCHANGE, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_POPUP,
 };
@@ -175,6 +175,8 @@ fn answer(
             }
             Some(1)
         }
+        // Somebody asked every window of the program to close. Without this one no wake arrives any more.
+        WM_CLOSE => Some(0),
         // The host decides nothing here: it is told when the session really ends.
         WM_QUERYENDSESSION => Some(1),
         WM_ENDSESSION => {

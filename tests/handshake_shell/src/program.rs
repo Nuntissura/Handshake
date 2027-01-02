@@ -21,7 +21,7 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetGUIThreadInfo, GetWindowRect, GetWindowThreadProcessId, IsIconic, PostMessageW, SendMessageTimeoutW,
+    EnumWindows, FindWindowW, GetClassNameW, GetGUIThreadInfo, GetWindowRect, GetWindowThreadProcessId, IsIconic, PostMessageW, SendMessageTimeoutW,
     SetWindowPos, ShowWindowAsync, GUITHREADINFO, SMTO_NORMAL, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWMINNOACTIVE,
     SW_SHOWNOACTIVATE, WM_CLOSE, WM_DPICHANGED, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_NCACTIVATE, WM_NULL, WM_SETFOCUS,
 };
@@ -213,8 +213,37 @@ fn drive(requests: &Requests, blocked: &AtomicBool, release: &AtomicBool) {
     unsafe {
         check(layer(c"hsk_device_waits") == 0, || "the whole device was waited for while drawing".into());
         check(!activated(root), || "a quiet window made itself active".into());
-        PostMessageW(root, WM_CLOSE, 0, 0);
     }
+    close_all_but(root);
+    let (before, asked) = (layer(c"hsk_submits"), requests.lock().unwrap().len());
+    resize(root, 440, 280);
+    wait("a frame after every other window was asked to close", 5 * second, || layer(c"hsk_submits") > before);
+    let acted = reader.act(root);
+    check(acted.is_ok(), || format!("the tool could not act after the others closed: {acted:?}"));
+    wait("an answer after every other window was asked to close", 5 * second, || requests.lock().unwrap().len() > asked);
+    // SAFETY: a plain message to a window of this process.
+    unsafe { PostMessageW(root, WM_CLOSE, 0, 0) };
+}
+
+/// Ask every other top-level window of this process to close, the hidden ones too, as a program does that ends another
+/// one politely.
+fn close_all_but(root: HWND) {
+    unsafe extern "system" fn close(window: HWND, root: isize) -> i32 {
+        let (mut owner, mut name) = (0, [0u16; 64]);
+        // SAFETY: a number and a buffer that outlive the calls.
+        unsafe {
+            GetWindowThreadProcessId(window, &mut owner);
+            if owner == std::process::id() && window as isize != root {
+                let length = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
+                println!("asked to close: {}", String::from_utf16_lossy(&name[..length.max(0) as usize]));
+                PostMessageW(window, WM_CLOSE, 0, 0);
+            }
+        }
+        1
+    }
+    // SAFETY: the callback is called during this call only.
+    unsafe { EnumWindows(Some(close), root as isize) };
+    pause(1000);
 }
 
 fn configure(run: &str, config: &mut ProgramConfig, revoker: Revoker) -> Option<std::thread::JoinHandle<()>> {
