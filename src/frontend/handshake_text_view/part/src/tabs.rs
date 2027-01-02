@@ -10,8 +10,9 @@ use kumihimo_ui::design::MetricToken as M;
 use kumihimo_ui::display::IconId;
 use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::icons;
-use kumihimo_ui::tokens::{ColorToken, TextToken};
-use kumihimo_ui::tree::{Axis, Interaction, LayoutSpec, Node, Paint, Panel, PanelInputs, Role, Size};
+use kumihimo_ui::text::MAX_LABEL_BYTES;
+use kumihimo_ui::tokens::{ColorToken, StyleKind, TextToken};
+use kumihimo_ui::tree::{Action as Offers, Align, Axis, Builder, Interaction, LayoutSpec, Node, Paint, Panel, PanelInputs, Role, Size};
 use kumihimo_ui::widgets::{document_tab, ghost_icon_button};
 
 /// The widest a name is drawn; a longer one is shortened in the middle.
@@ -25,6 +26,8 @@ const ACTIVE_WEIGHT: u16 = 600;
 pub(crate) enum TabAct {
     Show(FileId),
     Close(FileId),
+    /// Pin it, or let it go again.
+    Pin(FileId),
 }
 
 #[derive(Clone, PartialEq)]
@@ -33,6 +36,7 @@ struct Tab {
     /// With the folder, when two open files have the same name.
     name: String,
     unsaved: bool,
+    pinned: bool,
 }
 
 #[derive(Default)]
@@ -55,7 +59,7 @@ fn author(id: FileId) -> String {
 }
 
 /// The names as they are told apart.
-fn named(files: &[FileInfo]) -> Vec<Tab> {
+fn named(files: &[FileInfo], pinned: &[FileId]) -> Vec<Tab> {
     let twice = |file: &FileInfo| files.iter().any(|other| other.id != file.id && other.name == file.name);
     let folder = |file: &FileInfo| Some(file.path.as_ref()?.parent()?.file_name()?.to_string_lossy().into_owned());
     files
@@ -65,9 +69,48 @@ fn named(files: &[FileInfo]) -> Vec<Tab> {
                 Some(folder) => format!("{} ({folder})", file.name),
                 None => file.name.clone(),
             };
-            Tab { id: file.id, name, unsaved: file.unsaved }
+            Tab { id: file.id, name, unsaved: file.unsaved, pinned: pinned.contains(&file.id) }
         })
         .collect()
+}
+
+/// As [`document_tab`], with a pin where that has the button that closes.
+fn pinned_tab(b: &mut Builder<'_>, tab: &Tab, shown: &str, wide: f32, active: bool) {
+    let own = author(tab.id);
+    let design = b.design();
+    let [gap, left, right, button, dot, icon] = [
+        M::SpacingS3,
+        M::ComponentDocTabPadL,
+        M::ComponentDocTabPadR,
+        M::ComponentDocTabClose,
+        M::ComponentDocTabDot,
+        M::ComponentIconMicro,
+    ]
+    .map(|token| design.metric(token));
+    let radius = design.metric(M::RadiusR0Docked);
+    let name = if tab.name.len() <= MAX_LABEL_BYTES { tab.name.as_str() } else { shown };
+    let row = LayoutSpec {
+        axis: Axis::Row,
+        w: Size::Fixed(wide),
+        h: Size::Fill,
+        gap,
+        pad: [left, 0.0, right, 0.0],
+        cross: Align::Center,
+        ..LayoutSpec::default()
+    };
+    let node = Node::new(&own, Role::Tab).label(name).actions(&[Offers::Click, Offers::Focus]);
+    let node = node.flags(|flags| flags.selected = active).seam(kumihimo_ui::display::Side::Right).layout(row);
+    b.begin(node.paint(Paint::Surface { kind: StyleKind::Tab, radius }));
+    let weight = if active { ACTIVE_WEIGHT } else { 0 };
+    let text = Paint::Label { text: shown.into(), token: TextToken::Tab, weight, color: None, align: Align::Start, ellipsis: false };
+    b.leaf(Node::deco().paint(text).size(Size::Fill, Size::Fill));
+    if tab.unsaved {
+        let round = Paint::Round { fill: Some(ColorToken::TextSecondary), radius: dot / 2.0, border: None };
+        b.leaf(Node::deco().paint(round).size(Size::Fixed(dot), Size::Fixed(dot)));
+    }
+    let pin = icons::ui("pin").unwrap_or(IconId(0));
+    ghost_icon_button(b, &format!("{own}.unpin"), "Unpin", pin, button, button, icon, None);
+    b.end();
 }
 
 /// The tabs from `first` on that fit in `room`; at least one.
@@ -81,9 +124,9 @@ fn fitting(widths: &[f32], first: usize, room: f32) -> Range<usize> {
 }
 
 impl Tabs {
-    /// The files that are open now, in their order, and the one in front.
-    pub fn take(&mut self, files: &[FileInfo], front: Option<FileId>) {
-        let tabs = named(files);
+    /// The files that are open now, in their order, which of them are pinned, and the one in front.
+    pub fn take(&mut self, files: &[FileInfo], pinned: &[FileId], front: Option<FileId>) {
+        let tabs = named(files, pinned);
         if self.tabs != tabs || self.front != front {
             self.reveal |= self.front != front || self.tabs.len() != tabs.len();
             (self.tabs, self.front) = (tabs, front);
@@ -152,6 +195,10 @@ impl Tabs {
                 let (tab, own) = (&tabs[at], author(tabs[at].id));
                 let close = format!("{own}.close");
                 let wide = widths[at].min(room);
+                if tab.pinned {
+                    pinned_tab(b, tab, &names[at], wide, active == Some(tab.id));
+                    continue;
+                }
                 document_tab(b, &own, &tab.name, &names[at], wide, active == Some(tab.id), tab.unsaved, (&close, icon("close")), None);
             }
             if !all_fit {
@@ -179,6 +226,7 @@ impl Tabs {
                     match rest {
                         "" => Some(TabAct::Show(tab.id)),
                         ".close" => Some(TabAct::Close(tab.id)),
+                        ".unpin" => Some(TabAct::Pin(tab.id)),
                         _ => None,
                     }
                 })
@@ -196,7 +244,7 @@ impl Tabs {
         let id = kumihimo_ui::hit::hit_test(self.panel.tree(), at)?;
         let id = &self.panel.tree().get(id).author_id;
         self.tabs.iter().map(|tab| tab.id).find(|tab| {
-            id.strip_prefix(&author(*tab)).is_some_and(|rest| matches!(rest, "" | ".close"))
+            id.strip_prefix(&author(*tab)).is_some_and(|rest| matches!(rest, "" | ".close" | ".unpin"))
         })
     }
 
@@ -219,7 +267,9 @@ impl Tabs {
             PartInput::PointerDown { at, button: PointerButton::Middle, .. } => self.middle = self.under(*at),
             PartInput::PointerUp { at, button: PointerButton::Middle, .. } => {
                 let down = self.middle.take();
-                return down.filter(|down| self.under(*at) == Some(*down)).map(TabAct::Close);
+                let down = down.filter(|down| self.under(*at) == Some(*down))?;
+                let is_pinned = self.tabs.iter().any(|tab| tab.id == down && tab.pinned);
+                return (!is_pinned).then_some(TabAct::Close(down));
             }
             PartInput::Wheel { x, y, .. } if x + y != 0.0 => self.step(x + y > 0.0),
             _ => {}

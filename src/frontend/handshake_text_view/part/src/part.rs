@@ -35,7 +35,9 @@ use crate::{Given, MakeAssist, MakeInset, Terminal};
 mod saving;
 
 /// Commands beside those of the text.
-const OWN: [&str; 30] = [
+const OWN: [&str; 32] = [
+    "open_recent",
+    "pin_tab",
     "save",
     "save_without_formatting",
     "save_all",
@@ -109,6 +111,8 @@ enum Closes {
 /// What is chosen in the list above the text.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Picks {
+    /// A folder or a file opened lately.
+    Recent,
     Indent,
     Language,
     /// A step beside one of the path above the text.
@@ -163,6 +167,8 @@ pub(crate) struct TextPart {
     path: PathLine,
     /// What the list offers instead of a step of the path.
     beside: Vec<Step>,
+    /// What the list of things opened lately offers, and whether it is a folder.
+    lately: Vec<(PathBuf, bool)>,
     status: Status,
     picker: Option<(Picks, Picker)>,
     chooser: Chooser,
@@ -218,6 +224,7 @@ impl TextPart {
             path_above: shared.path_above,
             path: PathLine::default(),
             beside: Vec::new(),
+            lately: Vec::new(),
             status: Status::default(),
             picker: None,
             chooser: Chooser::default(),
@@ -274,7 +281,7 @@ impl TextPart {
         self.dress(front);
         self.take_inset(front);
         self.take_view(front.and_then(|id| files.iter().find(|file| file.id == id)));
-        self.tabs.take(&files, front);
+        self.tabs.take(&files, &self.files.pinned(), front);
         let panes = &mut self.panes;
         self.wanted.retain(|wanted| {
             let Some(pane) = panes.get_mut(&wanted.id) else { return true };
@@ -525,6 +532,7 @@ impl TextPart {
                 self.focus = Focus::Text;
             }
             Some(TabAct::Close(id)) => self.close_tabs(vec![id]),
+            Some(TabAct::Pin(id)) => self.files.pin(id),
             None => {}
         }
     }
@@ -582,10 +590,23 @@ impl TextPart {
         let Some((option, by)) = picker.take() else { return };
         let picks = *picks;
         self.leave_picker();
+        if picks == Picks::Recent {
+            let done = match std::mem::take(&mut self.lately).into_iter().nth(option) {
+                Some((folder, true)) => self.files.open_folder(folder, by),
+                Some((file, false)) => {
+                    self.files.open(&file, None, None);
+                    Ok(())
+                }
+                None => Ok(()),
+            };
+            self.shown.borrow_mut().refused = done.err();
+            return;
+        }
         let Some(id) = self.files.front() else { return };
         let Some(text) = self.files.text(id) else { return };
         let Some(form) = self.files.file(id).and_then(|file| file.form) else { return };
         let done = match picks {
+            Picks::Recent => return,
             Picks::Indent => {
                 if let Some((width, spaces)) = INDENTS.get(option) {
                     text.set_indent(Indent { width: *width, spaces: *spaces });
@@ -629,6 +650,29 @@ impl TextPart {
             }
         };
         self.shown.borrow_mut().refused = done.err();
+    }
+
+    /// Shows the folders and the files that were opened lately, without the folders that are open and the file in front.
+    fn open_recent(&mut self) {
+        let (open, front) = (self.files.folders(), self.files.front().and_then(|id| self.files.file(id)?.path));
+        let folders = self.files.recent_folders().into_iter().filter(|folder| !open.contains(folder));
+        let files = self.files.recent_files().into_iter().filter(|file| Some(file) != front.as_ref());
+        self.lately = folders.map(|folder| (folder, true)).chain(files.map(|file| (file, false))).collect();
+        if self.lately.is_empty() {
+            self.shown.borrow_mut().refused = Some("Nothing else was opened lately.".to_owned());
+            return;
+        }
+        let words = |(path, is_folder): &(PathBuf, bool)| {
+            format!("{}{}", if *is_folder { "Folder: " } else { "" }, path.display())
+        };
+        let options = self.lately.iter().map(words).collect();
+        self.pick(Picks::Recent, "Open recent", options, None);
+    }
+
+    /// The tabs that a command for many of them closes.
+    fn close_unpinned(&mut self, files: &[FileInfo]) {
+        let pinned = self.files.pinned();
+        self.close_tabs(files.iter().map(|file| file.id).filter(|id| !pinned.contains(id)).collect());
     }
 
     /// Shows what stands beside a step of the path.
@@ -823,7 +867,8 @@ impl Part for TextPart {
     fn person_left(&mut self) {
         self.closed.borrow_mut().clear();
         self.wanted.clear();
-        (self.picker, self.closing, self.closes, self.terminal) = (None, None, None, None);
+        self.lately.clear();
+        (self.picker, self.closing, self.closes) = (None, None, None);
         self.gives_up = false;
         self.bar.person_left();
     }
@@ -1072,13 +1117,27 @@ impl Part for TextPart {
                 let asked = self.chooser.ask(Purpose::Open, "");
                 self.shown.borrow_mut().refused = asked.err();
             }
+            "open_recent" => {
+                self.open_recent();
+                context.show("text");
+            }
+            "pin_tab" => match front {
+                Some(id) => self.files.pin(id),
+                None => return false,
+            },
+            // A pinned tab stays, and the first that is not pinned comes to the front, as in VS Code.
+            "close_tab" if front.is_some_and(|id| self.files.pinned().contains(&id)) => {
+                let pinned = self.files.pinned();
+                self.show_tab(files.iter().find(|file| !pinned.contains(&file.id)));
+            }
             "close_tab" => match front {
                 Some(id) => self.close_tabs(vec![id]),
                 None => return false,
             },
-            "close_group_tabs" | "close_all_tabs" => self.close_tabs(files.iter().map(|file| file.id).collect()),
+            "close_group_tabs" | "close_all_tabs" => self.close_unpinned(&files),
             "close_saved_tabs" => {
-                self.close_tabs(files.iter().filter(|file| !file.unsaved).map(|file| file.id).collect());
+                let saved: Vec<_> = files.into_iter().filter(|file| !file.unsaved).collect();
+                self.close_unpinned(&saved);
             }
             "reopen_closed_tab" => return self.reopen_closed(),
             "next_tab" => self.step_tab(1),
