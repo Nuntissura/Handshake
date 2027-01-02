@@ -4,12 +4,14 @@
 //! threads on one open text and knows where their lines are while the text changes.
 
 mod ask;
+mod choices;
 mod text;
 mod time;
 
 use serde::{Deserialize, Serialize};
 
 pub use ask::{all, moved, threads, Ask};
+pub use choices::{Choices, OpenList};
 pub use text::{Located, TextRemarks};
 pub use time::when;
 

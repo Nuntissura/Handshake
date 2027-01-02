@@ -61,6 +61,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("inCompare", "two versions of a text are compared"),
     ("breadcrumbsVisible", "the path stands above the editor"),
     ("renameInputVisible", "the field for a new name is open"),
+    ("remarkFocus", "the keyboard is in a remark"),
     ("inSnippetMode", "a snippet is being filled in"),
     ("inlineSuggestionVisible", "a suggested text is shown in the line"),
     ("noteInList", "the cursor is in a list of a note"),

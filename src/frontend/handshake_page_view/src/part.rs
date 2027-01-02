@@ -12,13 +12,19 @@ use crate::view::PageView;
 
 /// A part that shows one page over its whole area. Ids on the page begin with `id` and a dot.
 pub fn part(id: &'static str, title: &'static str, place: Place, page: Box<dyn Page>) -> Box<dyn Part> {
-    Box::new(PagePart { id, title, place, view: PageView::new(&format!("{id}.view"), title, page) })
+    part_up_to(id, title, place, page, f32::INFINITY)
+}
+
+/// The same. As a part that is as high as what stands on it, it is at most `most` logical pixels high, and scrolls.
+pub fn part_up_to(id: &'static str, title: &'static str, place: Place, page: Box<dyn Page>, most: f32) -> Box<dyn Part> {
+    Box::new(PagePart { id, title, place, most, view: PageView::new(&format!("{id}.view"), title, page) })
 }
 
 struct PagePart {
     id: &'static str,
     title: &'static str,
     place: Place,
+    most: f32,
     view: PageView,
 }
 
@@ -36,11 +42,15 @@ impl Part for PagePart {
     }
 
     fn height(&self) -> f32 {
-        self.view.height()
+        self.view.height().min(self.most)
     }
 
     fn started(&mut self, waker: PartWaker) {
         self.view.started(waker);
+    }
+
+    fn woken(&mut self, context: &mut PartContext<'_>) {
+        self.view.woken(context);
     }
 
     fn draw(&mut self, frame: &mut PartFrame<'_>) {

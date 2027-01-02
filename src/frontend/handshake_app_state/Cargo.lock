@@ -1313,6 +1313,7 @@ dependencies = [
  "handshake_menus",
  "handshake_messages",
  "handshake_note_presentation",
+ "handshake_remarks",
  "handshake_settings_backend",
  "handshake_settings_catalogue",
  "handshake_settings_registry",
@@ -1795,6 +1796,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_remarks"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "handshake_code_editor_highlight",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_rename"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=6992220ed3668b754baee488fb2d22500f2aa35d#6992220ed3668b754baee488fb2d22500f2aa35d"
@@ -1870,6 +1881,7 @@ dependencies = [
  "handshake_menus",
  "handshake_messages",
  "handshake_note_presentation",
+ "handshake_remarks",
  "handshake_settings_registry",
  "handshake_settings_values",
  "handshake_terminal_panel",

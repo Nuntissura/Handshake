@@ -268,6 +268,9 @@ impl State {
         if let Some(part) = wishes.show.and_then(|id| self.slots.iter().position(|slot| slot.id == id)) {
             self.show(control, by, part);
         }
+        if let Some(part) = wishes.reveal.and_then(|id| self.slots.iter().position(|slot| slot.id == id)) {
+            self.reveal(part);
+        }
         if let Some(target) = wishes.open {
             self.open(control, by, &target);
         }
@@ -280,6 +283,20 @@ impl State {
         }
     }
 
+    /// Shows a part beside the one with the keyboard.
+    fn reveal(&mut self, part: usize) {
+        if self.slots[part].place != Place::Beside || self.beside.contains(&part) {
+            return;
+        }
+        let under = self.before.filter(|_| self.above.is_some()).unwrap_or(self.focus);
+        match self.beside.iter().position(|shown| *shown == under) {
+            Some(at) if self.beside.len() == 2 => self.beside[1 - at] = part,
+            _ if self.beside.len() < 2 => self.beside.push(part),
+            _ => return,
+        }
+        self.todo.redraw = true;
+    }
+
     fn open(&mut self, control: &Control, by: By<'_>, target: &OpenTarget) {
         for part in 0..self.slots.len() {
             let (opened, mut wishes) = self.call(control, by, part, |part, context| part.open(target, context));
@@ -287,12 +304,7 @@ impl State {
             wishes.open = None;
             if opened {
                 // It does not take the place of the part that asked, such as the tree of files.
-                let asked = self.beside.iter().position(|shown| *shown == self.focus);
-                if let (2, Some(at)) = (self.beside.len(), asked) {
-                    if !self.beside.contains(&part) && self.slots[part].place == Place::Beside {
-                        self.beside[1 - at] = part;
-                    }
-                }
+                self.reveal(part);
                 self.show(control, by, part);
             }
             self.carry_out(control, by, part, wishes);

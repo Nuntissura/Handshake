@@ -28,7 +28,8 @@ pub trait Page {
         None
     }
 
-    /// What it wants of the window. Asked after everything that it was told or asked to do; each wish is given once.
+    /// What it wants of the window. Asked after everything that it was told or asked to do, and after
+    /// every wake of the window, also while it is not shown; each wish is given once.
     fn wishes(&mut self) -> Vec<Wish> {
         Vec::new()
     }
@@ -70,6 +71,8 @@ pub enum Wish {
     Open(OpenTarget),
     /// The part with this id.
     Show(&'static str),
+    /// The same, but the keyboard stays where it is.
+    Reveal(&'static str),
     /// A command of `handshake_shortcuts`, where the person works.
     Run(&'static str),
     /// The keyboard for the block with this id.

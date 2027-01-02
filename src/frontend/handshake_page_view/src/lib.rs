@@ -22,5 +22,5 @@ pub use block::{
 pub use document_state::Actor;
 pub use handshake_shell_part::{OpenTarget, PartWaker, Place};
 pub use handshake_shortcuts::{Chord, Command, Context};
-pub use part::part;
+pub use part::{part, part_up_to};
 pub use view::PageView;

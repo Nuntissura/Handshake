@@ -379,11 +379,17 @@ impl PageView {
         taken
     }
 
+    /// For [`Part::woken`](handshake_shell_part::Part::woken).
+    pub fn woken(&mut self, context: &mut PartContext<'_>) {
+        self.carry_out_wishes(context);
+    }
+
     fn carry_out_wishes(&mut self, context: &mut PartContext<'_>) {
         for wish in self.page.wishes() {
             match wish {
                 Wish::Open(target) => context.open(target),
                 Wish::Show(part) => context.show(part),
+                Wish::Reveal(part) => context.reveal(part),
                 Wish::Hide => context.hide(),
                 Wish::Run(command) => context.run(command),
                 Wish::Focus(id) if self.question.is_none() => {

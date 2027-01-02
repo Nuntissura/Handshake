@@ -59,6 +59,7 @@ pub struct Wishes {
     pub redraw: bool,
     pub cursor: Option<CursorShape>,
     pub show: Option<&'static str>,
+    pub reveal: Option<&'static str>,
     pub hide: bool,
     pub open: Option<OpenTarget>,
     pub run: Option<&'static str>,
@@ -108,6 +109,11 @@ impl<'a> PartContext<'a> {
     /// Show the part with this id and give it the keyboard.
     pub fn show(&mut self, part: &'static str) {
         self.wishes.show = Some(part);
+    }
+
+    /// Show the part with this id beside the one with the keyboard, which stays where it is.
+    pub fn reveal(&mut self, part: &'static str) {
+        self.wishes.reveal = Some(part);
     }
 
     /// Hide this part, when it is shown above the others.

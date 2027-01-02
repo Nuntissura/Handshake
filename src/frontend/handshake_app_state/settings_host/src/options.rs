@@ -12,7 +12,7 @@ use handshake_git::PullHow;
 use handshake_menus::Bar;
 use handshake_messages::Quiet;
 use handshake_note_presentation::{CalloutType, View};
-use handshake_settings_catalogue::{app, emmet, files, git, history, notes, spelling, tasks, todo, typing, workbench};
+use handshake_settings_catalogue::{app, emmet, files, git, history, notes, remarks, spelling, tasks, todo, typing, workbench};
 use handshake_settings_values::Settings;
 
 /// The settings as the options of each part. What also depends on a document or on the colours is asked with
@@ -42,6 +42,7 @@ pub struct Options {
     pub callout_types: Vec<CalloutType>,
     /// What search, graph and suggestions leave out, for `Excluded::read`.
     pub excluded_notes: Vec<String>,
+    pub remarks: handshake_remarks::Choices,
     /// None when spelling is not checked.
     pub spelling: Vec<Language>,
     pub own_words: spelling::Words,
@@ -74,6 +75,7 @@ impl Options {
             note_view,
             callout_types,
             excluded_notes: notes::excluded(settings)?,
+            remarks: remarks::choices(settings)?,
             spelling: spelling::languages(settings)?,
             own_words: spelling::words(settings)?,
             todo: todo::tags(settings)?,

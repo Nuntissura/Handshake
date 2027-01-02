@@ -30,6 +30,7 @@ handshake_loom_search_query = { path = "../../../backend/handshake_loom_search/q
 handshake_menus = { path = "../../handshake_workbench/menus" }
 handshake_messages = { path = "../../handshake_workbench/messages" }
 handshake_note_presentation = { path = "../../handshake_note_editor/presentation" }
+handshake_remarks = { path = "../../handshake_workbench/remarks" }
 handshake_settings_registry = { path = "../registry" }
 handshake_settings_values = { path = "../values" }
 handshake_terminal_panel = { path = "../../handshake_terminal/panel" }

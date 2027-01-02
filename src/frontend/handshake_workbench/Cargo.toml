@@ -3,7 +3,7 @@
 # shows the command list, the messages and the output with handshake_page_view, help the user manual.
 [workspace]
 resolver = "2"
-members = ["command_list", "help", "menus", "messages", "pages", "remarks"]
+members = ["command_list", "help", "menus", "messages", "pages", "remarks", "remarks_view"]
 
 [profile.dev]
 debug = "line-tables-only"

@@ -336,6 +336,12 @@ commands! {
     "show_output", "workbench.action.output.toggleOutput", "Show Output";
     "show_messages", "notifications.showList", "Show Messages";
     "close_messages", "notifications.clearAll", "Close All Messages";
+    "show_remarks", "workbench.action.focusCommentsPanel", "Show Remarks";
+    "add_remark", "workbench.action.addComment", "Add Remark on These Lines";
+    "next_remark", "editor.action.nextCommentThreadAction", "Go to Next Remark";
+    "previous_remark", "editor.action.previousCommentThreadAction", "Go to Previous Remark";
+    "toggle_remarks", "workbench.action.toggleEditorCommenting", "Show or Hide Remarks in Texts";
+    "hide_remark", "workbench.action.hideComment", "Close Remark";
     "toggle_do_not_disturb", "notifications.toggleDoNotDisturbMode", "Toggle Do Not Disturb";
     "next_search_result", "search.action.focusNextSearchResult", "Go to Next Search Result";
     "previous_search_result", "search.action.focusPreviousSearchResult", "Go to Previous Search Result";

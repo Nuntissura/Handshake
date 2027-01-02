@@ -85,7 +85,7 @@ const VIEW: &[Entry] = &[
     ]),
     Line,
     C("show_explorer"), C("show_search"), C("show_source_control"), C("show_debug"), C("open_graph"), C("open_models"), Line,
-    C("show_problems"), C("show_output"), C("show_messages"), C("toggle_terminal"), Line,
+    C("show_problems"), C("show_output"), C("show_messages"), C("show_remarks"), C("toggle_terminal"), Line,
     C("toggle_reading_view"), C("toggle_source_view"), C("split_reading_view"), C("toggle_word_wrap"),
     Menu("Folding", &[
         C("toggle_fold"), C("fold_recursively"), C("unfold_recursively"), C("fold_all"), C("unfold_all"),
@@ -125,7 +125,7 @@ pub(crate) fn spot(spot: Spot) -> &'static [Entry] {
             C("go_to_definition"), C("go_to_implementation"), C("show_references"), C("peek_definition"), Line,
             C("rename_symbol"), C("change_all_occurrences"), C("quick_fix"), C("refactor"), C("format_document"),
             C("format_selection"), Line,
-            C("cut"), C("copy"), C("paste"), C("copy_as_note_reference"), Line,
+            C("cut"), C("copy"), C("paste"), C("copy_as_note_reference"), C("add_remark"), Line,
             C("run_to_cursor"), C("toggle_breakpoint"), C("run_selection_in_terminal"), Line,
             C("open_command_palette"),
         ],
@@ -142,7 +142,7 @@ pub(crate) fn spot(spot: Spot) -> &'static [Entry] {
                 C("toggle_task_list"),
             ]),
             Menu("Insert", INSERT), C("change_callout_type"), C("toggle_callout_fold"), Line,
-            C("show_footnotes"), C("renumber_footnotes"), Line,
+            C("show_footnotes"), C("renumber_footnotes"), C("add_remark"), Line,
             C("toggle_reading_view"), C("toggle_source_view"), C("split_reading_view"), C("open_command_palette"),
         ],
         Spot::NoteTable => &[
