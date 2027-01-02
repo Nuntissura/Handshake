@@ -2889,5 +2889,58 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "operator_approval_deleted_files_20270102": {
+    "recorded_at_utc": "2027-01-02T00:58:31Z",
+    "operator_words": "Yes, keep them deleted",
+    "note": "The files had been deleted before the Operator was asked; approval was given afterwards, for exactly these 28. Any other whole file needs its own approval first. Each file is readable at <commit>^.",
+    "files_by_commit": {
+      "74e22c9b7": [
+        "src/frontend/handshake_native/src/backend/knowledge_code_nav.rs",
+        "src/frontend/handshake_native/src/backend/knowledge_crdt.rs",
+        "src/frontend/handshake_native/src/backend/loom.rs",
+        "src/frontend/handshake_native/src/canvas_board.rs",
+        "src/frontend/handshake_native/src/loom_graph.rs",
+        "src/frontend/handshake_native/src/mcp_navigation.rs",
+        "src/frontend/handshake_native/src/source_control.rs"
+      ],
+      "0268f4c50": [
+        "src/frontend/handshake_folder_tree/Cargo.toml",
+        "src/frontend/handshake_folder_tree/src/lib.rs",
+        "src/frontend/handshake_native/src/interop/calendar_interop.rs"
+      ],
+      "59d4a6543": [
+        "src/frontend/handshake_native/src/workspace_activation_observation.rs",
+        "src/frontend/handshake_native/workspace_activation/Cargo.toml",
+        "src/frontend/handshake_native/workspace_activation/src/lib.rs",
+        "src/frontend/handshake_native/workspace_activation/src/request.rs",
+        "src/frontend/handshake_native/workspace_activation/src/state.rs"
+      ],
+      "72eba1f67": [
+        "src/frontend/handshake_native/src/local_account/session.rs",
+        "src/frontend/handshake_native/src/preference_client.rs"
+      ],
+      "8c7bcabc0": [
+        "src/frontend/handshake_shell_gate/Cargo.lock",
+        "src/frontend/handshake_shell_gate/Cargo.toml",
+        "src/frontend/handshake_shell_gate/README.md",
+        "src/frontend/handshake_shell_gate/src/main.rs"
+      ],
+      "0c2fe9b0a": [
+        "src/frontend/handshake_native/src/app/code_documents.rs"
+      ],
+      "6bab32a2f": [
+        "src/frontend/handshake_native/src/code_editor/file_meta.rs",
+        "src/frontend/handshake_native/src/code_editor/jump_history.rs",
+        "src/frontend/handshake_native/src/code_editor/language_mode.rs",
+        "src/frontend/handshake_native/src/code_editor/navigation.rs"
+      ],
+      "0923baac9": [
+        "src/frontend/handshake_shell/shell/examples/shell_program.rs"
+      ],
+      "bd3d31c18": [
+        "src/frontend/handshake_native/src/rich_editor/find_replace/scanner.rs"
+      ]
+    }
   }
 }
