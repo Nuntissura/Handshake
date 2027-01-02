@@ -1618,6 +1618,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_backend_editor_store"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "handshake_app_state_session",
+ "handshake_backend_connection",
+ "handshake_code_editor_file_history",
+ "handshake_code_editor_spelling",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "handshake_backend_embeds"
 version = "0.1.0"
 dependencies = [
@@ -1701,6 +1718,32 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "handshake_code_assist"
+version = "0.1.0"
+dependencies = [
+ "document_state",
+ "handshake_code_editor_quick_open",
+ "handshake_code_editor_snippets",
+ "handshake_code_editor_spelling",
+]
+
+[[package]]
+name = "handshake_code_assist_view"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_settings_host",
+ "handshake_backend_editor_store",
+ "handshake_code_assist",
+ "handshake_code_documents",
+ "handshake_code_editor_folder_search",
+ "handshake_code_tools",
+ "handshake_settings_catalogue",
+ "handshake_settings_values",
+ "handshake_text_view_session",
+ "tokio",
 ]
 
 [[package]]
@@ -2773,6 +2816,7 @@ dependencies = [
  "handshake_app_state_debug_export",
  "handshake_app_state_settings_host",
  "handshake_backend_loom",
+ "handshake_code_assist_view",
  "handshake_code_choices",
  "handshake_code_debug_screen",
  "handshake_code_editor_files",

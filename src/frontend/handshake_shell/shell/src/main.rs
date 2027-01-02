@@ -107,6 +107,7 @@ fn run() -> ExitCode {
                     revision: None,
                     messages: mounted.messages,
                     languages: mounted.languages,
+                    typing: mounted.typing,
                 }),
                 backend: Some(backend),
                 ..ProgramConfig::operator_root(ring)

@@ -15,6 +15,7 @@ use handshake_code_editor_files::recovery_dir;
 use handshake_code_choices::Chosen;
 use handshake_code_debug_screen::AccountTrust;
 use handshake_code_language::{Home, Languages};
+use handshake_code_assist_view::CodeHelp;
 use handshake_code_search::{Rules, SearchRules};
 use handshake_explorer_screen::Signs;
 use handshake_messages::{Messages, Weight};
@@ -31,15 +32,9 @@ use handshake_source_control_host::{Access, BackendHost, Given};
 use handshake_source_control_screen::Choices;
 use handshake_terminal_part::Door;
 use handshake_text_part::OpenFiles;
-use handshake_text_view_session::Assist;
 use handshake_workbench_pages::Workbench;
 
 use crate::following::{SharedOwner, Waker, THIS_COMPUTER};
-
-/// Typing without completion, snippets and spelling: every function of [`Assist`] may be left out.
-struct PlainTyping;
-
-impl Assist for PlainTyping {}
 
 /// The parts, and what the window itself needs of them.
 pub(crate) struct Mounted {
@@ -49,6 +44,8 @@ pub(crate) struct Mounted {
     pub(crate) menus: MenuSource,
     pub(crate) messages: Rc<RefCell<Messages>>,
     pub(crate) languages: Languages,
+    /// Snippets, file paths and spelling.
+    pub(crate) typing: CodeHelp,
 }
 
 /// The runtime of `backend` does the work of the parts that is not done on the window's thread. `files` are the open
@@ -138,10 +135,23 @@ pub(crate) fn parts(
         path_above: Some(Box::new(places.clone())),
         ..Default::default()
     };
-    let rules: Rules = Rc::new(SearchRules::default);
+    let asked = Rc::clone(&settings);
+    let rules: Rules = Rc::new(move || {
+        let options = asked.borrow().options();
+        SearchRules {
+            hidden: options.hidden_from_search.clone(),
+            other_encoding: options.other_encoding,
+            tags: options.todo.clone(),
+        }
+    });
+    let wake = waker.wake();
+    let typing = CodeHelp::new(files.clone(), runtime.clone(), Rc::clone(&settings), move || wake());
+    let views = typing.clone();
+    let assist: handshake_text_part::MakeAssist = Box::new(move || Box::new(views.view()));
     let mut parts = vec![
         handshake_explorer_screen::part(files.clone(), Signs::default()),
-        handshake_text_part::part_with(files.clone(), Box::new(|| Box::new(PlainTyping)), given),
+        handshake_text_part::part_with(files.clone(), assist, given),
+        handshake_code_tools::insert_snippet(typing.snippet_target()),
         handshake_note_part::part(notes),
         handshake_terminal_part::part(runtime.clone(), handshake_terminal_part::Settings::default(), terminals),
         source_control,
@@ -162,7 +172,7 @@ pub(crate) fn parts(
     parts.extend(handshake_code_language::parts(&languages));
     parts.extend(handshake_code_places::parts(&places));
     parts.extend(handshake_workbench_pages::parts(&workbench));
-    Ok(Mounted { parts, pages, menus, messages, languages })
+    Ok(Mounted { parts, pages, menus, messages, languages, typing })
 }
 
 /// Around the keeper of the layout: what the person chose to see first. The pages to choose from add themselves here as

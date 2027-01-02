@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use handshake_app_state_settings_host::Shared;
+use handshake_code_assist_view::CodeHelp;
 use handshake_code_editor_files::recovery_dir;
 use handshake_code_language::Languages;
 use handshake_messages::{Messages, Weight};
@@ -60,6 +61,7 @@ pub(crate) struct Following {
     pub(crate) revision: Option<u64>,
     pub(crate) messages: Rc<RefCell<Messages>>,
     pub(crate) languages: Languages,
+    pub(crate) typing: CodeHelp,
 }
 
 impl Following {
@@ -78,6 +80,9 @@ impl Following {
         }
         self.follow_settings();
         self.languages.update();
+        for problem in self.typing.take_problems() {
+            self.messages.borrow_mut().say(Weight::Warning, "Help with typing", problem, Vec::new(), Instant::now());
+        }
     }
 
     fn follow_settings(&mut self) {
