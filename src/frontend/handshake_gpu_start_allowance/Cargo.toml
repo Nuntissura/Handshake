@@ -1,0 +1,17 @@
+# WP-KERNEL-012 MT-278: the window's graphics memory before a limit can be read (Master Spec 15.10, GPU-QUOTA-017).
+# No window, renderer, network or database code. Its checks are in tests/handshake_gpu_quota.
+[workspace]
+
+[package]
+name = "handshake_gpu_start_allowance"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "At most 1 GiB of graphics memory for the application window of an installation before its limit can be read, shared by all its processes and given back by the operating system when they end."
+
+[dependencies]
+hex = "0.4"
+sha2 = "=0.10.9"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }

@@ -1,0 +1,26 @@
+# Checks of handshake_gpu_quota and handshake_gpu_start_allowance (MT-278). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_gpu_quota_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# One Handshake process of several: the checks start it twice and kill it.
+[[bin]]
+name = "holder"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+handshake_gpu_quota = { path = "../../src/backend/handshake_gpu_quota" }
+handshake_gpu_start_allowance = { path = "../../src/frontend/handshake_gpu_start_allowance" }
+handshake_runtime_instance = { path = "../../src/backend/handshake_runtime_instance" }
+# The backend's version and storage engine.
+surrealdb = { version = "=3.3.5", default-features = false, features = ["kv-rocksdb"] }
+tokio = { version = "1", features = ["macros", "net", "io-util", "rt-multi-thread"] }
+uuid = { version = "1", features = ["v7"] }
+
+[profile.dev]
+incremental = false

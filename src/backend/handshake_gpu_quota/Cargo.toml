@@ -1,0 +1,24 @@
+# WP-KERNEL-012 MT-278: the graphics memory limit of an installation and its ledger (Master Spec 15.10, GPU-QUOTA-001
+# to 018). No drawing, window or renderer code. Its checks are in tests/handshake_gpu_quota.
+[workspace]
+
+[package]
+name = "handshake_gpu_quota"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The graphics memory limit of a Handshake installation: one policy with a revision, one SurrealDB ledger over all Handshake processes, and the decision on each request."
+
+[dependencies]
+# The program that holds the database chooses the exact version and the storage engine.
+surrealdb = { version = "3.2.0", default-features = false }
+getrandom = "0.2"
+hex = "0.4"
+sha2 = "0.10"
+tokio = { version = "1", features = ["sync", "time"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v7"] }
+zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
