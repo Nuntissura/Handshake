@@ -337,7 +337,7 @@ async fn only_the_account_that_saved_claims_the_receipt() {
         json!({
             "document_id": note, "content_hash": saved["document"]["content_sha256"],
             "save_receipt_event_id": saved["save_receipt_event_id"], "actor_kind": "operator",
-            "kernel_task_run_id": "task", "session_run_id": "run", "correlation_id": "save",
+            "kernel_task_run_id": "task", "session_run_id": text(&opened["session_id"]), "correlation_id": "save",
         }),
     );
     let sent = uuid::Uuid::parse_str(claim["event_id"].as_str().unwrap()).unwrap();
