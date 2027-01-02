@@ -15,8 +15,9 @@ mod status;
 mod tabs;
 mod views;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use handshake_code_documents::{AutoSave, Options, TabChoices};
 use handshake_code_editor_editor_config::settings_for;
@@ -51,6 +52,18 @@ pub struct Terminal {
 /// number of its own for each text, 0 at first. The outer `None`: nothing changed since that number.
 pub type MakeInset = Box<dyn FnMut(&Arc<TextDocument>, &mut u64) -> Option<Option<(usize, Box<dyn Part>)>>>;
 
+/// Who changed a line last, for the line under the text.
+pub enum LineAuthor {
+    Nobody,
+    /// Ask again after this time: the person is still typing.
+    Later(Duration),
+    Says(String),
+}
+
+/// Says who changed this line from 0 of the text of a file. It is asked before every drawing; what comes later wakes the
+/// window.
+pub type LineAuthors = Box<dyn Fn(&Path, &TextDocument, usize) -> LineAuthor>;
+
 /// What of the window it works with. Without one, its commands do nothing.
 #[derive(Default)]
 pub struct Given {
@@ -60,6 +73,7 @@ pub struct Given {
     pub choices: Option<Box<dyn Choices>>,
     /// It formats only what the choices say.
     pub format: Option<Box<dyn Format>>,
+    pub authors: Option<LineAuthors>,
 }
 
 /// The part with the id `text`.

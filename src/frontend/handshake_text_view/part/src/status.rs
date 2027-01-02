@@ -53,6 +53,8 @@ impl About {
 pub(crate) struct Status {
     /// At the left: whether it is saved, and where it is.
     left: String,
+    /// Who changed the line of the cursor last.
+    author: String,
     right: Vec<(About, String)>,
     revision: u64,
     area: Rect,
@@ -61,9 +63,9 @@ pub(crate) struct Status {
 }
 
 impl Status {
-    pub fn take(&mut self, left: String, right: Vec<(About, String)>) {
-        if self.left != left || self.right != right {
-            (self.left, self.right) = (left, right);
+    pub fn take(&mut self, left: String, author: String, right: Vec<(About, String)>) {
+        if self.left != left || self.author != author || self.right != right {
+            (self.left, self.author, self.right) = (left, author, right);
             self.revision += 1;
         }
     }
@@ -76,6 +78,10 @@ impl Status {
         let pad = frame.design.metric(M::SpacingS4);
         let token = TextToken::Caption;
         let taken: f32 = self.right.iter().map(|(_, text)| frame.text.measure(text, token, 0).ceil() + 2.0 * pad).sum();
+        // The author gives way first: it has at most half of what the rest leaves.
+        let room = ((area.w() - taken) / 2.0 - 2.0 * pad).max(1.0);
+        let author = frame.text.measure(&self.author, token, 0).ceil().min(room);
+        let taken = if self.author.is_empty() { taken } else { taken + author + 2.0 * pad };
         // The state stands first, and the end of the path, with the name, stays readable.
         let fits = frame.text.ellipsize_middle(&self.left, token, 0, (area.w() - taken - 2.0 * pad - 1.0).max(1.0));
         let inputs = PanelInputs {
@@ -86,7 +92,7 @@ impl Status {
             design: frame.design,
             author_ids: None,
         };
-        let (left, right) = (&self.left, &self.right);
+        let (left, by, right) = (&self.left, &self.author, &self.right);
         let words = |text: &str, fill: bool| {
             let paint = Paint::Label {
                 text: text.into(),
@@ -107,6 +113,12 @@ impl Status {
             let (paint, wide) = words(&fits, true);
             b.leaf(Node::new("text.status.file", Role::Label).label(left.as_str()).paint(paint).size(wide, Size::Fill));
             b.end();
+            if !by.is_empty() {
+                b.begin(Node::deco().layout(row(Size::Fixed(author + 2.0 * pad), pad)));
+                let (paint, wide) = words(by, true);
+                b.leaf(Node::new("text.status.author", Role::Label).label(by.as_str()).paint(paint).size(wide, Size::Fill));
+                b.end();
+            }
             for (about, text) in right {
                 let button = Node::new(about.id(), Role::Button).label(format!("{text}, {}", about.does())).actions(&[Does::Click]);
                 b.begin(button.layout(row(Size::Hug, pad)).paint(Paint::Surface { kind: StyleKind::Row, radius: 0.0 }));

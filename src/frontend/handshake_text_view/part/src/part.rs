@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use handshake_code_documents::form::FileForm;
 use handshake_code_documents::viewer::Viewer;
@@ -30,7 +31,7 @@ use crate::picker::Picker;
 use crate::status::{About, Status};
 use crate::tabs::{TabAct, Tabs};
 use crate::views::FileView;
-use crate::{Given, MakeAssist, MakeInset, Terminal};
+use crate::{Given, LineAuthor, LineAuthors, MakeAssist, MakeInset, Terminal};
 
 mod saving;
 
@@ -135,6 +136,7 @@ pub(crate) struct Shared {
     path_above: Option<Rc<dyn PathAbove>>,
     choices: Option<Rc<dyn Choices>>,
     format: Option<Rc<dyn Format>>,
+    authors: Option<Rc<LineAuthors>>,
     closed: Rc<RefCell<Vec<(PathBuf, u32, u32)>>>,
 }
 
@@ -147,6 +149,7 @@ impl Shared {
             path_above: given.path_above.map(Rc::from),
             choices: given.choices.map(Rc::from),
             format: given.format.map(Rc::from),
+            authors: given.authors.map(Rc::new),
             closed: Rc::default(),
         }
     }
@@ -199,6 +202,9 @@ pub(crate) struct TextPart {
     /// For which choices and which language each text was dressed.
     dressed: HashMap<FileId, (u64, &'static str)>,
     format: Option<Rc<dyn Format>>,
+    authors: Option<Rc<LineAuthors>>,
+    /// When to ask again who changed the line.
+    author_after: Option<Duration>,
     /// How many saves wait for their formatting.
     formatting: Rc<Cell<usize>>,
 }
@@ -247,6 +253,8 @@ impl TextPart {
             choices: shared.choices,
             dressed: HashMap::new(),
             format: shared.format,
+            authors: shared.authors,
+            author_after: None,
             formatting: Rc::default(),
         }
     }
@@ -359,8 +367,9 @@ impl TextPart {
 
     /// What the line under the text says.
     fn tell_status(&mut self) {
+        self.author_after = None;
         let file = self.shown.borrow().file.clone();
-        let Some(file) = file else { return self.status.take(String::new(), Vec::new()) };
+        let Some(file) = file else { return self.status.take(String::new(), String::new(), Vec::new()) };
         let state = match (&file.state, file.saving, file.unsaved) {
             (State::Reading, ..) => "Opening",
             (State::NotRead(_), ..) => "Not opened",
@@ -372,7 +381,7 @@ impl TextPart {
             Some(path) => format!("{state}: {}", path.display()),
             None => state.to_owned(),
         };
-        let mut right = Vec::new();
+        let (mut author, mut right) = (String::new(), Vec::new());
         if file.state == State::Ready(Viewer::Table) {
             right.push((About::View, if self.views.contains_key(&file.id) { "Table" } else { "Text" }.to_owned()));
         }
@@ -381,6 +390,13 @@ impl TextPart {
             let (start, before) = pane.view().line_before_caret();
             let line = text.text().0.byte_to_line(start).map_or(1, |line| line + 1);
             if !self.views.contains_key(&file.id) {
+                if let (Some(authors), Some(path)) = (&self.authors, &file.path) {
+                    match authors(path, &text, line - 1) {
+                        LineAuthor::Nobody => {}
+                        LineAuthor::Later(after) => self.author_after = Some(after),
+                        LineAuthor::Says(says) => author = says,
+                    }
+                }
                 right.push((About::Place, format!("Line {line}, column {}", before.chars().count() + 1)));
                 right.push((About::Indent, indent_words(text.indent())));
             }
@@ -388,7 +404,7 @@ impl TextPart {
             right.push((About::Eol, if form.is_mixed { "LF and CRLF" } else { eol_words(form.eol) }.to_owned()));
             right.push((About::Language, text.language().label.to_owned()));
         }
-        self.status.take(left, right);
+        self.status.take(left, author, right);
     }
 
     /// Makes the view of a file that is not shown as text, and lets go of one that does not fit any more.
@@ -919,6 +935,9 @@ impl Part for TextPart {
 
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
         self.update();
+        if let Some(after) = self.author_after {
+            frame.again = Some(frame.again.map_or(after, |again| again.min(after)));
+        }
         let area = frame.area();
         let metric = |token| frame.design.metric(token);
         let (tabs, status) = (metric(MetricToken::SizeFrameTabStripH), metric(MetricToken::SizeFrameStatusBarH));

@@ -18,5 +18,5 @@ mod refs;
 mod screen;
 
 pub use host::{Choices, Folder, Host, New, News, OutputLine};
-pub use margin::{Margin, Older};
+pub use margin::{Author, Authors, Margin, Older};
 pub use part::{part, PART};

@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use handshake_git::{Change, Read, Side, TextState, Version};
 use handshake_page_view::Actor;
@@ -13,6 +14,11 @@ use crate::screen::{inside, now, only_person, Screen};
 
 /// How many commits of one file are read.
 const HISTORY: usize = 200;
+
+/// So long nobody types before Git is asked again who changed the lines.
+const PAUSE: Duration = Duration::from_millis(600);
+/// Of so many files it is known at which change Git was asked. It is asked again for the others.
+const FILES: usize = 32;
 
 /// The open files, with the staged text of each and what differs from it now.
 #[derive(Default)]
@@ -177,6 +183,63 @@ impl Margin {
 
     fn with<T>(&self, file: &Path, ask: impl FnOnce(&Markers) -> T) -> Option<T> {
         self.0.borrow().margins.0.get(file)?.markers.as_ref().map(ask)
+    }
+}
+
+/// Who changed a line of the files in the code editor, by the text as it is there.
+pub struct Authors {
+    margin: Margin,
+    files: RefCell<BTreeMap<PathBuf, Typed>>,
+}
+
+struct Typed {
+    /// The change of the text that was seen last, and when.
+    revision: u64,
+    since: Instant,
+    /// The commit of the branch when Git was asked.
+    asked_at: Option<Option<String>>,
+}
+
+/// The answer for one line.
+pub enum Author {
+    Nobody,
+    /// Ask again after this time.
+    Later(Duration),
+    Says(String),
+}
+
+impl Authors {
+    pub fn new(margin: Margin) -> Self {
+        Self { margin, files: RefCell::default() }
+    }
+
+    /// `text` is the whole text at this `revision`, `line` counts from 0. Git is asked when nobody typed for a moment.
+    pub fn of_line(&self, file: &Path, revision: u64, text: impl FnOnce() -> String, line: u32) -> Author {
+        let mut screen = self.margin.0.borrow_mut();
+        let Some((at, path)) = place(&screen, file) else { return Author::Nobody };
+        let mut files = self.files.borrow_mut();
+        if files.len() >= FILES && !files.contains_key(file) {
+            files.clear();
+        }
+        let is_new = !files.contains_key(file);
+        let commit = screen.git.repositories[at].state.as_ref().and_then(|state| state.commit.clone());
+        let typed = files.entry(file.to_path_buf()).or_insert(Typed { revision, since: Instant::now(), asked_at: None });
+        if typed.revision != revision {
+            *typed = Typed { revision, since: Instant::now(), asked_at: None };
+            // Its lines are not at the same places any more.
+            screen.git.repositories[at].blames.remove(&path);
+        }
+        if typed.asked_at.as_ref() != Some(&commit) {
+            let left = PAUSE.saturating_sub(typed.since.elapsed());
+            if !is_new && !left.is_zero() {
+                return Author::Later(left);
+            }
+            typed.asked_at = Some(commit);
+            let request = screen.git.read(at, Read::Blame { path: path.clone(), commit: None, text: Some(text()) });
+            screen.send(request);
+        }
+        let says = screen.git.repositories[at].blames.get(&path).and_then(|blame| blame.text(line + 1, now()));
+        says.map_or(Author::Nobody, Author::Says)
     }
 }
 
