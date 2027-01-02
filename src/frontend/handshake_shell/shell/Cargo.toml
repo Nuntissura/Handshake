@@ -56,6 +56,7 @@ handshake_app_state_settings_host = { path = "../../handshake_app_state/settings
 handshake_app_state_debug_export = { path = "../../handshake_app_state/debug_export" }
 handshake_app_pages = { path = "../../handshake_app_pages/window" }
 handshake_page_view = { path = "../../handshake_page_view" }
+handshake_note_search = { path = "../../handshake_note_screens/search" }
 handshake_note_part = { path = "../../handshake_note_editor/part" }
 handshake_messages = { path = "../../handshake_workbench/messages" }
 handshake_workbench_pages = { path = "../../handshake_workbench/pages" }

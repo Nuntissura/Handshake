@@ -123,14 +123,21 @@ pub(crate) fn parts(
     let source_control = BackendHost::new(source_control(backend, app, files, owner, &settings), runtime.clone());
     let (source_control, margin) = handshake_source_control_screen::part(Box::new(source_control));
     let (seen, chosen) = (Rc::clone(app), Rc::clone(&settings));
+    let in_front = handshake_note_part::InFront::default();
     let notes = handshake_note_part::Given {
         workspace: Box::new(move || seen.seen().workspace.clone()),
         choices: Box::new(move || {
             let options = chosen.borrow().options();
             handshake_note_part::Choices { view: options.note_view, callouts: options.callout_types.clone() }
         }),
-        in_front: handshake_note_part::InFront::default(),
+        in_front: in_front.clone(),
         links: None,
+    };
+    let (seen, asked) = (Rc::clone(app), Rc::clone(&settings));
+    let note_search = handshake_note_search::Given {
+        workspace: Box::new(move || seen.seen().workspace.clone()),
+        selected: Box::new(move || in_front.selected_words()),
+        excluded: Box::new(move || asked.borrow().options().excluded_notes.clone()),
     };
     let chosen = || Box::new(Chosen { settings: Rc::clone(&settings), languages: languages.clone() });
     let places = handshake_code_places::Places::new(languages.clone());
@@ -169,6 +176,7 @@ pub(crate) fn parts(
         handshake_text_part::part_with(files.clone(), assist, given),
         handshake_code_tools::insert_snippet(typing.snippet_target()),
         handshake_note_part::part(notes),
+        handshake_note_search::part(note_search),
         handshake_terminal_part::part(runtime.clone(), handshake_terminal_part::Settings::default(), terminals),
         source_control,
         handshake_compare_screen::part(files.clone(), comparisons, sources),
