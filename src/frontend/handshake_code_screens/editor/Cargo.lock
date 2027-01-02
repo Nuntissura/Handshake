@@ -89,6 +89,12 @@ name = "document_state"
 version = "0.1.0"
 
 [[package]]
+name = "ec4rs"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b31a881d38439026e3d5dd938ab20328d36e23caca8fd5981c42e4b677f5842"
+
+[[package]]
 name = "encoding_rs"
 version = "0.8.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -145,9 +151,21 @@ name = "handshake_code_documents"
 version = "0.1.0"
 dependencies = [
  "document_state",
+ "handshake_code_editor_editor_config",
  "handshake_code_editor_files",
  "handshake_code_editor_text_encoding",
+ "handshake_source_control",
+ "serde",
+ "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "handshake_code_editor_editor_config"
+version = "0.1.0"
+dependencies = [
+ "document_state",
+ "ec4rs",
 ]
 
 [[package]]
@@ -171,6 +189,22 @@ name = "handshake_code_editor_text_encoding"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+]
+
+[[package]]
+name = "handshake_git"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "similar",
+]
+
+[[package]]
+name = "handshake_source_control"
+version = "0.1.0"
+dependencies = [
+ "handshake_git",
+ "serde",
 ]
 
 [[package]]
@@ -458,6 +492,12 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "similar"
+version = "2.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 
 [[package]]
 name = "smallvec"
