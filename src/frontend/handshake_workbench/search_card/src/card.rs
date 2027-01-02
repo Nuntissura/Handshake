@@ -86,8 +86,8 @@ pub(crate) struct SearchCard {
     /// The file that the person chooses, for this note, and who asked for it.
     file: FileChoice,
     file_for: Option<(Note, Actor)>,
-    /// Files that are being copied into Notes Media for a note.
-    arriving: Arriving<Note>,
+    /// Files being copied into Notes Media, keyed by the note and whether direct links precede them.
+    arriving: Arriving<(Note, bool)>,
     /// The settings that the view of this note has.
     chosen: Option<(Note, Choices)>,
     /// What was done last with a note, for the line under it.
@@ -304,19 +304,36 @@ impl SearchCard {
             let asked = self.folder_for.take();
             self.add_path(chosen, asked);
         }
-        while let Some(arrived) = self.arriving.take() {
+        while let Some(mut arrived) = self.arriving.take() {
             let mut faults = arrived.faults.clone();
-            match self.notes.get_mut(&arrived.note) {
+            let (note, after_link) = arrived.note;
+            match self.notes.get_mut(&note) {
                 _ if arrived.text.is_empty() => {}
                 Some(pane) => {
                     let place = arrived.place(pane.text());
-                    pane.replace(place..place, "", &arrived.text, arrived.by);
+                    if after_link {
+                        arrived.text.insert(0, '\n');
+                    }
+                    if !pane.replace(place..place, "", &arrived.text, arrived.by) {
+                        faults.push("Attachment links could not be inserted. Any copied files are in Notes Media. Try adding the items again.".to_owned());
+                    }
                 }
                 None => faults.push("The note was closed before the files were copied. They are in Notes Media.".to_owned()),
             }
             if !faults.is_empty() {
-                self.shared.borrow_mut().problem = Some(faults.join(" "));
+                self.attachment_problem(&faults.join(" "));
             }
+        }
+    }
+
+    fn attachment_problem(&self, message: &str) {
+        let mut shared = self.shared.borrow_mut();
+        match &mut shared.problem {
+            Some(problem) if !problem.contains(message) => {
+                *problem = format!("{message} {problem}");
+            }
+            Some(_) => {}
+            None => shared.problem = Some(message.to_owned()),
         }
     }
 
@@ -324,19 +341,24 @@ impl SearchCard {
         let Some((note, by)) = asked else { return };
         let Some(at) = self.notes.get(&note).map(NotePane::caret) else { return };
         match chosen {
-            Ok(path) => self.bring(note, at, &[path], by),
+            Ok(path) => self.bring(note, at, &[path], by, false),
             Err(why) => self.shared.borrow_mut().problem = Some(format!("It was not added: {why}.")),
         }
     }
 
     /// Files are copied into Notes Media and then named at this place of the note; a folder becomes a link to its place.
-    fn bring(&mut self, note: Note, place: usize, paths: &[PathBuf], by: Actor) {
+    fn bring(&mut self, note: Note, place: usize, paths: &[PathBuf], by: Actor, after_link: bool) {
         let (Some(pane), Some(waker)) = (self.notes.get_mut(&note), &self.waker) else { return };
         let (Some(links), Some(id)) = (&mut self.given.links, self.quick.id(note.number())) else {
-            self.shared.borrow_mut().problem = Some("Files can be added once the note is kept.".to_owned());
+            self.attachment_problem("Files can be added once the note is kept.");
             return;
         };
-        self.arriving.start((note, id), links.as_mut(), pane.text(), place, paths, by, waker);
+        let text = pane.text();
+        if !text.is_char_boundary(place) {
+            self.attachment_problem("Files could not be added at this point in the note.");
+            return;
+        }
+        self.arriving.start(((note, after_link), id), links.as_mut(), text, place, paths, by, waker);
     }
 
     /// The notes with a text that would be lost with the window.
@@ -367,29 +389,56 @@ impl SearchCard {
         let Showing::Note(note) = self.showing() else { return };
         let Some(pane) = self.notes.get_mut(&note) else { return };
         let Some(place) = pane.byte_at(at) else { return };
-        self.bring(note, place, paths, by);
+        self.bring(note, place, paths, by, false);
     }
 
-    /// Something of another part is dragged over the note, and becomes a link where it is dropped.
+    /// Links to carried items, importing files that are outside Notes Media when they are dropped.
     fn carried(&mut self, at: Point, what: &[OpenTarget], is_dropped: bool, context: &mut PartContext<'_>) {
         let Showing::Note(note) = self.showing() else { return };
+        if is_dropped {
+            self.shared.borrow_mut().problem = None;
+        }
         let is_over = self.under(at) == Under::Text;
         let Some(pane) = self.notes.get_mut(&note) else { return };
         let place = pane.byte_at(at).filter(|_| is_over);
         let (links, id) = (self.given.links.as_mut(), self.quick.id(note.number()));
-        let text = links.zip(id).filter(|_| place.is_some()).map(|(links, id)| {
-            let texts: Vec<_> = what.iter().filter_map(|target| links.to_target(id, target)).collect();
-            texts.join("\n")
-        });
-        let text = text.filter(|text| !text.is_empty());
-        pane.drop_at(text.as_ref().filter(|_| !is_dropped).map(|_| at));
-        match (place, text) {
-            (Some(place), Some(text)) if is_dropped => {
-                self.focus = Focus::Text;
-                pane.replace(place..place, "", &text, actor(context.origin));
+        let (mut direct, mut imports) = (Vec::new(), Vec::new());
+        let mut unavailable = false;
+        if let Some((links, id)) = links.zip(id).filter(|_| place.is_some()) {
+            let media = is_dropped.then(|| links.media());
+            for target in what {
+                if let OpenTarget::File { path, .. } = target {
+                    if media.as_ref().is_some_and(|media| !path.is_dir() && media.name_of(path).is_none()) {
+                        imports.push(path.clone());
+                        continue;
+                    }
+                }
+                if let Some(text) = links.to_target(id, target).filter(|text| !text.is_empty()) {
+                    direct.push(text);
+                } else {
+                    unavailable = true;
+                }
             }
-            (_, Some(_)) => context.cursor(CursorShape::Move),
-            (_, None) if is_dropped => self.shared.borrow_mut().problem = Some("No link could be made here.".to_owned()),
+        }
+        let accepts = !direct.is_empty() || !imports.is_empty();
+        pane.drop_at((accepts && !is_dropped).then_some(at));
+        match place.filter(|_| is_dropped && accepts) {
+            Some(place) => {
+                self.focus = Focus::Text;
+                let by = actor(context.origin);
+                let text = direct.join("\n");
+                let after_link = !text.is_empty();
+                if after_link && !pane.replace(place..place, "", &text, by) {
+                    self.attachment_problem("The available links could not be inserted here. Try dropping the items again.");
+                } else if !imports.is_empty() {
+                    self.bring(note, place + text.len(), &imports, by, after_link);
+                }
+                if unavailable {
+                    self.attachment_problem("Some dropped items could not be linked. Try dropping those items again.");
+                }
+            }
+            None if is_dropped => self.attachment_problem("No link could be made here."),
+            None if accepts => context.cursor(CursorShape::Move),
             _ => {}
         }
         context.redraw();
