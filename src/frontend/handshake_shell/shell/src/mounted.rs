@@ -117,6 +117,7 @@ pub(crate) fn parts(
     let entry = |id, title, page| Entry { id, title, level: 0, page };
     let more = vec![
         entry("settings.profiles", "Profiles", Box::new(ProfilesPage::new(Rc::clone(&settings))) as Box<dyn Page>),
+        entry("settings.work-profiles", "Work profiles", pages.work_profiles()),
         entry("settings.proposals", "Proposals of models", Box::new(ProposalsPage::new(Rc::clone(&settings)))),
         entry("settings.windows", "Opening from Windows", handshake_code_arrivals::page()),
         entry("settings.json", "Settings as JSON", Box::new(JsonPage::new(Rc::clone(&settings)))),
