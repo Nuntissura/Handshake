@@ -1,0 +1,9 @@
+[package]
+name = "handshake_note_editing"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What the commands of a note do to its Markdown text: marks, headings, lists, tasks, callouts, highlights and footnotes. Without a screen and without storage."
+
+[dependencies]
+handshake_note_structure = { path = "../structure" }

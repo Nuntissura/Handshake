@@ -1,0 +1,9 @@
+[package]
+name = "handshake_note_structure"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What stands where in the Markdown text of a note: headings, lists, tasks, callouts, highlights, comments and footnotes with the place of every sign, kept up to date per edit."
+
+[dependencies]
+handshake_note_parse = { path = "../../../backend/handshake_note/parse" }

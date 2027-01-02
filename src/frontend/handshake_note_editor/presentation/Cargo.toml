@@ -1,0 +1,10 @@
+[package]
+name = "handshake_note_presentation"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "How each line of a note looks while writing with layout, as source and as reading view: what is hidden, replaced, large, coloured or folded. Without a screen."
+
+[dependencies]
+handshake_note_structure = { path = "../structure" }
+handshake_code_editor_highlight = { path = "../../handshake_code_editor/highlight" }

@@ -1,0 +1,9 @@
+# WP-KERNEL-012 MT-286: writing a note as in Obsidian. structure: what stands where in the Markdown text; presentation:
+# how each line looks in the three views; editing: what the commands do to the text; part: the note in the product window.
+[workspace]
+resolver = "2"
+members = ["structure", "presentation", "editing"]
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
