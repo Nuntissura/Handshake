@@ -24,7 +24,7 @@ use handshake_kept_saves::Saves;
 use handshake_messages::{Messages, Weight};
 use handshake_page_view::Page;
 use handshake_settings_registry::Place;
-use handshake_settings_pages::{JsonPage, ProfilesPage, ProposalsPage};
+use handshake_settings_pages::{JsonPage, MediaPage, ProfilesPage, ProposalsPage};
 use handshake_settings_view::{Bring, DependenciesPage, Entry};
 use handshake_shell_app::{Act, App};
 use handshake_shell_backend::{Backend, Event};
@@ -110,6 +110,7 @@ pub(crate) fn parts(
         Box::new(move || found_again.look_again()),
     );
     let own: Vec<(Place, Box<dyn Page>)> = vec![
+        (Place::Notes, Box::new(MediaPage::new(Rc::clone(&settings), None))),
         (Place::Dependencies, Box::new(dependencies)),
         (Place::Shortcuts, pages.shortcuts()),
         (Place::UpdatesAndSafety, pages.health()),

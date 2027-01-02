@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use handshake_app_state_start_page::StartPage;
 use handshake_code_editor_emmet::Settings as Emmet;
 use handshake_code_editor_explorer_rules::{Hidden, Nesting};
@@ -13,7 +15,7 @@ use handshake_menus::Bar;
 use handshake_messages::Quiet;
 use handshake_note_links::Style;
 use handshake_note_presentation::{CalloutType, View};
-use handshake_settings_catalogue::{app, emmet, files, git, history, notes, remarks, spelling, tasks, todo, typing, workbench};
+use handshake_settings_catalogue::{app, emmet, files, git, history, media, notes, remarks, spelling, tasks, todo, typing, workbench};
 use handshake_settings_values::Settings;
 
 /// The settings as the options of each part. What also depends on a document or on the colours is asked with
@@ -50,6 +52,8 @@ pub struct Options {
     pub excluded_notes: Vec<String>,
     /// How new links in notes are written.
     pub note_links: Style,
+    /// The folder with the files of all notes. `None` when this computer has no data folder.
+    pub media_folder: Option<PathBuf>,
     pub remarks: handshake_remarks::Choices,
     /// None when spelling is not checked.
     pub spelling: Vec<Language>,
@@ -87,6 +91,7 @@ impl Options {
             callout_types,
             excluded_notes: notes::excluded(settings)?,
             note_links: notes::links(settings)?,
+            media_folder: media::folder(settings)?,
             remarks: remarks::choices(settings)?,
             spelling: spelling::languages(settings)?,
             own_words: spelling::words(settings)?,

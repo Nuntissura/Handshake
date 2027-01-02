@@ -14,6 +14,7 @@ handshake_app_state_settings_host = { path = "../handshake_app_state/settings_ho
 handshake_code_editor_files = { path = "../handshake_code_editor/files" }
 handshake_file_dialog = { path = "../handshake_file_dialog" }
 handshake_page_view = { path = "../handshake_page_view" }
+handshake_settings_catalogue = { path = "../handshake_settings/catalogue" }
 handshake_settings_registry = { path = "../handshake_settings/registry" }
 handshake_settings_values = { path = "../handshake_settings/values" }
 serde_json = "1"

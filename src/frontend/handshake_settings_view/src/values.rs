@@ -11,7 +11,7 @@ use handshake_code_editor_highlight::Language;
 use handshake_page_view::{
     Act, Actor, Block, Button, Card, Choice, Chord, Command, Context, Look, OpenTarget, Page, PartWaker, Wish, Words,
 };
-use handshake_settings_catalogue::language_name;
+use handshake_settings_catalogue::{language_name, media::MEDIA_FOLDER};
 use handshake_settings_registry::{Kind, Level, Place, Setting};
 use handshake_settings_values::{Change, Hit, Settings};
 use serde_json::Value;
@@ -39,8 +39,8 @@ const LEVEL: &str = "settings.for";
 const LANGUAGE: &str = "settings.language";
 const AGAIN: &str = "settings.load-again";
 const GO: &str = "settings.go.";
-/// This one has a page of its own, with a row for every command.
-const SHORTCUTS: &str = "handshake.shortcuts";
+/// These have a page of their own, which shows them in another way.
+const OWN_PAGE: [&str; 2] = ["handshake.shortcuts", MEDIA_FOLDER];
 /// So many are shown of what was found.
 const MOST: usize = 60;
 
@@ -246,7 +246,7 @@ impl ValuesPage {
         let mut hidden = 0;
         let hits: Vec<Hit<'_>> = match self.place {
             Some(place) => {
-                let here = settings.registry().all().filter(|setting| setting.place == place && setting.key != SHORTCUTS);
+                let here = settings.registry().all().filter(|setting| setting.place == place && !OWN_PAGE.contains(&setting.key));
                 let all: Vec<_> = here.collect();
                 let screen = host.options().settings_screen;
                 let is_changed = |key| settings.found(key, None).is_some_and(|found| found.from.is_some());
@@ -274,11 +274,11 @@ impl ValuesPage {
             blocks.push(text("Nothing here can differ for a language.", Look::Quiet));
         }
         for hit in shown.iter().take(MOST) {
-            if matches!(hit, Hit::Setting(setting) if setting.key == SHORTCUTS && is_linked(setting.place)) {
+            if matches!(hit, Hit::Setting(setting) if OWN_PAGE.contains(&setting.key) && is_linked(setting.place)) {
                 continue;
             }
             blocks.push(match hit {
-                Hit::Setting(setting) if setting.key != SHORTCUTS => self.card(settings, setting, level, language),
+                Hit::Setting(setting) if !OWN_PAGE.contains(&setting.key) => self.card(settings, setting, level, language),
                 Hit::Setting(setting) => link(setting.place.id(), setting.name, setting.explanation),
                 Hit::Page(place) => link(place.id(), &path(*place), ""),
                 Hit::Item(item) => link(&format!("{}.{}", item.place.id(), item.id), &item.name, &item.explanation),
@@ -358,13 +358,16 @@ impl Page for ValuesPage {
             blocks.push(Block::Heading(Words::new(title, Look::Normal)));
             self.head(&mut blocks);
             blocks.append(&mut settings);
-        } else if let (Some(place), None) = (self.place, &self.under) {
-            // Nothing of its own: the pages under it.
-            blocks.push(Block::Heading(Words::new(place.title(), Look::Normal)));
+        } else if let Some(place) = self.place {
+            // No settings of its own: the pages under it.
             let host = self.host.borrow();
             let under = host.settings().registry().places().into_iter().filter(|other| other.above() == Some(place));
             let buttons = under.map(|other| button(format!("{GO}{}", other.id()), other.title(), format!("Show {}", other.title())));
-            blocks.push(Block::Buttons(buttons.collect()));
+            let buttons: Vec<_> = buttons.collect();
+            if !buttons.is_empty() {
+                blocks.push(Block::Heading(Words::new(place.title(), Look::Normal)));
+                blocks.push(Block::Buttons(buttons));
+            }
         }
         if let Some(page) = &self.under {
             blocks.extend(page.blocks());

@@ -37,8 +37,8 @@ pub struct Places {
     pub projects: Vec<PathBuf>,
 }
 
-/// `dependencies` in the data folder of Handshake: the one in `HANDSHAKE_DATA_DIR`, else the usual one of this person.
-pub fn default_folder() -> Option<PathBuf> {
+/// The data folder of Handshake: the one in `HANDSHAKE_DATA_DIR`, else the usual one of this person.
+pub fn data_folder() -> Option<PathBuf> {
     let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
     let usual = || {
         if cfg!(windows) {
@@ -50,7 +50,12 @@ pub fn default_folder() -> Option<PathBuf> {
         }
     };
     let data = set("HANDSHAKE_DATA_DIR").or_else(|| usual().map(|folder| folder.join("handshake")))?;
-    data.is_absolute().then(|| data.join("dependencies"))
+    data.is_absolute().then_some(data)
+}
+
+/// `dependencies` in the data folder of Handshake.
+pub fn default_folder() -> Option<PathBuf> {
+    data_folder().map(|data| data.join("dependencies"))
 }
 
 /// What a program of the Microsoft Store starts cannot be stopped.

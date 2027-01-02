@@ -3,11 +3,14 @@
 //!
 //! A model may read them. It changes nothing here.
 
+mod beside;
 mod json;
+mod media;
 mod parts;
 mod profiles;
 mod proposals;
 
 pub use json::JsonPage;
+pub use media::{MediaPage, MoveFiles};
 pub use profiles::ProfilesPage;
 pub use proposals::ProposalsPage;

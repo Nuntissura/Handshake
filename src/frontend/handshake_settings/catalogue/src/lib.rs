@@ -12,6 +12,7 @@ pub mod emmet;
 pub mod files;
 pub mod git;
 pub mod history;
+pub mod media;
 pub mod notes;
 pub mod remarks;
 pub mod saving;
@@ -44,6 +45,7 @@ pub fn registry() -> Result<Registry, String> {
         tasks::settings(),
         git::settings(),
         notes::settings(),
+        media::settings(),
         remarks::settings(),
         saving::settings(),
         workbench::settings(),

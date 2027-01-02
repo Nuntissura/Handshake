@@ -2,7 +2,6 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 use std::time::Instant;
 
 use handshake_app_state_settings_host::Shared;
@@ -11,6 +10,7 @@ use handshake_page_view::{Act, Actor, Ask, Block, Button, Card, Field, Look, Pag
 use handshake_settings_registry::Level;
 use handshake_settings_values::{export, import, Change, Imported, LeftOut, Profile, Target, FIRST_PROFILE};
 
+use crate::beside::Beside;
 use crate::parts::{by, button, left_out, not_loaded, text};
 
 const MESSAGE: &str = "settings.profiles.message";
@@ -45,10 +45,8 @@ struct Taken {
 /// The profiles of the person: make, copy, rename, remove and use them, and pass them on as a file.
 pub struct ProfilesPage {
     host: Shared,
-    answers: mpsc::Receiver<Answer>,
-    sender: mpsc::Sender<Answer>,
     /// A dialog of Windows is open, or a file is being written.
-    busy: bool,
+    beside: Beside<Answer>,
     message: Option<Words>,
     left_out: Vec<LeftOut>,
     taken: Option<Taken>,
@@ -68,8 +66,7 @@ fn file_name(profile: &str) -> String {
 
 impl ProfilesPage {
     pub fn new(host: Shared) -> Self {
-        let (sender, answers) = mpsc::channel();
-        Self { host, answers, sender, busy: false, message: None, left_out: Vec::new(), taken: None }
+        Self { host, beside: Beside::new(), message: None, left_out: Vec::new(), taken: None }
     }
 
     fn change(&self, change: Change, actor: Actor) -> Result<(), String> {
@@ -85,18 +82,9 @@ impl ProfilesPage {
 
     /// Away from the window: a dialog waits for the person.
     fn beside(&mut self, work: impl FnOnce() -> Answer + Send + 'static) -> Result<(), String> {
-        if self.busy {
-            return Err("Finish the other file first.".to_owned());
-        }
-        let (sender, wake) = (self.sender.clone(), self.host.borrow().wake());
-        let thread = std::thread::Builder::new().name("settings-profile-file".to_owned());
-        let started = thread.spawn(move || {
-            // Nobody listens any more when the page is closed.
-            let _ = sender.send(work());
-            wake();
-        });
-        started.map_err(|error| error.to_string())?;
-        (self.busy, self.message) = (true, None);
+        let wake = self.host.borrow().wake();
+        self.beside.start(move || wake(), work)?;
+        self.message = None;
         self.left_out.clear();
         Ok(())
     }
@@ -201,7 +189,7 @@ impl ProfilesPage {
             let question = format!("Remove the profile {name} with its settings? It cannot be put back.");
             add("remove", "Remove", format!("Remove {name}"), Some(Ask::Yes(question)));
         }
-        if let Some(file) = buttons.iter_mut().find(|button| self.busy && button.id.ends_with(".pass-on")) {
+        if let Some(file) = buttons.iter_mut().find(|button| self.beside.is_busy() && button.id.ends_with(".pass-on")) {
             file.disabled = Some("Another file is being chosen.".to_owned());
         }
         let blocks = vec![
@@ -270,7 +258,7 @@ impl Page for ProfilesPage {
         let mut buttons = vec![
             button(NEW.to_owned(), "New profile", "Make a new profile".to_owned(), Some(ask)),
             Button {
-                disabled: self.busy.then(|| "Another file is being chosen.".to_owned()),
+                disabled: self.beside.is_busy().then(|| "Another file is being chosen.".to_owned()),
                 ..button(FROM_FILE.to_owned(), "Take over from a file", "Take over a profile from a file".to_owned(), None)
             },
         ];
@@ -328,8 +316,7 @@ impl Page for ProfilesPage {
     }
 
     fn update(&mut self) {
-        let Ok(answer) = self.answers.try_recv() else { return };
-        self.busy = false;
+        let Some(answer) = self.beside.take() else { return };
         let bad = |why: String| Some(Words::new(why, Look::Bad));
         match answer {
             Answer::None => {}
