@@ -147,7 +147,7 @@ pub(crate) fn parts(
         workspace: Box::new(move || seen.seen().workspace.clone()),
         choices: Box::new(move || {
             let options = chosen.borrow().options();
-            handshake_note_part::Choices { view: options.note_view, callouts: options.callout_types.clone() }
+            handshake_note_part::Choices { view: options.note_view, callouts: options.callout_types.clone(), options: options.note_options }
         }),
         in_front: in_front.clone(),
         links: Some(note_links.links()),
@@ -159,7 +159,7 @@ pub(crate) fn parts(
         workspace: Box::new(move || seen.seen().workspace.clone()),
         choices: Box::new(move || {
             let options = asked.borrow().options();
-            handshake_note_part::Choices { view: options.note_view, callouts: options.callout_types.clone() }
+            handshake_note_part::Choices { view: options.note_view, callouts: options.callout_types.clone(), options: options.note_options }
         }),
         links: Some(note_links.links()),
         shortcuts: Rc::clone(&pages.shortcuts),
@@ -210,6 +210,7 @@ pub(crate) fn parts(
         handshake_note_part::part(notes),
         handshake_note_search::part(note_search),
         handshake_note_links_screen::part(&note_links),
+        handshake_note_links_screen::outline(&note_links),
         handshake_terminal_part::part(runtime.clone(), handshake_terminal_part::Settings::default(), terminals),
         source_control,
         handshake_compare_screen::part(files.clone(), comparisons, sources),
@@ -219,6 +220,8 @@ pub(crate) fn parts(
         handshake_search_card::part(vec![
             Box::new(handshake_code_tools::FindFiles::new(files.clone())),
             handshake_workbench_pages::commands(&workbench),
+            handshake_workbench_pages::settings(&workbench),
+            Box::new(handshake_note_names_source::NoteNames::new(note_links.source().finder)),
             handshake_code_places::symbols(&places),
         ], quick_notes)?,
         handshake_code_debug_screen::part(files.clone(), trust, runtime.clone()),

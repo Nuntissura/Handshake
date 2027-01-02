@@ -69,6 +69,7 @@ impl FileViews {
             hide_ignored: options.hide_ignored,
             hidden_from_filter: options.hidden_from_search.clone(),
         });
+        self.signs.set_choices(options.tree);
         self.saves.set_rules(options.history.clone());
         self.comparisons.set_other_encoding(options.other_encoding);
         self.comparisons.set_look(editor::look(host.settings(), None)?);
