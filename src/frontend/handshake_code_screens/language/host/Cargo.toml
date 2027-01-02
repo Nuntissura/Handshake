@@ -1,0 +1,27 @@
+# WP-KERNEL-012 MT-281: the language servers of the open files, for the product window.
+[workspace]
+
+[package]
+name = "handshake_code_language"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The language servers of the open files in the product window: problems, trust in a folder, renaming, formatting, and edits over several files."
+
+[dependencies]
+handshake_app_state_language_host = { path = "../../../handshake_app_state/language_host" }
+handshake_code_documents = { path = "../../editor/documents" }
+handshake_code_editor_language_server = { path = "../../../handshake_code_editor/language_server" }
+handshake_code_editor_panels_model = { path = "../../../handshake_code_editor/panels_model" }
+handshake_code_editor_selection = { path = "../../../handshake_code_editor/selection" }
+handshake_code_trust = { path = "../../editor/trust" }
+handshake_messages = { path = "../../../handshake_workbench/messages" }
+handshake_page_view = { path = "../../../handshake_page_view" }
+handshake_shell_part = { path = "../../../handshake_shell/part" }
+handshake_text_view_session = { path = "../../../handshake_text_view/session" }
+lsp-types = "0.95"
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync"] }
+
+[profile.dev]
+debug = "line-tables-only"

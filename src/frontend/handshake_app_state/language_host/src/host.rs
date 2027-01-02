@@ -96,6 +96,7 @@ pub struct LanguageHost {
     edits: Edits,
     work: BTreeMap<String, Progress>,
     told: Vec<String>,
+    refreshes: u64,
     ending: Vec<JoinHandle<()>>,
 }
 
@@ -118,6 +119,7 @@ impl LanguageHost {
             edits: Edits::default(),
             work: BTreeMap::new(),
             told: Vec::new(),
+            refreshes: 0,
             ending: Vec::new(),
         }
     }
@@ -197,6 +199,7 @@ impl LanguageHost {
             Answer::Event(ServerEvent::Message { server, level: MessageLevel::Error | MessageLevel::Warning, text }) => {
                 self.told.push(format!("{}: {text}", server.name));
             }
+            Answer::Event(ServerEvent::Refresh(_)) => self.refreshes += 1,
             Answer::Event(_) | Answer::Changed => {}
             Answer::Planned(plan) => self.told.extend(self.edits.planned(plan, editor)),
             Answer::Applied(applied) => {
@@ -291,6 +294,11 @@ impl LanguageHost {
     /// What the person should read, once.
     pub fn take_told(&mut self) -> Vec<String> {
         std::mem::take(&mut self.told)
+    }
+
+    /// Goes up when a server says that its colours, hints or use counts may be outdated.
+    pub fn refreshes(&self) -> u64 {
+        self.refreshes
     }
 
     /// After every save: some servers check a project only then.
