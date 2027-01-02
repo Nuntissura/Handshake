@@ -46,6 +46,8 @@ enum Wanted {
     Margin(PathBuf),
     Before(InCommit),
     After(InCommit, String),
+    /// A file as it was in the commit with this id.
+    Older(PathBuf, String),
 }
 
 pub(crate) struct Screen {
@@ -74,6 +76,8 @@ pub(crate) struct Screen {
     /// The rows that the keys are at, by the id of the list.
     rows: BTreeMap<String, usize>,
     pub margins: Margins,
+    /// The versions of files that were asked for, or why Git did not give them.
+    pub older: BTreeMap<(PathBuf, String), Result<Version, String>>,
     pub output: Vec<OutputLine>,
     pub making: bool,
     /// What went wrong outside a repository.
@@ -107,6 +111,7 @@ impl Screen {
             switches: BTreeMap::new(),
             rows: BTreeMap::new(),
             margins: Margins::default(),
+            older: BTreeMap::new(),
             output: Vec::new(),
             making: false,
             trouble: None,
@@ -197,6 +202,12 @@ impl Screen {
         self.read_next_text();
     }
 
+    /// `path` is the name that the file had in that commit.
+    pub fn read_older(&mut self, at: usize, file: PathBuf, path: String, id: String) {
+        self.texts.push_back((at, Read::File { path, at: Held::Commit(id.clone()) }, Wanted::Older(file, id)));
+        self.read_next_text();
+    }
+
     pub fn compare(&mut self, from: String, to: String) {
         self.in_commit = None;
         self.compared = Some((from.clone(), to.clone()));
@@ -225,6 +236,7 @@ impl Screen {
                 let lines = text_of(version).map(|after| crate::difference::between(&before, after));
                 self.in_commit = Some((file, lines));
             }
+            Wanted::Older(file, id) => drop(self.older.insert((file, id), Ok(version.clone()))),
         }
     }
 
@@ -271,6 +283,12 @@ impl Screen {
         let wanted = self.text_asked.take_if(|(asked, _)| *asked == ticket);
         let text = wanted.and_then(|(_, wanted)| match &reply {
             Ok(Reply::Answer(Answer::File(version))) => Some((wanted, version.clone())),
+            Err(why) => {
+                if let Wanted::Older(file, id) = wanted {
+                    self.older.insert((file, id), Err(why.reason.clone()));
+                }
+                None
+            }
             _ => None,
         });
         let changed = matches!(reply, Ok(Reply::Done(_)));

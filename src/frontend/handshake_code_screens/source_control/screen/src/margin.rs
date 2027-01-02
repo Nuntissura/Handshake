@@ -11,6 +11,9 @@ use handshake_source_control::{Marker, Markers, TextEdit};
 
 use crate::screen::{inside, now, only_person, Screen};
 
+/// How many commits of one file are read.
+const HISTORY: usize = 200;
+
 /// The open files, with the staged text of each and what differs from it now.
 #[derive(Default)]
 pub(crate) struct Margins(BTreeMap<PathBuf, Open>);
@@ -32,6 +35,18 @@ impl Margins {
             open.markers = is_text.then(|| Markers::new(version.text.clone(), &open.editor));
         }
     }
+}
+
+/// A commit that changed a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Older {
+    pub id: String,
+    pub subject: String,
+    pub author: String,
+    /// In seconds since 1970.
+    pub time: i64,
+    /// What the file was called then, from the folder of the repository on.
+    pub path: String,
 }
 
 /// For the code editor: marks in the margin, and who changed a line for behind the line and for the status bar. Lines
@@ -71,6 +86,7 @@ impl Margin {
     pub fn close(&self, file: &Path) {
         let mut screen = self.0.borrow_mut();
         screen.margins.0.remove(file);
+        screen.older.retain(|(of, _), _| of != file);
         if let Some((at, path)) = place(&screen, file) {
             screen.git.repositories[at].blames.remove(&path);
         }
@@ -120,6 +136,43 @@ impl Margin {
         let screen = self.0.borrow();
         let (at, path) = place(&screen, file)?;
         screen.git.repositories[at].blames.get(&path)?.text(line + 1, now())
+    }
+
+    /// Asks for the commits that changed a file, the newest first. `false`: it is in no opened repository.
+    pub fn read_history(&self, file: &Path) -> bool {
+        let mut screen = self.0.borrow_mut();
+        let Some((at, path)) = place(&screen, file) else { return false };
+        let request = screen.git.read(at, Read::FileHistory { path, skip: 0, limit: HISTORY });
+        screen.send(request);
+        true
+    }
+
+    /// `None` until Git answered.
+    pub fn history(&self, file: &Path) -> Option<Vec<Older>> {
+        let screen = self.0.borrow();
+        let (at, path) = place(&screen, file)?;
+        let page = screen.git.repositories[at].file_histories.get(&path)?;
+        let older = page.entries.iter().map(|(commit, file)| Older {
+            id: commit.id.clone(),
+            subject: commit.subject.clone(),
+            author: commit.author.clone(),
+            time: commit.time,
+            path: file.path.clone(),
+        });
+        Some(older.collect())
+    }
+
+    /// Asks for the whole text of a file as it was in a commit of its history.
+    pub fn read_version(&self, file: &Path, older: &Older) {
+        let mut screen = self.0.borrow_mut();
+        if let Some((at, _)) = place(&screen, file) {
+            screen.read_older(at, file.to_path_buf(), older.path.clone(), older.id.clone());
+        }
+    }
+
+    /// `None` until Git answered; an error says why it has no text. It is kept until the file is closed.
+    pub fn version(&self, file: &Path, older: &Older) -> Option<Result<Version, String>> {
+        self.0.borrow().older.get(&(file.to_path_buf(), older.id.clone())).cloned()
     }
 
     fn with<T>(&self, file: &Path, ask: impl FnOnce(&Markers) -> T) -> Option<T> {
