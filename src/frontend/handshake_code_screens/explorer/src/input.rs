@@ -66,6 +66,18 @@ impl ExplorerPart {
         self.lines.get(line).copied().filter(|_| inside)
     }
 
+    pub(crate) fn open(&self, path: PathBuf, context: &mut PartContext<'_>) {
+        context.open(match self.explorer.record(&path) {
+            Some((kind, id)) => OpenTarget::Record { kind, id },
+            None => OpenTarget::File { path, line: None, column: None },
+        });
+    }
+
+    /// Whether a folder or a place is open.
+    pub(crate) fn has_tree(&self) -> bool {
+        self.explorer.roots().next().is_some()
+    }
+
     /// A click or Enter on a line.
     pub(crate) fn press(&mut self, line: Line, keys: Keys, context: &mut PartContext<'_>) {
         self.error = None;
@@ -76,11 +88,11 @@ impl ExplorerPart {
                 self.at = None;
                 self.explorer.click(&row.path, keys);
                 if matches!(row.kind, Kind::File { .. }) && keys == Keys::default() {
-                    open(context, row.path);
+                    self.open(row.path, context);
                 }
             }
             Line::Open(file) => match self.around.open.get(file) {
-                Some(FileInfo { path: Some(path), .. }) => open(context, path.clone()),
+                Some(FileInfo { path: Some(path), .. }) => self.open(path.clone(), context),
                 Some(file) => self.files.set_front(Some(file.id)),
                 None => {}
             },
@@ -197,7 +209,7 @@ impl ExplorerPart {
             return;
         }
         if self.typing.is_none() {
-            if text.trim().is_empty() || self.around.folders.is_empty() {
+            if text.trim().is_empty() || !self.has_tree() {
                 return;
             }
             self.typing = Some(Typing::Filter);
@@ -389,7 +401,7 @@ impl ExplorerPart {
 
     /// The right mouse button, or the menu key at the line with the keyboard.
     pub(crate) fn menu(&mut self, at: Point, context: &mut PartContext<'_>) {
-        if self.question.is_some() || self.around.folders.is_empty() || at.y < self.head {
+        if self.question.is_some() || !self.has_tree() || at.y < self.head {
             return;
         }
         if self.name.is_some() {
@@ -424,7 +436,12 @@ impl ExplorerPart {
                 "remove_folder",
             ],
         };
-        context.menu(Spot::FileTree, at, without);
+        let mut without = without.to_vec();
+        if self.explorer.focus().is_some_and(|path| self.explorer.is_in_place(path)) {
+            // These are about files on the disk.
+            without.extend(["explorer_reveal", "explorer_copy_path", "explorer_copy_relative_path", "explorer_terminal", "remove_folder"]);
+        }
+        context.menu(Spot::FileTree, at, &without);
     }
 
     fn menu_at_key(&mut self, context: &mut PartContext<'_>) {
@@ -447,7 +464,7 @@ impl ExplorerPart {
             }
             Some(_) => None,
             // The empty room under the tree.
-            None => self.around.folders.first().cloned(),
+            None => self.explorer.roots().last().map(Path::to_owned),
         }
     }
 
@@ -490,8 +507,4 @@ impl ExplorerPart {
         }
         Some(Duration::from_millis(50))
     }
-}
-
-fn open(context: &mut PartContext<'_>, path: PathBuf) {
-    context.open(OpenTarget::File { path, line: None, column: None });
 }

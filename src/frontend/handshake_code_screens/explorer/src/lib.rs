@@ -15,6 +15,7 @@ mod part;
 mod signs;
 
 pub use handshake_code_documents::OpenFiles;
+pub use handshake_code_editor_explorer::{Entry, Place};
 pub use part::part;
 pub use signs::Signs;
 

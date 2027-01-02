@@ -1,10 +1,11 @@
 //! The tree as a part of the window: what it holds, drawing and accessibility.
 
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use handshake_code_documents::{Actor, OpenFiles};
-use handshake_code_editor_explorer::{Edit, Explorer, Keys, Kind, Marks, Row, View};
+use handshake_code_editor_explorer::{Edit, Explorer, Keys, Kind, Marks, Place, Row, View};
 use handshake_shell_part::accessibility::accesskit::Action;
 use handshake_shell_part::accessibility::RequestData;
 use handshake_shell_part::shortcuts::{Command, Context};
@@ -26,7 +27,7 @@ use crate::field::Field;
 use crate::foot::{Foot, Question, MESSAGE, NO, YES};
 use crate::input::Dragged;
 use crate::lines::{lines, Line};
-use crate::signs::Signs;
+use crate::signs::{Places, Signs};
 use crate::PART;
 
 const TREE: &str = "explorer.tree";
@@ -58,6 +59,7 @@ pub fn part(files: OpenFiles, signs: Signs) -> Box<dyn Part> {
         beside: false,
         waker,
         explorer: Explorer::new(wake, View::default()),
+        places: Vec::new(),
         around: Around::default(),
         marks: Marks::default(),
         lines: Vec::new(),
@@ -96,6 +98,7 @@ pub(crate) struct ExplorerPart {
     pub beside: bool,
     pub waker: Arc<OnceLock<PartWaker>>,
     pub explorer: Explorer,
+    places: Places,
     pub around: Around,
     marks: Marks,
     pub lines: Vec<Line>,
@@ -141,6 +144,7 @@ impl ExplorerPart {
         }
         if before.is_none_or(|(_, signs)| signs != now.1) {
             self.explorer.set_view(self.signs.view());
+            self.take_places();
         }
         let around = Around {
             folders: self.files.folders(),
@@ -159,6 +163,24 @@ impl ExplorerPart {
         if let Some(front) = front {
             self.explorer.reveal(&front);
         }
+        if let Some((kind, id)) = self.signs.take_record() {
+            self.explorer.reveal_record(&kind, &id);
+        }
+    }
+
+    /// A place that stays keeps what is open in it.
+    fn take_places(&mut self) {
+        let places = self.signs.places();
+        let has = |places: &Places, (root, place): &(PathBuf, Arc<dyn Place>)| {
+            places.iter().any(|(own, known)| own == root && Arc::ptr_eq(known, place))
+        };
+        for gone in self.places.iter().filter(|place| !has(&places, place)) {
+            self.explorer.remove_place(&gone.0);
+        }
+        for new in places.iter().filter(|place| !has(&self.places, place)) {
+            self.explorer.add_place(new.0.clone(), Arc::clone(&new.1));
+        }
+        self.places = places;
     }
 
     pub(crate) fn view_height(&self) -> f32 {
@@ -315,7 +337,7 @@ impl Part for ExplorerPart {
         self.size = (frame.size.0.max(1.0), frame.size.1.max(1.0));
         self.row = draw::row_height(frame.design);
         self.lane = frame.design.metric(M::SizeDockScrollLaneW);
-        let has_folder = !self.around.folders.is_empty();
+        let has_folder = self.has_tree();
         self.head = if has_folder { frame.design.metric(M::SizeFieldH) + 2.0 * GAP } else { 0.0 };
         let foot = Foot::new(self.question.as_ref(), self.error.as_deref(), self.size.0, frame.design, frame.text);
         self.foot = foot.as_ref().map_or(0.0, |foot| foot.height);

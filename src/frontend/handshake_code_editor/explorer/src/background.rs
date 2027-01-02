@@ -9,6 +9,7 @@ use handshake_code_editor_folder_search::{Names, Scope};
 use ignore::gitignore::GitignoreBuilder;
 use ignore::Match;
 
+use crate::place::Place;
 use crate::work::{self, Done, OpenFile, Work};
 
 /// A directory with its entries, and whether each is a folder.
@@ -57,6 +58,14 @@ impl Background {
         self.run(move || Answer::Names { names: Names::read(&scope, &stop), root: scope.root, run })
     }
 
+    pub fn read_names_of(&self, run: u64, root: PathBuf, place: Arc<dyn Place>) -> Result<(), String> {
+        self.run(move || {
+            let inside = |path: PathBuf| crate::rows::inside(&root, &path);
+            let names = place.names().map(|names| Names::from(names.into_iter().map(inside).collect::<Vec<_>>()));
+            Answer::Names { names, root, run }
+        })
+    }
+
     /// The names are not needed any more.
     pub fn stop_names(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -65,6 +74,10 @@ impl Background {
 
     pub fn start(&self, work: Work, open: Vec<OpenFile>, roots: Vec<PathBuf>) -> Result<(), String> {
         self.run(move || Answer::Done(work::run(work, &open, &roots)))
+    }
+
+    pub fn start_in(&self, work: Work, place: Arc<dyn Place>) -> Result<(), String> {
+        self.run(move || Answer::Done(place.work(work)))
     }
 }
 

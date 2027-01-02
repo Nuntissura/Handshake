@@ -5,19 +5,18 @@ use std::path::{Path, PathBuf};
 
 use handshake_code_editor_folder_search::Names;
 
-use crate::rows::root_name;
 use crate::{Kind, Row};
 
 /// More rows than this say nothing to a person.
 const MOST: usize = 2_000;
 
 /// `names` are the files of each folder, in the order of the folders.
-pub(crate) fn rows(names: &[(PathBuf, Option<Names>)], typed: &str) -> Vec<Row> {
+pub(crate) fn rows(names: &[(PathBuf, Option<Names>)], typed: &str, name_of: impl Fn(&Path) -> String) -> Vec<Row> {
     let mut rows = Vec::new();
     let depth = usize::from(names.len() > 1);
     for (root, names) in names {
         if depth == 1 {
-            rows.push(row(Kind::Root { open: true }, root.clone(), root_name(root), 0, Vec::new()));
+            rows.push(row(Kind::Root { open: true }, root.clone(), name_of(root), 0, Vec::new()));
         }
         let Some(names) = names else {
             rows.push(row(Kind::Note, root.clone(), "Loading…".to_owned(), depth, Vec::new()));

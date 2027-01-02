@@ -1,6 +1,6 @@
 //! The opened folders and what a person does in their tree.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,6 +12,7 @@ use handshake_code_editor_folder_search::{Names, Scope};
 
 use crate::background::{Answer, Background};
 use crate::picked::Picked;
+use crate::place::{self, Place, Read};
 use crate::rows::{inside, root_name, Build};
 use crate::{filter, Done, Keys, Kind, OpenFile, Row, Work};
 
@@ -55,7 +56,9 @@ pub enum Move {
 }
 
 pub struct Explorer {
+    /// The places first, then the folders on disk.
     roots: Vec<Tree>,
+    places: BTreeMap<PathBuf, Arc<dyn Place>>,
     closed_roots: HashSet<PathBuf>,
     view: View,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -84,6 +87,7 @@ impl Explorer {
     pub fn new(wake: Arc<dyn Fn() + Send + Sync>, view: View) -> Self {
         Self {
             roots: Vec::new(),
+            places: BTreeMap::new(),
             closed_roots: HashSet::new(),
             view,
             background: Background::new(Arc::clone(&wake)),
@@ -108,9 +112,56 @@ impl Explorer {
 
     // The folders.
 
-    /// The opened folders in their order. Those that stay keep what is open in them.
+    /// Shows a place that is not on the disk before the opened folders. `root` begins its paths and is no path on a disk.
+    pub fn add_place(&mut self, root: PathBuf, place: Arc<dyn Place>) {
+        self.remove_place(&root);
+        let wake = Arc::clone(&self.wake);
+        let at = self.roots.iter().take_while(|tree| self.places.contains_key(tree.root())).count();
+        self.roots.insert(at, Tree::of(root.clone(), Read(Arc::clone(&place)), move || wake()));
+        self.places.insert(root, place);
+        self.roots_changed();
+    }
+
+    pub fn remove_place(&mut self, root: &Path) {
+        if self.places.remove(root).is_some() {
+            self.roots.retain(|tree| tree.root() != root);
+            self.roots_changed();
+        }
+    }
+
+    fn roots_changed(&mut self) {
+        self.stale = true;
+        if !self.typed.is_empty() {
+            self.read_names();
+        }
+    }
+
+    fn place_of(&self, path: &Path) -> Option<&Arc<dyn Place>> {
+        self.places.get(self.root_of(path)?)
+    }
+
+    /// Whether this is a path of a place, and not of the disk.
+    pub fn is_in_place(&self, path: &Path) -> bool {
+        self.place_of(path).is_some()
+    }
+
+    /// For a file of a place, the kind and id by which the app opens it.
+    pub fn record(&self, path: &Path) -> Option<(String, String)> {
+        self.place_of(path)?.record(path)
+    }
+
+    /// Shows the file that is this record, as [`reveal`](Self::reveal) does.
+    pub fn reveal_record(&mut self, kind: &str, id: &str) {
+        if let Some(path) = self.places.values().find_map(|place| place.path_of(kind, id)) {
+            self.reveal(&path);
+        }
+    }
+
+    /// The opened folders on disk in their order. Those that stay keep what is open in them.
     pub fn set_roots(&mut self, roots: &[PathBuf]) {
-        let mut old = std::mem::take(&mut self.roots);
+        let old = std::mem::take(&mut self.roots);
+        let (places, mut old): (Vec<Tree>, Vec<Tree>) = old.into_iter().partition(|tree| self.places.contains_key(tree.root()));
+        self.roots = places;
         for root in roots {
             if self.roots.iter().any(|tree| tree.root() == root) {
                 continue;
@@ -121,10 +172,7 @@ impl Explorer {
                 Tree::new(root.clone(), move || wake())
             }));
         }
-        self.stale = true;
-        if !self.typed.is_empty() {
-            self.read_names();
-        }
+        self.roots_changed();
     }
 
     pub fn roots(&self) -> impl Iterator<Item = &Path> {
@@ -151,6 +199,9 @@ impl Explorer {
         for tree in &mut self.roots {
             if tree.take_listings() {
                 self.stale = true;
+                if self.places.contains_key(tree.root()) {
+                    continue;
+                }
                 let listed = |dir: &Path| match tree.directory(dir) {
                     Directory::Ready(entries) => {
                         Some((dir.to_owned(), entries.iter().map(|entry| (entry.path.clone(), entry.is_dir)).collect()))
@@ -204,18 +255,19 @@ impl Explorer {
     pub fn rows(&mut self) -> &[Row] {
         while std::mem::take(&mut self.stale) {
             if !self.typed.is_empty() {
-                self.rows = filter::rows(&self.names, &self.typed);
+                self.rows = filter::rows(&self.names, &self.typed, |root| self.name_of(root));
                 break;
             }
             let several = self.roots.len() > 1;
             let (mut rows, mut to_open) = (Vec::new(), Vec::new());
             for tree in &self.roots {
                 let (view, nests, ignored) = (&self.view, &self.nests, &self.ignored);
-                let mut build = Build { view, tree, nests, ignored, rows, to_open };
+                let on_disk = !self.places.contains_key(tree.root());
+                let mut build = Build { view, tree, on_disk, nests, ignored, rows, to_open };
                 let open = !self.closed_roots.contains(tree.root());
                 if several {
                     let path = tree.root().to_owned();
-                    let (kind, name) = (Kind::Root { open }, root_name(&path));
+                    let (kind, name) = (Kind::Root { open }, self.name_of(&path));
                     build.rows.push(Row { kind, top: path.clone(), path, name, depth: 0, ignored: false, found: Vec::new() });
                 }
                 if open || !several {
@@ -232,6 +284,10 @@ impl Explorer {
             }
         }
         &self.rows
+    }
+
+    fn name_of(&self, root: &Path) -> String {
+        self.places.get(root).map_or_else(|| root_name(root), |place| place.name())
     }
 
     /// The row that has to come into view. It is said once.
@@ -400,6 +456,12 @@ impl Explorer {
         self.names_run += 1;
         self.names = self.roots().map(|root| (root.to_owned(), None)).collect();
         for (root, _) in &self.names {
+            if let Some(place) = self.places.get(root) {
+                if let Err(why) = self.background.read_names_of(self.names_run, root.clone(), Arc::clone(place)) {
+                    self.done.push(Done { failed: vec![why], ..Done::default() });
+                }
+                continue;
+            }
             let (root, hidden) = (root.clone(), self.view.hidden_from_filter.clone());
             let scope = Scope { root, hidden, ..Scope::default() };
             if let Err(why) = self.background.read_names(self.names_run, scope) {
@@ -496,8 +558,19 @@ impl Explorer {
 
     /// Only for a person. `open` are the files in the tabs: one with unsaved text stays where it is.
     pub fn start(&mut self, work: Work, open: Vec<OpenFile>) -> Result<(), String> {
-        let roots = self.roots().map(Path::to_owned).collect();
-        self.background.start(work, open, roots)?;
+        let paths = place::paths(&work);
+        let of_place = paths.iter().find_map(|path| self.root_of(path).filter(|root| self.places.contains_key(*root)));
+        if let Some(root) = of_place {
+            if paths.iter().any(|path| self.root_of(path) != Some(root)) {
+                return Err(format!("Nothing can be copied or moved between {} and another folder.", self.name_of(root)));
+            }
+            let place = Arc::clone(&self.places[root]);
+            self.background.start_in(work, place)?;
+        } else {
+            let on_disk = self.roots().filter(|root| !self.places.contains_key(*root));
+            let roots = on_disk.map(Path::to_owned).collect();
+            self.background.start(work, open, roots)?;
+        }
         self.working += 1;
         Ok(())
     }

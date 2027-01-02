@@ -37,6 +37,8 @@ pub struct Row {
 pub(crate) struct Build<'a> {
     pub view: &'a View,
     pub tree: &'a Tree,
+    /// The rules for files on disk hold for it.
+    pub on_disk: bool,
     /// Files whose nested files are shown.
     pub nests: &'a HashSet<PathBuf>,
     pub ignored: &'a HashSet<PathBuf>,
@@ -60,6 +62,9 @@ impl Build<'_> {
     }
 
     fn shown<'e>(&self, entries: &'e [Entry], ignored: bool) -> Vec<&'e Entry> {
+        if !self.on_disk {
+            return entries.iter().collect();
+        }
         let names: HashSet<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
         let hides = |entry: &&Entry| {
             (self.view.hide_ignored && (ignored || self.ignored.contains(&entry.path)))
@@ -81,6 +86,9 @@ impl Build<'_> {
         }
         let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
         let own = dir.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
+        if !self.on_disk {
+            return files.into_iter().for_each(|file| self.file(file, depth, None, false));
+        }
         for nest in self.view.nesting.nest(&own, &names) {
             let file = files[nest.file];
             let open = self.nests.contains(&file.path);

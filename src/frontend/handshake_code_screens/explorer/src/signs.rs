@@ -1,16 +1,22 @@
-//! What others say about the files: the settings of the tree, Git and the problems.
+//! What others say about the files: the settings of the tree, Git, the problems, and folders that are not on the disk.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use handshake_app_state_problems::File;
-use handshake_code_editor_explorer::View;
+use handshake_code_editor_explorer::{Place, View};
 use handshake_code_editor_explorer_rules::{Hidden, Nesting};
 use handshake_code_editor_folder_search::ALWAYS_HIDDEN;
 use handshake_shell_part::PartWaker;
 use handshake_source_control::Changes;
 
+/// Each under a root that is no path on a disk.
+pub(crate) type Places = Vec<(PathBuf, Arc<dyn Place>)>;
+
 #[derive(Default)]
 struct Now {
+    places: Places,
+    record: Option<(String, String)>,
     view: View,
     changes: Vec<Arc<Changes>>,
     problems: Vec<File>,
@@ -66,6 +72,24 @@ impl Signs {
 
     pub fn set_problems(&self, problems: Vec<File>) {
         self.change(|now| now.problems = problems);
+    }
+
+    /// What stands before the folders on disk, such as the notes. Each has a root of its own that begins its paths.
+    pub fn set_places(&self, places: Vec<(PathBuf, Arc<dyn Place>)>) {
+        self.change(|now| now.places = places);
+    }
+
+    /// This record of a place came to the front: the tree shows where it is.
+    pub fn show_record(&self, kind: String, id: String) {
+        self.change(|now| now.record = Some((kind, id)));
+    }
+
+    pub(crate) fn places(&self) -> Places {
+        self.lock().places.clone()
+    }
+
+    pub(crate) fn take_record(&self) -> Option<(String, String)> {
+        self.lock().record.take()
     }
 
     pub(crate) fn started(&self, waker: PartWaker) {

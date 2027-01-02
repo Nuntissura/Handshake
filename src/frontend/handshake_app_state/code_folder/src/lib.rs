@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
 /// One name in a listed directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,27 +41,45 @@ pub enum Directory<'a> {
     Failed(&'a str),
 }
 
-type Listed = (Vec<Entry>, Option<SystemTime>);
+type Listed = (Vec<Entry>, Option<u128>);
 
 enum Request {
     List(PathBuf),
-    /// List the directories that changed since these times.
-    Look(Vec<(PathBuf, Option<SystemTime>)>),
+    /// List the directories whose stamp is another one than this.
+    Look(Vec<(PathBuf, Option<u128>)>),
 }
 
 enum Listing {
     Loading,
-    Ready(Vec<Entry>, Option<SystemTime>),
+    Ready(Vec<Entry>, Option<u128>),
     Failed(String),
 }
 
-fn modified(dir: &Path) -> Option<SystemTime> {
-    std::fs::metadata(dir).and_then(|meta| meta.modified()).ok()
+/// Where a tree reads its directories. It is called on the worker of the tree and may wait.
+pub trait Source: Send {
+    fn list(&self, dir: &Path) -> Result<Vec<Entry>, String>;
+
+    /// Another one than before: the directory changed. `None` while that is not known.
+    fn stamp(&self, dir: &Path) -> Option<u128>;
 }
 
-/// Folders first, then by name without regard to case.
-fn list(dir: &Path) -> Result<Listed, String> {
-    let time = modified(dir);
+/// The folders on the disk.
+struct Disk;
+
+impl Source for Disk {
+    /// Folders first, then by name without regard to case.
+    fn list(&self, dir: &Path) -> Result<Vec<Entry>, String> {
+        list(dir)
+    }
+
+    /// When it was changed.
+    fn stamp(&self, dir: &Path) -> Option<u128> {
+        let time = std::fs::metadata(dir).and_then(|meta| meta.modified()).ok()?;
+        time.duration_since(UNIX_EPOCH).ok().map(|since| since.as_nanos())
+    }
+}
+
+fn list(dir: &Path) -> Result<Vec<Entry>, String> {
     let mut entries = Vec::new();
     for found in std::fs::read_dir(dir).map_err(|error| error.to_string())?.flatten() {
         let name = found.file_name().to_string_lossy().into_owned();
@@ -77,7 +95,7 @@ fn list(dir: &Path) -> Result<Listed, String> {
         });
     }
     entries.sort_by_cached_key(|entry| (!entry.is_dir, entry.name.to_lowercase(), entry.name.clone()));
-    Ok((entries, time))
+    Ok(entries)
 }
 
 pub struct Tree {
@@ -95,6 +113,11 @@ pub struct Tree {
 impl Tree {
     /// `wake` is called from the worker when there is something new to show.
     pub fn new(root: PathBuf, wake: impl Fn() + Send + 'static) -> Self {
+        Self::of(root, Disk, wake)
+    }
+
+    /// A tree that is read from somewhere else than the disk.
+    pub fn of(root: PathBuf, source: impl Source + 'static, wake: impl Fn() + Send + 'static) -> Self {
         let (requests, asked) = mpsc::channel::<Request>();
         let (answer, answers) = mpsc::channel();
         // Without a worker the folder stays "Loading…"; nothing else depends on it.
@@ -104,12 +127,14 @@ impl Tree {
                     Request::List(dir) => vec![dir],
                     Request::Look(dirs) => dirs
                         .into_iter()
-                        .filter(|(dir, time)| modified(dir) != *time)
+                        .filter(|(dir, stamp)| source.stamp(dir) != *stamp)
                         .map(|(dir, _)| dir)
                         .collect(),
                 };
                 for dir in changed {
-                    let listed = list(&dir);
+                    // Asked first: what changes while it is listed is seen the next time.
+                    let stamp = source.stamp(&dir);
+                    let listed = source.list(&dir).map(|entries| (entries, stamp));
                     if answer.send((dir, listed)).is_err() {
                         return;
                     }
@@ -214,7 +239,7 @@ impl Tree {
 
     /// Ask the worker to list again the shown directories that changed on disk.
     pub fn look_for_changes(&mut self) {
-        let shown: Vec<(PathBuf, Option<SystemTime>)> = std::iter::once(&self.root)
+        let shown: Vec<(PathBuf, Option<u128>)> = std::iter::once(&self.root)
             .chain(self.open.iter())
             .filter_map(|dir| match self.listings.get(dir) {
                 Some(Listing::Ready(_, time)) => Some((dir.clone(), *time)),

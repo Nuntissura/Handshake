@@ -32,7 +32,7 @@ pub(crate) fn lines(explorer: &mut Explorer, around: &Around, open_shown: bool) 
         }
         lines.push(Line::FoldersHead);
     }
-    if around.folders.is_empty() {
+    if explorer.roots().next().is_none() {
         lines.extend([Line::NoFolder, Line::ChooseFolder]);
         lines.extend((0..around.recent_folders.len()).map(Line::Recent));
         return lines;

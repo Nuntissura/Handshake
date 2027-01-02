@@ -11,12 +11,14 @@ mod background;
 mod filter;
 mod marks;
 mod picked;
+mod place;
 mod rows;
 mod tree;
 mod work;
 
 pub use marks::{Mark, Marks};
 pub use picked::Keys;
+pub use place::{Entry, Place};
 pub use rows::{Kind, Row};
 pub use tree::{Edit, Explorer, Move, View};
 pub use work::{Done, OpenFile, Work};

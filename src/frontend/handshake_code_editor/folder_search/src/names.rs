@@ -32,6 +32,14 @@ pub fn split_place(query: &str) -> (&str, Option<(usize, usize)>) {
     }
 }
 
+/// Names that do not come from the disk.
+impl From<Vec<String>> for Names {
+    fn from(mut names: Vec<String>) -> Self {
+        names.sort_unstable();
+        Self(names)
+    }
+}
+
 impl Names {
     /// The files of the scope, until `stop` is set.
     pub fn read(scope: &Scope, stop: &AtomicBool) -> Result<Self, String> {

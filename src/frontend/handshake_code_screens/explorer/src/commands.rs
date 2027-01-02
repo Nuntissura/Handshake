@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use handshake_code_documents::Actor;
 use handshake_code_editor_explorer::{Edit, Kind, OpenFile, Work};
 use handshake_shell_part::shortcuts::Command;
-use handshake_shell_part::{OpenTarget, PartContext};
+use handshake_shell_part::PartContext;
 use handshake_shell_window::Origin;
 
 use crate::field::Field;
@@ -66,7 +66,7 @@ impl ExplorerPart {
                     self.error = Some("This could not be copied. Another program may be using the clipboard.".to_owned());
                 }
             }
-            "explorer_reveal" => match focus {
+            "explorer_reveal" => match focus.filter(|path| !self.explorer.is_in_place(path)) {
                 Some(path) if actor(context.origin) == Actor::Person => self.error = show_in_windows(&path).err(),
                 Some(_) => self.error = Some("Only a person can open another program.".to_owned()),
                 None => return false,
@@ -166,7 +166,11 @@ impl ExplorerPart {
             self.error = Some(PERSON_ONLY.to_owned());
             return true;
         }
-        let text = format!("Move {} to the Recycle Bin?", what(&paths));
+        let text = if self.explorer.is_in_place(&paths[0]) {
+            format!("Delete {}?", what(&paths))
+        } else {
+            format!("Move {} to the Recycle Bin?", what(&paths))
+        };
         self.question = Some(Question { text, yes: "Delete", work: Work::Delete { paths } });
         true
     }
@@ -220,7 +224,7 @@ impl ExplorerPart {
                 self.files.moved(&done.moved);
             }
             if let Some(path) = done.to_open {
-                context.open(OpenTarget::File { path, line: None, column: None });
+                self.open(path, context);
             }
             if !done.failed.is_empty() {
                 self.error = Some(done.failed.join("\n"));
