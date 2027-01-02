@@ -123,6 +123,10 @@ impl Host for BackendHost {
         }
     }
 
+    fn is_ready(&self) -> bool {
+        self.shared.now(|now| now.place.is_some())
+    }
+
     fn news(&mut self) -> Vec<News> {
         self.place();
         let wants_time = (self.given.choices)().fetch_every.is_some();

@@ -10,6 +10,8 @@ use handshake_source_control::{Reply, Request};
 pub trait Host {
     /// Called once. Wake it when there is news.
     fn started(&mut self, waker: PartWaker);
+    /// Somebody is signed in and has a workspace open. Before that nothing is known about the opened folders.
+    fn is_ready(&self) -> bool;
     /// Everything that came since the last call, in its order.
     fn news(&mut self) -> Vec<News>;
     fn send(&mut self, request: Request);

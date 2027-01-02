@@ -145,6 +145,10 @@ pub(crate) fn blocks(screen: &Screen) -> Vec<Block> {
     if let Some(trouble) = &screen.trouble {
         blocks.push(Block::Message { id: id("trouble-outside"), words: Words::new(trouble, Look::Bad) });
     }
+    if !screen.host.is_ready() {
+        blocks.push(quiet("Sign in and open a workspace to work with Git in the opened folders."));
+        return blocks;
+    }
     let Some(view) = screen.view() else {
         blocks.push(quiet("No repository is in the folders that are opened."));
         blocks.push(Block::Buttons(vec![button("to-new", "New repository", None)]));
