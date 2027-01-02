@@ -43,11 +43,15 @@ pub use kumihimo_ui as kumihimo;
 pub use tree::{node_key, PartAction, PartTree};
 pub use window::{Layout, MotionPreference, NoKeeper, WindowKeeper};
 
+pub use handshake_shortcuts as shortcuts;
+
+use handshake_shortcuts::{Command, Context};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::display::{DisplayList, ImageId};
 use kumihimo_ui::geom::{Rect, Scale};
 use kumihimo_ui::paint::ImageRef;
 use kumihimo_ui::text::Text;
+use serde_json::Value as Json;
 
 /// Where a part is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -134,7 +138,7 @@ pub trait Part {
     /// Draw what it shows now.
     fn draw(&mut self, frame: &mut PartFrame<'_>);
 
-    /// A key, text, the pointer or the focus. A new frame follows by itself, but for a pointer that only moves
+    /// A key that is no shortcut, text, the pointer or the focus. A new frame follows by itself, but for a pointer that only moves
     /// ([`PartContext::redraw`]).
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {
         let _ = (input, context);
@@ -153,6 +157,28 @@ pub trait Part {
     /// What an assistive tool or a model asked of one of its nodes. Do the same as for the pointer or the keys.
     fn action(&mut self, action: &PartAction<'_>, context: &mut PartContext<'_>) {
         let _ = (action, context);
+    }
+
+    /// The commands of `handshake_shortcuts` that it carries out. Asked once.
+    fn runs(&self) -> &[&'static str] {
+        &[]
+    }
+
+    /// Where the person works in it now, by the names of `handshake_shortcuts::NAMES`.
+    fn key_context(&self) -> Context {
+        Context::default()
+    }
+
+    /// Carry out a command of [`Part::runs`]. The part with the keyboard is asked first, then the others. False: not
+    /// now, and the key goes on as if it were no shortcut.
+    fn run(&mut self, command: &'static Command, args: Option<&Json>, context: &mut PartContext<'_>) -> bool {
+        let _ = (command, args, context);
+        false
+    }
+
+    /// True while it records a shortcut: then it gets every key, and none runs a command.
+    fn records(&self) -> bool {
+        false
     }
 
     /// Open this, if it can; the first part that says yes is shown.

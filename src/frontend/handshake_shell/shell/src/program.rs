@@ -95,6 +95,7 @@ use handshake_shell_window::{
     CommandSource, Control, DispatchedWake, Event, LogicalSize, LoopConfig, LoopError, Placement,
     Refusal, RunReport, WakeLane, WakeRefused, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
 };
+use handshake_shortcuts::Shortcuts;
 use handshake_vulkan_renderer::{LedgerCounters, ModuleId, QuotaPolicy};
 
 use crate::argus::Argus;
@@ -165,6 +166,8 @@ pub struct ProgramConfig {
     pub parts: Vec<Box<dyn Part>>,
     /// Keeps the layout of the parts and the motion setting.
     pub keeper: Box<dyn WindowKeeper>,
+    /// Every key of the root window goes through them; the parts that show or change them have the same.
+    pub shortcuts: Rc<RefCell<Shortcuts>>,
 }
 
 impl ProgramConfig {
@@ -183,6 +186,7 @@ impl ProgramConfig {
             content: None,
             parts: Vec::new(),
             keeper: Box::new(NoKeeper),
+            shortcuts: Rc::new(RefCell::new(Shortcuts::new([]))),
         }
     }
 }
@@ -422,6 +426,7 @@ struct ProgramApp {
     /// Waiting for the root window, then in `host`.
     parts: RefCell<Vec<Box<dyn Part>>>,
     keeper: RefCell<Option<Box<dyn WindowKeeper>>>,
+    shortcuts: Rc<RefCell<Shortcuts>>,
     host: RefCell<Option<PartHost>>,
     host_title: RefCell<String>,
     deferred: Cell<DeferredWakes>,
@@ -482,6 +487,7 @@ impl ProgramApp {
             content,
             parts,
             keeper,
+            shortcuts,
         } = config;
         let origin = Instant::now();
         Self {
@@ -508,6 +514,7 @@ impl ProgramApp {
             content: RefCell::new(content),
             parts: RefCell::new(parts),
             keeper: RefCell::new(Some(keeper)),
+            shortcuts,
             host: RefCell::new(None),
             host_title: RefCell::default(),
             deferred: Cell::default(),
@@ -594,7 +601,7 @@ impl ProgramApp {
         }
         let keeper = self.keeper.borrow_mut().take().unwrap_or_else(|| Box::new(NoKeeper));
         let lane = shell.control().open_wake_lane().map_err(WakeRefused::code)?;
-        *self.host.borrow_mut() = Some(PartHost::open(shell, window, parts, keeper, lane)?);
+        *self.host.borrow_mut() = Some(PartHost::open(shell, window, parts, keeper, self.shortcuts.clone(), lane)?);
         title.clone_into(&mut self.host_title.borrow_mut());
         Ok(())
     }

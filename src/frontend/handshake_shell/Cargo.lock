@@ -57,6 +57,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a7de6b57eacbfc41e2b56113b8ddc1e884ec7f65c10f8613d90923444f195bc"
 
 [[package]]
+name = "aho-corasick"
+version = "1.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -710,6 +719,7 @@ dependencies = [
  "handshake_shell_parts",
  "handshake_shell_surface",
  "handshake_shell_window",
+ "handshake_shortcuts",
  "mcp_wire",
  "palmistry_launch",
  "rand 0.9.4",
@@ -745,7 +755,9 @@ dependencies = [
  "handshake_shell_accessibility",
  "handshake_shell_input",
  "handshake_shell_window",
+ "handshake_shortcuts",
  "kumihimo-ui",
+ "serde_json",
 ]
 
 [[package]]
@@ -758,6 +770,8 @@ dependencies = [
  "handshake_shell_part",
  "handshake_shell_surface",
  "handshake_shell_window",
+ "handshake_shortcuts",
+ "handshake_window_keys",
  "handshake_window_painter",
  "kumihimo-text",
  "kumihimo-ui",
@@ -782,6 +796,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_shortcuts"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_text_mechanics"
 version = "0.1.1"
 source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=2b2648da1c1a552cecc45f57d839856bd9c28a8c#2b2648da1c1a552cecc45f57d839856bd9c28a8c"
@@ -790,6 +813,15 @@ dependencies = [
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "handshake_window_keys"
+version = "0.1.0"
+dependencies = [
+ "handshake_shell_input",
+ "handshake_shell_window",
+ "handshake_shortcuts",
 ]
 
 [[package]]
@@ -1616,6 +1648,35 @@ checksum = "5b44b894f2a6e36457d665d1e08c3866add6ed5e70050c1b4ba8a8ddedb02ce7"
 dependencies = [
  "bitflags 2.13.0",
 ]
+
+[[package]]
+name = "regex"
+version = "1.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
+name = "regex-automata"
+version = "0.4.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-syntax",
+]
+
+[[package]]
+name = "regex-syntax"
+version = "0.8.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "ropey"

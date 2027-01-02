@@ -4,7 +4,7 @@ use handshake_shell_accessibility::accesskit::{self, Action, Node};
 use handshake_shell_accessibility::{
     AccessRequest, AccessTarget, KeyPosition, KeySelection, NodeKey, RequestData, SemanticFrame, SemanticNode, TextTarget,
 };
-use handshake_shell_part::{PartAction, PartTree};
+use handshake_shell_part::{node_key, PartAction, PartTree};
 use handshake_shell_window::Control;
 
 use crate::state::{By, State};
@@ -56,6 +56,15 @@ impl State {
                 self.keys.insert(node.key, part);
                 frame.nodes.push(node);
             }
+        }
+        if let Some(said) = &self.keys_of.said {
+            let mut node = Node::new(accesskit::Role::Status);
+            node.set_value(said.as_str());
+            node.set_author_id("window.keys");
+            node.set_live(accesskit::Live::Polite);
+            let key = node_key("window.keys");
+            frame.top.push(key);
+            frame.nodes.push(SemanticNode::new(key, node));
         }
         Some(frame)
     }

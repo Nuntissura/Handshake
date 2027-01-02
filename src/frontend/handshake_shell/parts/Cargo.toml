@@ -15,6 +15,8 @@ handshake_shell_accessibility = { path = "../accessibility" }
 handshake_shell_surface = { path = "../surface" }
 handshake-vulkan-renderer = { path = "../../handshake_native/vulkan-renderer" }
 handshake_window_painter = { path = "../../handshake_window_painter" }
+handshake_shortcuts = { path = "../../handshake_shortcuts" }
+handshake_window_keys = { path = "../../handshake_app_pages/keys" }
 kumihimo-ui = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c", version = "=0.3.0", default-features = false }
 kumihimo-text = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c", version = "=0.1.0", default-features = false }
 kumihimo-vulkan = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c", version = "=0.4.0", default-features = false }

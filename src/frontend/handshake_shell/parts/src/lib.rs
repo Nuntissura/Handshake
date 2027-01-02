@@ -3,13 +3,15 @@
 //! [`PartHost`] holds the parts, divides the window among those that are shown, draws them as one frame and routes what
 //! the window gets to the part it is for. Two parts stand beside each other with a divider that can be dragged, and one
 //! can lie above them. Keys of the window itself: F6 and Shift+F6 go to the next and the previous part, Ctrl+F6 puts the
-//! next hidden part in the place of this one, Escape closes the part above. Everything else is the part's.
+//! next hidden part in the place of this one, Escape closes the part above. Every other key is looked up in the
+//! shortcuts, which `open` gets, and goes to the part when it is none there.
 //!
 //! The program calls it on the window's thread, with its loop's events; it never waits.
 
 mod access;
 mod draw;
 mod fonts;
+mod keys;
 mod route;
 mod state;
 
@@ -24,6 +26,7 @@ use handshake_shell_surface::{ContentRefusal, Shell};
 use handshake_shell_window::{
     CommandSource, DispatchedWake, Event, WakeLane, WindowCommand, WindowEvent, WindowKey,
 };
+use handshake_shortcuts::Shortcuts;
 use handshake_vulkan_renderer::RecordAborted;
 use handshake_window_painter::painter;
 
@@ -50,10 +53,11 @@ impl PartHost {
         window: WindowKey,
         parts: Vec<Box<dyn Part>>,
         keeper: Box<dyn WindowKeeper>,
+        shortcuts: Rc<RefCell<Shortcuts>>,
         lane: WakeLane,
     ) -> Result<Self, &'static str> {
         let scale = shell.control().window_state(window).map_or(1.0, |state| state.scale.factor());
-        let mut state = State::new(scale, parts, keeper, fonts::text()?);
+        let mut state = State::new(scale, parts, keeper, shortcuts, fonts::text()?);
         let waker = lane.waker();
         let waker = PartWaker::new(move || {
             let _ = waker.wake(0);

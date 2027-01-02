@@ -47,12 +47,16 @@ impl State {
         match event.input() {
             Input::Modifiers(now) => self.pointer.mods = *now,
             Input::Key(key) if key.phase != KeyPhase::Release && !key.focus_sync => {
-                if !self.own_key(control, by, &key.logical) {
-                    let repeat = key.phase == KeyPhase::Repeat;
+                let repeat = key.phase == KeyPhase::Repeat;
+                let now = self.pointer.mods;
+                if self.records()
+                    || !self.own_key(control, by, &key.logical) && !self.shortcut(control, by, key, now, repeat)
+                {
                     let input = PartInput::Key { key: key_of(key), mods: held, repeat, exact: key };
                     self.give(control, by, self.focus, &input);
                 }
             }
+            Input::Text(_) if self.typed_by_shortcut() => {}
             Input::Text(text) => self.give(control, by, self.focus, &PartInput::Text(text.as_str())),
             Input::Ime(ime) => {
                 let known = self.targets.iter().rev().find(|known| known.0 == ime.target).copied();
@@ -198,6 +202,7 @@ impl State {
             }
         }
         self.pointer.held += 1;
+        self.keys_of.forget();
         let Some(part) = self.pointer.over else {
             return;
         };

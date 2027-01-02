@@ -1,12 +1,15 @@
 //! Which parts there are, which are shown and where, and which has the keyboard.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::Duration;
 
 use handshake_shell_accessibility::NodeKey;
 use handshake_shell_input::{CaretPlace, LogicalRect, TextFocus, TextTarget};
 use handshake_shell_part::{Closing, CursorShape, Layout, OpenTarget, Part, PartContext, PartInput, Place, WindowClipboard, WindowKeeper, Wishes};
 use handshake_shell_window::{CommandSource, Control, EventTime, InputStamp, Origin};
+use handshake_shortcuts::Shortcuts;
 use kumihimo_ui::design::Design;
 use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::icons::IconSet;
@@ -14,6 +17,7 @@ use kumihimo_ui::semantic::fnv64;
 use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::Theme;
 
+use crate::keys::Keys;
 use crate::route::Pointer;
 
 /// The line above the part that has the keyboard, in logical pixels.
@@ -65,6 +69,7 @@ pub(crate) struct State {
     /// The share of the left column.
     pub(crate) share: f32,
     pub(crate) pointer: Pointer,
+    pub(crate) keys_of: Keys,
     pub(crate) text: Text,
     pub(crate) icons: IconSet,
     pub(crate) design: &'static Design,
@@ -84,11 +89,12 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub(crate) fn new(scale: f64, parts: Vec<Box<dyn Part>>, keeper: Box<dyn WindowKeeper>, text: Text) -> Self {
+    pub(crate) fn new(scale: f64, parts: Vec<Box<dyn Part>>, keeper: Box<dyn WindowKeeper>, shortcuts: Rc<RefCell<Shortcuts>>, text: Text) -> Self {
         let slots: Vec<Slot> = parts
             .into_iter()
             .map(|part| Slot { id: part.id(), salt: fnv64(part.id()), place: part.place(), area: Rect::default(), part })
             .collect();
+        let keys_of = Keys::new(shortcuts, slots.iter().flat_map(|slot| slot.part.runs().iter().copied()));
         let beside: Vec<usize> = (0..slots.len()).filter(|at| slots[*at].place == Place::Beside).take(2).collect();
         let mut state = Self {
             scale,
@@ -101,6 +107,7 @@ impl State {
             keyboard: false,
             share: 0.5,
             pointer: Pointer::default(),
+            keys_of,
             text,
             icons: IconSet::default(),
             design: Design::builtin(Theme::Dark),
@@ -286,6 +293,7 @@ impl State {
         if self.focus == part {
             return;
         }
+        self.keys_of.forget();
         let before = std::mem::replace(&mut self.focus, part);
         if self.slots[before].place == Place::Beside {
             self.before = Some(before);
@@ -300,6 +308,7 @@ impl State {
     pub(crate) fn keyboard(&mut self, control: &Control, has: bool) {
         if self.keyboard != has && !self.slots.is_empty() {
             self.keyboard = has;
+            self.keys_of.forget();
             self.give(control, By::window(control), self.focus, &PartInput::Focus(has));
         }
     }

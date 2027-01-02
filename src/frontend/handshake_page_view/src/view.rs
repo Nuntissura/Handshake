@@ -10,6 +10,7 @@ use handshake_shell_part::{
     PartWaker,
 };
 use handshake_shell_window::{Origin, PointerButton};
+use handshake_shortcuts::Context;
 use kumihimo_text::editor::{EditKind, Outcome, TextEdit};
 use kumihimo_ui::controls::scroll::{scroll_bar, Scroll, ScrollDrag};
 use kumihimo_ui::controls::{Key, Mods};

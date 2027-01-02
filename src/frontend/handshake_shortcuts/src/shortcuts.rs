@@ -56,6 +56,11 @@ impl Shortcuts {
         shortcuts
     }
 
+    /// The host carries out these commands as well, as [`Shortcuts::new`] says.
+    pub fn runs_also<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
+        self.runs.extend(names.into_iter().filter_map(commands::find).map(|command| command.name));
+    }
+
     /// Takes over the person's `keybindings.json`. When it cannot be read, the start keys work and the text is kept.
     pub fn read(&mut self, text: &str) {
         match File::read(text) {
