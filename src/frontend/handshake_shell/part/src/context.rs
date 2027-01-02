@@ -3,8 +3,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use handshake_menus::Spot;
 use handshake_shell_window::{CursorShape, EventTime, Origin};
 use kumihimo_ui::design::Design;
+use kumihimo_ui::geom::Point;
 use kumihimo_ui::text::Text;
 
 use crate::MotionPreference;
@@ -48,6 +50,8 @@ pub struct Wishes {
     pub show: Option<&'static str>,
     pub hide: bool,
     pub open: Option<OpenTarget>,
+    pub run: Option<&'static str>,
+    pub menu: Option<(Spot, Point)>,
     pub close_window: bool,
 }
 
@@ -100,6 +104,17 @@ impl<'a> PartContext<'a> {
     /// Have the part that can open it do so.
     pub fn open(&mut self, target: OpenTarget) {
         self.wishes.open = Some(target);
+    }
+
+    /// Run this command of `handshake_shortcuts` after this call, as if its keys were pressed where the person works. A part
+    /// above the others that also hides itself gives the keyboard back first.
+    pub fn run(&mut self, command: &'static str) {
+        self.wishes.run = Some(command);
+    }
+
+    /// Open the menu of this spot at a point of the part, for the right mouse button or the three dots.
+    pub fn menu(&mut self, spot: Spot, at: Point) {
+        self.wishes.menu = Some((spot, at));
     }
 
     /// Ask to close the window: every part is asked again with [`crate::Part::closing`].

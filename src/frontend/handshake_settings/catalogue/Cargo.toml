@@ -22,9 +22,11 @@ handshake_code_editor_spelling = { path = "../../handshake_code_editor/spelling"
 handshake_code_editor_text_encoding = { path = "../../handshake_code_editor/text_encoding" }
 handshake_code_editor_todo_comments = { path = "../../handshake_code_editor/todo_comments" }
 handshake_code_editor_typing = { path = "../../handshake_code_editor/typing" }
+handshake_command_list = { path = "../../handshake_workbench/command_list" }
 handshake_dependencies = { path = "../../handshake_dependencies" }
 # Only its types, not the part that starts Git.
 handshake_git = { path = "../../../backend/handshake_git", default-features = false }
+handshake_messages = { path = "../../handshake_workbench/messages" }
 handshake_settings_registry = { path = "../registry" }
 handshake_settings_values = { path = "../values" }
 handshake_terminal_panel = { path = "../../handshake_terminal/panel" }

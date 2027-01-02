@@ -7,8 +7,10 @@ use handshake_code_editor_spelling::Language;
 use handshake_code_editor_text_encoding::Encoding;
 use handshake_code_editor_todo_comments::Tags;
 use handshake_code_editor_typing::TypingSettings;
+use handshake_command_list::Choices;
 use handshake_git::PullHow;
-use handshake_settings_catalogue::{app, emmet, files, git, history, spelling, tasks, todo, typing};
+use handshake_messages::Quiet;
+use handshake_settings_catalogue::{app, emmet, files, git, history, spelling, tasks, todo, typing, workbench};
 use handshake_settings_values::Settings;
 
 /// The settings as the options of each part. What also depends on a document or on the colours is asked with
@@ -16,6 +18,11 @@ use handshake_settings_values::Settings;
 /// `terminal::terminal` of `handshake_settings_catalogue`.
 pub struct Options {
     pub start_page: StartPage,
+    pub commands: Choices,
+    /// For `Messages::set_quiet`.
+    pub quiet: Quiet,
+    /// The output stays where the person is, and follows at its end.
+    pub output_stays: bool,
     /// For `Shortcuts::read`.
     pub shortcuts: String,
     pub typing: TypingSettings,
@@ -43,6 +50,9 @@ impl Options {
     pub(crate) fn read(settings: &Settings) -> Result<Self, String> {
         Ok(Self {
             start_page: app::start_page(settings)?,
+            commands: workbench::commands(settings)?,
+            quiet: workbench::quiet(settings)?,
+            output_stays: workbench::smart_scroll(settings)?,
             shortcuts: app::shortcuts(settings)?,
             typing: typing::typing(settings)?,
             other_encoding: files::other_encoding(settings)?,

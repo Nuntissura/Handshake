@@ -1308,7 +1308,9 @@ dependencies = [
  "handshake_code_editor_text_encoding",
  "handshake_code_editor_todo_comments",
  "handshake_code_editor_typing",
+ "handshake_command_list",
  "handshake_git",
+ "handshake_messages",
  "handshake_settings_backend",
  "handshake_settings_catalogue",
  "handshake_settings_registry",
@@ -1691,6 +1693,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_command_list"
+version = "0.1.0"
+dependencies = [
+ "handshake_shortcuts",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_dependencies"
 version = "0.1.0"
 dependencies = [
@@ -1734,6 +1744,10 @@ dependencies = [
  "serde_json",
  "tokio",
 ]
+
+[[package]]
+name = "handshake_messages"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_rename"
@@ -1799,12 +1813,15 @@ dependencies = [
  "handshake_code_editor_folder_search",
  "handshake_code_editor_highlight",
  "handshake_code_editor_run_tasks",
+ "handshake_code_editor_snippets",
  "handshake_code_editor_spelling",
  "handshake_code_editor_text_encoding",
  "handshake_code_editor_todo_comments",
  "handshake_code_editor_typing",
+ "handshake_command_list",
  "handshake_dependencies",
  "handshake_git",
+ "handshake_messages",
  "handshake_settings_registry",
  "handshake_settings_values",
  "handshake_terminal_panel",

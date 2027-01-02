@@ -1,0 +1,17 @@
+[package]
+name = "handshake_workbench_pages"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The list of commands, the list of messages and the output of programs as pages."
+
+[dependencies]
+handshake_app_state_settings_host = { path = "../../handshake_app_state/settings_host" }
+handshake_code_editor_files = { path = "../../handshake_code_editor/files" }
+handshake_command_list = { path = "../command_list" }
+handshake_messages = { path = "../messages" }
+handshake_page_view = { path = "../../handshake_page_view" }
+handshake_settings_registry = { path = "../../handshake_settings/registry" }
+handshake_settings_values = { path = "../../handshake_settings/values" }
+handshake_shortcuts = { path = "../../handshake_shortcuts" }
+serde_json = "1"

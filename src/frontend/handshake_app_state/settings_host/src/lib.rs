@@ -13,3 +13,6 @@ mod options;
 pub use handshake_app_state_language_host::{By, Wake};
 pub use host::{SettingsHost, Update};
 pub use options::Options;
+
+/// The one host of the window. Nobody keeps it borrowed while another page is called.
+pub type Shared = std::rc::Rc<std::cell::RefCell<SettingsHost>>;

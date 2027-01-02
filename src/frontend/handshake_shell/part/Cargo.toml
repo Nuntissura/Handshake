@@ -11,6 +11,7 @@ description = "One small trait with which a part registers itself in the product
 handshake_shell_window = { path = "../window" }
 handshake_shell_input = { path = "../input" }
 handshake_shell_accessibility = { path = "../accessibility" }
+handshake_menus = { path = "../../handshake_workbench/menus" }
 handshake_shortcuts = { path = "../../handshake_shortcuts" }
 serde_json = "1"
 handshake_app_state_motion = { path = "../../handshake_app_state/motion" }

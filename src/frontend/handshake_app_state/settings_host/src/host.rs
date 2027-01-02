@@ -134,6 +134,11 @@ impl SettingsHost {
         Arc::clone(&self.options)
     }
 
+    /// Asks the app to draw again. For the pages around the settings that work on a thread of their own.
+    pub fn wake(&self) -> Wake {
+        Arc::clone(&self.tasks.wake)
+    }
+
     /// Messages for the person. Each is given once.
     pub fn take_told(&mut self) -> Vec<String> {
         std::mem::take(&mut self.told)
@@ -214,13 +219,37 @@ impl SettingsHost {
             return Err("The settings of this folder are not read yet.".to_owned());
         }
         let text = self.settings.folder_text(key, language, value)?;
+        self.put_in_folder(folder, text);
+        Ok(())
+    }
+
+    /// The text of the settings of the folder, and whether the person trusts the folder. `None` without a folder, and
+    /// until it is read.
+    pub fn folder_text(&self) -> Option<(&str, bool)> {
+        let file = self.files.get(self.folder.as_ref()?).filter(|file| file.form.is_some())?;
+        Some((&file.text, file.trusted))
+    }
+
+    /// The whole text, from the JSON editor. `before` is the text that the person started from.
+    pub fn change_folder_text(&mut self, before: &str, after: String, by: By) -> Result<(), String> {
+        only_a_person(by)?;
+        let (now, _) = self.folder_text().ok_or("The settings of this folder are not read yet.")?;
+        if now != before {
+            return Err("The settings of this folder changed meanwhile. Copy your text, then take it back here.".to_owned());
+        }
+        if let Some(folder) = self.folder.clone() {
+            self.put_in_folder(folder, after);
+        }
+        Ok(())
+    }
+
+    fn put_in_folder(&mut self, folder: PathBuf, text: String) {
         if let Some(file) = self.files.get_mut(&folder) {
             file.changed |= file.text != text;
             file.text = text;
         }
         self.show_folder();
         self.write(&folder);
-        Ok(())
     }
 
     // The folder on disk.
@@ -237,6 +266,10 @@ impl SettingsHost {
             self.read(folder);
         }
         self.show_folder();
+    }
+
+    pub fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
     }
 
     /// The `.vscode/settings.json` of the folder changed on disk.

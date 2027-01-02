@@ -1,0 +1,6 @@
+[package]
+name = "handshake_messages"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Messages for the person, with buttons, to read again and to switch off; and the output of each program in its own list."

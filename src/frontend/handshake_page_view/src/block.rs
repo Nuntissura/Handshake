@@ -59,6 +59,8 @@ pub enum Wish {
     Open(OpenTarget),
     /// The part with this id.
     Show(&'static str),
+    /// A command of `handshake_shortcuts`, where the person works.
+    Run(&'static str),
     /// The part that the page is in, when it is shown above the others.
     Hide,
 }

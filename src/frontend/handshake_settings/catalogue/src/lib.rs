@@ -17,6 +17,7 @@ pub mod tasks;
 pub mod terminal;
 pub mod todo;
 pub mod typing;
+pub mod workbench;
 
 use handshake_code_editor_file_patterns::Patterns;
 use handshake_code_editor_highlight::Language;
@@ -37,6 +38,7 @@ pub fn registry() -> Result<Registry, String> {
         terminal::settings(),
         tasks::settings(),
         git::settings(),
+        workbench::settings(),
     ] {
         registry.add(settings)?;
     }

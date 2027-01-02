@@ -1,0 +1,10 @@
+# WP-KERNEL-012 MT-299: what belongs to no single module of Handshake. command_list finds and orders commands, menus says
+# what stands in the menu bar and under the right mouse button, messages keeps messages and the output of programs. pages
+# shows the command list, the messages and the output with handshake_page_view.
+[workspace]
+resolver = "2"
+members = ["command_list", "menus", "messages", "pages"]
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

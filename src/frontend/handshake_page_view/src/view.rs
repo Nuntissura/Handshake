@@ -359,6 +359,7 @@ impl PageView {
                 Wish::Open(target) => context.open(target),
                 Wish::Show(part) => context.show(part),
                 Wish::Hide => context.hide(),
+                Wish::Run(command) => context.run(command),
             }
         }
     }

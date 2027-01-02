@@ -35,6 +35,7 @@ mod window;
 use std::time::Duration;
 
 pub use context::{OpenTarget, PartContext, PartWaker, Wishes, WindowClipboard};
+pub use handshake_menus::Spot;
 pub use handshake_shell_accessibility as accessibility;
 pub use handshake_shell_input::{CaretPlace, LogicalRect};
 pub use handshake_shell_window::CursorShape;

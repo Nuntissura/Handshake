@@ -105,6 +105,11 @@ impl Account {
         own.unwrap_or(&self.chosen)
     }
 
+    /// The profile that was chosen for this workspace alone.
+    pub fn own_profile(&self, workspace: &str) -> Option<&str> {
+        self.workspaces.get(workspace)?.profile.as_deref()
+    }
+
     /// The text of a target; empty when nothing was chosen there.
     pub fn text(&self, target: &Target) -> &str {
         match target {

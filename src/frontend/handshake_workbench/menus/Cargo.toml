@@ -1,0 +1,9 @@
+[package]
+name = "handshake_menus"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What stands in the menu bar, under the right mouse button and behind the three dots, with the shortcuts that work there."
+
+[dependencies]
+handshake_shortcuts = { path = "../../handshake_shortcuts" }
