@@ -1289,6 +1289,7 @@ dependencies = [
  "handshake_git",
  "handshake_menus",
  "handshake_messages",
+ "handshake_note_links",
  "handshake_note_presentation",
  "handshake_remarks",
  "handshake_settings_backend",
@@ -1700,6 +1701,22 @@ name = "handshake_messages"
 version = "0.1.0"
 
 [[package]]
+name = "handshake_note_interface"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "handshake_note_links"
+version = "0.1.0"
+dependencies = [
+ "handshake_note_interface",
+ "handshake_note_parse",
+ "serde",
+]
+
+[[package]]
 name = "handshake_note_parse"
 version = "0.1.0"
 dependencies = [
@@ -1821,6 +1838,7 @@ dependencies = [
  "handshake_loom_search_query",
  "handshake_menus",
  "handshake_messages",
+ "handshake_note_links",
  "handshake_note_presentation",
  "handshake_remarks",
  "handshake_settings_registry",

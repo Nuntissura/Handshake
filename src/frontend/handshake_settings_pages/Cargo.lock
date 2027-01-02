@@ -330,6 +330,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "cabinet"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+dependencies = [
+ "cabinet-peak",
+]
+
+[[package]]
+name = "cabinet-peak"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+
+[[package]]
+name = "cabinet_host"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
+]
+
+[[package]]
 name = "calloop"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1232,6 +1252,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_code_folder"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_document_lifecycle"
 version = "0.1.0"
 dependencies = [
@@ -1257,6 +1281,10 @@ name = "handshake_app_state_motion"
 version = "0.1.0"
 
 [[package]]
+name = "handshake_app_state_problems"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_session"
 version = "0.1.0"
 dependencies = [
@@ -1276,9 +1304,11 @@ dependencies = [
  "handshake_app_state_session",
  "handshake_app_state_start_page",
  "handshake_code_editor_emmet",
+ "handshake_code_editor_explorer",
  "handshake_code_editor_explorer_rules",
  "handshake_code_editor_file_history",
  "handshake_code_editor_files",
+ "handshake_code_editor_folder_search",
  "handshake_code_editor_language_server",
  "handshake_code_editor_run_tasks",
  "handshake_code_editor_spelling",
@@ -1289,6 +1319,7 @@ dependencies = [
  "handshake_git",
  "handshake_menus",
  "handshake_messages",
+ "handshake_note_links",
  "handshake_note_presentation",
  "handshake_remarks",
  "handshake_settings_backend",
@@ -1335,6 +1366,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_assist"
+version = "0.1.0"
+dependencies = [
+ "document_state",
+ "handshake_code_editor_quick_open",
+ "handshake_code_editor_snippets",
+ "handshake_code_editor_spelling",
+]
+
+[[package]]
+name = "handshake_code_documents"
+version = "0.1.0"
+dependencies = [
+ "document_state",
+ "handshake_code_editor_editor_config",
+ "handshake_code_editor_files",
+ "handshake_code_editor_highlight",
+ "handshake_code_editor_text_encoding",
+ "handshake_code_editor_typing",
+ "handshake_source_control",
+ "handshake_text_view_session",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "handshake_code_editor_builtin_languages"
 version = "0.1.0"
 dependencies = [
@@ -1367,6 +1425,22 @@ version = "0.1.0"
 dependencies = [
  "handshake_code_editor_snippets",
  "serde_json",
+]
+
+[[package]]
+name = "handshake_code_editor_explorer"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
+ "cabinet_host",
+ "handshake_app_state_code_folder",
+ "handshake_app_state_document_lifecycle",
+ "handshake_app_state_problems",
+ "handshake_code_editor_explorer_rules",
+ "handshake_code_editor_files",
+ "handshake_code_editor_folder_search",
+ "handshake_source_control",
+ "ignore",
 ]
 
 [[package]]
@@ -1604,6 +1678,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_text_input"
+version = "0.1.0"
+dependencies = [
+ "handshake_shortcuts",
+]
+
+[[package]]
 name = "handshake_code_editor_todo_comments"
 version = "0.1.0"
 dependencies = [
@@ -1625,6 +1706,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_view_model"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_highlight",
+ "handshake_code_editor_selection",
+ "handshake_code_structure",
+ "handshake_diff_merge",
+ "handshake_find_replace",
+ "handshake_text_mechanics 0.1.0",
+ "regex",
+ "tree-sitter",
+]
+
+[[package]]
 name = "handshake_code_editor_workspace_edit"
 version = "0.1.0"
 dependencies = [
@@ -1632,6 +1727,15 @@ dependencies = [
  "handshake_code_editor_helper_process",
  "handshake_code_editor_panels_model",
  "lsp-types",
+]
+
+[[package]]
+name = "handshake_code_structure"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=a7938150463bf4d62e2830fb3c2fa08eb63a4875#a7938150463bf4d62e2830fb3c2fa08eb63a4875"
+dependencies = [
+ "handshake_text_mechanics 0.1.0",
+ "tree-sitter",
 ]
 
 [[package]]
@@ -1660,10 +1764,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_diff_merge"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=7e6c64c529575b69ea3f30bc5bab42a133e5ee66#7e6c64c529575b69ea3f30bc5bab42a133e5ee66"
+dependencies = [
+ "handshake_text_mechanics 0.1.0",
+ "serde_json",
+ "similar",
+]
+
+[[package]]
 name = "handshake_file_dialog"
 version = "0.1.0"
 dependencies = [
  "windows",
+]
+
+[[package]]
+name = "handshake_find_replace"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=cf676f2422aedcfef1e213f3a18118ad4f8c441a#cf676f2422aedcfef1e213f3a18118ad4f8c441a"
+dependencies = [
+ "handshake_text_mechanics 0.1.0",
+ "regex",
 ]
 
 [[package]]
@@ -1705,6 +1828,22 @@ dependencies = [
 [[package]]
 name = "handshake_messages"
 version = "0.1.0"
+
+[[package]]
+name = "handshake_note_interface"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "handshake_note_links"
+version = "0.1.0"
+dependencies = [
+ "handshake_note_interface",
+ "handshake_note_parse",
+ "serde",
+]
 
 [[package]]
 name = "handshake_note_parse"
@@ -1808,9 +1947,12 @@ version = "0.1.0"
 dependencies = [
  "document_state",
  "handshake_app_state_start_page",
+ "handshake_code_assist",
+ "handshake_code_documents",
  "handshake_code_editor_builtin_languages",
  "handshake_code_editor_editor_config",
  "handshake_code_editor_emmet",
+ "handshake_code_editor_explorer",
  "handshake_code_editor_explorer_rules",
  "handshake_code_editor_file_history",
  "handshake_code_editor_file_patterns",
@@ -1828,6 +1970,7 @@ dependencies = [
  "handshake_loom_search_query",
  "handshake_menus",
  "handshake_messages",
+ "handshake_note_links",
  "handshake_note_presentation",
  "handshake_remarks",
  "handshake_settings_registry",
@@ -1846,6 +1989,7 @@ dependencies = [
  "handshake_code_editor_files",
  "handshake_file_dialog",
  "handshake_page_view",
+ "handshake_settings_catalogue",
  "handshake_settings_registry",
  "handshake_settings_values",
  "serde_json",
@@ -1954,6 +2098,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_source_control"
+version = "0.1.0"
+dependencies = [
+ "handshake_git",
+ "serde",
+]
+
+[[package]]
 name = "handshake_terminal_appearance"
 version = "0.1.0"
 dependencies = [
@@ -2051,6 +2203,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_text_heights"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_text_look"
 version = "0.1.0"
 
@@ -2074,6 +2230,22 @@ dependencies = [
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "handshake_text_view_session"
+version = "0.1.0"
+dependencies = [
+ "document_state",
+ "handshake_code_editor_highlight",
+ "handshake_code_editor_selection",
+ "handshake_code_editor_text_input",
+ "handshake_code_editor_typing",
+ "handshake_code_editor_view_model",
+ "handshake_code_structure",
+ "handshake_text_heights",
+ "handshake_text_mechanics 0.1.0",
+ "tree-sitter",
 ]
 
 [[package]]

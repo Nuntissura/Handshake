@@ -330,6 +330,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "cabinet"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+dependencies = [
+ "cabinet-peak",
+]
+
+[[package]]
+name = "cabinet-peak"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+
+[[package]]
+name = "cabinet_host"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
+]
+
+[[package]]
 name = "calloop"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1242,6 +1262,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_code_folder"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_document_lifecycle"
 version = "0.1.0"
 dependencies = [
@@ -1267,6 +1291,10 @@ name = "handshake_app_state_motion"
 version = "0.1.0"
 
 [[package]]
+name = "handshake_app_state_problems"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_session"
 version = "0.1.0"
 dependencies = [
@@ -1286,6 +1314,7 @@ dependencies = [
  "handshake_app_state_session",
  "handshake_app_state_start_page",
  "handshake_code_editor_emmet",
+ "handshake_code_editor_explorer",
  "handshake_code_editor_explorer_rules",
  "handshake_code_editor_file_history",
  "handshake_code_editor_files",
@@ -1414,6 +1443,22 @@ version = "0.1.0"
 dependencies = [
  "handshake_code_editor_snippets",
  "serde_json",
+]
+
+[[package]]
+name = "handshake_code_editor_explorer"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
+ "cabinet_host",
+ "handshake_app_state_code_folder",
+ "handshake_app_state_document_lifecycle",
+ "handshake_app_state_problems",
+ "handshake_code_editor_explorer_rules",
+ "handshake_code_editor_files",
+ "handshake_code_editor_folder_search",
+ "handshake_source_control",
+ "ignore",
 ]
 
 [[package]]
@@ -1989,6 +2034,7 @@ dependencies = [
  "handshake_code_editor_builtin_languages",
  "handshake_code_editor_editor_config",
  "handshake_code_editor_emmet",
+ "handshake_code_editor_explorer",
  "handshake_code_editor_explorer_rules",
  "handshake_code_editor_file_history",
  "handshake_code_editor_file_patterns",

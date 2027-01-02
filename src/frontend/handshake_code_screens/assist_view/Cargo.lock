@@ -33,6 +33,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "action_port"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "semantic_snapshot",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -164,6 +177,10 @@ name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
+
+[[package]]
+name = "author_ids"
+version = "0.1.0"
 
 [[package]]
 name = "autocfg"
@@ -310,6 +327,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f3a53fac24f34a81bc9954b5d6cfce0c21e18ec6959f44f56e8e90e4bb7c346c"
 dependencies = [
  "libbz2-rs-sys",
+]
+
+[[package]]
+name = "cabinet"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+dependencies = [
+ "cabinet-peak",
+]
+
+[[package]]
+name = "cabinet-peak"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+
+[[package]]
+name = "cabinet_host"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
 ]
 
 [[package]]
@@ -670,6 +707,7 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer 0.10.4",
  "crypto-common 0.1.7",
+ "subtle",
 ]
 
 [[package]]
@@ -927,6 +965,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fdeflate"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
+dependencies = [
+ "simd-adler32",
+]
+
+[[package]]
 name = "ferriki-textmate"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -982,7 +1029,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "975a0ab832310b6b56696e262b2e54af2f39ef6bdf51a5b82a2f559d5e3986c7"
 dependencies = [
  "crc32fast",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
  "sirocco",
  "zlib-rs",
 ]
@@ -1059,6 +1106,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
+]
+
+[[package]]
+name = "frame_capture"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "png",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -1178,6 +1235,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "handpick"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=944a306ff436e1aa53d67ac17f0680c423e7597a#944a306ff436e1aa53d67ac17f0680c423e7597a"
+dependencies = [
+ "serde",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
 name = "handshake-diag-ring"
 version = "0.1.0"
 dependencies = [
@@ -1193,6 +1260,10 @@ version = "0.1.0"
 dependencies = [
  "tokio",
 ]
+
+[[package]]
+name = "handshake_app_state_code_folder"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_app_state_document_lifecycle"
@@ -1220,6 +1291,10 @@ name = "handshake_app_state_motion"
 version = "0.1.0"
 
 [[package]]
+name = "handshake_app_state_problems"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_session"
 version = "0.1.0"
 dependencies = [
@@ -1239,9 +1314,11 @@ dependencies = [
  "handshake_app_state_session",
  "handshake_app_state_start_page",
  "handshake_code_editor_emmet",
+ "handshake_code_editor_explorer",
  "handshake_code_editor_explorer_rules",
  "handshake_code_editor_file_history",
  "handshake_code_editor_files",
+ "handshake_code_editor_folder_search",
  "handshake_code_editor_language_server",
  "handshake_code_editor_run_tasks",
  "handshake_code_editor_spelling",
@@ -1252,7 +1329,9 @@ dependencies = [
  "handshake_git",
  "handshake_menus",
  "handshake_messages",
+ "handshake_note_links",
  "handshake_note_presentation",
+ "handshake_remarks",
  "handshake_settings_backend",
  "handshake_settings_catalogue",
  "handshake_settings_registry",
@@ -1346,7 +1425,9 @@ dependencies = [
  "document_state",
  "handshake_code_editor_editor_config",
  "handshake_code_editor_files",
+ "handshake_code_editor_highlight",
  "handshake_code_editor_text_encoding",
+ "handshake_code_editor_typing",
  "handshake_source_control",
  "handshake_text_view_session",
  "serde",
@@ -1391,6 +1472,22 @@ version = "0.1.0"
 dependencies = [
  "handshake_code_editor_snippets",
  "serde_json",
+]
+
+[[package]]
+name = "handshake_code_editor_explorer"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
+ "cabinet_host",
+ "handshake_app_state_code_folder",
+ "handshake_app_state_document_lifecycle",
+ "handshake_app_state_problems",
+ "handshake_code_editor_explorer_rules",
+ "handshake_code_editor_files",
+ "handshake_code_editor_folder_search",
+ "handshake_source_control",
+ "ignore",
 ]
 
 [[package]]
@@ -1698,6 +1795,7 @@ dependencies = [
  "handshake_code_editor_quick_open",
  "handshake_code_editor_snippets",
  "handshake_page_view",
+ "handshake_search_source",
  "handshake_shell_part",
  "serde_json",
 ]
@@ -1755,6 +1853,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_loom_search_query"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex 0.22.0",
+ "handshake_note_parse",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_lsp_wire"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=61d2481b1a01d7f1d400633e983e3244662db436#61d2481b1a01d7f1d400633e983e3244662db436"
@@ -1774,6 +1883,22 @@ dependencies = [
 [[package]]
 name = "handshake_messages"
 version = "0.1.0"
+
+[[package]]
+name = "handshake_note_interface"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "handshake_note_links"
+version = "0.1.0"
+dependencies = [
+ "handshake_note_interface",
+ "handshake_note_parse",
+ "serde",
+]
 
 [[package]]
 name = "handshake_note_parse"
@@ -1826,6 +1951,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_remarks"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "handshake_code_editor_highlight",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_rename"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=6992220ed3668b754baee488fb2d22500f2aa35d#6992220ed3668b754baee488fb2d22500f2aa35d"
@@ -1850,6 +1985,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_search_source"
+version = "0.1.0"
+dependencies = [
+ "document_state",
+ "handpick",
+]
+
+[[package]]
 name = "handshake_settings_backend"
 version = "0.1.0"
 dependencies = [
@@ -1867,9 +2010,12 @@ version = "0.1.0"
 dependencies = [
  "document_state",
  "handshake_app_state_start_page",
+ "handshake_code_assist",
+ "handshake_code_documents",
  "handshake_code_editor_builtin_languages",
  "handshake_code_editor_editor_config",
  "handshake_code_editor_emmet",
+ "handshake_code_editor_explorer",
  "handshake_code_editor_explorer_rules",
  "handshake_code_editor_file_history",
  "handshake_code_editor_file_patterns",
@@ -1884,12 +2030,16 @@ dependencies = [
  "handshake_command_list",
  "handshake_dependencies",
  "handshake_git",
+ "handshake_loom_search_query",
  "handshake_menus",
  "handshake_messages",
+ "handshake_note_links",
  "handshake_note_presentation",
+ "handshake_remarks",
  "handshake_settings_registry",
  "handshake_settings_values",
  "handshake_terminal_panel",
+ "handshake_text_look",
  "serde",
  "serde_json",
 ]
@@ -1942,7 +2092,9 @@ dependencies = [
  "handshake_backend_connection",
  "handshake_backend_health",
  "handshake_own_backend",
+ "mcp_wire",
  "reqwest",
+ "serde_json",
  "tokio",
 ]
 
@@ -2100,6 +2252,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_text_heights"
+version = "0.1.0"
+
+[[package]]
+name = "handshake_text_look"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_text_mechanics"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=cd2acf846766b3af8ab36b2538369c269047ea28#cd2acf846766b3af8ab36b2538369c269047ea28"
@@ -2132,6 +2292,7 @@ dependencies = [
  "handshake_code_editor_typing",
  "handshake_code_editor_view_model",
  "handshake_code_structure",
+ "handshake_text_heights",
  "handshake_text_mechanics 0.1.0",
  "tree-sitter",
 ]
@@ -2212,6 +2373,15 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hmac"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
+dependencies = [
+ "digest 0.10.7",
+]
 
 [[package]]
 name = "home"
@@ -2895,6 +3065,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcp_wire"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "action_port",
+ "frame_capture",
+ "hmac",
+ "rand 0.9.4",
+ "semantic_snapshot",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "uuid",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2923,6 +3113,16 @@ name = "micromap"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
+
+[[package]]
+name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+ "simd-adler32",
+]
 
 [[package]]
 name = "miniz_oxide"
@@ -3395,6 +3595,19 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "png"
+version = "0.18.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61"
+dependencies = [
+ "bitflags 2.13.0",
+ "crc32fast",
+ "fdeflate",
+ "flate2",
+ "miniz_oxide 0.8.9",
+]
 
 [[package]]
 name = "polling"
@@ -4002,6 +4215,16 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "semantic_snapshot"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "author_ids",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "semver"
@@ -5127,9 +5350,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.9"
+version = "2.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
+checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
 dependencies = [
  "form_urlencoded",
  "idna",
