@@ -116,17 +116,23 @@ pub(crate) fn open_commit(screen: &Screen) -> Vec<Block> {
         Block::Buttons(vec![button("commit.close", "Close the commit", None)]),
         list(screen, FILES, "Files of the commit", rows, open.files.len().clamp(1, 8)),
     ];
-    blocks.extend(lines(screen));
+    if screen.in_commit.as_ref().is_some_and(|(file, _)| file.from.is_none()) {
+        blocks.extend(lines(screen));
+    }
     blocks
 }
 
 pub(crate) fn compared(screen: &Screen) -> Vec<Block> {
     let Some(files) = screen.view().and_then(|view| view.compared.as_ref()) else { return Vec::new() };
-    vec![
+    let mut blocks = vec![
         Block::Heading(Words::new(format!("Files that differ: {}", files.len()), Look::Strong)),
         Block::Buttons(vec![button("commit.close-compared", "Close the comparison", None)]),
-        list(screen, COMPARED, "Files that differ", files.iter().map(changed).collect(), files.len().clamp(1, 12)),
-    ]
+        list(screen, COMPARED, "Files that differ", files.iter().map(changed).collect(), files.len().clamp(1, 8)),
+    ];
+    if screen.in_commit.as_ref().is_some_and(|(file, _)| file.from.is_some()) {
+        blocks.extend(lines(screen));
+    }
+    blocks
 }
 
 fn lines(screen: &Screen) -> Vec<Block> {
@@ -180,14 +186,20 @@ pub(crate) fn act(screen: &mut Screen, act: &Act) {
             let open = screen.view().and_then(|view| view.open_commit.as_ref());
             let file = open.and_then(|open| Some((open.commit.id.clone(), open.files.get(*at)?.clone())));
             if let Some((commit, file)) = file {
-                screen.open_in_commit(InCommit { commit, path: file.path, old_path: file.old_path });
+                screen.open_in_commit(InCommit { commit, path: file.path, old_path: file.old_path, from: None });
+            }
+        }
+        Act::Pick(list, at) if list == COMPARED => {
+            let file = screen.view().and_then(|view| view.compared.as_ref()?.get(*at)).cloned();
+            if let (Some(file), Some((from, commit))) = (file, screen.compared.clone()) {
+                screen.open_in_commit(InCommit { commit, path: file.path, old_path: file.old_path, from: Some(from) });
             }
         }
         Act::Pick(list, at) if list == ENTRIES => {
             let Some((commit, file)) = entries(screen).into_iter().nth(*at) else { return };
             let named = file.map(|file| (file.path, file.old_path));
             let Some((path, old_path)) = named.or_else(|| Some((screen.history_of.clone()?, None))) else { return };
-            screen.open_in_commit(InCommit { commit: commit.id, path, old_path });
+            screen.open_in_commit(InCommit { commit: commit.id, path, old_path, from: None });
         }
         Act::Type(pressed, name) if *pressed == id("commit.branch") => {
             if let Some(from) = at_commit(screen) {
@@ -223,7 +235,7 @@ fn press(screen: &mut Screen, pressed: &str) {
             });
         }
         "compare" => match (screen.compare_from.take(), at_commit(screen)) {
-            (Some(from), Some(to)) => screen.read(Read::Compare { from, to }),
+            (Some(from), Some(to)) => screen.compare(from, to),
             (None, at) => screen.compare_from = at,
             _ => {}
         },

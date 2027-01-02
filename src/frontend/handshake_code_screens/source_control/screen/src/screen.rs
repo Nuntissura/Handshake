@@ -37,6 +37,8 @@ pub(crate) struct InCommit {
     pub commit: String,
     pub path: String,
     pub old_path: Option<String>,
+    /// Compared with this commit, and not with the one before.
+    pub from: Option<String>,
 }
 
 /// What a whole text that Git holds is read for. One at a time: a second question would replace the first.
@@ -63,6 +65,8 @@ pub(crate) struct Screen {
     /// A file of a commit with its changed lines, or why they cannot be shown.
     pub in_commit: Option<(InCommit, Result<Vec<Line>, &'static str>)>,
     pub compare_from: Option<String>,
+    /// The two commits whose files are compared.
+    pub compared: Option<(String, String)>,
     pub as_tree: bool,
     pub closed: HashSet<String>,
     pub fields: BTreeMap<&'static str, String>,
@@ -96,6 +100,7 @@ impl Screen {
             history_of: None,
             in_commit: None,
             compare_from: None,
+            compared: None,
             as_tree: false,
             closed: HashSet::new(),
             fields: BTreeMap::new(),
@@ -192,9 +197,15 @@ impl Screen {
         self.read_next_text();
     }
 
+    pub fn compare(&mut self, from: String, to: String) {
+        self.in_commit = None;
+        self.compared = Some((from.clone(), to.clone()));
+        self.read(Read::Compare { from, to });
+    }
+
     pub fn open_in_commit(&mut self, file: InCommit) {
         let path = file.old_path.clone().unwrap_or_else(|| file.path.clone());
-        let read = Read::File { path, at: Held::Before(file.commit.clone()) };
+        let read = Read::File { path, at: file.from.clone().map_or(Held::Before(file.commit.clone()), Held::Commit) };
         self.in_commit = None;
         self.texts.push_back((self.git.shown, read, Wanted::Before(file)));
         self.read_next_text();
@@ -333,7 +344,7 @@ impl Screen {
         }
         self.git.shown = at;
         (self.file, self.conflict, self.history_of) = (None, None, None);
-        (self.in_commit, self.compare_from) = (None, None);
+        (self.in_commit, self.compare_from, self.compared) = (None, None, None);
         self.rows.retain(|list, _| list == crate::changes::REPOSITORIES);
         self.forget_old_choice();
         self.read_tab();

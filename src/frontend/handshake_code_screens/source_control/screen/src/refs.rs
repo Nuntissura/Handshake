@@ -318,7 +318,7 @@ fn branch_press(screen: &mut Screen, what: &str) -> Result<(), String> {
         "compare" => {
             let here = screen.view().and_then(|view| view.state.as_ref()?.commit.clone());
             if let Some(from) = here {
-                screen.read(Read::Compare { from, to: commit });
+                screen.compare(from, commit);
             }
         }
         "delete" if remote => {
@@ -390,7 +390,7 @@ fn worktree_press(screen: &mut Screen, what: &str) -> Result<(), String> {
         "compare" => {
             let here = screen.view().and_then(|view| view.state.as_ref()?.commit.clone());
             if let (Some(from), Some(to)) = (here, tree.commit) {
-                screen.read(Read::Compare { from, to });
+                screen.compare(from, to);
                 screen.show(Tab::Branches);
             }
         }
