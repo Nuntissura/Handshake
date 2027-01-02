@@ -32,8 +32,8 @@ pub(crate) struct Held {
 /// Text that is laid out, as wide as there was room.
 pub(crate) struct Laid {
     list: Arc<DisplayList>,
-    width: f32,
-    height: f32,
+    pub width: f32,
+    pub height: f32,
 }
 
 /// A block whose text is laid out.

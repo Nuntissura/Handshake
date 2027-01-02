@@ -149,6 +149,9 @@ impl PageView {
         }
         self.typing = self.typing_place(frame.design);
         frame.list.items.extend_from_slice(&self.panel.display_list().items);
+        if let Some(after) = self.page.again() {
+            frame.again = Some(frame.again.map_or(after, |before| before.min(after)));
+        }
     }
 
     fn part(&self, name: &str) -> String {
@@ -210,6 +213,15 @@ impl PageView {
                 _ => {}
             }
         }
+    }
+
+    /// The height of everything on it, as it was drawn last; 0 when nothing stands on it.
+    pub fn height(&self) -> f32 {
+        if self.page.blocks().is_empty() {
+            return 0.0;
+        }
+        // It is not known before the first drawing.
+        self.bounds(&self.part("content")).map_or(1.0, |bounds| bounds.h().max(1.0))
     }
 
     fn scroll(&self) -> Scroll {
@@ -288,12 +300,19 @@ impl PageView {
             b.begin(Node::deco().layout(draw::column(0.0, 0.0)).at(shown));
             let content = Node::new(id("content"), Role::Group).label(name);
             b.begin(content.layout(draw::column(design.metric(M::SpacingS5), pad)));
-            if let Some((laid, why)) = &refused {
-                draw::message(b, &id("message"), why, laid);
-            }
             draw::parts(b, &parts, held);
             b.end();
             b.end();
+            // Over the page, so that it is seen wherever the person is on it.
+            if let Some((laid, why)) = &refused {
+                let high = laid.height + 2.0 * design.metric(M::SpacingS5);
+                let place = Node::deco().at(Rect::xywh(0.0, 0.0, width, high));
+                b.begin(place.paint(Paint::Fill(ColorToken::SurfaceRaised)));
+                b.begin(Node::deco().at(Rect::xywh(pad, design.metric(M::SpacingS5), laid.width, laid.height)));
+                draw::message(b, &id("message"), why, laid);
+                b.end();
+                b.end();
+            }
             b.begin(Node::deco().at(Rect::xywh(width - lane, 0.0, lane, height)));
             scroll_bar(b, &id("scroll"), "Scroll", &scroll, offset);
             b.end();
@@ -677,9 +696,6 @@ impl PageView {
 
     pub(crate) fn act(&mut self, act: Act, by: Actor) {
         self.refused = self.page.act(act, by).err();
-        if self.refused.is_some() {
-            self.offset = 0.0;
-        }
     }
 
     fn answer(&mut self, yes: bool, by: Actor) {

@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 use std::rc::Rc;
+use std::time::Duration;
 
 use document_state::Actor;
 use handshake_shell_part::{OpenTarget, PartWaker};
@@ -21,6 +22,11 @@ pub trait Page {
 
     /// Takes in what came from elsewhere. Called before every drawing.
     fn update(&mut self) {}
+
+    /// After how long it has to be drawn again although nothing is done. Asked after every drawing.
+    fn again(&self) -> Option<Duration> {
+        None
+    }
 
     /// What it wants of the window. Asked after [`Page::act`] and [`Page::key`]; each wish is given once.
     fn wishes(&mut self) -> Vec<Wish> {
@@ -243,6 +249,8 @@ pub struct Table {
     pub name: String,
     pub heads: Vec<Head>,
     pub rows: usize,
+    /// When this changes, the keys go to that row.
+    pub selected: Option<usize>,
     /// How many rows are in view. 0: as many as the page has room for.
     pub shown: usize,
     /// The cells can be changed: with Enter, F2 or a double click.

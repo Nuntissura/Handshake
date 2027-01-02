@@ -155,6 +155,12 @@ pub(crate) fn lay_table(table: Table, width: f32, room: usize, design: &Design, 
     let columns_shown = ((width / COLUMN) as usize).clamp(1, table.heads.len().max(1));
     grid.resize(table.rows, table.heads.len(), if table.shown == 0 { room } else { table.shown }, columns_shown);
     let columns = grid.first_column..(grid.first_column + columns_shown).min(table.heads.len());
+    if grid.given != Some(table.selected) {
+        grid.given = Some(table.selected);
+        if let Some(row) = table.selected {
+            grid.go(row, grid.column);
+        }
+    }
     let rows = grid.in_view().map(|at| (at, columns.clone().map(|column| (table.cell)(at, column)).collect()));
     TablePart { rows: rows.collect(), table, width }
 }
