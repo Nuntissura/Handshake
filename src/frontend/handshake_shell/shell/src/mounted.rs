@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use handshake_backend_loom::LoomBackend;
+use handshake_code_search::{Rules, SearchRules};
 use handshake_explorer_screen::Signs;
 use handshake_git::PullHow;
 use handshake_settings_registry::Place;
@@ -39,11 +40,16 @@ pub(crate) fn parts(
     let dependencies = DependenciesPage::new(runtime.clone(), Vec::new(), Box::new(|| {}));
     let source_control = BackendHost::new(source_control(backend, app, files, owner), runtime.clone());
     let (source_control, _margin) = handshake_source_control_screen::part(Box::new(source_control));
+    let rules: Rules = Rc::new(SearchRules::default);
     vec![
         handshake_explorer_screen::part(files.clone(), Signs::default()),
         handshake_text_part::part(files.clone(), Box::new(|| Box::new(PlainTyping))),
         handshake_terminal_part::part(runtime.clone(), handshake_terminal_part::Settings::default(), terminals),
         source_control,
+        handshake_code_search::search_view(files.clone(), Rc::clone(&rules)),
+        handshake_code_search::todo_list(files.clone(), Rc::clone(&rules)),
+        handshake_code_search::quick_search(files.clone(), rules),
+        handshake_code_tools::open_file(files.clone()),
         handshake_settings_view::part(vec![Entry::of(Place::Dependencies, Box::new(dependencies))]),
     ]
 }

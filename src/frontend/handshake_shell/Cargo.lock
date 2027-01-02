@@ -1160,6 +1160,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_csv_table"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_code_editor_editor_config"
 version = "0.1.0"
 dependencies = [
@@ -1297,6 +1301,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_snippets"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "fancy-regex",
+ "jsonc-parser",
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "handshake_code_editor_text_encoding"
 version = "0.1.0"
 dependencies = [
@@ -1308,6 +1323,14 @@ name = "handshake_code_editor_text_input"
 version = "0.1.0"
 dependencies = [
  "handshake_shortcuts",
+]
+
+[[package]]
+name = "handshake_code_editor_todo_comments"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "handshake_code_editor_folder_search",
 ]
 
 [[package]]
@@ -1338,12 +1361,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_search"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_documents",
+ "handshake_code_editor_folder_search",
+ "handshake_code_editor_text_encoding",
+ "handshake_code_editor_todo_comments",
+ "handshake_code_tools",
+ "handshake_page_view",
+ "handshake_search_rows",
+ "handshake_shell_part",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_code_structure"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=a7938150463bf4d62e2830fb3c2fa08eb63a4875#a7938150463bf4d62e2830fb3c2fa08eb63a4875"
 dependencies = [
  "handshake_text_mechanics 0.1.0",
  "tree-sitter",
+]
+
+[[package]]
+name = "handshake_code_tools"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_documents",
+ "handshake_code_editor_csv_table",
+ "handshake_code_editor_folder_search",
+ "handshake_code_editor_quick_open",
+ "handshake_code_editor_snippets",
+ "handshake_page_view",
+ "handshake_shell_part",
+ "serde_json",
 ]
 
 [[package]]
@@ -1386,6 +1438,7 @@ dependencies = [
  "handshake_shell_part",
  "handshake_shell_window",
  "handshake_source_control",
+ "kumihimo-text",
  "kumihimo-ui",
  "serde_json",
 ]
@@ -1489,6 +1542,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_search_rows"
+version = "0.1.0"
+dependencies = [
+ "handshake_page_view",
+]
+
+[[package]]
 name = "handshake_settings_dependencies_page"
 version = "0.1.0"
 dependencies = [
@@ -1527,6 +1587,8 @@ dependencies = [
  "handshake-vulkan-renderer",
  "handshake_backend_loom",
  "handshake_code_editor_files",
+ "handshake_code_search",
+ "handshake_code_tools",
  "handshake_explorer_screen",
  "handshake_git",
  "handshake_gpu_start_allowance",
@@ -1630,6 +1692,7 @@ name = "handshake_shell_parts"
 version = "0.1.0"
 dependencies = [
  "handshake-vulkan-renderer",
+ "handshake_menus",
  "handshake_shell_accessibility",
  "handshake_shell_backend",
  "handshake_shell_input",
@@ -1642,6 +1705,7 @@ dependencies = [
  "kumihimo-text",
  "kumihimo-ui",
  "kumihimo-vulkan",
+ "serde_json",
 ]
 
 [[package]]
@@ -1831,8 +1895,13 @@ dependencies = [
 name = "handshake_text_drawing"
 version = "0.1.0"
 dependencies = [
+ "handshake_text_look",
  "kumihimo-ui",
 ]
+
+[[package]]
+name = "handshake_text_look"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_text_mechanics"
@@ -1863,6 +1932,7 @@ dependencies = [
  "handshake_shell_part",
  "handshake_shell_window",
  "handshake_text_drawing",
+ "handshake_text_look",
  "handshake_text_view_session",
  "kumihimo-ui",
 ]
@@ -1894,6 +1964,7 @@ dependencies = [
  "handshake_code_editor_view_model",
  "handshake_code_structure",
  "handshake_text_mechanics 0.1.0",
+ "tree-sitter",
 ]
 
 [[package]]
@@ -2342,6 +2413,15 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "jsonc-parser"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d6acd8814253b75f9e4bf41ce7d0900a1c44fd34407fe13db33949cfb8366480"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -3340,7 +3420,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
