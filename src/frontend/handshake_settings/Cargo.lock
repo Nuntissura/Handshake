@@ -1051,6 +1051,7 @@ dependencies = [
  "handshake_code_editor_folder_search",
  "handshake_code_editor_highlight",
  "handshake_code_editor_run_tasks",
+ "handshake_code_editor_snippets",
  "handshake_code_editor_spelling",
  "handshake_code_editor_text_encoding",
  "handshake_code_editor_todo_comments",

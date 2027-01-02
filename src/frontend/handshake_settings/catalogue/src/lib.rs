@@ -11,6 +11,7 @@ pub mod emmet;
 pub mod files;
 pub mod git;
 pub mod history;
+pub mod snippets;
 pub mod spelling;
 pub mod tasks;
 pub mod terminal;
@@ -30,6 +31,7 @@ pub fn registry() -> Result<Registry, String> {
         files::settings(),
         history::settings(),
         emmet::settings(),
+        snippets::settings(),
         spelling::settings(),
         todo::settings(),
         terminal::settings(),

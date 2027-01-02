@@ -17,6 +17,7 @@ handshake_code_editor_file_patterns = { path = "../../handshake_code_editor/file
 handshake_code_editor_folder_search = { path = "../../handshake_code_editor/folder_search" }
 handshake_code_editor_highlight = { path = "../../handshake_code_editor/highlight" }
 handshake_code_editor_run_tasks = { path = "../../handshake_code_editor/run_tasks" }
+handshake_code_editor_snippets = { path = "../../handshake_code_editor/snippets" }
 handshake_code_editor_spelling = { path = "../../handshake_code_editor/spelling" }
 handshake_code_editor_text_encoding = { path = "../../handshake_code_editor/text_encoding" }
 handshake_code_editor_todo_comments = { path = "../../handshake_code_editor/todo_comments" }
