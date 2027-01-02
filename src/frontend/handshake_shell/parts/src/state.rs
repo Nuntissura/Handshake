@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use handshake_shell_accessibility::NodeKey;
 use handshake_shell_input::{CaretPlace, LogicalRect, TextFocus, TextTarget};
-use handshake_shell_part::{Closing, CursorShape, OpenTarget, Part, PartContext, PartInput, Place, WindowClipboard, Wishes};
+use handshake_shell_part::{Closing, CursorShape, Layout, OpenTarget, Part, PartContext, PartInput, Place, WindowClipboard, WindowKeeper, Wishes};
 use handshake_shell_window::{CommandSource, Control, EventTime, InputStamp, Origin};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::geom::{Point, Rect};
@@ -76,18 +76,21 @@ pub(crate) struct State {
     pub(crate) given: Option<(TextTarget, bool)>,
     /// Text targets given out, newest last: composed text can still come for one that lost the focus.
     pub(crate) targets: Vec<(TextTarget, usize, NodeKey)>,
+    pub(crate) keeper: Box<dyn WindowKeeper>,
+    /// The layout as the keeper knows it.
+    kept: Layout,
     pub(crate) commands: u64,
     pub(crate) todo: Todo,
 }
 
 impl State {
-    pub(crate) fn new(scale: f64, parts: Vec<Box<dyn Part>>, text: Text) -> Self {
+    pub(crate) fn new(scale: f64, parts: Vec<Box<dyn Part>>, keeper: Box<dyn WindowKeeper>, text: Text) -> Self {
         let slots: Vec<Slot> = parts
             .into_iter()
             .map(|part| Slot { id: part.id(), salt: fnv64(part.id()), place: part.place(), area: Rect::default(), part })
             .collect();
         let beside: Vec<usize> = (0..slots.len()).filter(|at| slots[*at].place == Place::Beside).take(2).collect();
-        Self {
+        let mut state = Self {
             scale,
             size: (0.0, 0.0),
             focus: beside.first().copied().unwrap_or(0),
@@ -105,14 +108,59 @@ impl State {
             keys: BTreeMap::new(),
             given: None,
             targets: Vec::new(),
+            keeper,
+            kept: Layout::default(),
             commands: 0,
             todo: Todo::default(),
-        }
+        };
+        state.kept = state.layout();
+        state
     }
 
     /// The shown parts, in the order they are drawn.
     pub(crate) fn shown(&self) -> Vec<usize> {
         self.beside.iter().copied().chain(self.above).collect()
+    }
+
+    fn layout(&self) -> Layout {
+        let id = |part: &usize| self.slots.get(*part).map(|slot| slot.id.to_owned()).unwrap_or_default();
+        // A part above is not part of it; the one below gets the keyboard back.
+        let focus = if self.above.is_some() { self.before.unwrap_or(self.focus) } else { self.focus };
+        Layout { beside: self.beside.iter().map(id).collect(), share: self.share, focus: id(&focus) }
+    }
+
+    /// Put back the layout that the keeper has, and tell it of a change that was made here.
+    pub(crate) fn keep(&mut self, control: &Control) {
+        if let Some(layout) = self.keeper.restore() {
+            let find = |id: &String| self.slots.iter().position(|slot| slot.id == id && slot.place == Place::Beside);
+            let mut beside: Vec<usize> = Vec::new();
+            for part in layout.beside.iter().filter_map(find) {
+                if beside.len() < 2 && !beside.contains(&part) {
+                    beside.push(part);
+                }
+            }
+            let focus = find(&layout.focus);
+            if let Some(first) = beside.first().copied() {
+                self.beside = beside;
+                if layout.share.is_finite() {
+                    self.share = layout.share.clamp(0.05, 0.95);
+                }
+                let focus = focus.filter(|part| self.beside.contains(part)).unwrap_or(first);
+                if self.above.is_some() {
+                    self.before = Some(focus);
+                } else {
+                    self.move_focus(control, By::window(control), focus);
+                }
+                self.todo.redraw = true;
+            }
+            self.kept = self.layout();
+        } else if !self.pointer.divider {
+            let now = self.layout();
+            if now != self.kept {
+                self.keeper.changed(&now);
+                self.kept = now;
+            }
+        }
     }
 
     /// Where the divider is, when there are two columns.
@@ -171,7 +219,7 @@ impl State {
     ) -> (R, Wishes) {
         self.commands += 1;
         let clipboard = Clipboard { control, by, id: crate::FIRST_COMMAND + self.commands };
-        let mut context = PartContext::new(by.at, by.origin, self.design, &mut self.text, &clipboard);
+        let mut context = PartContext::new(by.at, by.origin, self.design, &mut self.text, self.keeper.motion(), &clipboard);
         let result = does(self.slots[part].part.as_mut(), &mut context);
         (result, context.into_wishes())
     }
@@ -253,6 +301,14 @@ impl State {
         if self.keyboard != has && !self.slots.is_empty() {
             self.keyboard = has;
             self.give(control, By::window(control), self.focus, &PartInput::Focus(has));
+        }
+    }
+
+    pub(crate) fn woken(&mut self, control: &Control) {
+        for part in 0..self.slots.len() {
+            let by = By::window(control);
+            let ((), wishes) = self.call(control, by, part, |part, context| part.woken(context));
+            self.carry_out(control, by, part, wishes);
         }
     }
 

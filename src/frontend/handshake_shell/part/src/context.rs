@@ -7,6 +7,8 @@ use handshake_shell_window::{CursorShape, EventTime, Origin};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::text::Text;
 
+use crate::MotionPreference;
+
 /// Something another part can open, for example a line of a file named in the terminal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -58,6 +60,7 @@ pub struct PartContext<'a> {
     /// The same as in [`crate::PartFrame`]: text fields measure text when a key moves their caret.
     pub design: &'a Design,
     pub text: &'a mut Text,
+    pub motion: MotionPreference,
     clipboard: &'a dyn WindowClipboard,
     wishes: Wishes,
 }
@@ -68,9 +71,10 @@ impl<'a> PartContext<'a> {
         origin: Origin,
         design: &'a Design,
         text: &'a mut Text,
+        motion: MotionPreference,
         clipboard: &'a dyn WindowClipboard,
     ) -> Self {
-        Self { at, origin, design, text, clipboard, wishes: Wishes::default() }
+        Self { at, origin, design, text, motion, clipboard, wishes: Wishes::default() }
     }
 
     /// Draw again. Only needed after [`crate::PartInput::PointerMoved`] and `PointerLeft`.

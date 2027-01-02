@@ -102,6 +102,7 @@ impl State {
             text: &mut self.text,
             list: &mut own,
             focused: self.keyboard && self.focus == part,
+            motion: self.keeper.motion(),
             again: None,
         };
         slot.part.draw(&mut frame);

@@ -30,6 +30,7 @@
 mod context;
 mod input;
 mod tree;
+mod window;
 
 use std::time::Duration;
 
@@ -40,6 +41,7 @@ pub use handshake_shell_window::CursorShape;
 pub use input::{key_of, PartInput, WHEEL_LINE};
 pub use kumihimo_ui as kumihimo;
 pub use tree::{node_key, PartAction, PartTree};
+pub use window::{Layout, MotionPreference, NoKeeper, WindowKeeper};
 
 use kumihimo_ui::design::Design;
 use kumihimo_ui::display::{DisplayList, ImageId};
@@ -93,6 +95,8 @@ pub struct PartFrame<'a> {
     pub list: &'a mut DisplayList,
     /// The part has the keyboard.
     pub focused: bool,
+    /// Whether the person wants less motion: then nothing moves, it is at its end at once.
+    pub motion: MotionPreference,
     /// Ask for the next frame after this time (a blinking caret, scrolling while dragging). None: when something changes.
     pub again: Option<Duration>,
 }
@@ -119,6 +123,12 @@ pub trait Part {
     /// Called once, before the first frame. The waker asks for a frame from any thread.
     fn started(&mut self, waker: PartWaker) {
         let _ = waker;
+    }
+
+    /// A waker of the window was used, by this part or another one: take what is ready, for example close the window after
+    /// saving.
+    fn woken(&mut self, context: &mut PartContext<'_>) {
+        let _ = context;
     }
 
     /// Draw what it shows now.

@@ -86,7 +86,7 @@ use handshake_internal_diagnostics::TypedRecorder;
 use handshake_kernel_authority::Denial;
 use handshake_shell_accessibility::{AccessReport, Accessibility, SemanticFrame};
 use handshake_shell_input::{InputEvent, InputReport, InputTracker};
-use handshake_shell_part::Part;
+use handshake_shell_part::{NoKeeper, Part, WindowKeeper};
 use handshake_shell_parts::PartHost;
 use handshake_shell_surface::{
     ContentRefusal, DeviceEvent, PresentConfig, PresentError, PresentHost, PresentReport, Shell, ShellApp,
@@ -163,6 +163,8 @@ pub struct ProgramConfig {
     pub content: Option<ContentInstaller>,
     /// The parts of the root window: they draw in it instead of `content`, and take its input.
     pub parts: Vec<Box<dyn Part>>,
+    /// Keeps the layout of the parts and the motion setting.
+    pub keeper: Box<dyn WindowKeeper>,
 }
 
 impl ProgramConfig {
@@ -180,6 +182,7 @@ impl ProgramConfig {
             argus: None,
             content: None,
             parts: Vec::new(),
+            keeper: Box::new(NoKeeper),
         }
     }
 }
@@ -418,6 +421,7 @@ struct ProgramApp {
     content: RefCell<Option<ContentInstaller>>,
     /// Waiting for the root window, then in `host`.
     parts: RefCell<Vec<Box<dyn Part>>>,
+    keeper: RefCell<Option<Box<dyn WindowKeeper>>>,
     host: RefCell<Option<PartHost>>,
     host_title: RefCell<String>,
     deferred: Cell<DeferredWakes>,
@@ -477,6 +481,7 @@ impl ProgramApp {
             argus,
             content,
             parts,
+            keeper,
         } = config;
         let origin = Instant::now();
         Self {
@@ -502,6 +507,7 @@ impl ProgramApp {
             argus: RefCell::new(argus),
             content: RefCell::new(content),
             parts: RefCell::new(parts),
+            keeper: RefCell::new(Some(keeper)),
             host: RefCell::new(None),
             host_title: RefCell::default(),
             deferred: Cell::default(),
@@ -559,6 +565,9 @@ impl ProgramApp {
 
     fn end(&self, shell: &Shell<'_>, exit_code: i32) {
         if !self.ending.replace(true) {
+            if let Some(host) = self.host.borrow().as_ref() {
+                host.ending();
+            }
             let _ = shell.shutdown(exit_code);
         }
     }
@@ -583,8 +592,9 @@ impl ProgramApp {
         if parts.is_empty() {
             return Ok(());
         }
+        let keeper = self.keeper.borrow_mut().take().unwrap_or_else(|| Box::new(NoKeeper));
         let lane = shell.control().open_wake_lane().map_err(WakeRefused::code)?;
-        *self.host.borrow_mut() = Some(PartHost::open(shell, window, parts, lane)?);
+        *self.host.borrow_mut() = Some(PartHost::open(shell, window, parts, keeper, lane)?);
         title.clone_into(&mut self.host_title.borrow_mut());
         Ok(())
     }
@@ -1151,8 +1161,14 @@ impl ShellApp for ProgramApp {
                 return;
             }
         }
-        if let Some(host) = self.host.borrow().as_ref().filter(|host| host.owns(wake)) {
-            return host.woken(shell, wake);
+        let woken = self.host.borrow().as_ref().filter(|host| host.owns(wake)).map(|host| {
+            (host.window(), host.woken(shell, wake, &self.input))
+        });
+        if let Some((window, close)) = woken {
+            if close {
+                self.close_requested(shell, window);
+            }
+            return;
         }
         let on_lane = |lane: &RefCell<Option<WakeLane>>| {
             lane.borrow()

@@ -1,0 +1,47 @@
+//! What belongs to the whole window and not to one part: the saved layout, the motion setting and the end.
+
+pub use handshake_app_state_motion::MotionPreference;
+
+use crate::PartWaker;
+
+/// Which parts are shown and how the window is divided, to save and to put back.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Layout {
+    /// The ids of the parts beside each other, from the left: one or two.
+    pub beside: Vec<String>,
+    /// The share of the left one, between 0 and 1.
+    pub share: f32,
+    /// The id of the one with the keyboard.
+    pub focus: String,
+}
+
+/// Keeps what outlives the window. Called on the window's thread: never wait, but in [`WindowKeeper::ending`].
+pub trait WindowKeeper {
+    /// Called once. Wake it when there is a layout to put back, or the motion setting changed.
+    fn started(&mut self, waker: PartWaker) {
+        let _ = waker;
+    }
+
+    /// Asked at every frame and input.
+    fn motion(&self) -> MotionPreference {
+        MotionPreference::Normal
+    }
+
+    /// A layout to put back now, given once: a saved one, after signing in. Ids that no part has are left out.
+    fn restore(&mut self) -> Option<Layout> {
+        None
+    }
+
+    /// The person changed the layout. Dragging the divider counts once, when it is let go.
+    fn changed(&mut self, layout: &Layout) {
+        let _ = layout;
+    }
+
+    /// The window closes now, whatever this does: send what is unsaved, within a second.
+    fn ending(&mut self) {}
+}
+
+/// Keeps nothing.
+pub struct NoKeeper;
+
+impl WindowKeeper for NoKeeper {}

@@ -23,7 +23,7 @@ pub(crate) struct Pointer {
     /// The part the pointer is over, or is held by while a button is down.
     over: Option<usize>,
     held: u32,
-    divider: bool,
+    pub(crate) divider: bool,
     contact: Option<u64>,
     click: Option<(Point, u64, PointerButton, u32)>,
     mods: Modifiers,

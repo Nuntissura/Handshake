@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use handshake_shell_accessibility::{AccessRequest, SemanticFrame};
 use handshake_shell_input::{FocusBy, InputEvent, InputTracker};
-use handshake_shell_part::{Part, PartWaker};
+use handshake_shell_part::{Part, PartWaker, WindowKeeper};
 use handshake_shell_surface::{ContentRefusal, Shell};
 use handshake_shell_window::{
     CommandSource, DispatchedWake, Event, WakeLane, WindowCommand, WindowEvent, WindowKey,
@@ -49,14 +49,16 @@ impl PartHost {
         shell: &Shell<'_>,
         window: WindowKey,
         parts: Vec<Box<dyn Part>>,
+        keeper: Box<dyn WindowKeeper>,
         lane: WakeLane,
     ) -> Result<Self, &'static str> {
         let scale = shell.control().window_state(window).map_or(1.0, |state| state.scale.factor());
-        let mut state = State::new(scale, parts, fonts::text()?);
+        let mut state = State::new(scale, parts, keeper, fonts::text()?);
         let waker = lane.waker();
         let waker = PartWaker::new(move || {
             let _ = waker.wake(0);
         });
+        state.keeper.started(waker.clone());
         for slot in &mut state.slots {
             slot.part.started(waker.clone());
         }
@@ -82,13 +84,20 @@ impl PartHost {
         wake.lane() == self.lane.id()
     }
 
-    /// Take a wake that it owns.
-    pub fn woken(&self, shell: &Shell<'_>, wake: &DispatchedWake<'_>) {
+    /// Take a wake that it owns. Says whether a part asks to close the window.
+    pub fn woken(&self, shell: &Shell<'_>, wake: &DispatchedWake<'_>, tracker: &RefCell<InputTracker>) -> bool {
         if wake.inside_host_call() {
             let _ = self.lane.request(0, Duration::from_millis(1));
-        } else {
-            let _ = shell.damage(self.window);
+            return false;
         }
+        let _ = shell.damage(self.window);
+        self.state.borrow_mut().woken(shell.control());
+        self.settle(shell, tracker, FocusBy::Host)
+    }
+
+    /// The window closes now.
+    pub fn ending(&self) {
+        self.state.borrow_mut().keeper.ending();
     }
 
     /// Follow an event of the loop, with the typed input made of it. Says whether a part asks to close the window.
@@ -147,6 +156,7 @@ impl PartHost {
         let requests = {
             let mut tracker = tracker.borrow_mut();
             let mut state = self.state.borrow_mut();
+            state.keep(control);
             let wanted = state.text_focus();
             let now = wanted.as_ref().map(|focus| (focus.target, focus.accepts_ime));
             if now != state.given {
