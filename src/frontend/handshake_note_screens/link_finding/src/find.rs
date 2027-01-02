@@ -70,7 +70,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn why(error: NoteError) -> String {
+/// What went wrong, for the person.
+pub fn why(error: NoteError) -> String {
     match error {
         NoteError::NotFound => "The note is not there any more.".to_owned(),
         NoteError::NotAllowed => "You may not do this with the note.".to_owned(),

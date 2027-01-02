@@ -99,6 +99,7 @@ pub(crate) struct SearchCard {
     notes: BTreeMap<Note, NotePane>,
     focus: Focus,
     /// The part has the keyboard.
+    /// The person or a model works in the card. The window itself may be in the background.
     is_focused: bool,
     /// What the pointer went down in gets it until it goes up.
     held: Option<Under>,
@@ -266,7 +267,9 @@ impl SearchCard {
             match shared.bar.bring_back() {
                 Ok(Some(note)) => {
                     if let Some(document) = self.quick.adopt(note.number(), back) {
-                        let pane = NotePane::new("search-bar.note", "Quick note", document, View::Layout, waker.clone());
+                        let end = document.text().0.len_bytes();
+                        let mut pane = NotePane::new("search-bar.note", "Quick note", document, View::Layout, waker.clone());
+                        pane.go_to(end);
                         self.notes.insert(note, pane);
                     }
                 }
@@ -460,7 +463,7 @@ impl SearchCard {
             }
             Press::Save => {
                 let Some(note) = open else { return };
-                let name = self.quick.name(note.number()).unwrap_or_default().to_owned();
+                let name = self.quick.name(note.number()).unwrap_or_default();
                 self.quick.ask_folders(note.number());
                 let mut shared = self.shared.borrow_mut();
                 shared.saving = Some(Saving {
@@ -708,8 +711,9 @@ impl Part for SearchCard {
         self.page.woken(context);
     }
 
-    fn backend_changed(&mut self, _: &mut PartContext<'_>) {
+    fn backend_changed(&mut self, context: &mut PartContext<'_>) {
         self.follow();
+        context.redraw();
     }
 
     fn person_left(&mut self) {
@@ -730,7 +734,7 @@ impl Part for SearchCard {
     }
 
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
-        self.is_focused = frame.focused;
+        self.is_focused |= frame.focused;
         self.still = frame.motion != MotionPreference::Normal;
         let metric = |token| frame.design.metric(token);
         let (pad, high, lane) = (metric(M::SpacingS6), metric(M::SizeFieldH), metric(M::SizeDockScrollLaneW));
@@ -836,6 +840,7 @@ impl Part for SearchCard {
             }
             _ => {}
         }
+        self.is_focused |= matches!(input, PartInput::PointerDown { .. } | PartInput::Key { .. } | PartInput::Text(_));
         if let PartInput::Compose { change, .. } = input {
             self.composes = match change {
                 CompositionEvent::Preedit { text, .. } => !text.is_empty(),
@@ -953,6 +958,7 @@ impl Part for SearchCard {
     }
 
     fn action(&mut self, action: &PartAction<'_>, context: &mut PartContext<'_>) {
+        self.is_focused = true;
         if let Some(press) = self.around.action(action) {
             if let Some(press) = press {
                 self.press(press, context);

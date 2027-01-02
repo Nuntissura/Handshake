@@ -7,5 +7,5 @@ mod find;
 mod fits;
 mod wanted;
 
-pub use find::{Answer, Finder, Offer, Offers, Question};
+pub use find::{why, Answer, Finder, Offer, Offers, Question};
 pub use wanted::{wanted, Wanted, What};

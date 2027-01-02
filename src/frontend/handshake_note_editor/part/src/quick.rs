@@ -232,7 +232,7 @@ pub struct QuickNotes {
     acts: Vec<Running<Result<(), String>>>,
     problems: Vec<String>,
     folders: Option<Running<Result<Vec<String>, String>>>,
-    saves: Option<(u64, Running<Result<(), String>>)>,
+    saves: Option<(u64, String, Running<Result<(), String>>)>,
 }
 
 /// The first line with something in it, as the name of a note can be.
@@ -473,8 +473,10 @@ impl QuickNotes {
     }
 
     /// The name that the note has or gets, for the person who saves it.
-    pub fn name(&self, number: u64) -> Option<&str> {
-        self.one(number).map(|one| one.title.as_str())
+    pub fn name(&self, number: u64) -> Option<String> {
+        let one = self.one(number)?;
+        // Until it has a name of its own it follows its first line, a moment later.
+        Some(if one.is_saved { one.title.clone() } else { name_of(&one.begun.text()) })
     }
 
     /// Asks for the folders in which this note can be. They come with [`QuickNotes::take_folders`].
@@ -498,6 +500,7 @@ impl QuickNotes {
         }
         let (client, id) = (there.client.clone(), there.id.clone());
         let (name, folder) = (name.trim().to_owned(), folder.to_owned());
+        let title = name.clone();
         let save = move |client: &NoteClient| {
             let all = client.list()?;
             let info = all.iter().find(|info| info.id == id).ok_or(NoteError::NotFound)?;
@@ -518,16 +521,15 @@ impl QuickNotes {
             }
             Ok(())
         };
-        self.saves = self.backend.as_ref().map(|backend| (number, Self::run(backend, client, save)));
+        self.saves = self.backend.as_ref().map(|backend| (number, title, Self::run(backend, client, save)));
     }
 
     /// Whether the note got its name and place.
     pub fn take_saved(&mut self) -> Option<Result<(), String>> {
-        let (number, save) = self.saves.as_mut()?;
-        let (number, done) = (*number, save.take()?);
-        self.saves = None;
+        let done = self.saves.as_mut()?.2.take()?;
+        let (number, title, _) = self.saves.take()?;
         if let Some(one) = self.notes.iter_mut().find(|one| one.number == number).filter(|_| done.is_ok()) {
-            one.is_saved = true;
+            (one.title, one.is_saved) = (title, true);
         }
         Some(done)
     }

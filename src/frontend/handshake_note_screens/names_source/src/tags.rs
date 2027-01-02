@@ -5,6 +5,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 
 use handshake_loom_search_query::wire::{Answer, Ask, Hit};
+use handshake_note_link_finding::why;
 use handshake_note_links::Tag;
 use handshake_note_search::{ask, Asked};
 use handshake_search_source::{Actor, DeliveryStatus, Found, Goal, Item, Look, Query, ResultCategory, Row, Source, Waker, Words};
@@ -94,7 +95,7 @@ impl Tags {
         let started = std::thread::Builder::new().name("note-tags".to_owned()).spawn(move || {
             let notes = Arc::clone(finder.notes());
             // Who asked may have another workspace by now.
-            if send.send(notes.tags().map_err(|why| format!("{why:?}"))).is_ok() {
+            if send.send(notes.tags().map_err(why)).is_ok() {
                 waker();
             }
         });
@@ -116,7 +117,8 @@ impl Tags {
         let mut tags: Vec<_> = self.tags.iter().filter(fits).collect();
         tags.sort_by_key(|tag| !tag.name.to_lowercase().starts_with(&wanted));
         let (status, say) = match &self.problem {
-            Some(why) => (DeliveryStatus::StaleIndex, format!("The tags could not be searched: {why}")),
+            // The notes themselves say when nothing of them can be searched.
+            Some(_) => (DeliveryStatus::StaleIndex, String::new()),
             None if self.reading.is_some() => (DeliveryStatus::Partial, "Reading the tags.".to_owned()),
             None => (DeliveryStatus::Complete, "No tag has this name.".to_owned()),
         };

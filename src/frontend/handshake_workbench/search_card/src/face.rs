@@ -183,6 +183,9 @@ impl Page for Face {
             };
             let rows = Rc::clone(bar.rows());
             blocks.push(Block::Message { id: STATUS.to_owned(), words });
+            if rows.is_empty() {
+                return blocks;
+            }
             blocks.push(Block::List(List {
                 id: LIST.to_owned(),
                 name: bar.title().to_owned(),

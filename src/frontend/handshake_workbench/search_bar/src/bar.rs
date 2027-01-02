@@ -255,7 +255,7 @@ impl SearchBar {
         let looked = |found: &Found| matches!(found.status, DeliveryStatus::Complete | DeliveryStatus::StaleIndex);
         let speaks = found.iter().find(|(_, found)| !looked(found)).or(found.first());
         let mut say = speaks.map(|(_, found)| found.say.clone()).unwrap_or_default();
-        let missing = found.iter().filter(|(_, found)| found.status == DeliveryStatus::StaleIndex);
+        let missing = found.iter().filter(|(_, found)| found.status == DeliveryStatus::StaleIndex && !found.say.is_empty());
         let missing: String = missing.map(|(_, found)| found.say.clone() + " ").collect();
         if self.wanted.is_plain && found.len() > 1 && found.iter().all(|(_, found)| looked(found)) {
             say = format!("{missing}Nothing is found. Go on writing for a quick note.");
