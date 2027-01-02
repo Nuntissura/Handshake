@@ -117,6 +117,11 @@ impl Default for IndentStyle {
 /// inference collapses to 4. This keeps `Tab`/`Dedent` on the conventional 4-space unit instead of
 /// silently flipping the document's indent unit on a file that happens to have one deep indent.
 pub fn detect_indent(text: &str) -> IndentStyle {
+    detect_indent_or(text, IndentStyle::DEFAULT)
+}
+
+/// Like [`detect_indent`], with the person's own setting for whatever the text does not show.
+pub fn detect_indent_or(text: &str, chosen: IndentStyle) -> IndentStyle {
     let mut saw_leading_tab = false;
     // Histogram of leading-space counts on space-indented lines.
     let mut space_indents: Vec<usize> = Vec::new();
@@ -139,11 +144,11 @@ pub fn detect_indent(text: &str) -> IndentStyle {
     if saw_leading_tab {
         return IndentStyle {
             kind: IndentKind::Tabs,
-            size: 4,
+            size: chosen.size,
         };
     }
     if space_indents.is_empty() {
-        return IndentStyle::DEFAULT;
+        return chosen;
     }
     // Infer the unit ONLY from the most common positive delta between consecutive DISTINCT indent
     // levels. The MT names exactly this ("the most common positive leading-space delta"). A single lone
@@ -166,12 +171,12 @@ pub fn detect_indent(text: &str) -> IndentStyle {
         .map(|(delta, _)| *delta)
         // No delta evidence (single distinct indent level, or no indented lines after dedup):
         // keep the safe default unit rather than guessing from a lone level (RISK-007).
-        .unwrap_or(IndentStyle::DEFAULT.size);
+        .unwrap_or(chosen.size);
     // Clamp to the sane VS-Code-style unit set; anything else collapses to the default (4). This stops
     // an odd one-off delta (e.g. 3, 5, 7) from becoming the live Tab/Dedent unit mid-edit.
     let size = match inferred {
         2 | 4 | 8 => inferred,
-        _ => IndentStyle::DEFAULT.size,
+        _ => chosen.size,
     };
     IndentStyle {
         kind: IndentKind::Spaces,

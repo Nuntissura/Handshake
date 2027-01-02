@@ -45,6 +45,10 @@ license-files = [
   { path = "../../../../LICENSE", hash = 0x3fca3e3e },
 ]
 
+# These crates say MIT but have no licence file: tree-sitter and its grammars cpp, diff, hlsl, html, java, json, julia,
+# lua, make, md, objc, properties, ruby, toml-ng, typescript and xml. The licence texts from their repositories are in
+# src/frontend/handshake_code_editor/highlight/grammar_licenses.txt.
+
 # SurrealDB's database crates are source-available under BUSL-1.1. Keep these
 # exceptions pinned to the exact versions in Cargo.lock so a dependency update
 # cannot silently inherit this policy decision.

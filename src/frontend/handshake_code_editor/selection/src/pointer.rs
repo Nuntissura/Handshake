@@ -6,8 +6,9 @@ use std::ops::Range;
 use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::Cursor;
 
+use crate::columns::place;
 use crate::lines::{line_of, line_start, run_around};
-use crate::Selections;
+use crate::{LineColumn, Selections};
 
 /// Presses that follow each other fast enough on one spot count up: one, two (word), three (line), four (all).
 #[derive(Debug, Default)]
@@ -37,6 +38,8 @@ enum Unit {
     Character,
     Word,
     Line,
+    /// A block of columns, with tabs this wide.
+    Column(usize),
 }
 
 /// A selection being dragged: what the press took, and the unit it grows by.
@@ -48,7 +51,7 @@ pub(crate) struct PointerDrag {
 
 fn unit_at(unit: Unit, at: usize, buffer: &TextBuffer) -> Range<usize> {
     match unit {
-        Unit::Character => at..at,
+        Unit::Character | Unit::Column(_) => at..at,
         Unit::Word => run_around(at, buffer),
         Unit::Line => {
             let line = line_of(at, buffer);
@@ -69,7 +72,7 @@ impl Selections {
         let unit = match clicks {
             2 if !extend => Unit::Word,
             3 if !extend => Unit::Line,
-            _ => Unit::Character,
+            _ => self.column_mode.map_or(Unit::Character, Unit::Column),
         };
         let origin = if extend {
             let anchor = self.cursors.primary().anchor.min(buffer.len_bytes());
@@ -78,7 +81,12 @@ impl Selections {
             unit_at(unit, at, buffer)
         };
         let head = if extend { at } else { origin.end };
-        self.select_only(origin.start, head, buffer);
+        if let Unit::Column(tab) = unit {
+            let corner = |at| place(at, tab, buffer);
+            self.select_block(corner(origin.start), corner(head), tab, buffer);
+        } else {
+            self.select_only(origin.start, head, buffer);
+        }
         self.drag = Some(PointerDrag { unit, origin });
     }
 
@@ -87,12 +95,28 @@ impl Selections {
         let Some(PointerDrag { unit, origin }) = self.drag.clone() else {
             return false;
         };
+        if let Unit::Column(tab) = unit {
+            return self.column_drag(place(at.min(buffer.len_bytes()), tab, buffer), buffer);
+        }
         let here = unit_at(unit, at.min(buffer.len_bytes()), buffer);
         if here.start < origin.start {
             self.select_only(origin.end, here.start, buffer);
         } else {
             self.select_only(origin.start, here.end.max(origin.end), buffer);
         }
+        true
+    }
+
+    /// Like [`Self::pointer_drag`] in column selection mode, for a pointer that can be behind the end of its line.
+    /// The column is as seen. Returns whether a block is being dragged.
+    pub fn column_drag(&mut self, to: LineColumn, buffer: &TextBuffer) -> bool {
+        let Some(PointerDrag { unit, origin }) = self.drag.clone() else {
+            return false;
+        };
+        let Unit::Column(tab) = unit else {
+            return false;
+        };
+        self.select_block(place(origin.start, tab, buffer), to, tab, buffer);
         true
     }
 

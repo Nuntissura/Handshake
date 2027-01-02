@@ -4,13 +4,17 @@
 use std::ops::Range;
 use std::sync::Mutex;
 
-use handshake_code_editor_selection::lines::{line_break, line_of, line_start, line_text};
+use handshake_code_editor_selection::lines::{
+    indent_of, line_break, line_of, line_start, line_text, seen_column,
+};
 use handshake_code_editor_selection::Selections;
 use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::Cursor;
 
 use crate::apply::{Change, Replace};
-use crate::{Place, Typing};
+use crate::code::{column_below, shifted, Code};
+use crate::pairs::around;
+use crate::{AutoIndent, Place, Typing};
 
 /// The text last copied as whole lines, in any editor of this process. Pasting exactly that text puts lines in.
 static COPIED_LINES: Mutex<String> = Mutex::new(String::new());
@@ -54,6 +58,80 @@ pub fn copy_text(selections: &Selections, buffer: &TextBuffer) -> Option<String>
         .collect();
     copied_lines.clone_from(&text);
     Some(text)
+}
+
+/// The lines of `text` with the indent of the place `at`, and from where they are put in: the indent before them
+/// goes. `None` when the text is best pasted as it is. `bare` says that the lines stand on their own.
+fn fitted_lines(
+    text: &str,
+    at: usize,
+    bare: bool,
+    code: &Code,
+    place: &Place,
+) -> Option<(usize, String)> {
+    if !text.trim_end_matches('\n').contains('\n') || code.quiet_at(at).is_some() {
+        return None;
+    }
+    let width = place.indent.width.max(1);
+    let column = |line: &str| {
+        let indent = indent_of(line);
+        seen_column(indent, indent.len(), width)
+    };
+    let (start, before, _) = around(at, place);
+    let blank = bare || before.trim().is_empty();
+
+    let pasted = Code::of_text(text.to_owned(), place.language);
+    let mut lines = Vec::new();
+    let mut from = 0;
+    for line in text.split('\n') {
+        // What a string goes on with is its text, and an empty line has no indent.
+        let fixed = line.trim().is_empty() || pasted.goes_on(from);
+        lines.push((line, fixed));
+        from += line.len() + 1;
+    }
+    let first = lines[0].0;
+    // Text that was copied from the middle of its first line lost the indent of that line. The other lines tell it.
+    let held = if !indent_of(first).is_empty() {
+        column(first)
+    } else {
+        let others = lines[1..].iter().filter(|(_, fixed)| !fixed);
+        let (least, line) = others
+            .map(|(line, _)| (column(line), line.trim_start()))
+            .min_by_key(|(column, _)| *column)?;
+        let opens = !pasted.read(0..first.len()).open.is_empty();
+        let closes = line.starts_with([')', ']', '}']) || line.starts_with("</");
+        if opens && !closes {
+            least.saturating_sub(width)
+        } else {
+            least
+        }
+    };
+    let wanted = if blank {
+        let above = (0..line_of(at, place.buffer)).rev();
+        let wanted = column_below(above, first.trim_start(), code, place);
+        match wanted {
+            Some(column) => column,
+            // Only the caret says how deep it is meant.
+            None if before.is_empty() => return None,
+            None => column(&before),
+        }
+    } else {
+        column(&before)
+    };
+    let by = wanted as isize - held as isize;
+    let mut result = String::new();
+    for (index, (line, fixed)) in lines.into_iter().enumerate() {
+        if index > 0 {
+            result.push_str(line_break(place.buffer));
+        }
+        match index {
+            0 if blank => result.push_str(&(place.indent.to_column(wanted) + line.trim_start())),
+            0 => result.push_str(line),
+            _ if fixed => result.push_str(line),
+            _ => result.push_str(&shifted(line, by, place)),
+        }
+    }
+    Some((if blank { start } else { at }, result))
 }
 
 impl Typing {
@@ -104,20 +182,31 @@ impl Typing {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             == unix;
+        let fits =
+            self.rules.indent == AutoIndent::Full && place.language.reindent && unix.contains('\n');
+        let code = fits.then(|| Code::of(0..place.buffer.len_bytes(), place));
+        let fitted_at = |at: usize, bare: bool| {
+            let code = code.as_ref()?;
+            fitted_lines(&unix, at, bare, code, place)
+        };
         if whole_lines && !cursors.iter().any(Cursor::is_selection) {
             let edits: Vec<Replace> = self
                 .head_lines(place)
                 .into_iter()
                 .map(|line| {
                     let start = line_start(line, place.buffer);
-                    Replace::new(start..start, fitted.as_str())
+                    let lines = fitted_at(start, true).map_or(fitted.clone(), |(_, lines)| lines);
+                    Replace::new(start..start, lines)
                 })
                 .collect();
             return self.replace_and_follow(&edits, place);
         }
         let changes = cursors
             .iter()
-            .map(|cursor| Change::typed(cursor.range(), fitted.as_str()))
+            .map(|cursor| match fitted_at(cursor.min(), false) {
+                Some((start, lines)) => Change::typed(start..cursor.max(), lines),
+                None => Change::typed(cursor.range(), fitted.as_str()),
+            })
             .collect();
         self.change_all(changes, place)
     }

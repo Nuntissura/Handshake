@@ -2,7 +2,7 @@
 //! with what the language table says.
 
 use crate::languages::{Colours, Language};
-use crate::{HighlightScope, HighlightSpan};
+use crate::{HighlightScope, HighlightSpan, Quiet, QuietKind};
 
 /// A longer text stays plain.
 const LARGEST: usize = 8 * 1024 * 1024;
@@ -21,11 +21,11 @@ pub(crate) struct Words {
     pub words: &'static [&'static str],
     /// The words count in capitals and small letters. They are in small letters here.
     pub any_case: bool,
-    /// Quotes whose string goes on over the end of a line.
-    pub long_quotes: &'static str,
     pub keys: Keys,
     /// Tags with attributes. Quotes and names count only inside a tag.
     pub markup: bool,
+    /// Words that start with a backslash or an at sign are commands.
+    pub commands: bool,
 }
 
 impl Words {
@@ -49,45 +49,106 @@ fn line_end(source: &str, at: usize) -> usize {
         .map_or(source.len(), |found| at + found)
 }
 
-/// The end of the string that opens at `at`. Without a closing quote it ends with the line.
-fn string_end(source: &str, at: usize, quote: char, long: bool) -> usize {
+/// The end of the string that opens at `at` with `mark`, and whether it is closed. Without a closing mark it ends
+/// with the line or, if `long`, with the text.
+fn string_end(source: &str, at: usize, mark: &str, long: bool) -> (usize, bool) {
+    let inside = at + mark.len();
     let mut escaped = false;
-    for (index, character) in source[at + 1..].char_indices() {
-        let here = at + 1 + index;
+    for (index, character) in source[inside..].char_indices() {
+        let here = inside + index;
         if escaped {
             escaped = false;
         } else if character == '\\' {
             escaped = true;
-        } else if character == quote {
-            return here + 1;
+        } else if source[here..].starts_with(mark) {
+            return (here + mark.len(), true);
         } else if !long && matches!(character, '\n' | '\r') {
-            return here;
+            return (here, false);
         }
     }
-    source.len()
+    (source.len(), false)
+}
+
+/// The end of a stretch of a template string from `at` on, and whether the string is closed there. Without that it
+/// stops before the `${` of code, or at the end of the text.
+fn template_end(source: &str, at: usize) -> (usize, bool) {
+    let mut escaped = false;
+    for (index, character) in source[at..].char_indices() {
+        let here = at + index;
+        if escaped {
+            escaped = false;
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '`' {
+            return (here + 1, true);
+        } else if source[here..].starts_with("${") {
+            return (here, false);
+        }
+    }
+    (source.len(), false)
+}
+
+/// The comments and strings of `source`, for a language with or without a grammar.
+pub(crate) fn scan_quiet(language: &Language, source: &str) -> Vec<Quiet> {
+    let words = match &language.colours {
+        Colours::Words(words) => *words,
+        _ => Words {
+            words: &[],
+            any_case: false,
+            keys: Keys::None,
+            markup: language
+                .comments
+                .block
+                .is_some_and(|(open, _)| open == "<!--"),
+            commands: false,
+        },
+    };
+    let mut parts = Vec::new();
+    read(
+        language,
+        &words,
+        source,
+        |_, _, _| {},
+        |part| parts.push(part),
+    );
+    parts
 }
 
 /// The coloured ranges of `source`, in order and without overlap. Empty for a language with a grammar.
 pub(crate) fn scan(language: &Language, source: &str) -> Vec<HighlightSpan> {
     let mut spans = Vec::new();
-    let Colours::Words(words) = &language.colours else {
-        return spans;
-    };
-    if source.len() > LARGEST {
-        return spans;
+    if let Colours::Words(words) = &language.colours {
+        let colour = |start: usize, end: usize, scope| {
+            if end > start {
+                let byte_range = start..end;
+                spans.push(HighlightSpan { byte_range, scope });
+            }
+        };
+        read(language, words, source, colour, |_| {});
     }
-    let mut push = |start: usize, end: usize, scope| {
-        if end > start {
-            let byte_range = start..end;
-            spans.push(HighlightSpan { byte_range, scope });
-        }
-    };
+    spans
+}
+
+/// The one pass over a text. Every coloured range goes to `push`, and comments and strings to `quiet` too.
+fn read(
+    language: &Language,
+    words: &Words,
+    source: &str,
+    mut push: impl FnMut(usize, usize, HighlightScope),
+    mut quiet: impl FnMut(Quiet),
+) {
+    if source.len() > LARGEST {
+        return;
+    }
     // Style sheets have names with a dash in them.
     let name = |character: char| {
         is_name(character) || (character == '-' && (words.markup || words.keys == Keys::Colon))
     };
     let mut at = 0;
     let mut in_tag = false;
+    let has_templates = matches!(language.id, "javascript" | "typescript" | "typescriptreact");
+    // For each template string whose code is being read, how many braces are open around that code.
+    let mut templates: Vec<usize> = Vec::new();
     let mut braces = 0usize;
     let mut line_is_blank = true;
     let mut previous: Option<char> = None;
@@ -109,13 +170,19 @@ pub(crate) fn scan(language: &Language, source: &str) -> Vec<HighlightSpan> {
                 && !(*mark == "#" && previous.is_some_and(|previous| !previous.is_whitespace()))
         });
         if block.is_some() || line_comment {
-            let end = match block {
-                Some((open, close)) => rest[open.len()..]
-                    .find(close)
-                    .map_or(source.len(), |found| at + open.len() + found + close.len()),
-                None => line_end(source, at),
+            let (end, kind, closed) = match block {
+                Some((open, close)) => match rest[open.len()..].find(close) {
+                    Some(found) => (
+                        at + open.len() + found + close.len(),
+                        QuietKind::BlockComment,
+                        true,
+                    ),
+                    None => (source.len(), QuietKind::BlockComment, false),
+                },
+                None => (line_end(source, at), QuietKind::LineComment, false),
             };
             push(at, end, HighlightScope::Comment);
+            quiet(Quiet::whole(at..end, kind, closed));
             at = end;
             previous = None;
             continue;
@@ -147,15 +214,53 @@ pub(crate) fn scan(language: &Language, source: &str) -> Vec<HighlightSpan> {
             }
         }
 
+        let goes_on = character == '}' && templates.last() == Some(&braces);
+        if goes_on || (has_templates && character == '`') {
+            if goes_on {
+                templates.pop();
+                at += 1;
+            }
+            let (end, closed) = template_end(source, at + usize::from(!goes_on));
+            push(at, end, HighlightScope::String);
+            quiet(Quiet::piece(at..end, !goes_on, closed));
+            at = end;
+            if !closed && end < source.len() {
+                templates.push(braces);
+                at += 2;
+            }
+            previous = Some('`');
+            continue;
+        }
+
         // An apostrophe inside a word opens nothing.
         if language.quotes.contains(character)
             && !(character == '\'' && previous.is_some_and(char::is_alphanumeric))
         {
-            let end = string_end(source, at, character, words.long_quotes.contains(character));
+            let long = language
+                .long_quotes
+                .iter()
+                .filter(|mark| rest.starts_with(**mark));
+            let long = long.max_by_key(|mark| mark.len());
+            let mark = long.copied().unwrap_or(&rest[..character.len_utf8()]);
+            let (end, closed) = string_end(source, at, mark, long.is_some());
             push(at, end, HighlightScope::String);
+            quiet(Quiet::whole(at..end, QuietKind::String, closed));
             at = end;
             previous = Some(character);
             continue;
+        }
+        // Where the apostrophe opens no string, `'"'` is still one character.
+        if character == '\'' {
+            let inside = rest[1..].strip_prefix('\\').unwrap_or(&rest[1..]);
+            let behind = inside.chars().next().map(|held| &inside[held.len_utf8()..]);
+            if let Some(after) = behind.and_then(|behind| behind.strip_prefix('\'')) {
+                let end = source.len() - after.len();
+                push(at, end, HighlightScope::String);
+                quiet(Quiet::whole(at..end, QuietKind::String, true));
+                at = end;
+                previous = Some(character);
+                continue;
+            }
         }
         match character {
             '{' => braces += 1,
@@ -170,6 +275,16 @@ pub(crate) fn scan(language: &Language, source: &str) -> Vec<HighlightSpan> {
             push(at, end, HighlightScope::Type);
             at = end;
             previous = Some(']');
+            continue;
+        }
+        if words.commands && matches!(character, '\\' | '@') {
+            let tail = rest[1..].trim_start_matches(char::is_alphabetic);
+            // `\%` is a sign, not a comment.
+            let sign = rest[1..].chars().next().map_or(0, char::len_utf8);
+            let end = (source.len() - tail.len()).max(at + 1 + sign);
+            push(at, end, HighlightScope::Keyword);
+            at = end;
+            previous = None;
             continue;
         }
         let hex_colour = words.keys == Keys::Colon && character == '#' && braces > 0;
@@ -209,5 +324,4 @@ pub(crate) fn scan(language: &Language, source: &str) -> Vec<HighlightSpan> {
         at += character.len_utf8();
         previous = Some(character);
     }
-    spans
 }

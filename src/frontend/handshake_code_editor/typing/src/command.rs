@@ -84,6 +84,8 @@ commands! {
     ColumnRight, "column_select_right", "Column Select Right", "Mod+Alt+Shift+Right";
     ColumnUp, "column_select_up", "Column Select Up", "Mod+Alt+Shift+Up";
     ColumnDown, "column_select_down", "Column Select Down", "Mod+Alt+Shift+Down";
+    /// Until it is switched off, the mouse and Shift with an arrow key select columns.
+    ToggleColumnMode, "toggle_column_selection", "Column Selection Mode", "";
 }
 
 impl Typing {
@@ -139,6 +141,12 @@ impl Typing {
             Command::Shrink => _ = selections.shrink(buffer),
             Command::JumpToBracket => selections.jump_to_bracket(false, buffer),
             Command::SelectToBracket => selections.jump_to_bracket(true, buffer),
+            Command::ToggleColumnMode => {
+                selections.column_mode = match selections.column_mode {
+                    Some(_) => None,
+                    None => Some(width),
+                }
+            }
             Command::ColumnLeft => selections.grow_block(ColumnStep::Left, width, buffer),
             Command::ColumnRight => selections.grow_block(ColumnStep::Right, width, buffer),
             Command::ColumnUp => selections.grow_block(ColumnStep::Up(1), width, buffer),

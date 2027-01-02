@@ -6,6 +6,7 @@ use handshake_code_editor_selection::Selections;
 use handshake_code_editor_typing::{Applied, Command, Indent, Place, Typing};
 use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::Cursor;
+use tree_sitter::Tree;
 
 /// A text in which `|` is a caret and `‹` and `›` are the ends of a selection.
 struct Editor {
@@ -13,6 +14,7 @@ struct Editor {
     selections: Selections,
     typing: Typing,
     language: &'static Language,
+    tree: Option<Tree>,
 }
 
 impl Editor {
@@ -34,6 +36,7 @@ impl Editor {
             selections,
             typing: Typing::default(),
             language: Language::by_id(language).expect("a known language"),
+            tree: None,
         }
     }
 
@@ -46,10 +49,19 @@ impl Editor {
                 width: 4,
                 spaces: true,
             },
-            tree: None,
+            tree: self.tree.as_ref(),
         };
-        act(&mut self.typing, &mut place);
+        let places = act(&mut self.typing, &mut place).places;
+        if places > 0 {
+            self.tree = None;
+        }
         self
+    }
+
+    fn parse(&mut self) {
+        let mut highlighter = Highlighter::for_language(self.language).expect("a grammar");
+        highlighter.highlight(self.buffer.to_string().as_bytes());
+        self.tree = highlighter.tree().cloned();
     }
 
     fn run(&mut self, command: Command) -> &mut Self {
@@ -194,6 +206,123 @@ fn occurrences_columns_and_growing() {
     assert_eq!(editor.run(Expand).seen(), "f(a, ‹b›)");
     assert_eq!(editor.run(Expand).seen(), "f(‹a, b›)");
     assert_eq!(editor.run(Shrink).run(Shrink).seen(), "f(a, b|)");
+}
+
+/// A syntax tree knows more than the words around the caret: the call first, then the statement.
+#[test]
+fn growing_follows_the_syntax() {
+    let mut editor = Editor::new("rust", "fn a() { b(c|, d); }");
+    editor.parse();
+    let mut steps = Vec::new();
+    for _ in 0..4 {
+        steps.push(editor.run(Command::Expand).seen());
+    }
+    assert_eq!(
+        steps,
+        [
+            "fn a() { b(‹c›, d); }",
+            "fn a() { b(‹c, d›); }",
+            "fn a() { b‹(c, d)›; }",
+            "fn a() { ‹b(c, d)›; }",
+        ]
+    );
+}
+
+#[test]
+fn quotes_know_strings_and_comments_from_above() {
+    let typed = |language, before, tree| {
+        let mut editor = Editor::new(language, before);
+        if tree {
+            editor.parse();
+        }
+        editor.keys("'").seen()
+    };
+    for tree in [false, true] {
+        assert_eq!(
+            typed("python", "a = \"\"\"\nb |\n\"\"\"", tree),
+            "a = \"\"\"\nb '|\n\"\"\""
+        );
+        assert_eq!(typed("javascript", "/*\n |\n*/", tree), "/*\n '|\n*/");
+        assert_eq!(
+            typed("javascript", "a = `\n`;\nb = |", tree),
+            "a = `\n`;\nb = '|'"
+        );
+        assert_eq!(typed("javascript", "a = `${|} b`", tree), "a = `${'|'} b`");
+        assert_eq!(
+            typed("javascript", "a = `${{b}} |`;", tree),
+            "a = `${{b}} '|`;"
+        );
+    }
+}
+
+#[test]
+fn moved_and_pasted_lines_fit_their_place() {
+    use Command::*;
+    after(
+        MoveLinesDown,
+        "rust",
+        "a|;\nif b {\n    c;\n}",
+        "if b {\n    a|;\n    c;\n}",
+    );
+    after(
+        MoveLinesUp,
+        "rust",
+        "if b {\n    c;\n}\na(\n    d|,\n);",
+        "if b {\n    c;\n}\nd|,\na(\n);",
+    );
+    let pasted = |language, before, text: &str| {
+        let mut editor = Editor::new(language, before);
+        editor
+            .with(|typing, place| typing.paste(text, place))
+            .seen()
+    };
+    assert_eq!(
+        pasted(
+            "rust",
+            "fn a() {\r\n    |\r\n}",
+            "if b {\n            c;\n        }"
+        ),
+        "fn a() {\r\n    if b {\r\n        c;\r\n    }|\r\n}"
+    );
+    // The lines of a string are its text, and in Python only the person knows the indent.
+    assert_eq!(
+        pasted("javascript", "{\n    |\n}", "a = `\nb\n`;\nc;"),
+        "{\n    a = `\nb\n`;\n    c;|\n}"
+    );
+    assert_eq!(
+        pasted("python", "a = 1\n|", "    b = 2\n    c = 3"),
+        "a = 1\n    b = 2\n    c = 3|"
+    );
+    assert_eq!(pasted("markdown", "  |", "a\n    b"), "  a\n    b|");
+}
+
+#[test]
+fn tags_close_and_keep_one_name() {
+    let typed = |language, before, keys| Editor::new(language, before).keys(keys).seen();
+    assert_eq!(
+        typed("html", "<p class=\"a\"|", ">"),
+        "<p class=\"a\">|</p>"
+    );
+    assert_eq!(typed("html", "<br|", ">"), "<br>|");
+    assert_eq!(typed("html", "<p|</p>", ">"), "<p>|</p>");
+    assert_eq!(
+        typed("html", "<ul><li>a</li><|", "/"),
+        "<ul><li>a</li></ul>|"
+    );
+    assert_eq!(typed("typescriptreact", "a = b<c|", ">"), "a = b<c>|");
+    assert_eq!(
+        typed("typescriptreact", "a = <B c={() =|", "> 1}>"),
+        "a = <B c={() => 1}>|</B>"
+    );
+    assert_eq!(
+        typed("html", "<div|><div></div></div>", "x y"),
+        "<divx y|><div></div></divx>"
+    );
+    let mut editor = Editor::new("xml", "<a><b>c</b|></a>");
+    editor.run(Command::DeleteLeft);
+    assert_eq!(editor.seen(), "<a><>c</|></a>");
+    assert_eq!(editor.keys("de").seen(), "<a><de>c</de|></a>");
+    after(Command::DeleteRight, "html", "<p|>a</p>", "<p|a</p>");
 }
 
 /// Every command on awkward texts: cursors stay on characters, and a command that says it changed nothing did not.

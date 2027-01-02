@@ -13,9 +13,15 @@ mod comment;
 mod enter;
 mod lines;
 mod pairs;
+mod settings;
+mod tags;
 
 pub use clipboard::copy_text;
 pub use command::Command;
+pub use settings::{
+    AutoClose, AutoIndent, AutoSurround, Chosen, Rules, SavedSettings, SettingsStore,
+    TypingSettings,
+};
 
 use document_state::EditKind;
 use handshake_code_editor_highlight::Language;
@@ -40,6 +46,15 @@ impl Indent {
             "\t".to_owned()
         }
     }
+
+    /// The white space up to `column`.
+    fn to_column(self, column: usize) -> String {
+        if self.spaces {
+            return " ".repeat(column);
+        }
+        let width = self.width.max(1);
+        "\t".repeat(column / width) + &" ".repeat(column % width)
+    }
 }
 
 /// The document that is typed in.
@@ -48,7 +63,8 @@ pub struct Place<'a> {
     pub selections: &'a mut Selections,
     pub language: &'a Language,
     pub indent: Indent,
-    /// The syntax tree of exactly this text, if there is one. Only growing a selection reads it.
+    /// The syntax tree of exactly this text, if there is one. It tells strings and comments from code better than
+    /// the marks of the language do, and growing a selection follows it.
     pub tree: Option<&'a Tree>,
 }
 
@@ -65,6 +81,7 @@ pub struct Applied {
 pub struct Typing {
     /// Typed text replaces what stands behind the caret (the Insert key).
     pub overtype: bool,
+    pub rules: Rules,
     /// Where closing marks stand that were added by themselves. Only those are stepped over.
     closers: Vec<usize>,
     /// The length of the text after the last change made here. Another length means that something else changed it.
@@ -81,18 +98,22 @@ impl Typing {
     pub fn type_text(&mut self, text: &str, place: &mut Place) -> Applied {
         self.check(place);
         let mut characters = text.chars();
-        let (places, kind) = match (characters.next(), characters.next()) {
-            (None, _) => (0, EditKind::Typing),
-            (Some('\n' | '\r'), None) => (self.new_line(place), EditKind::Other),
-            (Some(typed), None) => {
-                let kind = if typed == ' ' {
-                    EditKind::Space
-                } else {
-                    EditKind::Typing
-                };
-                (self.type_character(typed, place), kind)
-            }
-            _ => (self.insert(text, place), EditKind::Typing),
+        let typed = (characters.next(), characters.next());
+        if let (Some('\n' | '\r'), None) = typed {
+            return Applied {
+                places: self.new_line(place),
+                kind: EditKind::Other,
+            };
+        }
+        let places = self.with_linked_names(place, |typing, place| match typed {
+            (None, _) => 0,
+            (Some(typed), None) => typing.type_character(typed, place),
+            _ => typing.insert(text, place),
+        });
+        let kind = if text == " " {
+            EditKind::Space
+        } else {
+            EditKind::Typing
         };
         Applied { places, kind }
     }
@@ -100,7 +121,7 @@ impl Typing {
     pub fn paste(&mut self, text: &str, place: &mut Place) -> Applied {
         self.check(place);
         Applied {
-            places: self.paste_text(text, place),
+            places: self.with_linked_names(place, |typing, place| typing.paste_text(text, place)),
             kind: EditKind::Other,
         }
     }
@@ -116,13 +137,39 @@ impl Typing {
 
     pub fn run(&mut self, command: Command, place: &mut Place) -> Applied {
         self.check(place);
-        let places = self.dispatch(command, place);
+        let deletes = matches!(
+            command,
+            Command::DeleteLeft
+                | Command::DeleteRight
+                | Command::DeleteWordLeft
+                | Command::DeleteWordRight
+                | Command::Cut
+        );
+        let places = if deletes {
+            self.with_linked_names(place, |typing, place| typing.dispatch(command, place))
+        } else {
+            self.dispatch(command, place)
+        };
         let kind = match command {
             Command::DeleteLeft | Command::DeleteWordLeft => EditKind::DeleteLeft,
             Command::DeleteRight | Command::DeleteWordRight => EditKind::DeleteRight,
             _ => EditKind::Other,
         };
         Applied { places, kind }
+    }
+
+    /// Makes a change, and gives the tag at the other end the same name when it was one of the name of a tag.
+    fn with_linked_names(
+        &mut self,
+        place: &mut Place,
+        change: impl FnOnce(&mut Self, &mut Place) -> usize,
+    ) -> usize {
+        let linked = self.linked_names(place);
+        let places = change(self, place);
+        if let Some(linked) = linked.filter(|_| places > 0) {
+            self.rename_partner(&linked, place);
+        }
+        places
     }
 
     fn check(&mut self, place: &Place) {

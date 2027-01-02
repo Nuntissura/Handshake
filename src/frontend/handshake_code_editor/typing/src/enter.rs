@@ -1,36 +1,17 @@
 //! Enter: the new line keeps the indent, goes a step deeper behind an open bracket, and goes on with a comment.
 
+use std::ops::Range;
+
 use handshake_code_editor_highlight::Deeper;
 use handshake_code_editor_selection::lines::{
     indent_of, line_break, line_end, line_of, line_start, line_text,
 };
+use handshake_text_mechanics::cursor::Cursor;
 
 use crate::apply::Change;
-use crate::code::{closing, read, Inside};
+use crate::code::{closing, opens_by_rule, Code, Inside};
 use crate::pairs::around;
-use crate::{Place, Typing};
-
-/// HTML elements without an end.
-const VOID: [&str; 13] = [
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
-    "wbr",
-];
-
-/// Whether `code` ends with a tag that opens an element.
-fn ends_with_opening_tag(code: &str) -> bool {
-    let Some(start) = code.strip_suffix('>').and_then(|tag| tag.rfind('<')) else {
-        return false;
-    };
-    let tag = &code[start + 1..code.len() - 1];
-    let name = tag.split(|c: char| c.is_whitespace()).next().unwrap_or("");
-    // `Array<string>` is a type.
-    let is_type = code[..start].ends_with(|c: char| c.is_alphanumeric() || c == '_');
-    let fragment = tag.is_empty();
-    !is_type
-        && !tag.ends_with('/')
-        && (fragment || name.starts_with(|c: char| c.is_alphabetic()))
-        && !VOID.contains(&name.to_ascii_lowercase().as_str())
-}
+use crate::{AutoIndent, Place, Typing};
 
 /// Inside a comment between `/*` and `*/`, what the next line starts with behind its indent, and what goes under
 /// it when the end stands right behind the caret.
@@ -57,23 +38,44 @@ fn in_doc_comment(
 impl Typing {
     pub(crate) fn new_line(&mut self, place: &mut Place) -> usize {
         let cursors = place.selections.cursors.cursors();
-        let changes = cursors
-            .iter()
-            .map(|cursor| enter(cursor.range(), place))
-            .collect();
-        self.change_all(changes, place)
+        let ranges = cursors.iter().map(Cursor::range).collect();
+        self.enter_at(ranges, place)
     }
 
     /// Ctrl+Enter: a new line below each line with a cursor, wherever in the line the cursor stands.
     pub(crate) fn line_below(&mut self, place: &mut Place) -> usize {
-        let changes = self
-            .head_lines(place)
-            .into_iter()
-            .map(|line| {
-                let end = line_end(line, place.buffer);
-                enter(end..end, place)
-            })
-            .collect();
+        let ends = self.head_lines(place).into_iter().map(|line| {
+            let end = line_end(line, place.buffer);
+            end..end
+        });
+        let ends = ends.collect();
+        self.enter_at(ends, place)
+    }
+
+    fn enter_at(&mut self, ranges: Vec<Range<usize>>, place: &mut Place) -> usize {
+        let first = ranges.iter().map(|range| range.start).min().unwrap_or(0);
+        let last = ranges.iter().map(|range| range.start).max().unwrap_or(0);
+        let first = line_start(line_of(first, place.buffer), place.buffer);
+        let changes = match self.rules.indent {
+            AutoIndent::None => {
+                let new_line = line_break(place.buffer);
+                let bare = |range| Change::typed(range, new_line);
+                ranges.into_iter().map(bare).collect()
+            }
+            AutoIndent::Keep => ranges
+                .into_iter()
+                .map(|range| {
+                    let (_, before, _) = around(range.start, place);
+                    let text = format!("{}{}", line_break(place.buffer), indent_of(&before));
+                    Change::typed(range, text)
+                })
+                .collect(),
+            AutoIndent::Full => {
+                let code = Code::of(first..last, place);
+                let enter = |range| enter(range, &code, place);
+                ranges.into_iter().map(enter).collect()
+            }
+        };
         self.change_all(changes, place)
     }
 
@@ -106,14 +108,14 @@ impl Typing {
     }
 }
 
-fn enter(range: std::ops::Range<usize>, place: &Place) -> Change {
+fn enter(range: Range<usize>, source: &Code, place: &Place) -> Change {
     let new_line = line_break(place.buffer);
     let (start, before, _) = around(range.start, place);
     let (_, _, after) = around(range.end, place);
     let mut indent = indent_of(&before).to_owned();
     let code = before.trim_end();
     let rest = after.trim_start_matches([' ', '\t']);
-    let state = read(&before, place.language);
+    let state = source.read(start..range.start);
 
     if place
         .language
@@ -159,19 +161,8 @@ fn enter(range: std::ops::Range<usize>, place: &Place) -> Change {
         Inside::LineComment(at) => (before[..at].trim_end(), true),
         Inside::String | Inside::BlockComment => (code, false),
     };
-    let tag = place.language.deeper == Deeper::Tags && ends_with_opening_tag(code_part);
-    let by_rule = match place.language.deeper {
-        Deeper::Brackets => false,
-        Deeper::Colon => code_part.ends_with(':'),
-        Deeper::Words(words) => {
-            let word = code_part
-                .rsplit(|c: char| !c.is_alphanumeric())
-                .next()
-                .unwrap_or("");
-            words.contains(&word)
-        }
-        Deeper::Tags => tag,
-    };
+    let tag = place.language.deeper == Deeper::Tags && opens_by_rule(code_part, place.language);
+    let by_rule = opens_by_rule(code_part, place.language);
     // What closes right behind the caret stands under the line that opened it, and behind `{|}` the caret gets a
     // line between the two.
     let closer = state.open.last().copied().and_then(closing);

@@ -23,7 +23,7 @@ pub(crate) struct Block {
     cursors: CursorSet,
 }
 
-fn place(at: usize, tab: usize, buffer: &TextBuffer) -> LineColumn {
+pub(crate) fn place(at: usize, tab: usize, buffer: &TextBuffer) -> LineColumn {
     let line = line_of(at, buffer);
     let column = seen_column(&line_text(line, buffer), at - line_start(line, buffer), tab);
     LineColumn { line, column }

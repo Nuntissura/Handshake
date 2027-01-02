@@ -40,10 +40,9 @@ impl HighlightScope {
             _ => {}
         }
         match name.split('.').next().unwrap_or(name) {
-            "keyword" | "tag" | "boolean" | "conditional" | "storageclass" => {
-                HighlightScope::Keyword
-            }
-            "string" | "escape" => HighlightScope::String,
+            "keyword" | "tag" | "boolean" | "conditional" | "storageclass" | "repeat"
+            | "include" | "exception" | "preproc" => HighlightScope::Keyword,
+            "string" | "escape" | "character" => HighlightScope::String,
             "comment" => HighlightScope::Comment,
             "number" | "float" => HighlightScope::Number,
             "function" | "constructor" | "method" => HighlightScope::Function,

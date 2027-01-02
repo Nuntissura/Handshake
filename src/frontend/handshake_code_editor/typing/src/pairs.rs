@@ -1,6 +1,8 @@
 //! Typed characters and deleting: brackets and quotes come in pairs, a typed closing mark steps over the one that
 //! was added, and Backspace takes an empty pair whole.
 
+use std::cell::LazyCell;
+
 use handshake_code_editor_highlight::Language;
 use handshake_code_editor_selection::lines::{
     indent_of, line_of, line_start, line_text, seen_column,
@@ -10,8 +12,8 @@ use handshake_text_mechanics::text_intl::grapheme::{
 };
 
 use crate::apply::Change;
-use crate::code::{closing, read, Inside};
-use crate::{Place, Typing};
+use crate::code::{closing, Code, Inside};
+use crate::{AutoClose, AutoIndent, AutoSurround, Place, Typing};
 
 /// An opening mark closes itself in front of these, of white space and of the end of the line.
 const ROOM: &str = ")]}>,;:.=`";
@@ -23,7 +25,14 @@ fn closer(typed: char, language: &Language) -> Option<char> {
 }
 
 /// The mark behind a selection that `typed` is put around.
-fn surrounding(typed: char, language: &Language) -> Option<char> {
+fn surrounding(typed: char, rule: AutoSurround, language: &Language) -> Option<char> {
+    let bracket = typed == '<' || closing(typed).is_some();
+    match rule {
+        AutoSurround::Never => return None,
+        AutoSurround::Quotes if bracket => return None,
+        AutoSurround::Brackets if !bracket => return None,
+        _ => {}
+    }
     match typed {
         '<' if language.surround.contains('<') => Some('>'),
         _ if language.surround.contains(typed) => Some(typed),
@@ -43,10 +52,15 @@ pub(crate) fn around(at: usize, place: &Place) -> (usize, String, String) {
 /// The indent of the line that opened the bracket which `closer` at `at` closes.
 fn opener_indent(at: usize, closer: char, place: &Place) -> Option<String> {
     let opens = |bracket: &&char| closing(**bracket) == Some(closer);
+    let code = Code::of(0..at, place);
+    if code.quiet_at(at).is_some() {
+        return None;
+    }
     let mut closed = 0;
     for line in (0..line_of(at, place.buffer)).rev() {
         let text = line_text(line, place.buffer);
-        let state = read(&text, place.language);
+        let start = line_start(line, place.buffer);
+        let state = code.read(start..start + text.len());
         let opened = state.open.iter().filter(opens).count();
         if opened > closed {
             return Some(indent_of(&text).to_owned());
@@ -85,12 +99,20 @@ impl Typing {
         if self.overtype {
             return self.insert(typed.encode_utf8(&mut [0; 4]), place);
         }
+        let heads = place.selections.cursors.cursors().iter();
+        let (first, last) = heads.fold((usize::MAX, 0), |(first, last), cursor| {
+            (first.min(cursor.head), last.max(cursor.head))
+        });
+        let code = LazyCell::new(|| {
+            let first = line_start(line_of(first, place.buffer), place.buffer);
+            Code::of(first..last, place)
+        });
         let mut closed = Vec::new();
         let mut changes = Vec::new();
         for (index, cursor) in place.selections.cursors.cursors().iter().enumerate() {
             let (change, closes) = if cursor.is_selection() {
                 let range = cursor.range();
-                match surrounding(typed, place.language) {
+                match surrounding(typed, self.rules.surround, place.language) {
                     Some(closer) => {
                         let inside = place.buffer.byte_slice_to_string(range.clone());
                         let (start, end) = (typed.len_utf8(), typed.len_utf8() + inside.len());
@@ -110,7 +132,7 @@ impl Typing {
                     None => (Change::typed(range, typed), false),
                 }
             } else {
-                self.at_caret(cursor.head, typed, place)
+                self.at_caret(cursor.head, typed, &code, place)
             };
             if closes {
                 closed.push(index);
@@ -128,7 +150,13 @@ impl Typing {
     }
 
     /// What a bare caret does with `typed`, and whether that adds a closing mark behind the caret.
-    fn at_caret(&mut self, at: usize, typed: char, place: &Place) -> (Change, bool) {
+    fn at_caret(
+        &mut self,
+        at: usize,
+        typed: char,
+        code: &LazyCell<Code, impl FnOnce() -> Code>,
+        place: &Place,
+    ) -> (Change, bool) {
         let width = typed.len_utf8();
         let (start, before, after) = around(at, place);
         let next = after.chars().next();
@@ -136,21 +164,38 @@ impl Typing {
             self.closers.retain(|held| *held != at);
             return (Change::with_caret(at..at, String::new(), width), false);
         }
-        let quote = closing(typed).is_none();
-        let previous = before.chars().next_back();
-        let fits = !quote
-            || (!previous.is_some_and(|previous| {
+        if let Some(change) = self.close_tag(at, typed, place) {
+            return (change, false);
+        }
+        if let Some(closer) = closer(typed, place.language) {
+            let quote = closer == typed;
+            let rule = if quote {
+                self.rules.close_quotes
+            } else {
+                self.rules.close_brackets
+            };
+            let room = match rule {
+                AutoClose::Always => true,
+                AutoClose::Usual => {
+                    next.is_none_or(|next| next.is_whitespace() || ROOM.contains(next))
+                }
+                AutoClose::BeforeSpace => next.is_none_or(char::is_whitespace),
+                AutoClose::Never => false,
+            };
+            let previous = before.chars().next_back();
+            let ends_word = previous.is_some_and(|previous| {
                 previous.is_alphanumeric() || "_\\".contains(previous) || previous == typed
-            }) && read(&before, place.language).inside == Inside::Code);
-        let room = next.is_none_or(|next| next.is_whitespace() || ROOM.contains(next));
-        if let Some(closer) = closer(typed, place.language).filter(|_| room && fits) {
-            return (
-                Change::with_caret(at..at, format!("{typed}{closer}"), width),
-                true,
-            );
+            });
+            // Inside a string or a comment a quote is text.
+            let fits = || !quote || (!ends_word && code.read(start..at).inside == Inside::Code);
+            if room && fits() {
+                let text = format!("{typed}{closer}");
+                return (Change::with_caret(at..at, text, width), true);
+            }
         }
         // A closing bracket typed first on its line goes to the indent of the line that opened it.
-        if matches!(typed, ')' | ']' | '}') && before.trim().is_empty() {
+        let follows = self.rules.indent == AutoIndent::Full;
+        if follows && matches!(typed, ')' | ']' | '}') && before.trim().is_empty() {
             if let Some(indent) = opener_indent(at, typed, place) {
                 return (Change::typed(start..at, format!("{indent}{typed}")), false);
             }

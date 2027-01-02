@@ -7,7 +7,8 @@ use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::Cursor;
 
 use crate::apply::{Change, Replace};
-use crate::{Place, Typing};
+use crate::code::{column_below, shifted, Code};
+use crate::{AutoIndent, Place, Typing};
 
 /// Lines that belong together because a cursor covers them, first and last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,8 +79,40 @@ fn from_line((line, inside): (usize, usize), buffer: &TextBuffer) -> usize {
     (line_start(line, buffer) + inside).min(line_end(line, buffer))
 }
 
+/// Gives the lines of `block`, whose texts are `moving`, the indent of their new place below `above`.
+fn fit_indent(
+    block: Block,
+    moving: &mut [String],
+    above: impl Iterator<Item = usize>,
+    code: &Code,
+    place: &Place,
+) {
+    let goes_on = |line: usize| code.goes_on(line_start(line, place.buffer));
+    let first = (block.first..=block.last)
+        .zip(moving.iter())
+        .find(|(_, text)| !text.trim().is_empty());
+    let Some((line, text)) = first.filter(|(line, _)| !goes_on(*line)) else {
+        return;
+    };
+    let indent = indent_of(text);
+    let held = seen_column(indent, indent.len(), place.indent.width.max(1));
+    let Some(column) = column_below(above, text.trim_start(), code, place) else {
+        return;
+    };
+    let by = column as isize - held as isize;
+    for (line, text) in (line..=block.last).zip(&mut moving[line - block.first..]) {
+        // What a string goes on with is its text.
+        if !goes_on(line) {
+            *text = shifted(text, by, place);
+        }
+    }
+}
+
 impl Typing {
     /// Makes `edits` and puts every cursor on the line that `to_line` names for the old one and its block.
+    ///
+    /// On a line of a block a cursor keeps its distance to the end, because the indent can change; elsewhere the one
+    /// to the start.
     fn replace_lines(
         &mut self,
         edits: &[Replace],
@@ -87,6 +120,10 @@ impl Typing {
         place: &mut Place,
         to_line: impl Fn(usize, usize) -> usize,
     ) -> usize {
+        let held = |at| {
+            let (line, inside) = in_line(at, place.buffer);
+            (line, inside, line_text(line, place.buffer).len() - inside)
+        };
         let held: Vec<_> = place
             .selections
             .cursors
@@ -97,18 +134,19 @@ impl Typing {
                 let block = blocks
                     .iter()
                     .position(|block| block.first <= first && first <= block.last);
-                (
-                    block,
-                    in_line(cursor.anchor, place.buffer),
-                    in_line(cursor.head, place.buffer),
-                )
+                (block, held(cursor.anchor), held(cursor.head))
             })
             .collect();
         let Some(places) = self.replace(edits, place.buffer) else {
             return 0;
         };
-        let moved = |block: Option<usize>, (line, inside)| {
-            let line = block.map_or(line, |block| to_line(block, line));
+        let moved = |block: Option<usize>, (line, inside, to_end): (usize, usize, usize)| {
+            let Some(block) = block.filter(|_| inside > 0) else {
+                let line = block.map_or(line, |block| to_line(block, line));
+                return from_line((line, inside), place.buffer);
+            };
+            let line = to_line(block, line);
+            let inside = line_text(line, place.buffer).len().saturating_sub(to_end);
             from_line((line, inside), place.buffer)
         };
         let cursors = held
@@ -132,9 +170,12 @@ impl Typing {
                 block.last + 1 < count
             }
         });
+        let fits = self.rules.indent == AutoIndent::Full && place.language.reindent;
+        let code = fits.then(|| Code::of(0..place.buffer.len_bytes(), place));
         let edits: Vec<Replace> = blocks
             .iter()
-            .map(|&Block { first, last }| {
+            .map(|&block| {
+                let Block { first, last } = block;
                 let whole = if up {
                     Block {
                         first: first - 1,
@@ -147,6 +188,14 @@ impl Typing {
                     }
                 };
                 let mut texts = texts(whole, place.buffer);
+                if let Some(code) = &code {
+                    let passed = (!up).then_some(last + 1);
+                    let above = if up { first - 1 } else { first };
+                    let above = passed.into_iter().chain((0..above).rev());
+                    let moving = usize::from(up);
+                    let moving = &mut texts[moving..moving + last - first + 1];
+                    fit_indent(block, moving, above, code, place);
+                }
                 if up {
                     texts.rotate_left(1);
                 } else {

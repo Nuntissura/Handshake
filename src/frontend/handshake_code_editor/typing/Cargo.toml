@@ -7,7 +7,9 @@ description = "Toolkit-free typing of the Handshake code editor: pairs, indent, 
 
 [dependencies]
 document_state = { path = "../document_state" }
+globset = "0.4"
 handshake_code_editor_highlight = { path = "../highlight" }
 handshake_code_editor_selection = { path = "../selection" }
 handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28", default-features = false }
+serde = { version = "1", features = ["derive"] }
 tree-sitter = "0.25"

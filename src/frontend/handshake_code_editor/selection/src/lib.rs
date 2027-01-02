@@ -26,6 +26,8 @@ pub struct Selections {
     pub box_drag: BoxSelectionDrag,
     /// Presses in quick succession on one spot.
     pub clicks: ClickStreak,
+    /// Column selection mode, with the width of a tab. The mouse and growing by arrow key then select columns.
+    pub column_mode: Option<usize>,
     /// A selection the mouse is dragging.
     drag: Option<pointer::PointerDrag>,
     search: Option<occurrences::Search>,
@@ -47,6 +49,7 @@ impl Selections {
             cursors: CursorSet::new(),
             box_drag: BoxSelectionDrag::new(),
             clicks: ClickStreak::default(),
+            column_mode: None,
             drag: None,
             search: None,
             block: None,
@@ -71,6 +74,17 @@ impl Selections {
 
     /// Moves every cursor. `extend` keeps the anchors, so the move grows or shrinks the selections.
     pub fn move_all(&mut self, direction: MoveDir, extend: bool, buffer: &TextBuffer) {
+        let step = match direction {
+            MoveDir::Left => Some(ColumnStep::Left),
+            MoveDir::Right => Some(ColumnStep::Right),
+            MoveDir::Up => Some(ColumnStep::Up(1)),
+            MoveDir::Down => Some(ColumnStep::Down(1)),
+            _ => None,
+        };
+        if let (Some(tab), Some(step), true) = (self.column_mode, step, extend) {
+            self.grow_block(step, tab, buffer);
+            return;
+        }
         if extend {
             self.cursors.extend_all(direction, buffer);
         } else {

@@ -185,6 +185,13 @@ impl Highlighting {
             .and_then(|highlighter| highlighter.tree().cloned())
     }
 
+    /// The syntax tree of exactly the text of `revision`, or nothing when the last parse was of another text.
+    pub fn tree_at(&self, revision: u64) -> Option<Tree> {
+        let inner = self.lock();
+        let parsed = inner.highlighter.as_ref().and_then(Highlighter::tree);
+        parsed.filter(|_| inner.spans_revision == revision).cloned()
+    }
+
     pub fn spans(&self) -> Vec<HighlightSpan> {
         self.lock().spans.spans().to_vec()
     }
