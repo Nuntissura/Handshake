@@ -7,8 +7,11 @@ use crate::choices::Choices;
 use crate::{item, Installed, Item, LIST};
 
 /// Where programs also are when they are not on the PATH: a variable of the environment and a folder below it.
-const ALSO_IN: [(&str, &str); 7] = [
+const ALSO_IN: [(&str, &str); 10] = [
     ("USERPROFILE", ".cargo/bin"),
+    ("USERPROFILE", "go/bin"),
+    ("ProgramFiles", "Go/bin"),
+    ("ProgramFiles", "dotnet"),
     ("ProgramFiles", "Git/cmd"),
     ("ProgramFiles", "Git/bin"),
     ("ProgramFiles", "nodejs"),
@@ -16,6 +19,12 @@ const ALSO_IN: [(&str, &str); 7] = [
     ("ProgramFiles", "CMake/bin"),
     ("ProgramFiles", "PowerShell/7"),
 ];
+
+/// The folder in the one of Handshake for the schemas of JSON and YAML files that it fetched. They go with it.
+pub const SCHEMAS: &str = "schemas";
+
+/// The folder beside it for what a helper program works out about a project, such as an index.
+pub const WORKSPACES: &str = "workspaces";
 
 /// Where to look.
 #[derive(Debug, Clone, Default)]

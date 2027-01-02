@@ -106,7 +106,7 @@ pub async fn install(order: &Order, folder: &Path, progress: impl Fn(Progress)) 
     let (mut before, of) = (0, item.bytes());
     let mut parts = Vec::new();
     for download in &item.downloads {
-        let part = own.part(&download.sha256);
+        let part = own.part(download.part_name());
         download::fetch(download, &part, |bytes| progress(Progress { id: &item.id, bytes: before + bytes, of })).await?;
         before += download.bytes;
         parts.push(part);
@@ -128,7 +128,7 @@ pub async fn install_files(order: &Order, folder: &Path, files: &[PathBuf]) -> R
     let mut parts = Vec::new();
     for (download, file) in item.downloads.iter().zip(files) {
         // A copy of our own: nobody changes it between the check and the use.
-        let part = own.part(&download.sha256);
+        let part = own.part(download.part_name());
         tokio::fs::copy(file, &part).await?;
         if let Err(error) = download::check(download, &part).await {
             tokio::fs::remove_file(&part).await?;
@@ -216,6 +216,10 @@ pub fn remove_all(folder: &Path) -> Vec<(String, InstallError)> {
         }
     }
     Choices::delete(folder);
+    // Can be fetched or worked out again at any time.
+    for name in [crate::SCHEMAS, crate::WORKSPACES] {
+        let _ = fs::remove_dir_all(folder.join(name));
+    }
     let _ = fs::remove_dir(folder);
     left
 }

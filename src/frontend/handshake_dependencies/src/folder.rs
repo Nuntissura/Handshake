@@ -113,8 +113,8 @@ impl ItemFolder {
     }
 
     /// A download so far. It stays for the next time when it is cut off.
-    pub(crate) fn part(&self, sha256: &str) -> PathBuf {
-        self.path.join(sha256).with_extension(PART)
+    pub(crate) fn part(&self, name: &str) -> PathBuf {
+        self.path.join(name).with_extension(PART)
     }
 
     pub(crate) fn work(&self) -> Result<Work, InstallError> {
@@ -261,8 +261,12 @@ pub(crate) fn write_whole(path: &Path, text: &[u8]) -> io::Result<()> {
 }
 
 pub(crate) fn sum_of(path: &Path) -> io::Result<String> {
+    sum_with::<Sha256>(path)
+}
+
+pub(crate) fn sum_with<D: Digest>(path: &Path) -> io::Result<String> {
     let mut file = File::open(path)?;
-    let mut sum = Sha256::new();
+    let mut sum = D::new();
     let mut part = vec![0; 1 << 20];
     loop {
         match file.read(&mut part)? {
@@ -272,7 +276,7 @@ pub(crate) fn sum_of(path: &Path) -> io::Result<String> {
     }
 }
 
-pub(crate) fn hex(sum: Sha256) -> String {
+pub(crate) fn hex(sum: impl Digest) -> String {
     sum.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

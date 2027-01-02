@@ -871,6 +871,201 @@
     }
   },
   {
+    "id": "java",
+    "name": "Java runtime",
+    "purpose": "Runs the language server for Java. It is Eclipse Temurin.",
+    "needed_for": [
+      "The language server for Java"
+    ],
+    "home": "https://adoptium.net",
+    "licence": "GPL-2.0-only WITH Classpath-exception-2.0",
+    "version": "25.0.5.1+2",
+    "first_install": false,
+    "needs": [],
+    "programs": [
+      {
+        "name": "java",
+        "file": "bin/java.exe"
+      }
+    ],
+    "start_check": [
+      "-version"
+    ],
+    "downloads": [
+      {
+        "url": "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip",
+        "bytes": 58599439,
+        "sha256": "3260a1b9899f30ac80d737daafc053042c525249f52d066101fbf81d78d73f25",
+        "archive": "zip"
+      }
+    ]
+  },
+  {
+    "id": "jdtls",
+    "name": "Eclipse JDT Language Server",
+    "purpose": "Language server for Java.",
+    "needed_for": [
+      "Completion, errors and formatting for Java"
+    ],
+    "home": "https://github.com/eclipse-jdtls/eclipse.jdt.ls",
+    "licence": "EPL-2.0",
+    "version": "1.64.0",
+    "first_install": false,
+    "needs": [
+      "java",
+      "python"
+    ],
+    "programs": [
+      {
+        "name": "jdtls",
+        "file": "bin/jdtls"
+      }
+    ],
+    "start_check": [],
+    "downloads": [
+      {
+        "url": "https://download.eclipse.org/jdtls/milestones/1.64.0/jdt-language-server-1.64.0-202612071418.tar.gz",
+        "bytes": 50600952,
+        "sha256": "3621cbc4649c676873676bfde8bcf07bf3ed08da19e04bd98ab8aff5debdf6fd",
+        "archive": "tar_gz"
+      }
+    ]
+  },
+  {
+    "id": "dotnet-sdk",
+    "name": ".NET SDK",
+    "purpose": "Builds C# projects and runs the language server for C#.",
+    "needed_for": [
+      "The language server for C#"
+    ],
+    "home": "https://dotnet.microsoft.com",
+    "licence": "MIT",
+    "version": "10.0.405",
+    "first_install": false,
+    "needs": [],
+    "programs": [
+      {
+        "name": "dotnet",
+        "file": "dotnet.exe"
+      }
+    ],
+    "start_check": [
+      "--version"
+    ],
+    "downloads": [
+      {
+        "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.zip",
+        "bytes": 303609984,
+        "sha256": "",
+        "sha512": "0f6f74b00a3a610520f722ae54ef00fdd5039df797eae23f42ed705a0d7d156759ca4aedbf888f5039d60d75e9a547e330e03e3f73a567a06c519fb09237c282",
+        "archive": "zip"
+      }
+    ]
+  },
+  {
+    "id": "roslyn-language-server",
+    "name": "Roslyn Language Server",
+    "purpose": "Language server for C#.",
+    "needed_for": [
+      "Completion, errors and formatting for C#"
+    ],
+    "home": "https://github.com/dotnet/roslyn",
+    "licence": "MIT",
+    "version": "5.13.0-1.26514.10",
+    "first_install": false,
+    "needs": [
+      "dotnet-sdk"
+    ],
+    "programs": [
+      {
+        "name": "roslyn-language-server",
+        "file": "Microsoft.CodeAnalysis.LanguageServer.dll"
+      }
+    ],
+    "start_check": [],
+    "downloads": [
+      {
+        "url": "https://api.nuget.org/v3-flatcontainer/roslyn-language-server.win-x64/5.13.0-1.26514.10/roslyn-language-server.win-x64.5.13.0-1.26514.10.nupkg",
+        "bytes": 66766070,
+        "sha256": "",
+        "sha512": "f9b13d802b6eb27951d1256515d7dcd2b7a6ba906f90d7fccb634a369ec2ac20c47db64c8027ee70433243f739e81c71995cbc9ca0f19d8a4be4a9f388b5a8d5",
+        "archive": "zip",
+        "strip": 3
+      }
+    ],
+    "notice": {
+      "terms": "MIT",
+      "copyright": [
+        "Copyright (c) .NET Foundation and Contributors"
+      ],
+      "source": "https://github.com/dotnet/roslyn/blob/main/License.txt"
+    }
+  },
+  {
+    "id": "go",
+    "name": "Go",
+    "purpose": "Builds Go projects.",
+    "needed_for": [
+      "The language server for Go"
+    ],
+    "home": "https://go.dev",
+    "licence": "BSD-3-Clause",
+    "version": "1.27.5",
+    "first_install": false,
+    "needs": [],
+    "programs": [
+      {
+        "name": "go",
+        "file": "bin/go.exe"
+      },
+      {
+        "name": "gofmt",
+        "file": "bin/gofmt.exe"
+      }
+    ],
+    "start_check": [
+      "version"
+    ],
+    "downloads": [
+      {
+        "url": "https://go.dev/dl/go1.27.5.windows-amd64.zip",
+        "bytes": 79174232,
+        "sha256": "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847",
+        "archive": "zip"
+      }
+    ]
+  },
+  {
+    "id": "gopls",
+    "name": "gopls",
+    "purpose": "Language server for Go. Its maker gives only the source, so Handshake cannot fetch it. After \"go install golang.org/x/tools/gopls@v0.25.0\" Handshake finds it.",
+    "needed_for": [
+      "Completion, errors and formatting for Go"
+    ],
+    "home": "https://go.dev/gopls",
+    "licence": "BSD-3-Clause",
+    "version": "0.25.0",
+    "first_install": false,
+    "needs": [
+      "go"
+    ],
+    "programs": [
+      {
+        "name": "gopls",
+        "file": "gopls.exe"
+      }
+    ],
+    "start_check": [],
+    "downloads": [
+      {
+        "url": "https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.25.0.zip",
+        "bytes": 2645336,
+        "sha256": "",
+        "archive": "zip"
+      }
+    ]
+  },
+  {
     "id": "codelldb",
     "name": "CodeLLDB",
     "purpose": "Debugger for Rust, C and C++.",

@@ -4,10 +4,11 @@ use std::time::Duration;
 
 use reqwest::header::{CONTENT_RANGE, RANGE};
 use reqwest::{redirect::Policy, Client, StatusCode};
+use sha2::{Sha256, Sha512};
 use tokio::fs::{self, OpenOptions};
 use tokio::io::AsyncWriteExt;
 
-use crate::folder::sum_of;
+use crate::folder::sum_with;
 use crate::{Download, InstallError};
 
 /// The pauses, in seconds, before another try.
@@ -149,6 +150,8 @@ pub(crate) async fn check(download: &Download, file: &Path) -> Result<(), Instal
         return Err(InstallError::WrongFile);
     }
     let file = file.to_owned();
-    let sum = tokio::task::spawn_blocking(move || sum_of(&file)).await.map_err(io::Error::other)??;
-    if sum.eq_ignore_ascii_case(&download.sha256) { Ok(()) } else { Err(InstallError::WrongFile) }
+    let (kind, wanted) = download.checksum().ok_or(InstallError::NoChecksum)?;
+    let sum = move || if kind == "SHA-512" { sum_with::<Sha512>(&file) } else { sum_with::<Sha256>(&file) };
+    let sum = tokio::task::spawn_blocking(sum).await.map_err(io::Error::other)??;
+    if sum.eq_ignore_ascii_case(wanted) { Ok(()) } else { Err(InstallError::WrongFile) }
 }

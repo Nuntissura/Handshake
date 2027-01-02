@@ -45,8 +45,11 @@ pub struct NamedProgram {
 pub struct Download {
     pub url: String,
     pub bytes: u64,
-    /// Empty: its maker publishes none and nobody has fixed one yet. Then it is not fetched.
+    /// Empty: its maker publishes none and nobody has fixed one yet.
     pub sha256: String,
+    /// Where the maker publishes this sum instead. Without either of them it is not fetched.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sha512: String,
     pub archive: Archive,
     /// How many folders at the top to leave out. What lies above them is left out too.
     #[serde(default)]
@@ -98,11 +101,27 @@ impl Item {
 
     /// Whether the checksum of each download is fixed.
     pub fn can_be_fetched(&self) -> bool {
-        self.downloads.iter().all(|download| download.sha256.len() == 64)
+        self.downloads.iter().all(|download| download.checksum().is_some())
     }
 
     pub(crate) fn program(&self, name: &str) -> Option<&NamedProgram> {
         self.programs.iter().find(|program| program.name == name)
+    }
+}
+
+impl Download {
+    /// The name of the fixed checksum and the sum itself.
+    pub fn checksum(&self) -> Option<(&'static str, &str)> {
+        match (self.sha256.len(), self.sha512.len()) {
+            (64, _) => Some(("SHA-256", &self.sha256)),
+            (_, 128) => Some(("SHA-512", &self.sha512)),
+            _ => None,
+        }
+    }
+
+    /// The name of its file while it is being fetched. Half of a long sum is enough for that.
+    pub(crate) fn part_name(&self) -> &str {
+        self.checksum().map_or("", |(_, sum)| &sum[..64])
     }
 }
 

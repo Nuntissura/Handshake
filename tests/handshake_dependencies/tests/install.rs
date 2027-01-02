@@ -53,7 +53,7 @@ fn order(version: &str, file: &str, contents: &[u8], url: String, archive: Archi
     item.version = version.to_owned();
     item.start_check.clear();
     item.programs = vec![NamedProgram { name: "ruff".to_owned(), file: file.to_owned() }];
-    item.downloads = vec![Download { url, bytes: contents.len() as u64, sha256: sum(contents), archive, strip }];
+    item.downloads = vec![Download { url, bytes: contents.len() as u64, sha256: sum(contents), sha512: String::new(), archive, strip }];
     Order::agreed(item)
 }
 

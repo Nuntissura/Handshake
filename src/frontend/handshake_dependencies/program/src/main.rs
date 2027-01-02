@@ -82,8 +82,8 @@ fn describe() -> bool {
         let Item { name, version, purpose, licence, home, .. } = item;
         written = written.and(writeln!(out, "\n{name} {version} ({when})\n  {purpose}\n  Licence: {licence}\n  Maker: {home}"));
         for download in &item.downloads {
-            let sum = if download.sha256.is_empty() { "not fixed yet, so it is not fetched" } else { &download.sha256 };
-            written = written.and(writeln!(out, "  Source: {}\n  Bytes: {}\n  SHA-256: {sum}", download.url, download.bytes));
+            let (kind, sum) = download.checksum().unwrap_or(("Checksum", "not fixed, so it is not fetched"));
+            written = written.and(writeln!(out, "  Source: {}\n  Bytes: {}\n  {kind}: {sum}", download.url, download.bytes));
         }
     }
     written.is_ok()
