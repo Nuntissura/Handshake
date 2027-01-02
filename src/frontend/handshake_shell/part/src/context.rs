@@ -138,6 +138,17 @@ impl<'a> PartContext<'a> {
         self.wishes.menu = Some((spot, at, without.to_vec()));
     }
 
+    /// Run something for a part inside this one, whose top left is `corner`: the place of a menu it asks for is moved there.
+    pub fn inside<T>(&mut self, corner: Point, run: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.wishes.menu.take();
+        let done = run(self);
+        match &mut self.wishes.menu {
+            Some((_, at, _)) => *at = Point::new(at.x + corner.x, at.y + corner.y),
+            none => *none = before,
+        }
+        done
+    }
+
     /// Ask to close the window: every part is asked again with [`crate::Part::closing`].
     pub fn close_window(&mut self) {
         self.wishes.close_window = true;

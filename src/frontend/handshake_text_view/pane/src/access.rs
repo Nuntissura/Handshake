@@ -25,13 +25,16 @@ impl TextPane {
         }
         let key = node_key(&self.id);
         tree.add(None, SemanticNode::new(key, node));
-        if self.focused {
+        if self.focused && !self.is_inset_focused() {
             tree.focus = Some(key);
         }
         let primary = self.view.selections().cursors.primary();
         let (text, runs, selection) = self.surface.accessible(primary.anchor, self.primary());
         tree.text(&self.id, &text, &runs, selection);
         self.popup.accessibility(&self.list_id(), if self.menu.is_some() { "Menu" } else { "Suggestions" }, tree);
+        if let Some(between) = &self.between {
+            between.accessibility(tree);
+        }
     }
 
     fn list_id(&self) -> String {
@@ -40,6 +43,9 @@ impl TextPane {
 
     /// What an assistive tool or a model asked. True: it was for this text.
     pub fn action(&mut self, action: &PartAction<'_>, context: &mut PartContext<'_>) -> bool {
+        if self.between.as_mut().is_some_and(|between| between.action(action, context)) {
+            return true;
+        }
         let by = actor(context.origin);
         if let Some(entry) = self.popup.entry_of(&self.list_id(), |id| action.is_for(id)) {
             if action.action == Action::Click {
@@ -50,6 +56,7 @@ impl TextPane {
         if !action.is_for(&self.id) {
             return false;
         }
+        self.focus_inset(false, context);
         match (action.action, action.data) {
             // The whole text, in one undo step.
             (Action::SetValue, Some(RequestData::Value(text))) => {

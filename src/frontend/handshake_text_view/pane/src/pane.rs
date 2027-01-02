@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use handshake_shell_part::shortcuts::Context;
+use handshake_shell_part::shortcuts::{self, Context};
 use handshake_shell_part::{
     node_key, CaretPlace, CursorShape, LogicalRect, MotionPreference, PartContext, PartFrame, PartInput, PartText,
 };
@@ -21,6 +21,7 @@ use kumihimo_ui::tokens::ColorToken;
 use kumihimo_ui::tree::Axis;
 
 use crate::bars::Bar;
+use crate::inset::Between;
 use crate::popup::Popup;
 use crate::rows::{self, Added, LineLook};
 
@@ -84,7 +85,8 @@ pub struct TextPane {
     /// There is a bar for scrolling up and down.
     has_bar: bool,
     /// The rooms of `added`, or the height of a line, changed since the view knew them.
-    rooms_moved: bool,
+    pub(crate) rooms_moved: bool,
+    pub(crate) between: Option<Between>,
     drag: Option<Drag>,
     /// Since when the caret stands still.
     still: Instant,
@@ -117,6 +119,7 @@ impl TextPane {
             added: Added::default(),
             has_bar: true,
             rooms_moved: false,
+            between: None,
             drag: None,
             still: Instant::now(),
             popup: Popup::default(),
@@ -172,6 +175,19 @@ impl TextPane {
     /// The rooms in sight as they were drawn last, for who fills them: the line under each, and its place. The one under
     /// the last line has the number of the lines.
     pub fn room_rects(&self) -> Vec<(usize, Rect)> {
+        let mut rooms = self.all_rooms();
+        if let Some(between) = &self.between {
+            // It stands at the top of the room under its line.
+            if let Some(room) = rooms.iter_mut().find(|(line, _)| *line == between.inset.line + 1) {
+                room.1.y0 += between.height;
+            }
+            rooms.retain(|(_, place)| place.h() > 0.5);
+        }
+        rooms
+    }
+
+    /// Those of [`Self::room_rects`], with the inset.
+    fn all_rooms(&self) -> Vec<(usize, Rect)> {
         let mut rooms: Vec<_> = self.surface.rooms().collect();
         let heights = self.view.heights();
         let scrolled = f64::from(self.view.scrolled().0);
@@ -226,10 +242,14 @@ impl TextPane {
 
     /// Tells the assist what changed since the last time.
     pub(crate) fn tell(&mut self) {
-        let Self { assist: Some(assist), view, .. } = self else { return };
-        let revision = view.document().revision();
-        let changes = view.document().changes_since(self.told).unwrap_or_default();
+        let revision = self.view.document().revision();
+        let changes = self.view.document().changes_since(self.told).unwrap_or_default();
+        if let Some(between) = &mut self.between {
+            between.follow(&changes, self.view.document());
+            self.rooms_moved |= !changes.is_empty();
+        }
         self.told = changes.last().map_or(revision, |change| change.revision);
+        let Self { assist: Some(assist), view, .. } = self else { return };
         for change in &changes {
             assist.changed(change, view);
         }
@@ -255,9 +275,21 @@ impl TextPane {
         let lines = document.text().0.len_lines();
         let (glyph, width) = self.surface.measure(frame.text, &self.look, words, lines);
         let line = self.look.line_height;
+        if let Some(between) = &mut self.between {
+            let height = between.inset.part.height().max(0.0);
+            self.rooms_moved |= height != between.height;
+            between.height = height;
+        }
         if std::mem::take(&mut self.rooms_moved) {
             let rooms = self.added.lines.iter().map(room).filter(|(_, rows)| *rows > 0.0);
-            self.view.set_rooms(rooms.map(|(at, rows)| (at, rows * line)).collect(), self.added.room_below * line);
+            let mut rooms: Vec<_> = rooms.map(|(at, rows)| (at, rows * line)).collect();
+            let mut below = self.added.room_below * line;
+            match &self.between {
+                Some(between) if between.inset.line + 1 < lines => rooms.push((between.inset.line + 1, between.height)),
+                Some(between) => below += between.height,
+                None => {}
+            }
+            self.view.set_rooms(rooms, below);
         }
         let shows = self.view.lay_out((width, area.h()), glyph, line);
         self.tell();
@@ -296,6 +328,15 @@ impl TextPane {
         self.scroll_x = if self.look.wraps { 0.0 } else { self.scroll_x.clamp(0.0, (widest - width).max(0.0)) };
         self.surface.scroll_to_x(self.scroll_x);
 
+        let place = self.between.as_ref().and_then(|between| {
+            let (_, room) = self.all_rooms().into_iter().find(|(line, _)| *line == between.inset.line + 1)?;
+            Some(Rect { x1: words.x1, y1: room.y0 + between.height, ..room }).filter(|_| between.height > 0.0)
+        });
+        if let Some(between) = &mut self.between {
+            between.area = place;
+        }
+        let focused = frame.focused;
+        frame.focused &= !self.is_inset_focused();
         let shape = if self.view.overtypes() { self.options.overtype_caret } else { self.options.caret };
         let carets = self.blink(frame).then_some(shape);
         self.surface.draw(frame.design, frame.text, &shot, carets, frame.list);
@@ -306,6 +347,10 @@ impl TextPane {
             }
         }
 
+        frame.focused = focused;
+        if let Some(between) = &mut self.between {
+            between.draw(words, focused, frame);
+        }
         let lane = Rect::new(words.x1, area.y0, area.x1, area.y1);
         self.down.place(lane, f64::from(furthest + area.h()), area.h(), line);
         self.down.draw(frame.design, f64::from(scrolled), frame.list);
@@ -354,6 +399,10 @@ impl TextPane {
         true
     }
 
+    pub(crate) fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
     fn drag_to(&mut self, at: Point) {
         let (Some(drag), Some(hit)) = (&mut self.drag, self.surface.hit(at)) else { return };
         let moved = (at.x - drag.at.x).abs().max((at.y - drag.at.y).abs());
@@ -376,6 +425,9 @@ impl TextPane {
         if self.menu.is_some() {
             return Context::default();
         }
+        if let Some(between) = self.between.as_ref().filter(|between| between.focused) {
+            return between.key_context();
+        }
         let mut names = vec!["editorTextFocus", "textInputFocus", "inputFocus"];
         let cursors = self.view.selections().cursors.cursors();
         let holds = [
@@ -390,6 +442,11 @@ impl TextPane {
 
     /// A command of `handshake_shortcuts`: whether the text changed, `None` when it is not one for a text.
     pub fn run(&mut self, command: &str, context: &mut PartContext<'_>) -> Option<bool> {
+        if let Some(between) = self.between.as_mut().filter(|between| between.focused) {
+            // What it does not carry out is no command for the text either.
+            let command = shortcuts::COMMANDS.iter().find(|known| known.name == command)?;
+            return between.run(command, context).then_some(false);
+        }
         // What is composed stands at the caret, which stays there until it ends.
         if self.composed.composing() {
             return Some(false);
@@ -427,6 +484,9 @@ impl TextPane {
     /// [`Self::run`], but for those of an open menu.
     pub fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) -> bool {
         let by = actor(context.origin);
+        if self.inset_input(input, context) {
+            return true;
+        }
         if self.menu.is_some() {
             return self.menu_input(input, context);
         }
@@ -674,6 +734,9 @@ impl TextPane {
 
     /// Where is typed, for the input method.
     pub fn text_focus(&self) -> Option<PartText> {
+        if let Some(between) = self.between.as_ref().filter(|between| between.focused) {
+            return between.text_focus();
+        }
         let rect = |rect: Rect| LogicalRect {
             x: rect.x0.into(),
             y: rect.y0.into(),

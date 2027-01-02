@@ -4,6 +4,7 @@
 mod access;
 mod bars;
 mod colors;
+mod inset;
 mod pane;
 mod popup;
 mod rows;
@@ -12,6 +13,7 @@ pub use bars::Bar;
 pub use colors::code_color;
 pub use handshake_text_drawing::Sign;
 pub use handshake_text_look::Options;
+pub use inset::Inset;
 pub use pane::{actor, TextPane};
 pub use popup::Popup;
 pub use rows::LineLook;
