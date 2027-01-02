@@ -194,5 +194,20 @@
       "Measuring memory of other programs",
       "The permission to open the graphics device (MT-222) and its publication (MT-219)"
     ]
+  },
+  "build_record_20270102": {
+    "recorded_at_utc": "2027-01-02T00:49:00Z",
+    "commits": [
+      "78e542874",
+      "f8f7fbe1f",
+      "c4435d3a8"
+    ],
+    "done": "Logic of shortcuts, start page, health page and debug file. Start keys compared with VS Code Insiders 1.152.0 and Obsidian 1.16.2: Handshake_Artifacts/WP-KERNEL-012/MT-280/keys.tsv",
+    "open": [
+      "connection to the app; nothing seen in the running app",
+      "backend rule that only a person writes settings (with MT-299)",
+      "old key tables in handshake_native go with MT-220",
+      "independent check"
+    ]
   }
 }

@@ -210,5 +210,9 @@
     "non_goals": [
       "Extension stores and third-party extensions"
     ]
+  },
+  "lead_decision_ctrl_u_20270102": {
+    "recorded_at_utc": "2027-01-02T00:49:00Z",
+    "decision": "In notes Ctrl+U becomes undo selection, as in stock Obsidian, in the same change that builds undo selection. Underline keeps its command and menu item, without a start key. Until then Ctrl+U stays underline."
   }
 }
