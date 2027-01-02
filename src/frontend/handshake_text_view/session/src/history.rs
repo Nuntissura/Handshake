@@ -30,6 +30,7 @@ pub(crate) struct History {
 }
 
 impl History {
+    /// Whether the edit joined the step before it.
     pub fn record(
         &mut self,
         before: Snapshot,
@@ -37,22 +38,31 @@ impl History {
         what: impl Into<Cow<'static, str>>,
         kind: EditKind,
         edits: &[Edit],
-    ) {
+    ) -> bool {
         let moved = self.done.last().is_some_and(|last| last.after.cursors != before.cursors);
         if moved || !self.undone.is_empty() {
             self.queue.break_batch();
         }
         self.undone.clear();
         self.queue.record_kind(before, after, what, kind);
+        let mut joined = false;
         while let Some(step) = self.queue.take_next() {
             match self.done.last_mut().filter(|_| step.replace_tail) {
                 Some(last) => {
+                    joined = true;
                     last.after = step.after;
                     last.edits.extend_from_slice(edits);
                 }
                 None => self.done.push(Step { before: step.before, after: step.after, edits: edits.to_vec() }),
             }
         }
+        joined
+    }
+
+    /// Only the last step is kept, to see what joins it: the history is somewhere else.
+    pub fn keep_last(&mut self) {
+        let older = self.done.len().saturating_sub(1);
+        self.done.drain(..older);
     }
 
     /// The next typed text is a step of its own.

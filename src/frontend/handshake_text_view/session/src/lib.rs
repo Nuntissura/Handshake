@@ -10,12 +10,14 @@ mod document;
 mod history;
 mod marks;
 mod rows;
+mod source;
 mod view;
 
 pub use assist::{Assist, List, ListEntry};
 pub use document::{Change, Refused, TextDocument};
 pub use marks::{Mark, MarkKind};
 pub use rows::Row;
+pub use source::{Replacement, Source};
 pub use view::TextView;
 
 pub use document_state::file_meta::Eol;

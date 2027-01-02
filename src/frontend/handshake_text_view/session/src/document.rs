@@ -14,6 +14,7 @@ use handshake_text_mechanics::cursor::{Cursor, CursorSet};
 
 use crate::history::{History, Snapshot};
 use crate::marks::{self, Mark, MarkKind};
+use crate::source::{self, Source};
 
 /// A larger text has no colours.
 const LARGEST_COLOURED: usize = 20 * 1024 * 1024;
@@ -52,12 +53,21 @@ struct Inner {
     indent: Indent,
     eol: Eol,
     history: History,
+    /// Has the history, when it is not here.
+    source: Option<Box<dyn Source>>,
     marks: Vec<Mark>,
     changes: VecDeque<Change>,
     /// The number of the text of now, the one on disk, and the last one given.
     version: u64,
     saved: u64,
     last_version: u64,
+}
+
+/// What was done to the text, for its history.
+struct Made<'a> {
+    actor: Actor,
+    kind: EditKind,
+    edits: &'a [Edit],
 }
 
 impl Inner {
@@ -78,6 +88,19 @@ impl Inner {
         self.version
     }
 
+    /// A change that was made here is a step to undo.
+    fn record(&mut self, before: Snapshot, after: Snapshot, what: Cow<'static, str>, made: Made) {
+        let Some(source) = &mut self.source else {
+            self.history.record(before, after, what, made.kind, made.edits);
+            return;
+        };
+        let replacements = source::replacements(made.edits, &before.text, &after.text);
+        let words = what.clone();
+        let joins = self.history.record(before, after, what, made.kind, made.edits);
+        self.history.keep_last();
+        source.changed(made.actor, &words, replacements, joins);
+    }
+
     fn speak(&mut self, language: &'static Language, text: &TextBuffer, revision: u64) {
         if self.language.id != language.id {
             let colours = Highlighting::for_language(&text.to_string(), language, LARGEST_COLOURED);
@@ -91,6 +114,17 @@ impl Inner {
 impl TextDocument {
     /// The text of a file, or of a note without a path. The path decides the language, the text the indent and line end.
     pub fn new(text: &str, path: Option<&Path>) -> Arc<Self> {
+        Self::make(text, path, None)
+    }
+
+    /// A text that is kept elsewhere with its history, such as a note. Call [`Self::take_incoming`] before each frame.
+    pub fn kept_by(source: Box<dyn Source>, text: &str, language: &'static Language) -> Arc<Self> {
+        let document = Self::make(text, None, Some(source));
+        document.set_language(language);
+        document
+    }
+
+    fn make(text: &str, path: Option<&Path>, source: Option<Box<dyn Source>>) -> Arc<Self> {
         let language = language_of(path);
         let style = detect_indent(text);
         Arc::new(Self {
@@ -102,6 +136,7 @@ impl TextDocument {
                 indent: Indent { width: style.size, spaces: style.kind == IndentKind::Spaces },
                 eol: Eol::detect(text),
                 history: History::default(),
+                source,
                 marks: Vec::new(),
                 changes: VecDeque::new(),
                 version: 0,
@@ -243,7 +278,7 @@ impl TextDocument {
             let mut inner = self.lock();
             let before = Snapshot { text: before, cursors: None, version: inner.version };
             let after = Snapshot { text: buffer.clone(), cursors: None, version: inner.new_version() };
-            inner.history.record(before, after, what, EditKind::Other, &made);
+            inner.record(before, after, what.into(), Made { actor, kind: EditKind::Other, edits: &made });
             inner.changed(revision, actor, &made, buffer);
             answer = Ok(revision + 1);
             1
@@ -331,7 +366,7 @@ impl TextDocument {
             let mut inner = self.lock();
             let before = Snapshot { text: before, cursors: Some(here), version: inner.version };
             let after = Snapshot { text: text.clone(), cursors: Some(now), version: inner.new_version() };
-            inner.history.record(before, after, what, applied.kind, &applied.edits);
+            inner.record(before, after, what.into(), Made { actor, kind: applied.kind, edits: &applied.edits });
             inner.changed(revision, actor, &applied.edits, &text);
             *seen = revision + 1;
             applied.places.max(1)
@@ -343,6 +378,14 @@ impl TextDocument {
         let steps = self.state.edit_now(actor, |buffer| {
             let revision = self.state.revision();
             let mut inner = self.lock();
+            if let Some(source) = &mut inner.source {
+                if back {
+                    source.undo(actor);
+                } else {
+                    source.redo(actor);
+                }
+                return 0;
+            }
             let step = if back { inner.history.undo() } else { inner.history.redo() };
             let Some((to, edits)) = step else {
                 return 0;
@@ -358,6 +401,40 @@ impl TextDocument {
             1
         });
         steps > 0
+    }
+
+    /// Takes over what came into a text that is kept elsewhere: what others wrote, and the results of undo and redo. It
+    /// becomes one change, of a model when one of them wrote in it. Whether the text changed.
+    pub fn take_incoming(&self) -> bool {
+        // The source is asked with the text locked, so that nothing is typed between what it gives and its place here.
+        let places = self.state.edit_now(Actor::Person, |buffer| {
+            let mut inner = self.lock();
+            let Some(source) = &mut inner.source else { return 0 };
+            let incoming = source.incoming();
+            let is_model = incoming.iter().any(|(actor, _)| *actor == Actor::Model);
+            let replacements = incoming.into_iter().flat_map(|(_, replacements)| replacements);
+            let before = buffer.clone();
+            let mut made = Vec::new();
+            for (range, new) in replacements {
+                if buffer.delete(range.clone()).and_then(|_| buffer.insert(range.start, &new)).is_err() {
+                    // The two texts are not the same any more: the kept one is right.
+                    let kept = source.text();
+                    *buffer = TextBuffer::new(&kept);
+                    made = Edit::between(before.to_string().as_bytes(), kept.as_bytes()).into_iter().collect();
+                    break;
+                }
+                made.push(Edit { start: range.start, old_end: range.end, new_end: range.start + new.len() });
+            }
+            if made.is_empty() {
+                return 0;
+            }
+            inner.history.pause();
+            inner.new_version();
+            let actor = if is_model { Actor::Model } else { Actor::Person };
+            inner.changed(self.state.revision(), actor, &made, buffer);
+            made.len()
+        });
+        places > 0
     }
 
     /// The cursors go along with what others changed after `seen`.
