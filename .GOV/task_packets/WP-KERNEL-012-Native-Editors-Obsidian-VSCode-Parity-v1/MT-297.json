@@ -213,7 +213,27 @@
     "operator_verbatim": "Approve package",
     "covers": "Temporary Kumihimo branches of the asset workflow for this microtask only: codex/asset-*, codex/stage-* in its private clones and the upload to codex/handpick before review",
     "remove_when": "Merged into feat/WP-KERNEL-012 and the released revision is in the Portal Asset Library and read back; the lead gives the word",
-    "branches_made": [],
+    "branches_made": [
+      {
+        "branch": "codex/asset-9e665607e80f47708d0585b2c2f845c9",
+        "where": "C:/Users/Ilja Smets/.handshake/workspaces/6aef2aad-da51-410f-bbfe-5e49e07d10da/source",
+        "commits": [
+          "cf873961",
+          "368a199c"
+        ],
+        "state": "local, not staged, not released; only copy of the work"
+      }
+    ],
     "removed": []
+  },
+  "progress_20270102": {
+    "what": "Core, docking and the slot for a live picture are built in Kumihimo and seen in 19 pictures of a windowless example",
+    "pictures": "Handshake_Artifacts/WP-KERNEL-012/MT-297/pictures-3",
+    "open": [
+      "AC297-5 in a real window",
+      "AC297-6 publication and use in Handshake",
+      "Ctrl+drag copy with several tabs; auto-lock for terminals not shown"
+    ],
+    "waits_for": "Release of the Kumihimo change of MT-213"
   }
 }
