@@ -71,11 +71,15 @@ impl State {
         self.lay_out((extent.0 as f32 / scale.get(), extent.1 as f32 / scale.get()));
         let ground = self.design.color(ColorToken::SurfacePanel);
         let mut lists = Vec::new();
+        let strip = self.strip();
         for part in self.shown() {
             lists.push(self.part_list(part, scale));
             let slot = &self.slots[part];
             if slot.place.is_corner() && (slot.part.height() - slot.area.h()).abs() > 0.5 {
                 // It knows its height once it was drawn.
+                self.todo.again = Some(Duration::ZERO);
+            }
+            if slot.place.is_top() && ((self.top_height(part) - slot.area.h()).abs() > 0.5 || self.strip() != strip) {
                 self.todo.again = Some(Duration::ZERO);
             }
         }
@@ -117,6 +121,11 @@ impl State {
         None
     }
 
+    /// Whether the part under the menus is open over the others now.
+    fn covers(&self, part: usize) -> bool {
+        self.slots[part].place.is_top() && self.slots[part].area.h() > self.strip() + 0.5
+    }
+
     /// What a part draws, moved to its place and cut off at its edges.
     fn part_list(&mut self, part: usize, scale: Scale) -> DisplayList {
         let slot = &mut self.slots[part];
@@ -137,7 +146,7 @@ impl State {
             self.todo.again = Some(self.todo.again.map_or(after, |before| before.min(after)));
         }
         let mut list = DisplayList::default();
-        if self.above == Some(part) || self.slots[part].place.is_corner() {
+        if self.above == Some(part) || self.slots[part].place.is_corner() || self.covers(part) {
             let color = self.design.color(ColorToken::SurfaceRaised);
             let mut shade = self.design.color(ColorToken::SurfaceFrame);
             shade.a = 160;
@@ -169,12 +178,13 @@ impl State {
     /// The divider, and the line above the part that has the keyboard.
     fn around(&mut self) -> DisplayList {
         let mut list = DisplayList::default();
-        if let (Some(x), None) = (self.divider(), self.above) {
+        let covered = self.top_part().is_some_and(|part| self.covers(part));
+        if let (Some(x), None, false) = (self.divider(), self.above, covered) {
             let seam = self.design.color(ColorToken::EdgeSeam);
-            list.push(Prim::Rect { rect: Rect::new(x, self.top(), x + 1.0, self.size.1 - FOOT), color: seam });
+            list.push(Prim::Rect { rect: Rect::new(x, self.body(), x + 1.0, self.size.1 - FOOT), color: seam });
             let area = self.slots[self.focus].area;
             let color = self.design.color(ColorToken::AccentBase);
-            list.push(Prim::Rect { rect: Rect::new(area.x0, self.top(), area.x1, area.y0), color });
+            list.push(Prim::Rect { rect: Rect::new(area.x0, self.body(), area.x1, area.y0), color });
         }
         let foot = Rect::new(0.0, (self.size.1 - FOOT).max(0.0), self.size.0, self.size.1);
         list.push(Prim::Rect { rect: foot, color: self.design.color(ColorToken::SurfaceFrame) });

@@ -163,10 +163,11 @@ impl State {
                         self.show(control, by, next);
                     }
                 } else {
-                    let many = self.beside.len();
-                    let at = self.beside.iter().position(|part| *part == self.focus).unwrap_or(0);
+                    let round: Vec<usize> = self.beside.iter().copied().chain(self.top_part()).collect();
+                    let many = round.len();
+                    let at = round.iter().position(|part| *part == self.focus).unwrap_or(0);
                     let step = if held.shift { many.saturating_sub(1) } else { 1 };
-                    if let Some(part) = self.beside.get((at + step) % many.max(1)).copied() {
+                    if let Some(part) = round.get((at + step) % many.max(1)).copied() {
                         self.move_focus(control, by, part);
                     }
                 }
@@ -177,7 +178,8 @@ impl State {
     }
 
     fn at_divider(&self, at: Point) -> bool {
-        self.above.is_none() && self.divider().is_some_and(|x| (at.x - x).abs() <= GRAB)
+        let on_top = self.top_part().is_some_and(|part| self.slots[part].area.contains(at));
+        self.above.is_none() && !on_top && at.y >= self.body() && self.divider().is_some_and(|x| (at.x - x).abs() <= GRAB)
     }
 
     /// The pointer went to another part, or away.

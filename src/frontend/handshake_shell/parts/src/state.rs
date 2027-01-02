@@ -167,7 +167,33 @@ impl State {
         }
         let corner = (0..self.slots.len())
             .filter(|part| self.slots[*part].place.is_corner() && !self.slots[*part].area.is_empty());
-        self.beside.iter().copied().chain(self.above).chain(corner).collect()
+        self.beside.iter().copied().chain(self.top_part()).chain(self.above).chain(corner).collect()
+    }
+
+    /// The part under the menus that is always there.
+    pub(crate) fn top_part(&self) -> Option<usize> {
+        self.slots.iter().position(|slot| slot.place.is_top()).filter(|_| !self.locked)
+    }
+
+    /// The height that stays free for it.
+    pub(crate) fn strip(&self) -> f32 {
+        self.top_part().map_or(0.0, |part| self.slots[part].part.strip().max(0.0))
+    }
+
+    /// The height that it gets.
+    pub(crate) fn top_height(&self, part: usize) -> f32 {
+        self.slots[part].part.height().min(self.size.1 - FOOT - self.top() - 16.0).max(0.0)
+    }
+
+    /// Where the parts beside each other begin.
+    pub(crate) fn body(&self) -> f32 {
+        self.top() + self.strip()
+    }
+
+    /// The part beside that has the keyboard, or gets it back.
+    fn under(&self) -> usize {
+        let elsewhere = self.above.is_some() || self.slots.get(self.focus).is_some_and(|slot| slot.place.is_top());
+        self.before.filter(|_| elsewhere).unwrap_or(self.focus)
     }
 
     /// Whether this part may do something now.
@@ -215,9 +241,8 @@ impl State {
 
     fn layout(&self) -> Layout {
         let id = |part: &usize| self.slots.get(*part).map(|slot| slot.id.to_owned()).unwrap_or_default();
-        // A part above is not part of it; the one below gets the keyboard back.
-        let focus = if self.above.is_some() { self.before.unwrap_or(self.focus) } else { self.focus };
-        Layout { beside: self.beside.iter().map(id).collect(), share: self.share, focus: id(&focus) }
+        // A part above or under the menus is not part of it; the one below gets the keyboard back.
+        Layout { beside: self.beside.iter().map(id).collect(), share: self.share, focus: id(&self.under()) }
     }
 
     /// Put back the layout that the keeper has, and tell it of a change that was made here.
@@ -248,7 +273,7 @@ impl State {
                     self.share = layout.share.clamp(0.05, 0.95);
                 }
                 let focus = focus.filter(|part| self.beside.contains(part)).unwrap_or(first);
-                if self.above.is_some() {
+                if self.above.is_some() || self.slots[self.focus].place.is_top() {
                     self.before = Some(focus);
                 } else {
                     self.move_focus(control, By::window(control), focus);
@@ -276,7 +301,7 @@ impl State {
     pub(crate) fn lay_out(&mut self, size: (f32, f32)) {
         self.size = size;
         self.lay_out_bar();
-        let top = self.top();
+        let (bar, top) = (self.top(), self.body());
         let (width, height) = (size.0, (size.1 - FOOT).max(0.0));
         match (self.divider(), self.beside.as_slice()) {
             (Some(x), &[left, right]) => {
@@ -285,6 +310,14 @@ impl State {
             }
             (_, &[only]) => self.slots[only].area = Rect::new(0.0, top, width, height.max(top)),
             _ => {}
+        }
+        if let Some(part) = self.top_part() {
+            let high = self.top_height(part);
+            let slot = &mut self.slots[part];
+            if let Place::Top { width: w } = slot.place {
+                let w = w.min(width - 32.0).max(0.0);
+                slot.area = Rect::xywh(((width - w) / 2.0).round(), bar, w, high);
+            }
         }
         // In the corner, one part above the other.
         let mut end = height - 16.0;
@@ -374,7 +407,7 @@ impl State {
         if self.locked || self.slots[part].place != Place::Beside || self.beside.contains(&part) {
             return;
         }
-        let under = self.before.filter(|_| self.above.is_some()).unwrap_or(self.focus);
+        let under = self.under();
         match self.beside.iter().position(|shown| *shown == under) {
             Some(at) if self.beside.len() == 2 => self.beside[1 - at] = part,
             _ if self.beside.len() < 2 => self.beside.push(part),
@@ -412,10 +445,13 @@ impl State {
                 self.note_place();
             }
             self.above = Some(part);
+        } else if self.slots[part].place.is_top() {
+            self.above = None;
         } else {
+            let under = if self.slots[self.focus].place.is_top() { self.under() } else { self.focus };
             self.above = None;
             if !self.beside.contains(&part) {
-                let at = self.beside.iter().position(|shown| *shown == self.focus);
+                let at = self.beside.iter().position(|shown| *shown == under);
                 match at.or(self.beside.len().checked_sub(1)) {
                     Some(at) if self.beside.len() == 2 => self.beside[at] = part,
                     _ => self.beside.push(part),
@@ -427,7 +463,8 @@ impl State {
     }
 
     pub(crate) fn hide(&mut self, control: &Control, by: By<'_>, part: usize) {
-        if self.above == Some(part) && !self.locked {
+        let leaves_top = self.focus == part && self.slots[part].place.is_top();
+        if (self.above == Some(part) || leaves_top) && !self.locked {
             self.above = None;
             self.todo.redraw = true;
             let next = self.before.filter(|part| self.beside.contains(part)).or(self.beside.first().copied());

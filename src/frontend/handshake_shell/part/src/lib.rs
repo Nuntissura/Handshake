@@ -66,11 +66,20 @@ pub enum Place {
     Above { width: f32, height: f32 },
     /// In the corner at the bottom right, above everything, while [`Part::height`] is not 0. It never gets the keyboard.
     Corner { width: f32 },
+    /// Under the menus, centred, in at most this many logical pixels, and always there while somebody's work is open. The
+    /// parts beside each other begin below its [`Part::strip`]; what is higher than that lies over them. It can have the
+    /// keyboard. [`PartContext::hide`] gives that back to the part that had it before, and this one stays; Escape reaches
+    /// it like any other key. One part of the window has this place.
+    Top { width: f32 },
 }
 
 impl Place {
     pub fn is_corner(self) -> bool {
         matches!(self, Self::Corner { .. })
+    }
+
+    pub fn is_top(self) -> bool {
+        matches!(self, Self::Top { .. })
     }
 }
 
@@ -134,8 +143,14 @@ pub trait Part {
         Place::Beside
     }
 
-    /// How high it is now, for [`Place::Corner`]; 0 while it has nothing to show. Asked before and after every frame.
+    /// How high it is now, for [`Place::Corner`] and [`Place::Top`]; 0 while it has nothing to show. Asked before and
+    /// after every frame.
     fn height(&self) -> f32 {
+        0.0
+    }
+
+    /// The part of its height that stays free for it, for [`Place::Top`]. Asked like the height.
+    fn strip(&self) -> f32 {
         0.0
     }
 
