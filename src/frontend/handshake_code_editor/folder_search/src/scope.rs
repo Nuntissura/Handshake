@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use handshake_code_editor_file_patterns::Patterns;
+use handshake_code_editor_text_encoding::Encoding;
 use ignore::{WalkBuilder, WalkParallel};
 
 /// Files that VS Code never shows (`files.exclude`).
@@ -22,70 +23,17 @@ pub struct Scope {
     pub hidden: Vec<String>,
     /// Also the files that `.gitignore`, `.ignore` and `hidden` leave out.
     pub also_hidden: bool,
-    /// Only these files, for a search in the open or the changed files.
+    /// Only these files and folders, for a search in the open or the changed files or in one folder.
     pub only: Option<Vec<PathBuf>>,
-}
-
-/// Splits at the commas that are not inside `{}`.
-fn split(patterns: &str) -> Vec<&str> {
-    let (mut parts, mut depth, mut start) = (Vec::new(), 0_usize, 0);
-    for (at, ch) in patterns.char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => depth = depth.saturating_sub(1),
-            ',' if depth == 0 => {
-                parts.push(&patterns[start..at]);
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    parts.push(&patterns[start..]);
-    parts.into_iter().map(str::trim).filter(|part| !part.is_empty()).collect()
-}
-
-fn add(set: &mut GlobSetBuilder, glob: &str) -> Result<(), String> {
-    for glob in [glob.to_owned(), format!("{glob}/**")] {
-        let built = GlobBuilder::new(&glob)
-            .literal_separator(true)
-            .case_insensitive(cfg!(windows))
-            .build()
-            .map_err(|error| format!("This pattern of files is not valid: {error}"))?;
-        set.add(built);
-    }
-    Ok(())
-}
-
-fn typed(patterns: &str) -> Result<Option<GlobSet>, String> {
-    let mut set = GlobSetBuilder::new();
-    let mut any = false;
-    for part in split(patterns) {
-        let part = part.replace('\\', "/");
-        let glob = match part.strip_prefix("./").or_else(|| part.strip_prefix('/')) {
-            Some(here) => here.trim_end_matches('/').to_owned(),
-            None => {
-                let part = part.trim_end_matches('/');
-                // `.rs` means the files that end so.
-                let star = if part.starts_with('.') { "*" } else { "" };
-                let deep = if part.starts_with("**") { "" } else { "**/" };
-                format!("{deep}{star}{part}")
-            }
-        };
-        // `./` alone is the whole folder.
-        add(&mut set, if glob.is_empty() { "**" } else { &glob })?;
-        any = true;
-    }
-    if !any {
-        return Ok(None);
-    }
-    set.build().map(Some).map_err(|error| error.to_string())
+    /// How a text file that is not Unicode is read.
+    pub other_encoding: Encoding,
 }
 
 struct Globs {
     root: PathBuf,
-    include: Option<GlobSet>,
-    exclude: Option<GlobSet>,
-    hidden: GlobSet,
+    include: Patterns,
+    exclude: Patterns,
+    hidden: Patterns,
 }
 
 impl Globs {
@@ -93,12 +41,11 @@ impl Globs {
     fn open(&self, path: &Path) -> bool {
         let Ok(name) = path.strip_prefix(&self.root) else { return true };
         name.as_os_str().is_empty()
-            || !(self.hidden.is_match(name) || self.exclude.as_ref().is_some_and(|set| set.is_match(name)))
+            || !(self.hidden.matches(name) || self.exclude.matches(name))
     }
 
     fn wanted(&self, path: &Path) -> bool {
-        let Some(include) = &self.include else { return true };
-        path.strip_prefix(&self.root).is_ok_and(|name| include.is_match(name))
+        self.include.is_empty() || path.strip_prefix(&self.root).is_ok_and(|name| self.include.matches(name))
     }
 }
 
@@ -113,20 +60,22 @@ impl Files {
         if !scope.root.is_dir() {
             return Err(format!("The folder {} is not there.", handshake_code_editor_files::plain(&scope.root)));
         }
-        let mut hidden = GlobSetBuilder::new();
-        if !scope.also_hidden {
-            for glob in &scope.hidden {
-                add(&mut hidden, glob)?;
-            }
-        }
+        let hidden: &[String] = if scope.also_hidden { &[] } else { &scope.hidden };
         let globs = Arc::new(Globs {
             root: scope.root.clone(),
-            include: typed(&scope.include)?,
-            exclude: typed(&scope.exclude)?,
-            hidden: hidden.build().map_err(|error| error.to_string())?,
+            include: Patterns::typed(&scope.include)?,
+            exclude: Patterns::typed(&scope.exclude)?,
+            hidden: Patterns::whole(hidden)?,
         });
         let mut walk = match &scope.only {
-            Some(files) => WalkBuilder::from_iter(files),
+            Some(only) => {
+                // A file in a folder that is also named is searched once.
+                let inside = |path: &PathBuf| only.iter().any(|other| other != path && path.starts_with(other));
+                let mut only: Vec<_> = only.iter().filter(|path| !inside(path)).collect();
+                only.sort_unstable();
+                only.dedup();
+                WalkBuilder::from_iter(only)
+            }
             None => WalkBuilder::new(&scope.root),
         };
         let follow = !scope.also_hidden;

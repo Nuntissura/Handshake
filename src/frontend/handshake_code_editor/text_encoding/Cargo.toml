@@ -1,0 +1,9 @@
+[package]
+name = "handshake_code_editor_text_encoding"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "How the bytes of a text file are read, and written back without a change."
+
+[dependencies]
+encoding_rs = "0.8"

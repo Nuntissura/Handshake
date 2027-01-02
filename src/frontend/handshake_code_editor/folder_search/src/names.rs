@@ -1,10 +1,9 @@
 //! Quick open: the files of a folder by name.
 
-use std::cmp::Reverse;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
-use frizbee::{CaseMatching, Config, Matcher, Pattern};
+use handshake_code_editor_quick_open::best;
 use ignore::WalkState;
 
 use crate::scope::{Files, Scope};
@@ -66,44 +65,13 @@ impl Names {
     /// the name of the file comes before one that needs its folders.
     pub fn find(&self, query: &str, limit: usize) -> Vec<NameFound> {
         let query = query.replace('\\', "/");
-        let words: Vec<Pattern> = query.split_whitespace().map(Pattern::from).collect();
-        if words.is_empty() {
+        if query.trim().is_empty() {
             return Vec::new();
         }
-        let mut matcher = Matcher::from_patterns(&words, &Config::default().casing(CaseMatching::Ignore));
-        let own = |name: &str| name.rfind('/').map_or(0, |at| at + 1);
-        let in_names: Vec<&str> = self.0.iter().map(|name| &name[own(name)..]).collect();
-        let mut best: Vec<(bool, Reverse<u16>, usize, usize)> = Vec::new();
-        let mut taken = vec![false; self.0.len()];
-        for found in matcher.match_list(&in_names) {
-            let index = found.index as usize;
-            taken[index] = true;
-            best.push((false, Reverse(found.score), self.0[index].len(), index));
-        }
-        for found in matcher.match_list(&self.0) {
-            let index = found.index as usize;
-            if !taken[index] {
-                best.push((true, Reverse(found.score), self.0[index].len(), index));
-            }
-        }
-        // Short paths before long ones with the same score.
-        best.sort_unstable();
-        best.truncate(limit);
-        best.into_iter()
-            .map(|(whole, _, _, index)| {
-                let name = &self.0[index];
-                let from = if whole { 0 } else { own(name) };
-                let mut marks: Vec<usize> = matcher
-                    .match_one_indices(&name[from..], 0)
-                    .map_or_else(Vec::new, |found| found.indices)
-                    .into_iter()
-                    .map(|at| at as usize + from)
-                    .filter(|at| name.is_char_boundary(*at))
-                    .collect();
-                marks.sort_unstable();
-                marks.dedup();
-                NameFound { name: name.clone(), marks }
-            })
+        let own = |name: &str| name.rfind('/').map_or(0, |at| at + 1)..name.len();
+        best(&self.0, own, &query, limit)
+            .into_iter()
+            .map(|found| NameFound { name: self.0[found.index].clone(), marks: found.marks })
             .collect()
     }
 }

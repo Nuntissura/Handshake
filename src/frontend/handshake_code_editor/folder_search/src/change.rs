@@ -4,10 +4,12 @@ use std::ops::{ControlFlow, Range};
 use std::path::{Path, PathBuf};
 
 use handshake_code_editor_files::{atomic_save, Hash, CHANGED_ON_DISK};
+use handshake_code_editor_text_encoding::{decode_as, encode, Form};
 
 use crate::pattern::Pattern;
 use crate::replacement::Replacement;
-use crate::search::{hash, mark, read, FileFound, Place};
+use crate::read::{read_same, Kind, CHANGED};
+use crate::search::{hash, FileFound, Place};
 
 /// A file that is not searched or not written, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,10 +31,10 @@ pub struct Edit {
 pub struct FileChange {
     pub path: PathBuf,
     pub name: String,
+    /// In the order of the text.
     pub edits: Vec<Edit>,
-    hash: Hash,
-    /// The length of the byte order mark, which the ranges do not count.
-    mark: usize,
+    pub(crate) hash: Hash,
+    pub(crate) form: Form,
 }
 
 /// Puts one written file back.
@@ -42,6 +44,7 @@ pub(crate) struct WayBack {
     pub name: String,
     before: Hash,
     after: Hash,
+    form: Form,
     edits: Vec<(Range<usize>, String)>,
 }
 
@@ -50,8 +53,6 @@ pub(crate) struct NotBack {
     pub why: String,
     pub later: bool,
 }
-
-const CHANGED: &str = "changed since the search";
 
 /// The text with the edits in it, and the edits that undo them. `None` when they do not fit the text.
 fn splice<'a>(
@@ -70,27 +71,23 @@ fn splice<'a>(
     Some((out, back))
 }
 
-/// The text of the file when it still has this content.
-fn read_same(path: &Path, expected: Hash) -> Result<String, String> {
-    match read(path)? {
-        Some(text) if hash(text.as_bytes()) == expected => Ok(text),
-        _ => Err(CHANGED.to_owned()),
-    }
+fn bytes(text: &str, form: Form) -> Result<Vec<u8>, String> {
+    encode(text, form)
+        .map_err(|lost| format!("its encoding {} does not have the letter \u{201c}{lost}\u{201d}", form.encoding.name()))
 }
 
-fn write(path: &Path, text: &str, still: Hash) -> Result<(), String> {
+fn write(path: &Path, bytes: &[u8], still: Hash) -> Result<(), String> {
     if std::fs::metadata(path).map_err(|error| error.to_string())?.permissions().readonly() {
         return Err("the file is read-only".to_owned());
     }
-    atomic_save(path, text.as_bytes(), Some(Some(still)))
+    atomic_save(path, bytes, Some(Some(still)))
 }
 
 impl FileChange {
     /// What the ticked places of a file become. `None` when nothing changes.
     pub(crate) fn of(file: &FileFound, pattern: &Pattern, replacement: &Replacement) -> Result<Option<Self>, String> {
-        let text = read_same(&file.path, file.hash)?;
-        let mark = mark(&text);
-        let text = &text[mark..];
+        let Kind::Text(form) = file.kind else { return Err("too large to change".to_owned()) };
+        let text = &read_same(&file.path, file.hash, form)?;
         let windows_lines = text.find('\n').is_some_and(|at| text[..at].ends_with('\r'));
         let mut edits = Vec::new();
         let mut listed = file.places.iter();
@@ -112,16 +109,13 @@ impl FileChange {
             name: file.name.clone(),
             edits,
             hash: file.hash,
-            mark,
+            form,
         }))
     }
 
     fn replaced(&self) -> Result<(String, String, Vec<(Range<usize>, String)>), String> {
-        let text = read_same(&self.path, self.hash)?;
-        let edits = self.edits.iter().map(|edit| {
-            let range = &edit.place.range;
-            (range.start + self.mark..range.end + self.mark, edit.new.as_str())
-        });
+        let text = read_same(&self.path, self.hash, self.form)?;
+        let edits = self.edits.iter().map(|edit| (edit.place.range.clone(), edit.new.as_str()));
         let (after, back) = splice(&text, edits).ok_or(CHANGED)?;
         Ok((text, after, back))
     }
@@ -133,6 +127,7 @@ impl FileChange {
 
     pub(crate) fn write(&self) -> Result<WayBack, String> {
         let (_, after, edits) = self.replaced()?;
+        let after = bytes(&after, self.form)?;
         write(&self.path, &after, self.hash).map_err(|why| {
             if why.starts_with(CHANGED_ON_DISK) { CHANGED.to_owned() } else { why }
         })?;
@@ -140,7 +135,8 @@ impl FileChange {
             path: self.path.clone(),
             name: self.name.clone(),
             before: self.hash,
-            after: hash(after.as_bytes()),
+            after: hash(&after),
+            form: self.form,
             edits,
         })
     }
@@ -152,22 +148,23 @@ impl WayBack {
         let edited = || NotBack { why: "edited since".to_owned(), later: false };
         // A file that cannot be read or written now may be later.
         let later = |why: String| NotBack { why, later: true };
-        let bytes = match std::fs::read(&self.path) {
+        let now = match std::fs::read(&self.path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Err(NotBack { why: "deleted since".to_owned(), later: false });
             }
             Err(error) => return Err(later(error.to_string())),
         };
-        if hash(&bytes) != self.after {
+        if hash(&now) != self.after {
             return Err(edited());
         }
-        let now = String::from_utf8(bytes).map_err(|_| edited())?;
+        let now = decode_as(&now, self.form).ok_or_else(edited)?;
         let edits = self.edits.iter().map(|(range, old)| (range.clone(), old.as_str()));
-        let (text, _) = splice(&now, edits)
-            .filter(|(text, _)| hash(text.as_bytes()) == self.before)
+        let before = splice(&now, edits)
+            .and_then(|(text, _)| encode(&text, self.form).ok())
+            .filter(|before| hash(before) == self.before)
             .ok_or_else(edited)?;
-        write(&self.path, &text, self.after).map_err(|why| {
+        write(&self.path, &before, self.after).map_err(|why| {
             if why.starts_with(CHANGED_ON_DISK) { edited() } else { later(why) }
         })
     }

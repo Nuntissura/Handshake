@@ -1,0 +1,9 @@
+[package]
+name = "handshake_code_editor_explorer_rules"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Which files the explorer hides, and which it shows under another file."
+
+[dependencies]
+handshake_code_editor_file_patterns = { path = "../file_patterns" }

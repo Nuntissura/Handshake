@@ -1,0 +1,13 @@
+[package]
+name = "handshake_code_editor_file_history"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Earlier versions of the files that were saved, over a store that the host gives."
+
+[dependencies]
+handshake_code_editor_file_patterns = { path = "../file_patterns" }
+handshake_code_editor_files = { path = "../files" }
+handshake_code_editor_text_encoding = { path = "../text_encoding" }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }

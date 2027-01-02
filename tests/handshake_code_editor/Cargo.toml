@@ -14,6 +14,7 @@ handshake_code_editor_selection = { path = "../../src/frontend/handshake_code_ed
 handshake_code_editor_text_input = { path = "../../src/frontend/handshake_code_editor/text_input" }
 handshake_code_editor_view_model = { path = "../../src/frontend/handshake_code_editor/view_model" }
 handshake_code_editor_csv_table = { path = "../../src/frontend/handshake_code_editor/csv_table" }
+handshake_code_editor_file_history = { path = "../../src/frontend/handshake_code_editor/file_history" }
 handshake_code_editor_files = { path = "../../src/frontend/handshake_code_editor/files" }
 handshake_code_editor_folder_search = { path = "../../src/frontend/handshake_code_editor/folder_search" }
 handshake_code_structure = { git = "https://github.com/Nuntissura/assets.git", rev = "a7938150463bf4d62e2830fb3c2fa08eb63a4875" }

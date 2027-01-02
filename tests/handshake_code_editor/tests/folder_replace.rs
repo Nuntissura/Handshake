@@ -106,3 +106,55 @@ fn an_expression_replaces_groups_and_line_breaks() {
     finish(&mut search);
     assert_eq!(fs::read(&file).unwrap(), b"let A = 1$;\r\n\r\nlet B = 2$;\r\n\r\n");
 }
+
+#[test]
+fn edits_in_the_text_of_the_results_reach_only_their_lines() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("a.txt");
+    fs::write(&file, "one\r\ncat\r\n\r\nfour\r\ncat").unwrap();
+    let mut search = find(folder.path(), "cat", false);
+    assert!(search.write_text(1));
+    finish(&mut search);
+    let results = search.take_text().unwrap();
+    let text = results.text();
+    assert!(text.ends_with("\na.txt:\n  1  one\n  2: cat\n  3  \n  4  four\n  5: cat\n"), "{text}");
+
+    search.plan_text(&results, &text).unwrap();
+    assert!(search.changes().unwrap().is_empty(), "the same text changes nothing");
+    assert!(search.plan_text(&results, &text.replace("four", "fo\nur")).is_err());
+    assert!(search.changes().is_none());
+    let edited = text.replace("  2: cat", "  2: a bird").replace("  3  \n", "  3\n").replace("  4  four\n", "");
+    search.plan_text(&results, &edited).unwrap();
+    search.replace(None, Arc::new(|_: &Path| false));
+    finish(&mut search);
+    assert_eq!(fs::read(&file).unwrap(), b"one\r\na bird\r\n\r\nfour\r\ncat");
+}
+
+#[test]
+fn a_file_keeps_its_encoding() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = |name: &str| folder.path().join(name);
+    let wide = |text: &str| text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+    let marked = [&[0xFF, 0xFE][..], &wide("caf\u{e9} cat\n")].concat();
+    fs::write(file("latin.txt"), b"caf\xE9 cat\n").unwrap();
+    fs::write(file("marked.txt"), &marked).unwrap();
+    fs::write(file("plain.txt"), wide("a cat\n")).unwrap();
+    let mut search = find(folder.path(), "cat", false);
+    assert_eq!(names(&search), ["latin.txt", "marked.txt", "plain.txt"]);
+
+    plan(&mut search, "\u{4e2d}");
+    search.replace(None, Arc::new(|_: &Path| false));
+    let done = outcome(&mut search);
+    assert_eq!((done.files.len(), done.left.len()), (2, 1), "Windows-1252 does not have this letter");
+    assert_eq!(fs::read(file("latin.txt")).unwrap(), b"caf\xE9 cat\n");
+    assert_eq!(fs::read(file("marked.txt")).unwrap(), [&[0xFF, 0xFE][..], &wide("caf\u{e9} \u{4e2d}\n")].concat());
+    search.undo(Arc::new(|_: &Path| false));
+    finish(&mut search);
+    assert_eq!(fs::read(file("marked.txt")).unwrap(), marked);
+
+    let mut search = find(folder.path(), "cat", false);
+    plan(&mut search, "\u{fc}");
+    search.replace(None, Arc::new(|_: &Path| false));
+    finish(&mut search);
+    assert_eq!(fs::read(file("latin.txt")).unwrap(), b"caf\xE9 \xFC\n");
+}

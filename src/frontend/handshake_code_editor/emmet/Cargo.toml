@@ -1,0 +1,10 @@
+[package]
+name = "handshake_code_editor_emmet"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Emmet abbreviations for HTML and CSS, and its actions on tags, without a screen toolkit."
+
+[dependencies]
+handshake_code_editor_snippets = { path = "../snippets" }
+serde_json = "1"

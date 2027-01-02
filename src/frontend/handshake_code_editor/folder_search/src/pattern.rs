@@ -19,8 +19,9 @@ pub struct Pattern {
     /// finds nothing has no match.
     quick: Regex,
     pub(crate) is_regex: bool,
-    /// The expression cannot name a line break, so a match stays inside one line.
-    by_line: bool,
+    /// The line breaks in a match. An expression that names none cannot find one, so a match stays inside one
+    /// line. `None` when it depends on the text.
+    pub(crate) breaks: Option<usize>,
 }
 
 /// A line break in the expression also finds the Windows one. True when there is such a break.
@@ -80,7 +81,12 @@ impl Pattern {
             let after = if query.is_regex || is_word(last) { r"\b{end-half}" } else { "" };
             text = format!("{before}(?:{text}){after}");
         }
-        Ok(Self { regex: build(&text)?, quick, is_regex: query.is_regex, by_line: !breaks })
+        let breaks = match (breaks, query.is_regex) {
+            (false, _) => Some(0),
+            (true, false) => Some(query.text.matches('\n').count()),
+            (true, true) => None,
+        };
+        Ok(Self { regex: build(&text)?, quick, is_regex: query.is_regex, breaks })
     }
 
     /// Every match that is not empty, with its range in the text, in order, until `found` breaks off. An
@@ -104,7 +110,7 @@ impl Pattern {
             }
             Ok(ControlFlow::Continue(()))
         };
-        if !self.by_line {
+        if self.breaks != Some(0) {
             return part(0, text).map(drop);
         }
         if !self.is_regex && !self.quick.is_match(text).unwrap_or(true) {

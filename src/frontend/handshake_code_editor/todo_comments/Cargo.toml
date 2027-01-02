@@ -1,0 +1,10 @@
+[package]
+name = "handshake_code_editor_todo_comments"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The comments with a tag such as TODO in the files of a folder."
+
+[dependencies]
+fancy-regex = "0.22"
+handshake_code_editor_folder_search = { path = "../folder_search" }

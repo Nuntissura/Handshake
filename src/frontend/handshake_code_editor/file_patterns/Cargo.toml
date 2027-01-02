@@ -1,0 +1,9 @@
+[package]
+name = "handshake_code_editor_file_patterns"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Patterns of file names as a person types them."
+
+[dependencies]
+globset = "0.4"

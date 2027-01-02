@@ -1,0 +1,9 @@
+[package]
+name = "handshake_code_editor_quick_open"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free part of quick open: what the prefixes stand for, and the best rows for what is typed."
+
+[dependencies]
+frizbee = "0.13"

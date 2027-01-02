@@ -4,13 +4,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 
+use handshake_code_editor_text_encoding::Encoding;
 use ignore::WalkState;
 
 use crate::change::{FileChange, LeftAlone, WayBack};
 use crate::pattern::{Pattern, Query};
 use crate::replacement::Replacement;
+use crate::read::search_file;
+use crate::results_text::{ResultsText, Rows};
 use crate::scope::{Files, Scope};
-use crate::search::{hash, mark, places, read, FileFound, MAX_PLACES};
+use crate::search::{FileFound, MAX_PLACES};
 
 /// Says whether a file has unsaved text in a tab. Asked right before the file is written.
 pub type Unsaved = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
@@ -20,6 +23,8 @@ const UNSAVED: &str = "unsaved text in a tab";
 enum News {
     Found(FileFound),
     Left(LeftAlone),
+    /// The results of one file as text.
+    Rows(Rows),
     Planned(FileChange),
     Written(WayBack, usize),
     PutBack(PathBuf),
@@ -46,6 +51,7 @@ impl Report {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Work {
     Search,
+    Text,
     Plan,
     Replace,
     Undo,
@@ -79,10 +85,11 @@ pub struct FolderSearch {
     wake: Arc<dyn Fn() + Send + Sync>,
     job: Option<Job>,
     looked: Arc<AtomicUsize>,
-    pattern: Option<Pattern>,
+    searched: Option<(Scope, Query, Pattern)>,
     found: Vec<FileFound>,
     passed_by: Vec<LeftAlone>,
     unfinished: bool,
+    text: Option<ResultsText>,
     changes: Vec<FileChange>,
     planned: bool,
     unchanged: Vec<LeftAlone>,
@@ -91,7 +98,7 @@ pub struct FolderSearch {
     error: Option<String>,
 }
 
-fn search(scope: &Files, pattern: &Pattern, stop: &AtomicBool, looked: &AtomicUsize, report: &Report) {
+fn search(scope: &Files, pattern: &Pattern, other: Encoding, stop: &AtomicBool, looked: &AtomicUsize, report: &Report) {
     let room = AtomicUsize::new(MAX_PLACES);
     let full = AtomicBool::new(false);
     let go_on = || {
@@ -107,7 +114,8 @@ fn search(scope: &Files, pattern: &Pattern, stop: &AtomicBool, looked: &AtomicUs
     scope.walk().run(|| {
         let (report, go_on, full) = (report.clone(), &go_on, &full);
         Box::new(move |entry| {
-            if stop.load(Ordering::Relaxed) || full.load(Ordering::Relaxed) {
+            let stopped = || stop.load(Ordering::Relaxed) || full.load(Ordering::Relaxed);
+            if stopped() {
                 return WalkState::Quit;
             }
             let left = |path: &Path, why: String| {
@@ -123,23 +131,14 @@ fn search(scope: &Files, pattern: &Pattern, stop: &AtomicBool, looked: &AtomicUs
             };
             looked.fetch_add(1, Ordering::Relaxed);
             let path = entry.path();
-            let text = match read(path) {
-                Ok(Some(text)) => text,
-                Ok(None) => return WalkState::Continue,
-                Err(why) => {
-                    report.send(left(path, why));
-                    return WalkState::Continue;
-                }
-            };
-            match places(&text[mark(&text)..], pattern, go_on) {
-                Ok(places) if places.is_empty() => {}
-                Ok(places) => {
+            match search_file(path, pattern, other, go_on, &stopped) {
+                Ok(Some(found)) if !found.places.is_empty() => {
                     let (path, name) = (path.to_owned(), scope.name(path));
-                    report.send(News::Found(FileFound { path, name, hash: hash(text.as_bytes()), places }));
+                    let (hash, kind, places) = (found.hash, found.kind, found.places);
+                    report.send(News::Found(FileFound { path, name, hash, kind, places }));
                 }
-                Err(why) => {
-                    report.send(left(path, why));
-                }
+                Ok(_) => {}
+                Err(why) => report.send(left(path, why)),
             }
             WalkState::Continue
         })
@@ -169,10 +168,11 @@ impl FolderSearch {
             wake,
             job: None,
             looked: Arc::default(),
-            pattern: None,
+            searched: None,
             found: Vec::new(),
             passed_by: Vec::new(),
             unfinished: false,
+            text: None,
             changes: Vec::new(),
             planned: false,
             unchanged: Vec::new(),
@@ -217,10 +217,11 @@ impl FolderSearch {
             self.stop();
             self.job = None;
         }
-        self.pattern = None;
+        self.searched = None;
         self.found.clear();
         self.passed_by.clear();
         self.unfinished = false;
+        self.text = None;
         self.error = None;
         self.forget_changes();
     }
@@ -239,10 +240,13 @@ impl FolderSearch {
         self.clear();
         let pattern = Pattern::new(query)?;
         let files = Files::of(scope)?;
-        self.pattern = Some(pattern.clone());
+        let other = scope.other_encoding;
+        self.searched = Some((scope.clone(), query.clone(), pattern.clone()));
         self.looked = Arc::default();
         let looked = Arc::clone(&self.looked);
-        self.run(Work::Search, move |stop, report| search(&files, &pattern, stop, &looked, report));
+        self.run(Work::Search, move |stop, report| {
+            search(&files, &pattern, other, stop, &looked, report);
+        });
         Ok(())
     }
 
@@ -277,8 +281,18 @@ impl FolderSearch {
                 let at = self.found.partition_point(|other| other.name < file.name);
                 self.found.insert(at, file);
             }
+            News::Rows(rows) => {
+                if let Some(text) = &mut self.text {
+                    text.add(rows);
+                }
+            }
             News::Planned(change) => self.changes.push(change),
             News::Left(left) => match (work, &mut self.outcome) {
+                (Work::Text, _) => {
+                    if let Some(text) = &mut self.text {
+                        text.left.push(left);
+                    }
+                }
                 (Work::Search, _) => self.passed_by.push(left),
                 (Work::Plan, _) => self.unchanged.push(left),
                 (_, Some(outcome)) => outcome.left.push(left),
@@ -313,6 +327,8 @@ impl FolderSearch {
     fn end(&mut self, work: Work, unfinished: bool) {
         match work {
             Work::Search => self.unfinished = unfinished,
+            Work::Text if unfinished => self.text = None,
+            Work::Text => {}
             Work::Plan => self.planned = !unfinished,
             Work::Replace | Work::Undo => {
                 if let Some(outcome) = &mut self.outcome {
@@ -368,7 +384,7 @@ impl FolderSearch {
         if self.job.as_ref().is_some_and(|job| job.work != Work::Plan) {
             return;
         }
-        let Some(pattern) = self.pattern.clone() else { return };
+        let Some((_, _, pattern)) = self.searched.clone() else { return };
         self.stop();
         self.forget_changes();
         let files: Vec<_> =
@@ -379,6 +395,46 @@ impl FolderSearch {
                 Err(why) => Some(News::Left(LeftAlone { path: file.path, name: file.name, why })),
             });
         });
+    }
+
+    /// Writes the results as one text, with `context` lines around each match. False while other work runs.
+    /// [`take_text`](Self::take_text) has it when that is done.
+    pub fn write_text(&mut self, context: usize) -> bool {
+        if self.busy() {
+            return false;
+        }
+        let Some((scope, query, _)) = &self.searched else { return false };
+        self.text = Some(ResultsText::new(scope, query, context, &self.found));
+        let files = self.found.clone();
+        self.run(Work::Text, move |stop, report| {
+            each(files, stop, report, |file| {
+                Some(match Rows::of(&file, context) {
+                    Ok(rows) => News::Rows(rows),
+                    Err(why) => News::Left(LeftAlone { path: file.path, name: file.name, why }),
+                })
+            });
+        });
+        true
+    }
+
+    pub fn take_text(&mut self) -> Option<ResultsText> {
+        if self.job.as_ref().is_some_and(|job| job.work == Work::Text) {
+            return None;
+        }
+        self.text.take()
+    }
+
+    /// Takes the lines that the person changed in the text of the results as the plan for
+    /// [`replace`](Self::replace). The errors are sentences about rows that fit no line of a file; then there is
+    /// no plan.
+    pub fn plan_text(&mut self, results: &ResultsText, edited: &str) -> Result<(), Vec<String>> {
+        if self.busy() {
+            return Err(vec!["Other work in this folder still runs. Try again when it is done.".to_owned()]);
+        }
+        self.forget_changes();
+        self.changes = results.changes(edited)?;
+        self.planned = true;
+        Ok(())
     }
 
     /// What [`replace`](Self::replace) writes; `None` until the plan is complete.
