@@ -22,14 +22,6 @@ pub enum Leaving {
     Workspace(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Closing {
-    /// The person is asked what happens with the text.
-    Asks,
-    /// The tab closes when the note is stored.
-    AfterSave,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseChoice {
     Save,
@@ -57,7 +49,10 @@ pub struct NewNotes<T> {
     running: HashMap<String, Running<T>>,
     unanswered: HashMap<String, T>,
     last_id: u64,
-    closing: Option<(PaneId, String, Closing)>,
+    /// The tab the person is asked about.
+    asks_about: Option<(PaneId, String)>,
+    /// The tab that closes when its note is stored. Another one can be asked about meanwhile.
+    closes_after_save: Option<(PaneId, String)>,
     leaving: Option<Leaving>,
     /// The person leaves without the text of the new notes.
     gives_up_text: bool,
@@ -69,7 +64,8 @@ impl<T> Default for NewNotes<T> {
             running: HashMap::new(),
             unanswered: HashMap::new(),
             last_id: 0,
-            closing: None,
+            asks_about: None,
+            closes_after_save: None,
             leaving: None,
             gives_up_text: false,
         }
@@ -84,6 +80,10 @@ impl<T: Clone> NewNotes<T> {
 
     pub fn is_saving(&self, note: &str) -> bool {
         self.running.contains_key(note)
+    }
+
+    pub fn is_leaving(&self) -> bool {
+        self.leaving.is_some()
     }
 
     pub fn gives_up_text(&self) -> bool {
@@ -117,35 +117,35 @@ impl<T: Clone> NewNotes<T> {
 
     /// A tab with unsaved text is to be closed: it waits for the save under way, or the person is asked.
     pub fn hold_close(&mut self, pane: PaneId, note: &str) {
-        let closing = if self.is_saving(note) { Closing::AfterSave } else { Closing::Asks };
-        self.closing = Some((pane, note.to_owned(), closing));
+        let close = Some((pane, note.to_owned()));
+        if self.is_saving(note) {
+            self.closes_after_save = close;
+        } else {
+            self.asks_about = close;
+        }
     }
 
     pub fn holds_a_close(&self) -> bool {
-        self.closing.is_some()
+        self.asks_about.is_some() || self.closes_after_save.is_some()
     }
 
     /// The tab that the person is asked about.
     pub fn asks_about(&self) -> Option<(&PaneId, &str)> {
-        match &self.closing {
-            Some((pane, note, Closing::Asks)) => Some((pane, note)),
-            _ => None,
-        }
+        self.asks_about.as_ref().map(|(pane, note)| (pane, note.as_str()))
     }
 
     /// `Save`: the host sends the first save. `Discard`: it closes the tab. None when nobody was asked.
     pub fn choose_close(&mut self, choice: CloseChoice) -> Option<(PaneId, String)> {
-        let (pane, note, _) = self.closing.take_if(|(_, _, closing)| *closing == Closing::Asks)?;
+        let asked = self.asks_about.take()?;
         if choice == CloseChoice::Save {
-            self.closing = Some((pane.clone(), note.clone(), Closing::AfterSave));
+            self.closes_after_save = Some(asked.clone());
         }
-        Some((pane, note))
+        Some(asked)
     }
 
     /// The save of this note ended, one way or another: the tab that waited for it.
     pub fn close_after_save(&mut self, note: &str) -> Option<PaneId> {
-        let closing = self.closing.take_if(|(_, of, closing)| of == note && *closing == Closing::AfterSave);
-        closing.map(|(pane, ..)| pane)
+        self.closes_after_save.take_if(|(_, of)| of == note).map(|(pane, _)| pane)
     }
 
     /// Whether leaving has to wait for these notes. The host sends their first saves then.

@@ -31,6 +31,10 @@ fn a_tab_closes_after_its_own_save_only() {
     notes.choose_close(CloseChoice::Save);
     assert!(notes.asks_about().is_none() && notes.holds_a_close());
     notes.start("note", "text");
+    // Another tab is asked about meanwhile, and the first still closes.
+    notes.hold_close(Arc::from("pane-b"), "other");
+    assert_eq!(notes.asks_about().map(|(_, note)| note), Some("other"));
+    notes.choose_close(CloseChoice::Cancel);
     assert_eq!(notes.close_after_save("other"), None);
     assert_eq!(notes.close_after_save("note").as_deref(), Some("pane-a"));
     assert!(!notes.holds_a_close());

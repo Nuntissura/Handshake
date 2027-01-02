@@ -58,6 +58,7 @@ const CLOSED_START_NOTE_NOT_SAVED: &str =
 impl NewNotesHost {
     pub(super) fn clear(&mut self) {
         self.state.clear();
+        self.tasks.clear();
         self.storing_closed_start_note = false;
     }
 
@@ -251,6 +252,9 @@ impl HandshakeApp {
         self.drive_new_note_saves(ctx);
         if ctx.input(|input| input.viewport().close_requested()) && self.hold_leaving(Leaving::App) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        if !self.new_notes.state.is_leaving() {
+            return;
         }
         let unsaved = self.new_notes_with_unsaved_text();
         let problem = unsaved.iter().find_map(|note_id| {

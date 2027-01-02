@@ -2145,7 +2145,6 @@ dependencies = [
  "handshake_app_state_calendar",
  "handshake_app_state_canvas",
  "handshake_app_state_cloud_access",
- "handshake_app_state_code_index",
  "handshake_app_state_collections",
  "handshake_app_state_document_lifecycle",
  "handshake_app_state_drawer_counts",
@@ -2179,7 +2178,6 @@ dependencies = [
  "handshake_backend_calendar",
  "handshake_backend_canvas",
  "handshake_backend_cloud_access",
- "handshake_backend_code_index",
  "handshake_backend_collections",
  "handshake_backend_connection",
  "handshake_backend_drawer_counts",
@@ -2327,10 +2325,6 @@ version = "0.1.0"
 dependencies = [
  "zeroize",
 ]
-
-[[package]]
-name = "handshake_app_state_code_index"
-version = "0.1.0"
 
 [[package]]
 name = "handshake_app_state_collections"
@@ -2601,17 +2595,6 @@ dependencies = [
  "serde",
  "serde_json",
  "zeroize",
-]
-
-[[package]]
-name = "handshake_backend_code_index"
-version = "0.1.0"
-dependencies = [
- "handshake_app_state_code_index",
- "handshake_backend_loom",
- "reqwest",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

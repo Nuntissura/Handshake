@@ -3305,7 +3305,7 @@ impl HandshakeApp {
             let left_rail = &mut self.left_rail;
             let explorer = &mut self.code_files.explorer;
             let explorer_workspace = self.active_project_id.as_str();
-            let index_line = self.code_files.index.state.line(Instant::now(), explorer_workspace);
+            let index_line = self.code_files.index.line(explorer_workspace);
             let rail = egui::SidePanel::left("left-rail")
                 .resizable(rail_open)
                 .min_width(if rail_open { 180.0 } else { 40.0 })

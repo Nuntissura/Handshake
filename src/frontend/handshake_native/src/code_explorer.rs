@@ -13,8 +13,9 @@ use std::time::SystemTime;
 pub const NO_INDEX_FLAG: &str = "code-index-absent";
 /// egui frame flag: the code editor looked for references and found none.
 pub const NOTHING_FOUND_FLAG: &str = "code-references-nothing-found";
-
-pub use handshake_app_state_code_index::NO_INDEX_NOTE;
+/// What symbols, references and code search say while there is no index.
+pub const NO_INDEX_NOTE: &str =
+    "No code index yet: symbols, references and code search need \"Index this folder\" (left rail).";
 
 /// One name in a listed directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
