@@ -31,6 +31,8 @@ use crate::terminal::{
 };
 use crate::AppState;
 
+mod launch;
+
 type Refusal = (StatusCode, Json<Value>);
 
 /// Open terminals of one login.
@@ -98,6 +100,16 @@ async fn person(state: &AppState, headers: &HeaderMap) -> Result<LocalSessionCon
         return Err(crate::api::authority::constant_denial());
     }
     Ok(context)
+}
+
+/// Whether this login has ended. A fault of the store is not the end of a login.
+async fn login_over(state: &AppState, headers: &HeaderMap, session_id: &str) -> bool {
+    let account = crate::AccountBootstrapState::from(state);
+    match crate::api::authority::check_local_session(&account, headers).await {
+        Ok(session) => session.context.session_id != session_id,
+        Err(None) => true,
+        Err(Some(error)) => crate::api::authority::login_refused(&error),
+    }
 }
 
 fn unknown() -> Refusal {
@@ -178,15 +190,7 @@ impl Terminals {
                     .unwrap_or_else(|p| p.into_inner())
                     .elapsed()
                     > IDLE_LIMIT;
-                let account = crate::AccountBootstrapState::from(&terminals.state);
-                // A fault of the store is not the end of a login.
-                let over =
-                    match crate::api::authority::check_local_session(&account, &headers).await {
-                        Ok(session) => session.context.session_id != open.session_id,
-                        Err(None) => true,
-                        Err(Some(error)) => crate::api::authority::login_refused(&error),
-                    };
-                if idle || over {
+                if idle || login_over(&terminals.state, &headers, &open.session_id).await {
                     terminals.end(&terminal_id).await;
                     return;
                 }
@@ -200,6 +204,8 @@ struct OpenRequest {
     cwd: String,
     rows: u16,
     cols: u16,
+    #[serde(default)]
+    shell: Option<launch::Shell>,
 }
 
 fn bounded(rows: u16, cols: u16) -> (u16, u16) {
@@ -242,7 +248,18 @@ async fn open(
         ));
     }
     let (rows, cols) = bounded(request.rows, request.cols);
-    let (shell, args) = command_log::shell();
+    let start = match request.shell.map(launch::Shell::start) {
+        None => launch::default(),
+        Some(Ok(start)) => start,
+        Some(Err(reason)) => {
+            tracing::warn!(target: "handshake_core::terminal", reason, "shell refused");
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "shell_not_allowed"})),
+            ));
+        }
+    };
+    let program = start.program.clone();
     let info = terminals
         .runtime
         .create_session(
@@ -253,8 +270,9 @@ async fn open(
             },
             Vec::new(),
             PtySpawnConfig {
-                shell,
-                args,
+                shell: start.program,
+                args: start.args,
+                env: start.env,
                 cwd: Some(cwd),
                 rows,
                 cols,
@@ -290,7 +308,11 @@ async fn open(
     terminals.watch(info.session_id.clone(), entry, headers);
     Ok((
         StatusCode::CREATED,
-        Json(json!({"terminal_id": info.session_id, "session_type": info.session_type.as_str()})),
+        Json(json!({
+            "terminal_id": info.session_id,
+            "session_type": info.session_type.as_str(),
+            "program": program,
+        })),
     ))
 }
 
@@ -300,6 +322,30 @@ struct OutputQuery {
     since: u64,
     #[serde(default)]
     wait_ms: u64,
+}
+
+/// A piece of output and where the next one starts.
+struct Read {
+    bytes: Vec<u8>,
+    next: u64,
+    /// Older output than asked for was already dropped.
+    skipped: bool,
+    exit_code: Option<i32>,
+}
+
+/// The output from `since` on. Waits for some if there is none yet.
+async fn read(pty: &PtySession, since: u64, wait: Duration) -> Read {
+    let mut live = pty.subscribe();
+    let (mut bytes, mut next, mut skipped) = pty.output_since(since, MAX_CHUNK);
+    if bytes.is_empty() && pty.exit_code().is_none() && !wait.is_zero() {
+        let _ = tokio::time::timeout(wait, live.recv()).await;
+        // One answer for a burst of small writes.
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        (bytes, next, skipped) = pty.output_since(since, MAX_CHUNK);
+    }
+    // The exit is told with the answer that holds the last byte.
+    let exit_code = pty.exit_code().filter(|_| pty.output_since(next, 1).0.is_empty());
+    Read { bytes, next, skipped, exit_code }
 }
 
 async fn output(
@@ -313,22 +359,10 @@ async fn output(
         .await?;
     let seen = || *open.last_seen.lock().unwrap_or_else(|p| p.into_inner()) = Instant::now();
     seen();
-    let mut live = open.pty.subscribe();
-    let (mut bytes, mut next, mut skipped) = open.pty.output_since(query.since, MAX_CHUNK);
     let wait = Duration::from_millis(query.wait_ms).min(MAX_WAIT);
-    if bytes.is_empty() && open.pty.exit_code().is_none() && !wait.is_zero() {
-        let _ = tokio::time::timeout(wait, live.recv()).await;
-        // One answer for a burst of small writes.
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        (bytes, next, skipped) = open.pty.output_since(query.since, MAX_CHUNK);
-    }
+    let read = read(&open.pty, query.since, wait).await;
     seen();
-    // The exit is told with the answer that holds the last byte.
-    let exit_code = open
-        .pty
-        .exit_code()
-        .filter(|_| open.pty.output_since(next, 1).0.is_empty());
-    let busy = exit_code.is_none()
+    let busy = read.exit_code.is_none()
         && open
             .tree
             .lock()
@@ -336,10 +370,10 @@ async fn output(
             .as_ref()
             .is_some_and(|tree| tree.processes() > 1);
     Ok(Json(json!({
-        "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
-        "next": next,
-        "skipped": skipped,
-        "exit_code": exit_code,
+        "data": base64::engine::general_purpose::STANDARD.encode(&read.bytes),
+        "next": read.next,
+        "skipped": read.skipped,
+        "exit_code": read.exit_code,
         "busy": busy,
     })))
 }
@@ -419,8 +453,7 @@ mod command_log {
     /// of Windows PowerShell) also calls it for every line of the saved history and of other
     /// terminals. Reported is the line that the read at the prompt returns: the entered one.
     /// No double quote may appear here: the script is one quoted argument.
-    #[cfg(windows)]
-    const REPORT: &str = "try { & { $read = $function:PSConsoleHostReadLine; if ($read) { \
+    pub const REPORT: &str = "try { & { $read = $function:PSConsoleHostReadLine; if ($read) { \
         $kept = New-Object 'System.Collections.Generic.Dictionary[string,bool]'; \
         $o = (Get-PSReadLineOption).AddToHistoryHandler; \
         Set-PSReadLineOption -AddToHistoryHandler ({ param($line) \
@@ -432,24 +465,6 @@ mod command_log {
         [Console]::Write([string][char]27 + ']633;E;' + \
         [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($line)) + [char]7) }; \
         $kept.Clear(); $line }.GetNewClosure() } } } catch {}";
-
-    /// The person's shell and the arguments that make it report its commands.
-    pub fn shell() -> (Option<String>, Vec<String>) {
-        #[cfg(windows)]
-        {
-            let shell = crate::terminal::pty::resolve_windows_default_shell();
-            let name = shell.to_ascii_lowercase();
-            if name.ends_with("pwsh.exe") || name.ends_with("powershell.exe") {
-                let args = ["-NoExit", "-Command", REPORT].map(str::to_owned).to_vec();
-                return (Some(shell), args);
-            }
-            (Some(shell), Vec::new())
-        }
-        #[cfg(not(windows))]
-        {
-            (None, Vec::new())
-        }
-    }
 
     /// How far the output has been searched.
     #[derive(Default)]

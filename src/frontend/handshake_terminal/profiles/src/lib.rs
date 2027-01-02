@@ -87,9 +87,44 @@ impl Profile {
     pub fn launch(&self) -> Result<Launch, String> {
         let program = self.program.to_str().ok_or("the name of the shell cannot be written as text")?.to_owned();
         let mut launch = Launch { program, args: self.args.clone(), env: self.env.clone(), startup: None };
+        let own = match self.shell {
+            Shell::PowerShell => own_commands(&mut launch.args)?,
+            _ => None,
+        };
         if self.marks_commands {
             integration::add(self.shell, &mut launch);
         }
+        if let Some(own) = own {
+            launch.startup = Some(launch.startup.take().map_or(own.clone(), |marks| format!("{marks}; {own}")));
+        }
         Ok(launch)
     }
+}
+
+/// Takes a command or a script file out of the arguments for PowerShell. It would be the last thing PowerShell reads
+/// there, and the backend adds its own.
+fn own_commands(args: &mut Vec<String>) -> Result<Option<String>, String> {
+    let names = |arg: &str, whole: &str| {
+        let name = arg.strip_prefix(['-', '/']).unwrap_or_default().to_ascii_lowercase();
+        !name.is_empty() && whole.starts_with(&name)
+    };
+    if args.iter().any(|arg| names(arg, "encodedcommand") || arg.eq_ignore_ascii_case("-ec")) {
+        return Err("PowerShell cannot be started with an encoded command here; write it as a plain one".to_owned());
+    }
+    let Some(at) = args.iter().position(|arg| names(arg, "command") || names(arg, "file")) else {
+        return Ok(None);
+    };
+    let rest = args.split_off(at);
+    let text = if names(&rest[0], "command") {
+        rest[1..].join(" ")
+    } else {
+        let file = rest.get(1).ok_or("the profile names no script file")?;
+        let file = quote_path(Shell::PowerShell, std::path::Path::new(file)).ok_or("the script file has no usable name")?;
+        // In the scope of the prompt, as PowerShell itself runs a start file.
+        format!(". {file} {}", rest[2..].join(" "))
+    };
+    if text.contains('"') {
+        return Err("the start command for PowerShell may hold no double quotes; use single ones".to_owned());
+    }
+    Ok(Some(text))
 }
