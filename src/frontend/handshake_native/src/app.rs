@@ -1647,52 +1647,6 @@ impl HandshakeApp {
         }
     }
 
-    /// WP-KERNEL-012 MT-082/MT-094: create the MT-081 shared-memory ring for a fresh session and install
-    /// its writer onto the process-global diagnostics recorder. Returns the [`DiagSession`](crate::
-    /// diagnostics::DiagSession) (session id + ring backing-file path), or `None` on a graceful failure.
-    /// Exposed (pub) so `main()` (MT-094) can create + install the ring BEFORE `eframe::run_native` and
-    /// launch Palmistry against it; the in-process [`install_diagnostics_ring`](Self::install_diagnostics_ring)
-    /// reuses that result via the preinstalled-session slot rather than creating a second ring.
-    pub fn create_and_install_diag_ring() -> Option<crate::diagnostics::DiagSession> {
-        let session_id = uuid::Uuid::new_v4().to_string();
-        let ring_path = handshake_diag_ring::default_backing_path(&session_id);
-        match handshake_diag_ring::DiagRingWriter::create(
-            &ring_path,
-            handshake_diag_ring::DEFAULT_CAPACITY,
-        ) {
-            Ok(writer) => {
-                if crate::diagnostics::install(writer) {
-                    tracing::info!(
-                        session_id = %session_id,
-                        ring_path = %ring_path.display(),
-                        "internal_diagnostics ring installed (Tier 2 -> Palmistry visible)"
-                    );
-                    Some(crate::diagnostics::DiagSession {
-                        session_id,
-                        ring_path,
-                    })
-                } else {
-                    // The global recorder was already initialized (e.g. an early `record()` before this
-                    // install). The ring writer cannot be retrofitted; degrade to in-process-only.
-                    tracing::warn!(
-                        "internal_diagnostics ring writer could not be installed (recorder already \
-                         initialized); diagnostics are in-process-only this session"
-                    );
-                    None
-                }
-            }
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    ring_path = %ring_path.display(),
-                    "internal_diagnostics ring creation failed; diagnostics are in-process-only this \
-                     session (graceful degradation)"
-                );
-                None
-            }
-        }
-    }
-
     /// WP-KERNEL-012 MT-082: record the single live startup marker (a [`DiagEventCode::PaneMounted`]
     /// `Start` event) through the OPEN `record()` API. Called once at the end of [`HandshakeApp::new`];
     /// this is the live consumer that proves the diagnostics pipe is wired in the shipped binary.

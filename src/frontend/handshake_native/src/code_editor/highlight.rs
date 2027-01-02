@@ -1,7 +1,7 @@
 //! The colours of the syntax scopes. The highlighting itself is in `handshake_code_editor_highlight`.
 
 pub use handshake_code_editor_highlight::{
-    language_id_for_extension, HighlightScope, HighlightSpan, Highlighter, LanguageRegistry, SafeLanguage,
+    HighlightScope, HighlightSpan, Highlighter,
 };
 
 use crate::theme::{SyntaxPaletteEntry, MUTED_PALETTE, STANDARD_PALETTE};

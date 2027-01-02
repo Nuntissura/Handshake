@@ -3,7 +3,7 @@
 //! MT-001 lays the foundation every later E1 microtask builds on:
 //! - [`buffer::TextBuffer`] — the rope-backed, byte-addressed document buffer (sole text owner).
 //! - [`highlight`] — the tree-sitter highlight pipeline ([`Highlighter`], [`HighlightScope`],
-//!   [`HighlightSpan`], [`LanguageRegistry`]).
+//!   [`HighlightSpan`]).
 //! - [`panel::CodeEditorPanel`] — the egui widget that renders highlighted lines and exposes the
 //!   AccessKit nodes a swarm agent addresses.
 //!
@@ -168,10 +168,7 @@ pub use gutter::{
     breakpoint_color, diagnostic_tokens_for, DiagnosticSeverity, Gutter, GutterConfig,
     GutterGeometry, GutterMarker, GutterMarkerKind, GutterResponse,
 };
-pub use highlight::{
-    language_id_for_extension, resolve_scope_color, HighlightScope, HighlightSpan, Highlighter,
-    LanguageRegistry, SafeLanguage,
-};
+pub use highlight::{resolve_scope_color, HighlightScope, HighlightSpan, Highlighter};
 pub use handshake_text_mechanics::jump_history::{
     JumpEntry, JumpHistory, COALESCE_LINE_TOLERANCE, MAX_ENTRIES as MAX_JUMP_ENTRIES,
 };

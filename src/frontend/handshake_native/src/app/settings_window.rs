@@ -8,12 +8,6 @@ impl HandshakeApp {
         self.settings_window.is_open()
     }
 
-    /// The monotonic open generation of the settings dialog (MT-018). The dialog resets its transient
-    /// state when this changes; exposed for tests that assert a re-open bumps the counter.
-    pub fn settings_open_count(&self) -> u64 {
-        self.settings_window.opened()
-    }
-
     /// Open the settings dialog (MT-018), bumping the open generation so the overlay reseeds its query +
     /// keybinding drafts on this open. Idempotent while already open (a second open does NOT bump the
     /// generation, so it does not wipe an in-progress draft). The HELP menu, the palette `settings.open`
@@ -45,10 +39,6 @@ impl HandshakeApp {
         self.settings_diagnostics_force_open = false;
         self.settings_snapshot_query.clear();
         self.settings.state.save_now(Instant::now());
-    }
-
-    pub fn settings_detached(&self) -> bool {
-        self.settings_window.is_detached()
     }
 
     pub fn detach_settings(&mut self) -> bool {
