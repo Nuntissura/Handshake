@@ -177,7 +177,8 @@ impl LspClient {
         for server in servers {
             server.allow_again();
         }
-        for uri in lock(&self.routes).keys().cloned().collect::<Vec<_>>() {
+        let uris: Vec<_> = lock(&self.routes).keys().cloned().collect();
+        for uri in uris {
             // A schema may be read now.
             if let Some(document) = self.document(&uri) {
                 if let Some(builtin) = self.builtin(&document.language_id, &uri) {

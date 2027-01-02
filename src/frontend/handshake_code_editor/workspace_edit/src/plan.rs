@@ -8,7 +8,7 @@ use handshake_code_editor_panels_model::formatting::{apply_text_edits_to_string,
 use handshake_code_editor_panels_model::path_from_lsp_uri;
 use lsp_types::{DocumentChangeOperation, DocumentChanges, OneOf, ResourceOp, TextDocumentEdit, TextEdit, Url, WorkspaceEdit};
 
-use crate::place::{before, now, same, within, Now};
+use crate::place::{after, before, now, same, within, Now};
 use crate::{OpenDocument, Step};
 
 /// What an edit would do. Nothing has changed yet.
@@ -28,6 +28,11 @@ impl Plan {
     /// Each step as a sentence, for the preview.
     pub fn sentences(&self) -> Vec<String> {
         self.steps.iter().map(|step| step.sentence(&self.folder)).collect()
+    }
+
+    /// Where the file at `path` will be; nothing when it will be in the Recycle Bin.
+    pub fn place_of(&self, path: &Path) -> Option<PathBuf> {
+        after(&self.steps, path)
     }
 }
 
@@ -162,7 +167,7 @@ impl Planner<'_> {
 
     fn delete(&mut self, path: PathBuf, recursive: bool) -> Result<(), String> {
         let lost = self.open.iter().find(|document| {
-            let now = crate::place::after(&self.steps, document.path);
+            let now = after(&self.steps, document.path);
             document.unsaved && now.is_some_and(|now| within(&now, &path).is_some())
         });
         if let Some(document) = lost {
