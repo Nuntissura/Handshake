@@ -2,11 +2,13 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use handshake_note_pane::{NotePane, TextDocument, View};
+use handshake_note_pane::{NotePane, View};
+use handshake_note_part::{Keeping, QuickNotes, FOLDER};
 use handshake_note_tools::{Tools, Wish};
 use handshake_page_view::PageView;
 use handshake_search_bar::{Note, SearchBar, BESIDE};
@@ -14,9 +16,9 @@ use handshake_search_source::Goal;
 use handshake_shell_part::{
     Closing, MotionPreference, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker, Place,
 };
-use handshake_shortcuts::{Command, Context, Shortcuts};
+use handshake_shortcuts::{Command, Context};
 use handshake_text_pane::actor;
-use handshake_text_view_session::Language;
+use handshake_text_view_session::Actor;
 use kumihimo_ui::composition::CompositionEvent;
 use kumihimo_ui::controls::Key;
 use kumihimo_ui::design::MetricToken as M;
@@ -26,10 +28,11 @@ use kumihimo_ui::paint::ImageRef;
 use kumihimo_ui::tokens::{ColorToken, TextToken};
 use serde_json::Value;
 
-use crate::around::{Around, Pin, Press, Shown, FOOT, PINS};
-use crate::face::{Answer, Face, Shared};
+use crate::around::{Around, Foot, Pin, Press, Shown, FOOT, PINS};
+use crate::copy::FileCopy;
+use crate::face::{Answer, Face, Saving, Shared, SAVE_NAME, TYPED};
 use crate::reveal::Reveal;
-use crate::SEARCH;
+use crate::{Given, SEARCH};
 
 const WIDE: f32 = 720.0;
 /// The heights of the card under the bar.
@@ -37,6 +40,8 @@ const RESULTS: f32 = 420.0;
 /// Nothing is typed, and there is nothing to offer yet.
 const HINT: f32 = 36.0;
 const QUESTION: f32 = 96.0;
+/// With room for the list of folders.
+const SAVING: f32 = 300.0;
 const NOTE: f32 = 420.0;
 /// How much of the card is covered when it begins to open.
 const FADE: f32 = 0.35;
@@ -63,11 +68,18 @@ enum Showing {
     Nothing,
     Results,
     Question,
+    Saving,
     Note(Note),
 }
 
 pub(crate) struct SearchCard {
+    given: Given,
     shared: Rc<RefCell<Shared>>,
+    /// Keeps the quick notes in the database.
+    quick: QuickNotes,
+    copy: FileCopy,
+    /// What was done last with a note, for the line under it.
+    done: Option<(Note, String)>,
     runs: Vec<&'static str>,
     waker: Option<PartWaker>,
     page: PageView,
@@ -99,12 +111,17 @@ fn name_of(text: &str) -> String {
 }
 
 impl SearchCard {
-    pub fn new(bar: SearchBar, shortcuts: Rc<RefCell<Shortcuts>>) -> Self {
+    pub fn new(bar: SearchBar, given: Given) -> Self {
         let mut runs: Vec<_> = bar.commands().into_iter().chain([BESIDE]).chain(NotePane::runs()).collect();
         runs.sort_unstable();
         runs.dedup();
         let shared = Rc::new(RefCell::new(Shared::new(bar)));
+        let shortcuts = Rc::clone(&given.shortcuts);
         Self {
+            given,
+            quick: QuickNotes::default(),
+            copy: FileCopy::default(),
+            done: None,
             page: PageView::new("search-bar.view", "Search", Box::new(Face(Rc::clone(&shared)))).beside_another().with_wide_fields(),
             shared,
             runs,
@@ -128,6 +145,7 @@ impl SearchCard {
         let shared = self.shared.borrow();
         match shared.bar.note().filter(|note| self.notes.contains_key(note)) {
             _ if shared.asks.is_some() => Showing::Question,
+            _ if shared.saving.is_some() => Showing::Saving,
             _ if shared.results => Showing::Results,
             Some(note) => Showing::Note(note),
             None => Showing::Nothing,
@@ -153,14 +171,113 @@ impl SearchCard {
     fn take_turned(&mut self) {
         let Some((note, text)) = self.shared.borrow_mut().turned.take() else { return };
         let Some(waker) = self.waker.clone() else { return };
-        let document = TextDocument::new(&text, None);
-        let markdown = Language::all().iter().find(|language| language.id == "markdown");
-        document.set_language(markdown.unwrap_or_else(|| Language::plain()));
-        let mut pane = NotePane::new("search-bar.note", "Quick note", Arc::clone(&document), View::Layout, waker);
+        let by = self.shared.borrow().typed_by;
+        let document = self.quick.begin(note.number(), &text, by);
+        let mut pane = NotePane::new("search-bar.note", "Quick note", document, View::Layout, waker);
+        pane.set_callout_types(&(self.given.choices)().callouts);
         pane.go_to(text.len());
         self.notes.insert(note, pane);
         self.shared.borrow_mut().problem = None;
         self.focus = Focus::Text;
+    }
+
+    /// Goes on with keeping the notes, and takes in what the backend and the dialog answered.
+    fn follow(&mut self) {
+        self.quick.follow(&self.given.backend, (self.given.workspace)());
+        for (note, pane) in &mut self.notes {
+            if let Some(embeds) = self.quick.take_embeds(note.number()) {
+                pane.set_embeds(embeds);
+                if let (Some(links), Some(id)) = (&self.given.links, self.quick.id(note.number())) {
+                    pane.set_assist(links.assist(id));
+                }
+            }
+            pane.document().take_incoming();
+        }
+        let mut shared = self.shared.borrow_mut();
+        if let Some(why) = self.quick.take_problems().pop() {
+            shared.problem = Some(why);
+        }
+        let (folders, saved) = (self.quick.take_folders(), self.quick.take_saved());
+        if let Some(saving) = &mut shared.saving {
+            match folders {
+                Some(Ok(folders)) => {
+                    let chosen = saving.folders.get(saving.folder).cloned().unwrap_or_default();
+                    saving.folders.extend(folders);
+                    saving.folders.sort();
+                    saving.folders.dedup();
+                    saving.folder = saving.folders.iter().position(|folder| *folder == chosen).unwrap_or(0);
+                }
+                Some(Err(why)) => saving.problem = Some(format!("The folders could not be read: {why}")),
+                None => {}
+            }
+            if let Some(Err(why)) = &saved {
+                (saving.is_busy, saving.problem) = (false, Some(why.clone()));
+            }
+        }
+        if let Some(Ok(())) = saved {
+            if let Some(Saving { note, name, folders, folder, .. }) = shared.saving.take() {
+                let place = folders.get(folder).filter(|folder| !folder.is_empty()).map_or_else(String::new, |folder| format!("/{folder}"));
+                self.done = Some((note, format!("Saved as \u{201c}{}\u{201d} in Notes{place}.", name.trim())));
+                self.focus = Focus::Text;
+            }
+        }
+        match self.copy.take() {
+            Some(Ok(path)) => {
+                if let Some(note) = shared.bar.note() {
+                    self.done = Some((note, format!("Copied to the file {}. The note stays in Notes.", path.display())));
+                }
+            }
+            Some(Err(why)) => shared.problem = Some(format!("The file was not made: {why}")),
+            None => {}
+        }
+    }
+
+    /// The notes with a text that would be lost with the window.
+    fn not_kept(&mut self) -> Vec<Note> {
+        let quick = &self.quick;
+        let notes = self.notes.iter_mut().filter_map(|(note, pane)| {
+            (quick.keeping(note.number()) != Keeping::Yes && !pane.text().trim().is_empty()).then_some(*note)
+        });
+        notes.collect()
+    }
+
+    /// What the line under this note says, and whether something is wrong.
+    fn says(&self, note: Note) -> (String, bool) {
+        match self.quick.keeping(note.number()) {
+            Keeping::Not(None) => ("Not kept yet: this note is only in this window.".to_owned(), false),
+            Keeping::Not(Some(why)) => (format!("Not kept yet, and tried again by itself: {why}"), true),
+            Keeping::Failed(why) => (format!("The last changes are not kept: {why}"), true),
+            Keeping::Saving => ("Keeping the last changes.".to_owned(), false),
+            Keeping::Yes => match &self.done {
+                Some((of, done)) if *of == note => (done.clone(), false),
+                _ => (format!("Kept in Notes/{FOLDER}. There is no file of it."), false),
+            },
+        }
+    }
+
+    /// Writes links to these files at a place of the note.
+    fn add_files(&mut self, at: Point, paths: &[PathBuf], by: Actor) {
+        let Showing::Note(note) = self.showing() else { return };
+        let Some(pane) = self.notes.get_mut(&note) else { return };
+        let Some(place) = pane.byte_at(at) else { return };
+        let (Some(links), Some(id)) = (&mut self.given.links, self.quick.id(note.number())) else {
+            self.shared.borrow_mut().problem = Some("Files can be added once the note is kept.".to_owned());
+            return;
+        };
+        let texts: Vec<_> = paths.iter().filter_map(|path| links.to_file(id, path)).collect();
+        if !texts.is_empty() {
+            pane.replace(place..place, "", &texts.join("\n"), by);
+        }
+    }
+
+    /// Opens the link that was followed in the note.
+    fn follow_link(&mut self, context: &mut PartContext<'_>) {
+        let Some(note) = self.shared.borrow().bar.note() else { return };
+        let Some(link) = self.notes.get_mut(&note).and_then(NotePane::take_followed) else { return };
+        let (Some(links), Some(id)) = (&mut self.given.links, self.quick.id(note.number())) else { return };
+        if let Some(target) = links.follow(id, link) {
+            context.open(target);
+        }
     }
 
     /// Takes in what the sources found, and what follows from it.
@@ -175,22 +292,26 @@ impl SearchCard {
 
     fn field_gets_keys(&mut self) {
         self.focus = Focus::Bar;
-        self.shared.borrow_mut().wants_field = true;
+        self.shared.borrow_mut().wants_field = Some(TYPED);
     }
 
     /// Closes the card. A note with text is pinned, an empty one goes. False: it has to stay, and the person is told why.
     fn close(&mut self) -> bool {
         let mut shared = self.shared.borrow_mut();
         let note = shared.bar.note();
-        let keeps = note.and_then(|note| self.notes.get_mut(&note)).is_some_and(|pane| !pane.text().trim().is_empty());
+        let text = note.and_then(|note| self.notes.get_mut(&note)).map(|pane| pane.text().to_owned()).unwrap_or_default();
+        let keeps = !text.trim().is_empty();
         if let Err(why) = shared.bar.close(keeps) {
             shared.problem = Some(why);
             return false;
         }
-        shared.results = false;
+        (shared.results, shared.saving) = (false, None);
         drop(shared);
-        if let Some(note) = note.filter(|_| !keeps) {
-            self.notes.remove(&note);
+        if let Some(note) = note {
+            self.quick.closed(note.number(), &text);
+            if !keeps {
+                self.notes.remove(&note);
+            }
         }
         self.tools.hide();
         self.field_gets_keys();
@@ -201,6 +322,10 @@ impl SearchCard {
     fn step_back(&mut self, context: &mut PartContext<'_>) {
         let mut shared = self.shared.borrow_mut();
         if shared.asks.take().is_some() {
+            return;
+        }
+        if shared.saving.take().is_some() {
+            self.focus = Focus::Text;
             return;
         }
         if shared.bar.note().is_some() && shared.results {
@@ -222,6 +347,38 @@ impl SearchCard {
             Press::Close => {
                 if self.close() {
                     context.hide();
+                }
+            }
+            Press::Save => {
+                let Some(note) = open else { return };
+                let name = self.quick.name(note.number()).unwrap_or_default().to_owned();
+                self.quick.ask_folders(note.number());
+                let mut shared = self.shared.borrow_mut();
+                shared.saving = Some(Saving {
+                    note,
+                    name,
+                    folders: vec![String::new(), FOLDER.to_owned()],
+                    folder: 1,
+                    is_busy: false,
+                    problem: None,
+                });
+                shared.wants_field = Some(SAVE_NAME);
+                drop(shared);
+                self.focus = Focus::Bar;
+            }
+            Press::OpenInFull => {
+                let id = open.and_then(|note| self.quick.id(note.number())).cloned();
+                let Some(id) = id else { return };
+                if self.close() {
+                    context.hide();
+                    context.open(handshake_note_place::target(&id.0, None));
+                }
+            }
+            Press::CopyToFile => {
+                let Some(pane) = open.and_then(|note| self.notes.get_mut(&note)) else { return };
+                let text = pane.text().to_owned();
+                if let Some(waker) = self.waker.clone() {
+                    self.copy.ask(handshake_note_part::name_of(&text), text, waker);
                 }
             }
             Press::Pin(note) if open == Some(note) => {
@@ -270,11 +427,25 @@ impl SearchCard {
             match answer {
                 Answer::Stay => self.shared.borrow_mut().asks = None,
                 Answer::Copy => {
-                    let texts: Vec<_> = self.notes.values_mut().map(|pane| pane.text().to_owned()).collect();
+                    let lost = self.not_kept();
+                    let lost = self.notes.iter_mut().filter(|(note, _)| lost.contains(note));
+                    let texts: Vec<_> = lost.map(|(_, pane)| pane.text().to_owned()).collect();
                     if context.copy(&texts.join("\n\n")).is_err() {
                         let why = "The text could not be copied. Another program may be using the clipboard.";
                         self.shared.borrow_mut().problem = Some(why.to_owned());
                     }
+                }
+                Answer::Save => {
+                    let mut shared = self.shared.borrow_mut();
+                    if let Some(saving) = shared.saving.as_mut().filter(|saving| !saving.is_busy) {
+                        let folder = saving.folders.get(saving.folder).cloned().unwrap_or_default();
+                        self.quick.save(saving.note.number(), &saving.name, &folder);
+                        (saving.is_busy, saving.problem) = (true, None);
+                    }
+                }
+                Answer::StopSaving => {
+                    self.shared.borrow_mut().saving = None;
+                    self.focus = Focus::Text;
                 }
                 Answer::CloseWindow => {
                     self.gives_up = true;
@@ -328,7 +499,7 @@ impl SearchCard {
                 }
                 self.field_gets_keys();
                 let mut shared = self.shared.borrow_mut();
-                if shared.asks.is_none() && !shared.results && shared.bar.note().is_none() {
+                if shared.asks.is_none() && shared.saving.is_none() && !shared.results && shared.bar.note().is_none() {
                     shared.problem = shared.bar.opened().err();
                     shared.results = true;
                 }
@@ -353,9 +524,11 @@ impl SearchCard {
             let name = if open.is_some() { "Close and pin the quick note" } else { "Close the search" };
             (Rect::xywh(field.x1 - high, pins_high + field.y0, high, high), name)
         });
-        let foot = foot.map(|rect| match &shared.problem {
-            Some(why) => (rect, why.clone(), true),
-            None => (rect, "Not kept yet: this note is only in this window.".to_owned(), false),
+        let problem = shared.problem.clone();
+        drop(shared);
+        let foot = foot.zip(open).map(|(rect, note)| {
+            let (says, is_bad) = problem.map_or_else(|| self.says(note), |why| (why, true));
+            Foot { rect, says, is_bad, is_there: self.quick.id(note.number()).is_some() }
         });
         Shown { area, pins, close, foot }
     }
@@ -386,24 +559,38 @@ impl Part for SearchCard {
         let wake = waker.clone();
         self.shared.borrow_mut().bar.started(&(Arc::new(move || wake.wake()) as _));
         self.page.started(waker.clone());
+        self.quick.started(waker.clone());
         self.waker = Some(waker);
     }
 
     fn woken(&mut self, context: &mut PartContext<'_>) {
-        for pane in self.notes.values() {
-            pane.document().take_incoming();
+        self.follow();
+        let asked = self.shared.borrow().asks;
+        if asked.is_some() {
+            let lost = self.not_kept().len();
+            self.shared.borrow_mut().asks = (lost > 0).then_some(lost);
+            if lost == 0 {
+                // Everything is kept by now, so there is nothing to ask any more.
+                context.close_window();
+            }
         }
         self.page.woken(context);
+    }
+
+    fn backend_changed(&mut self, _: &mut PartContext<'_>) {
+        self.follow();
     }
 
     fn person_left(&mut self) {
         let mut shared = self.shared.borrow_mut();
         shared.problem = shared.bar.person_left().err();
-        (shared.results, shared.turned, shared.asks) = (false, None, None);
+        (shared.results, shared.turned, shared.asks, shared.saving) = (false, None, None, None);
         shared.done.clear();
         shared.answers.clear();
         drop(shared);
         self.page.person_left();
+        self.quick.person_left();
+        self.done = None;
         self.notes.clear();
         self.last.clear();
         self.tools.hide();
@@ -428,6 +615,7 @@ impl Part for SearchCard {
             }
         }
         self.update();
+        self.follow();
         let showing = self.showing();
         let pins_high = if self.shared.borrow().bar.pins().is_empty() { 0.0 } else { PINS };
         // The window gives less when it is too low for the whole card.
@@ -438,6 +626,7 @@ impl Part for SearchCard {
             Showing::Results if self.shared.borrow().bar.is_empty() => HINT,
             Showing::Results => RESULTS,
             Showing::Question => QUESTION,
+            Showing::Saving => SAVING,
             Showing::Note(_) => NOTE,
         };
         self.reveal.aim(body, self.still);
@@ -450,7 +639,7 @@ impl Part for SearchCard {
         let focused = frame.focused;
         let keys = |focus| focused && self.focus == focus;
         let (in_bar, in_tools, in_text) = (keys(Focus::Bar), keys(Focus::Tools), keys(Focus::Text));
-        let on_page = matches!(showing, Showing::Results | Showing::Question);
+        let on_page = matches!(showing, Showing::Results | Showing::Question | Showing::Saving);
         let page = Rect::new(0.0, pins_high, wide, if on_page { end } else { self.strip });
         let first = frame.list.items.len();
         self.page.draw(page, in_bar, frame);
@@ -489,11 +678,14 @@ impl Part for SearchCard {
             frame.list.push(Prim::Rect { rect: Rect::new(0.0, self.strip, wide, frame.size.1.max(self.strip)), color: cover });
             frame.again = Some(Duration::ZERO);
         }
+        if let Some(after) = self.quick.again() {
+            frame.again = Some(frame.again.map_or(after, |again| again.min(after)));
+        }
     }
 
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {
-        if let PartInput::Files { .. } = input {
-            return;
+        if let PartInput::Files { at, paths } = input {
+            return self.add_files(*at, paths, actor(context.origin));
         }
         if let PartInput::Compose { change, .. } = input {
             self.composes = match change {
@@ -574,6 +766,10 @@ impl Part for SearchCard {
                 }
             }
             Under::Text => {
+                if matches!(input, PartInput::PointerDown { .. } | PartInput::Key { .. } | PartInput::Text(_)) {
+                    // It was read by now.
+                    self.shared.borrow_mut().problem = None;
+                }
                 let used = self.pane().is_some_and(|pane| pane.input(input, context));
                 if let PartInput::Key { key: Some(Key::Escape), .. } = input {
                     if !used {
@@ -582,6 +778,7 @@ impl Part for SearchCard {
                 }
             }
         }
+        self.follow_link(context);
         self.carry_out(context);
     }
 
@@ -618,6 +815,7 @@ impl Part for SearchCard {
         } else if self.pane().is_some_and(|pane| pane.action(action, context)) {
             self.focus = Focus::Text;
         }
+        self.follow_link(context);
         self.carry_out(context);
     }
 
@@ -661,8 +859,20 @@ impl Part for SearchCard {
     }
 
     fn closing(&mut self) -> Closing {
-        let many = self.notes.values_mut().filter_map(|pane| (!pane.text().trim().is_empty()).then_some(())).count();
-        if self.gives_up || many == 0 {
+        if self.gives_up {
+            return Closing::Ready;
+        }
+        let open = self.shared.borrow().bar.note();
+        if let Some(text) = open.and_then(|note| self.notes.get_mut(&note)).map(|pane| pane.text().to_owned()) {
+            if text.trim().is_empty() {
+                // Nothing of an empty one stays.
+                self.close();
+            } else if let Some(note) = open {
+                self.quick.closed(note.number(), &text);
+            }
+        }
+        let many = self.not_kept().len();
+        if many == 0 {
             return Closing::Ready;
         }
         self.shared.borrow_mut().asks = Some(many);

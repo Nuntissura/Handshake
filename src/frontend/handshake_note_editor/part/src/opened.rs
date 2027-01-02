@@ -15,11 +15,11 @@ use crate::kept::{Kept, Telling, Told};
 use crate::Links;
 
 /// Whose notes these are.
-struct Owner {
-    account: String,
-    workspace: String,
+pub(crate) struct Owner {
+    pub account: String,
+    pub workspace: String,
     /// Another sign-in of the same person is another session.
-    session: String,
+    pub session: String,
 }
 
 pub(crate) struct Opened {
@@ -230,7 +230,7 @@ impl Notebook {
     }
 }
 
-fn why(error: NoteError) -> String {
+pub(crate) fn why(error: NoteError) -> String {
     match error {
         NoteError::NotFound => "This note is not there any more.".to_owned(),
         NoteError::NotAllowed => "You may not open this note.".to_owned(),
@@ -239,6 +239,6 @@ fn why(error: NoteError) -> String {
 }
 
 /// For the rules of typing; the colours of a note come from its own structure.
-fn markdown() -> &'static Language {
+pub(crate) fn markdown() -> &'static Language {
     Language::all().iter().find(|language| language.id == "markdown").unwrap_or_else(|| Language::plain())
 }

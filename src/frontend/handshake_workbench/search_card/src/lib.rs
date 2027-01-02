@@ -6,25 +6,39 @@
 
 mod around;
 mod card;
+mod copy;
 mod face;
 mod reveal;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use handshake_note_part::{Choices, Links};
 use handshake_search_bar::SearchBar;
 use handshake_search_source::Source;
+use handshake_shell_backend::Backend;
 use handshake_shell_part::Part;
 use handshake_shortcuts::Shortcuts;
 
 /// The id of the part.
 pub const SEARCH: &str = "search-bar";
 
+/// What the card asks the window, for the quick notes.
+pub struct Given {
+    pub backend: Rc<Backend>,
+    /// The open workspace, when the backend confirmed it.
+    pub workspace: Box<dyn Fn() -> Option<String>>,
+    pub choices: Box<dyn Fn() -> Choices>,
+    pub links: Option<Box<dyn Links>>,
+    /// For the keys that the buttons above the note show.
+    pub shortcuts: Rc<RefCell<Shortcuts>>,
+}
+
 /// The bar as a part of the window. Of two sources with the same list the last one counts.
 ///
 /// # Errors
 ///
 /// A mistake in the code of Handshake, not of the person.
-pub fn part(sources: Vec<Box<dyn Source>>, shortcuts: Rc<RefCell<Shortcuts>>) -> Result<Box<dyn Part>, String> {
-    Ok(Box::new(card::SearchCard::new(SearchBar::new(sources)?, shortcuts)))
+pub fn part(sources: Vec<Box<dyn Source>>, given: Given) -> Result<Box<dyn Part>, String> {
+    Ok(Box::new(card::SearchCard::new(SearchBar::new(sources)?, given)))
 }

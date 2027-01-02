@@ -10,19 +10,29 @@ use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::icons;
 use kumihimo_ui::tokens::{ColorToken, StyleKind, TextToken};
 use kumihimo_ui::tree::{Action as Offers, Align, Axis, Interaction, LayoutSpec, Node, Paint, Panel, PanelInputs, Role, Size};
-use kumihimo_ui::widgets::ghost_icon_button;
+use kumihimo_ui::widgets::{button, ghost_icon_button};
 
 /// The height of the row of pins.
 pub(crate) const PINS: f32 = 28.0;
 /// The height of the line under a note.
-pub(crate) const FOOT: f32 = 26.0;
+pub(crate) const FOOT: f32 = 34.0;
 const PIN: f32 = 24.0;
 const CLOSE: &str = "search-bar.close";
+/// The buttons under a note. The first two are for a note that the backend has.
+const BUTTONS: [(&str, &str, Press); 3] = [
+    ("search-bar.save", "Save", Press::Save),
+    ("search-bar.open-in-full", "Open in full", Press::OpenInFull),
+    ("search-bar.copy-file", "Copy to a file", Press::CopyToFile),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Press {
     Close,
     Pin(Note),
+    /// Gives the note a name and a place.
+    Save,
+    OpenInFull,
+    CopyToFile,
 }
 
 /// One pinned note.
@@ -41,8 +51,17 @@ pub(crate) struct Shown {
     pub pins: Vec<Pin>,
     /// Where the x is, and what it does.
     pub close: Option<(Rect, &'static str)>,
-    /// Where the line is, what it says, and whether something is wrong.
-    pub foot: Option<(Rect, String, bool)>,
+    pub foot: Option<Foot>,
+}
+
+/// The line under a note.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Foot {
+    pub rect: Rect,
+    pub says: String,
+    pub is_bad: bool,
+    /// The backend has the note.
+    pub is_there: bool,
 }
 
 #[derive(Default)]
@@ -121,11 +140,14 @@ impl Around {
                 ghost_icon_button(b, CLOSE, name, icon("close"), rect.w(), rect.h(), small, None);
                 b.end();
             }
-            if let Some((rect, says, is_bad)) = foot {
+            if let Some(Foot { rect, says, is_bad, is_there }) = foot {
                 let color = if *is_bad { ColorToken::StatusError } else { ColorToken::TextTertiary };
                 let line = Node::new("search-bar.kept", Role::Status).label(cut(says)).layout(row).at(*rect);
                 b.begin(line);
                 b.leaf(text(says.clone(), color));
+                for (id, label, press) in BUTTONS {
+                    button(b, id, label, *is_there || press == Press::CopyToFile);
+                }
                 b.end();
             }
             b.end();
@@ -138,6 +160,11 @@ impl Around {
     fn named(&self, id: &str) -> Option<Press> {
         if id == CLOSE {
             return self.shown.close.is_some().then_some(Press::Close);
+        }
+        if let Some(foot) = &self.shown.foot {
+            if let Some((.., press)) = BUTTONS.into_iter().find(|(button, ..)| *button == id) {
+                return (foot.is_there || press == Press::CopyToFile).then_some(press);
+            }
         }
         self.shown.pins.iter().map(|pin| pin.note).find(|note| author(*note) == id).map(Press::Pin)
     }
@@ -173,7 +200,7 @@ impl Around {
     /// What an assistive tool or a model asked; `None` when it was for something else.
     pub fn action(&self, action: &PartAction<'_>) -> Option<Option<Press>> {
         let pins = self.shown.pins.iter().map(|pin| author(pin.note));
-        let id = pins.chain([CLOSE.to_owned()]).find(|id| action.is_for(id))?;
+        let id = pins.chain([CLOSE.to_owned()]).chain(BUTTONS.iter().map(|(id, ..)| (*id).to_owned())).find(|id| action.is_for(id))?;
         Some(self.named(&id).filter(|_| action.action == Action::Click))
     }
 }

@@ -6,11 +6,16 @@ publish = false
 description = "The search bar under the menus with its one card: results, or a quick note in the editor for notes. What the bar does is handshake_search_bar."
 
 [dependencies]
+handshake_code_editor_files = { path = "../../handshake_code_editor/files" }
+handshake_file_dialog = { path = "../../handshake_file_dialog" }
 handshake_note_pane = { path = "../../handshake_note_editor/pane" }
+handshake_note_part = { path = "../../handshake_note_editor/part" }
+handshake_note_place = { path = "../../handshake_note_screens/place" }
 handshake_note_tools = { path = "../../handshake_note_editor/tools" }
 handshake_page_view = { path = "../../handshake_page_view" }
 handshake_search_bar = { path = "../search_bar" }
 handshake_search_source = { path = "../search_source" }
+handshake_shell_backend = { path = "../../handshake_shell/backend" }
 handshake_shell_part = { path = "../../handshake_shell/part" }
 handshake_shell_window = { path = "../../handshake_shell/window" }
 handshake_shortcuts = { path = "../../handshake_shortcuts" }

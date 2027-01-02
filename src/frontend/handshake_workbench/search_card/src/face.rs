@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use handshake_page_view::{Act, Actor, Block, Button, Context, Field, List, Look, Page, Row, Wish, Words};
+use handshake_page_view::{Act, Actor, Block, Button, Choice, Context, Field, List, Look, Page, Row, Wish, Words};
 use handshake_search_bar::{Done, Note, SearchBar, State, Turn};
 use handshake_search_source as source;
 
@@ -15,6 +15,22 @@ const BUTTON: &str = "search-bar.button-";
 const STAY: &str = "search-bar.stay";
 const COPY: &str = "search-bar.copy";
 const CLOSE_WINDOW: &str = "search-bar.close-window";
+pub(crate) const SAVE_NAME: &str = "search-bar.save-name";
+const SAVE_FOLDER: &str = "search-bar.save-folder";
+const SAVE_DO: &str = "search-bar.save-do";
+const SAVE_STOP: &str = "search-bar.save-stop";
+
+/// The name and the place that the person gives a quick note.
+pub(crate) struct Saving {
+    pub note: Note,
+    pub name: String,
+    /// Empty is the top. They come from the backend.
+    pub folders: Vec<String>,
+    pub folder: usize,
+    /// It waits for the backend.
+    pub is_busy: bool,
+    pub problem: Option<String>,
+}
 
 /// An answer to the question before the window closes.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,6 +38,8 @@ pub(crate) enum Answer {
     Stay,
     Copy,
     CloseWindow,
+    Save,
+    StopSaving,
 }
 
 /// What the page and the part have together.
@@ -31,14 +49,17 @@ pub(crate) struct Shared {
     pub results: bool,
     /// The bar became a note that is not shown yet.
     pub turned: Option<(Note, String)>,
+    /// Who typed last.
+    pub typed_by: Actor,
     pub done: Vec<Done>,
     /// What went wrong last.
     pub problem: Option<String>,
     /// So many quick notes would be lost when the window closes.
     pub asks: Option<usize>,
     pub answers: Vec<Answer>,
-    /// The keyboard goes to the field.
-    pub wants_field: bool,
+    pub saving: Option<Saving>,
+    /// The keyboard goes to this field.
+    pub wants_field: Option<&'static str>,
 }
 
 impl Shared {
@@ -47,11 +68,13 @@ impl Shared {
             bar,
             results: false,
             turned: None,
+            typed_by: Actor::Person,
             done: Vec::new(),
             problem: None,
             asks: None,
             answers: Vec::new(),
-            wants_field: false,
+            saving: None,
+            wants_field: None,
         }
     }
 
@@ -74,7 +97,7 @@ impl Shared {
 
     fn typed(&mut self, text: String) -> Result<(), String> {
         let is_empty = text.is_empty();
-        self.problem = None;
+        (self.problem, self.saving) = (None, None);
         let turn = self.bar.set_typed(text, Instant::now())?;
         // With a note under it the empty bar gives the card back to the note.
         self.results = !(is_empty && self.bar.note().is_some());
@@ -132,6 +155,24 @@ impl Page for Face {
                 button(COPY, "Copy the text", "Copy the text of the quick notes that are not kept", None),
                 button(CLOSE_WINDOW, "Close anyway", "Close the window and lose these quick notes", None),
             ]));
+        } else if let Some(saving) = &shared.saving {
+            blocks.push(Block::Field(Field {
+                id: SAVE_NAME.to_owned(),
+                name: "Name".to_owned(),
+                value: saving.name.clone(),
+                hint: "Name of the note".to_owned(),
+                error: saving.problem.clone(),
+            }));
+            let named = |folder: &String| if folder.is_empty() { "Notes".to_owned() } else { format!("Notes/{folder}") };
+            blocks.push(Block::Choice(Choice {
+                id: SAVE_FOLDER.to_owned(),
+                name: "Folder".to_owned(),
+                options: saving.folders.iter().map(named).collect(),
+                chosen: saving.folder,
+            }));
+            let mut save = button(SAVE_DO, "Save", "Save the note with this name in this folder", None);
+            save.disabled = saving.is_busy.then(|| "The note is being saved.".to_owned());
+            blocks.push(Block::Buttons(vec![save, button(SAVE_STOP, "Cancel", "Go back to the note", None)]));
         } else if shared.results {
             let (say, state) = bar.say();
             let words = match (&shared.problem, state) {
@@ -159,14 +200,28 @@ impl Page for Face {
         let mut shared = self.0.borrow_mut();
         match act {
             Act::Type(id, text) if id == TYPED => {
+                shared.typed_by = by;
                 let done = shared.typed(text);
                 shared.problem = done.err();
+            }
+            Act::Type(id, text) if id == SAVE_NAME => {
+                if let Some(saving) = &mut shared.saving {
+                    (saving.name, saving.problem) = (text, None);
+                }
+            }
+            Act::Enter(id) if id == SAVE_NAME => shared.answers.push(Answer::Save),
+            Act::Choose(id, folder) if id == SAVE_FOLDER => {
+                if let Some(saving) = &mut shared.saving {
+                    saving.folder = folder;
+                }
             }
             Act::Move(id, row) if id == LIST => return shared.bar.choose(row),
             Act::Pick(id, row) if id == LIST => shared.pick(row, false, by),
             Act::Press(id) => match id.as_str() {
                 STAY => shared.answers.push(Answer::Stay),
                 COPY => shared.answers.push(Answer::Copy),
+                SAVE_DO => shared.answers.push(Answer::Save),
+                SAVE_STOP => shared.answers.push(Answer::StopSaving),
                 // What would be lost is the person's to give up.
                 CLOSE_WINDOW if by == Actor::Person => shared.answers.push(Answer::CloseWindow),
                 CLOSE_WINDOW => return Err("Only the person can give up these notes.".to_owned()),
@@ -191,6 +246,6 @@ impl Page for Face {
 
     fn wishes(&mut self) -> Vec<Wish> {
         let wants = std::mem::take(&mut self.0.borrow_mut().wants_field);
-        wants.then(|| Wish::Focus(TYPED.to_owned())).into_iter().collect()
+        wants.map(|field| Wish::Focus(field.to_owned())).into_iter().collect()
     }
 }

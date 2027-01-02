@@ -10,6 +10,7 @@ mod head;
 mod kept;
 mod opened;
 mod part;
+mod quick;
 mod shown;
 
 use std::cell::RefCell;
@@ -23,6 +24,7 @@ use handshake_text_view_session::{Assist, TextDocument};
 
 pub use handshake_note_interface::NoteId;
 pub use handshake_note_pane::{CalloutType, Followed, LinkKind, View};
+pub use quick::{name_of, Keeping, QuickNotes, FOLDER};
 
 /// What the person chose in the settings.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
