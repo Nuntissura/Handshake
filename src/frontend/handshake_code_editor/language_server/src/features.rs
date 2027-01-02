@@ -19,9 +19,9 @@ use crate::client::Ready;
 use crate::connection::lock;
 use crate::server::Server;
 use crate::text::{byte_at, change_between, line_of};
-use crate::{LspClient, LspError};
+use crate::{schemas, LspClient, LspError};
 
-/// One suggestion of a server.
+/// One suggestion of a server, or by a schema.
 #[derive(Debug, Clone)]
 pub struct Completion {
     pub label: String,
@@ -35,8 +35,8 @@ pub struct Completion {
     pub additional_edits: Vec<TextEdit>,
     /// What the typed word is compared with.
     pub filter_text: String,
-    item: CompletionItem,
-    server: Arc<Server>,
+    /// The server that can say more about it, and what it sent.
+    pub(crate) from: Option<(CompletionItem, Arc<Server>)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -97,9 +97,16 @@ impl LspClient {
             Some(typed) => json!({ "triggerKind": 2, "triggerCharacter": typed }),
             None => json!({ "triggerKind": 1 }),
         };
-        let work = self.ask_all::<CompletionResponse>(uri, "textDocument/completion", params);
-        let mut all = Completions::default();
-        for (ready, answer) in self.newest_only("completion", uri, work).await {
+        let by_schema = async {
+            let Some(document) = self.document(uri) else { return Vec::new() };
+            let Some(builtin) = self.builtin(&document.language_id, uri) else { return Vec::new() };
+            schemas::complete(&self.shared, builtin, &document, position).await
+        };
+        let asked = self.ask_all::<CompletionResponse>(uri, "textDocument/completion", params);
+        let work = async { tokio::join!(asked, by_schema) };
+        let (answers, by_schema) = self.newest_only("completion", uri, work).await;
+        let mut all = Completions { items: by_schema, incomplete: false };
+        for (ready, answer) in answers {
             let (items, incomplete) = match answer {
                 CompletionResponse::Array(items) => (items, false),
                 CompletionResponse::List(list) => (list.items, list.is_incomplete),
@@ -111,7 +118,10 @@ impl LspClient {
                 .filter_map(|item| completion(item, &ready, position, &word))
                 .filter_map(|found| Some((rank(&found.filter_text, &word)?, found)))
                 .collect();
-            let sort_text = |found: &Completion| found.item.sort_text.clone().unwrap_or_else(|| found.label.clone());
+            let sort_text = |found: &Completion| {
+                let sent = found.from.as_ref().and_then(|(item, _)| item.sort_text.clone());
+                sent.unwrap_or_else(|| found.label.clone())
+            };
             found.sort_by_cached_key(|(rank, found)| (*rank, sort_text(found)));
             all.items.extend(found.into_iter().map(|(_, found)| found));
         }
@@ -120,6 +130,9 @@ impl LspClient {
 
     /// Whether typing this character should ask for completions.
     pub fn completes_after(&self, typed: char) -> bool {
+        if self.by_schema() && matches!(typed, '"' | ' ') {
+            return true;
+        }
         let options = self.offers("textDocument/completion");
         let mut characters = options.iter().filter_map(|options| options["triggerCharacters"].as_array()).flatten();
         characters.any(|character| character.as_str().is_some_and(|character| character.starts_with(typed)))
@@ -128,14 +141,15 @@ impl LspClient {
     /// Adds the documentation and details that a server gives only for the chosen line.
     pub async fn resolve_completion(&self, completion: &Completion) -> Completion {
         let mut resolved = completion.clone();
-        let Some(session) = completion.server.session() else { return resolved };
+        let Some((item, server)) = &completion.from else { return resolved };
+        let Some(session) = server.session() else { return resolved };
         let options = session.offers("textDocument/completion").unwrap_or_default();
         if options["resolveProvider"] != json!(true) {
             return resolved;
         }
         let method = "completionItem/resolve";
         let limit = crate::limits::time_limit(method);
-        let Ok(params) = serde_json::to_value(&completion.item) else { return resolved };
+        let Ok(params) = serde_json::to_value(item) else { return resolved };
         let answer = session.connection.request(method, params, limit).await;
         if let Some(item) = answer.ok().and_then(|answer| read::<CompletionItem>(answer).ok()) {
             resolved.detail = item.detail.or(resolved.detail);
@@ -477,8 +491,7 @@ fn completion(item: CompletionItem, ready: &Ready, position: Position, word: &st
         edit,
         additional_edits: item.additional_text_edits.clone().unwrap_or_default(),
         filter_text: item.filter_text.clone().unwrap_or_else(|| item.label.clone()),
-        item,
-        server: Arc::clone(&ready.server),
+        from: Some((item, Arc::clone(&ready.server))),
     })
 }
 
@@ -503,7 +516,7 @@ fn documentation(documentation: Documentation) -> String {
 }
 
 /// Lower is better; `None` when the word is not in it. Some servers send everything they know.
-fn rank(candidate: &str, word: &str) -> Option<u8> {
+pub(crate) fn rank(candidate: &str, word: &str) -> Option<u8> {
     let (candidate, word) = (candidate.to_lowercase(), word.to_lowercase());
     if candidate.trim_start_matches(|letter: char| !is_word(letter)).starts_with(&word) {
         return Some(0);

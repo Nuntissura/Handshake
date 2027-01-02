@@ -1,0 +1,18 @@
+[package]
+name = "handshake_code_editor_schemas"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Checks JSON and YAML files by their schema and suggests what may stand in them, in the Handshake code editor."
+
+[dependencies]
+jsonc-parser = "0.35"
+jsonschema = { version = "0.68", default-features = false }
+lsp-types = "0.95"
+referencing = { version = "0.68", default-features = false }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+saphyr-parser = "0.5"
+serde_json = "=1.0.151"
+sha2 = "0.10"
+tokio = { version = "1", features = ["fs", "rt", "sync"] }

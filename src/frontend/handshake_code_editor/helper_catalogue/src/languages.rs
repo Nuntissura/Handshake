@@ -76,7 +76,20 @@ const C: Language = Language {
 
 const RUST_ANALYZER: Route = Route::Helper(&["rust-analyzer"]);
 const PSES: Route = Route::Helper(&["powershell-editor-services"]);
-const SCHEMA: Route = Route::NotNow("schemas would have to come from the web or from a store of our own");
+/// One server does all but the debugging.
+const fn by(server: &'static [&'static str]) -> Language {
+    Language {
+        completion: Route::Helper(server),
+        errors: Route::Helper(server),
+        formatting: Route::Helper(server),
+        checking: Route::Helper(server),
+        debugging: Route::NotNow("no debugger for it is in the list"),
+        ..NONE
+    }
+}
+
+/// Handshake itself, by the schema that the file names or that belongs to its name.
+const BY_SCHEMA: Language = Language { completion: Route::Own, checking: Route::Own, ..OWN };
 
 pub static LANGUAGES: &[Language] = &[
     Language {
@@ -130,34 +143,19 @@ pub static LANGUAGES: &[Language] = &[
         debugging: NO_CODE,
         servers: &[&["tinymist"]],
     },
-    Language { id: "json", checking: SCHEMA, ..OWN },
-    Language { id: "yaml", checking: SCHEMA, ..OWN },
-    Language { id: "toml", checking: SCHEMA, ..OWN },
+    Language { id: "json", ..BY_SCHEMA },
+    Language { id: "yaml", ..BY_SCHEMA },
+    Language { id: "toml", ..OWN },
     Language { id: "markdown", ..OWN },
     Language { id: "html", ..OWN },
     Language { id: "css", ..OWN },
     Language { id: "scss", ..OWN },
     Language { id: "less", ..OWN },
     Language { id: "xml", ..OWN },
-    Language { id: "java", ..LATER_JAVA },
-    Language { id: "csharp", ..LATER_CSHARP },
-    Language { id: "go", ..LATER_GO },
+    Language { id: "java", servers: &[&["jdtls"]], ..by(&["jdtls"]) },
+    Language { id: "csharp", servers: &[&["roslyn-language-server"]], ..by(&["roslyn-language-server"]) },
+    Language { id: "go", servers: &[&["gopls"]], ..by(&["gopls"]) },
     Language { id: "php", ..NONE },
     Language { id: "dart", ..NONE },
     Language { id: "makefile", ..NONE },
 ];
-
-const fn later(why: &'static str) -> Language {
-    Language {
-        completion: Route::NotNow(why),
-        errors: Route::NotNow(why),
-        formatting: Route::NotNow(why),
-        checking: Route::NotNow(why),
-        debugging: Route::NotNow(why),
-        ..NONE
-    }
-}
-
-const LATER_JAVA: Language = later("eclipse.jdt.ls (EPL-2.0) needs a Java runtime");
-const LATER_CSHARP: Language = later("the Roslyn server (MIT) needs the .NET SDK");
-const LATER_GO: Language = later("gopls (BSD-3-Clause) needs the Go toolchain");

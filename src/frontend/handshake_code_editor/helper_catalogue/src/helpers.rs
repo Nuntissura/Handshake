@@ -7,6 +7,9 @@ pub enum Launch {
     Program(&'static [&'static str]),
     /// A PowerShell script with these arguments.
     PowerShell(&'static [&'static str]),
+    /// A file that another program of the list runs, such as `python` or `dotnet`. `{work}` at the start of an argument
+    /// stands for a folder of its own for each project.
+    With(&'static str, &'static [&'static str]),
 }
 
 /// What marks the folder that a server works for. The nearest folder above the file counts.
@@ -147,6 +150,41 @@ pub static HELPERS: &[Helper] = &[
         root: &[marker("typst.toml")],
         options: || json!({ "formatterMode": "typstyle" }),
         settings: || json!({ "formatterMode": "typstyle" }),
+        ..PLAIN
+    },
+    Helper {
+        id: "jdtls",
+        name: "Eclipse JDT",
+        // Its start script finds the newest of its files and the settings for this system.
+        launch: Launch::With("python", &["--jvm-arg=-Xmx2G", "-data", "{work}/data", "-configuration", "{work}/configuration"]),
+        root: &[
+            marker("settings.gradle"),
+            marker("settings.gradle.kts"),
+            marker("mvnw"),
+            marker("gradlew"),
+            marker("pom.xml"),
+            marker("build.gradle"),
+            marker("build.gradle.kts"),
+        ],
+        ..PLAIN
+    },
+    Helper {
+        id: "roslyn-language-server",
+        name: "Roslyn",
+        launch: Launch::With("dotnet", &["--stdio", "--telemetryLevel", "off", "--logLevel", "Warning"]),
+        // Mostly it is the whole repository: a solution can have any name.
+        root: &[marker("global.json"), marker("Directory.Build.props")],
+        // It looks for the solution or the projects in its folder, at most so many.
+        options: || json!({ "autoLoadProjects": 500 }),
+        ..PLAIN
+    },
+    Helper {
+        id: "gopls",
+        name: "gopls",
+        launch: Launch::Program(&[]),
+        root: &[marker("go.work"), marker("go.mod")],
+        options: || json!({ "staticcheck": true }),
+        settings: || json!({ "gopls": { "staticcheck": true } }),
         ..PLAIN
     },
 ];

@@ -61,9 +61,13 @@ fn steps_build_on_each_other_and_an_open_text_is_left_to_the_editor() {
     assert_eq!(fs::read(at("new/deep/c.ts")).unwrap(), "\u{feff}let c = 1;\r\nlet b = c;\r\n".as_bytes());
     assert_eq!(fs::read_to_string(at("new/d.ts")).unwrap(), "text");
     assert_eq!(fs::read_to_string(at("Open.ts")).unwrap(), "old");
-    assert_eq!(applied.texts, [(at("open.ts"), "typed!".to_owned())]);
+    let text = &applied.texts[0];
+    assert_eq!((&text.path, text.before.as_str(), text.after.as_str()), (&at("open.ts"), "typed", "typed!"));
     assert_eq!(applied.place_of(&at("open.ts")), Some(at("Open.ts")));
     assert_eq!(applied.place_of(&at("a.ts")), Some(at("new/deep/c.ts")));
+    applied.undo().unwrap();
+    assert_eq!(fs::read(at("a.ts")).unwrap(), "\u{feff}let a = 1;\r\nlet b = a;\r\n".as_bytes());
+    assert!(at("open.ts").exists() && !at("new").exists());
 }
 
 #[test]

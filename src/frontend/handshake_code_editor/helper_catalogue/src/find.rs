@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use handshake_dependencies::{locate, Origin, Places};
+use handshake_dependencies::{locate, Origin, Places, WORKSPACES};
 
 use crate::{helper, language, Helper, Launch};
 
@@ -13,6 +13,8 @@ pub struct Found {
     pub program: PathBuf,
     /// The arguments that make it a language server.
     pub args: Vec<OsString>,
+    /// In which each project gets a folder, for `{work}` in the arguments.
+    pub work: PathBuf,
     /// The PATH to start it with, so that it finds what it needs itself.
     pub path: OsString,
     /// The file of the helper itself.
@@ -32,8 +34,13 @@ pub fn find(helper: &'static Helper, places: &Places) -> Option<Found> {
             all.extend(args.iter().map(Into::into));
             (shell.file, all)
         }
+        Launch::With(runner, args) => {
+            let all = std::iter::once(located.file.clone().into()).chain(args.iter().map(Into::into));
+            (locate(runner, places)?.file, all.collect())
+        }
     };
-    Some(Found { helper, program, args, path, file: located.file, origin: located.origin })
+    let work = places.folder.clone().unwrap_or_else(std::env::temp_dir).join(WORKSPACES).join(helper.id);
+    Some(Found { helper, program, args, work, path, file: located.file, origin: located.origin })
 }
 
 /// The language servers for a language: of each group the first one that is here.

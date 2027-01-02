@@ -9,6 +9,7 @@ use std::time::Duration;
 use handshake_code_editor_helper_process::{
     FolderTrust, Limits, Program, RestartPolicy, StartError, Supervisor,
 };
+use handshake_code_editor_schemas::Store;
 use lsp_types::{
     ApplyWorkspaceEditParams, DocumentDiagnosticReport, DocumentDiagnosticReportKind, PublishDiagnosticsParams,
     TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions, Url, WorkspaceEdit,
@@ -37,6 +38,7 @@ pub(crate) struct Shared {
     pub reports: Reports,
     pub host: Arc<dyn EditorHost>,
     pub trust: Arc<dyn FolderTrust>,
+    pub schemas: Store,
 }
 
 impl Shared {
@@ -99,7 +101,7 @@ pub enum ServerState {
 
 impl Server {
     pub(crate) fn new(spec: ServerSpec, root: PathBuf, shared: Arc<Shared>) -> Arc<Self> {
-        let mut program = Program::for_project(&spec.program, &root).args(&spec.args);
+        let mut program = Program::for_project(&spec.program, &root).args(spec.args_for(&root));
         for (name, value) in &spec.env {
             program = program.env(name, value);
         }

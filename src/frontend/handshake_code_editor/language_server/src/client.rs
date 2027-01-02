@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use handshake_code_editor_builtin_languages::{self as builtin_languages, Builtin, Severity};
 use handshake_code_editor_helper_process::{FolderTrust, NoFolderTrusted};
 use handshake_code_editor_panels_model::path_from_lsp_uri;
+use handshake_code_editor_schemas::Store;
 use handshake_lsp_wire::protocol::PublishedDiagnostics;
 use lsp_types::{Diagnostic, DiagnosticSeverity, Position, Range, Url};
 use serde_json::{json, Value};
@@ -21,7 +22,7 @@ use crate::limits::time_limit;
 use crate::reports::{Reports, Source};
 use crate::server::{Server, ServerState, Session, Shared};
 use crate::spec::project_root;
-use crate::LspServerConfig;
+use crate::{schemas, LspServerConfig};
 
 /// The number of Handshake itself among the sources of problems.
 const OWN_CHECKS: u64 = 0;
@@ -123,7 +124,8 @@ impl LspClient {
     }
 
     pub fn with_host(config: LspServerConfig, trust: Arc<dyn FolderTrust>, host: Arc<dyn EditorHost>) -> Self {
-        let shared = Shared { documents: Documents::default(), reports: Reports::default(), host, trust };
+        let schemas = Store::new(config.schemas.clone());
+        let shared = Shared { documents: Documents::default(), reports: Reports::default(), host, trust, schemas };
         Self {
             config,
             shared: Arc::new(shared),
@@ -176,6 +178,12 @@ impl LspClient {
             server.allow_again();
         }
         for uri in lock(&self.routes).keys().cloned().collect::<Vec<_>>() {
+            // A schema may be read now.
+            if let Some(document) = self.document(&uri) {
+                if let Some(builtin) = self.builtin(&document.language_id, &uri) {
+                    self.check_ourselves(builtin, document);
+                }
+            }
             self.sync_servers(&uri).await;
         }
     }
@@ -229,7 +237,7 @@ impl LspClient {
             }
         }
         if let Some(builtin) = self.builtin(language_id, uri) {
-            self.check_ourselves(builtin, document, path);
+            self.check_ourselves(builtin, document);
         }
         self.sync_servers(uri).await;
     }
@@ -299,7 +307,7 @@ impl LspClient {
         self.config.builtin.then(|| Builtin::for_document(language_id, uri)).flatten()
     }
 
-    fn check_ourselves(&self, builtin: Builtin, document: Document, path: Option<PathBuf>) {
+    fn check_ourselves(&self, builtin: Builtin, document: Document) {
         let shared = Arc::clone(&self.shared);
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
@@ -309,14 +317,14 @@ impl LspClient {
             if !is_newest(&shared) {
                 return;
             }
+            let Ok(uri) = Url::parse(&document.uri) else { return };
             let text = Arc::clone(&document.text);
+            let path = path_from_lsp_uri(&uri).filter(|path| path.is_absolute());
             let problems = tokio::task::spawn_blocking(move || {
                 builtin_languages::check(builtin, &text, path.as_deref())
             })
             .await;
-            let (Ok(problems), Ok(uri), true) = (problems, Url::parse(&document.uri), is_newest(&shared)) else {
-                return;
-            };
+            let (Ok(problems), true) = (problems, is_newest(&shared)) else { return };
             let problems = problems.into_iter().map(|problem| Diagnostic {
                 range: Range::new(
                     Position::new(problem.start.line, problem.start.character),
@@ -330,8 +338,18 @@ impl LspClient {
                 message: problem.message,
                 ..Diagnostic::default()
             });
-            let source = Source { server: OWN_CHECKS, asked: false };
-            shared.reports.replace(uri, source, Some(document.version), problems.collect());
+            let mut problems: Vec<_> = problems.collect();
+            let report = |problems| {
+                let source = Source { server: OWN_CHECKS, asked: false };
+                shared.reports.replace(uri.clone(), source, Some(document.version), problems);
+            };
+            report(problems.clone());
+            // Fetching a schema can take long.
+            let by_schema = schemas::check(&shared, builtin, &document).await;
+            if !by_schema.is_empty() && is_newest(&shared) {
+                problems.extend(by_schema);
+                report(problems);
+            }
         });
     }
 
@@ -390,6 +408,10 @@ impl LspClient {
     pub(crate) fn running(&self) -> Vec<(Arc<Server>, Arc<Session>)> {
         let servers = lock(&self.servers);
         servers.values().filter_map(|server| Some((Arc::clone(server), server.session()?))).collect()
+    }
+
+    pub(crate) fn by_schema(&self) -> bool {
+        self.config.by_schema
     }
 
     pub(crate) fn formats_itself(&self) -> bool {

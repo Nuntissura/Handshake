@@ -21,6 +21,7 @@ mod limits;
 mod outline;
 mod port;
 mod reports;
+mod schemas;
 mod server;
 mod spec;
 mod text;

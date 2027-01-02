@@ -38,7 +38,7 @@ fn splits_cleanly(text: &str, at: usize) -> bool {
 }
 
 /// The place after `text`, when it begins at `from`. Columns count UTF-16 units, as the protocol does.
-fn position_after(from: Position, text: &str) -> Position {
+pub(crate) fn position_after(from: Position, text: &str) -> Position {
     let lines = text.bytes().filter(|byte| *byte == b'\n').count() as u32;
     let last = text.rsplit('\n').next().unwrap_or_default();
     let units = last.encode_utf16().count() as u32;

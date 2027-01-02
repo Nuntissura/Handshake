@@ -13,7 +13,7 @@ mod plan;
 
 use std::path::{Path, PathBuf};
 
-pub use apply::{Applied, Failure};
+pub use apply::{Applied, Failure, OpenText};
 pub use plan::{plan, Plan};
 
 /// A document that is open in the editor.

@@ -1,12 +1,15 @@
 //! Which servers to run, and for which folder.
 
 use std::ffi::OsString;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use handshake_code_editor_builtin_languages::Builtin;
 use handshake_code_editor_helper_catalogue::{language, servers_for, Found, RootMarker};
 use handshake_dependencies::Places;
 use serde_json::Value;
+
+use crate::schemas::has_schemas;
 
 /// A language server to run.
 #[derive(Debug, Clone, PartialEq)]
@@ -16,6 +19,8 @@ pub struct ServerSpec {
     /// Absolute path.
     pub program: PathBuf,
     pub args: Vec<OsString>,
+    /// In which each project gets a folder, for `{work}` at the start of an argument.
+    pub work: PathBuf,
     pub env: Vec<(OsString, OsString)>,
     /// What marks the folder it works for; each such folder gets its own server.
     pub root: &'static [RootMarker],
@@ -30,11 +35,25 @@ impl ServerSpec {
             name: found.helper.name.to_owned(),
             program: found.program.clone(),
             args: found.args.clone(),
+            work: found.work.clone(),
             env: vec![("PATH".into(), found.path.clone())],
             root: found.helper.root,
             initialization_options: found.helper.initialization_options(),
             settings: found.helper.settings(),
         }
+    }
+
+    /// The arguments for the project folder `root`.
+    pub(crate) fn args_for(&self, root: &Path) -> Vec<OsString> {
+        let mut name = DefaultHasher::new();
+        root.hash(&mut name);
+        // Only a folder for work: with another name after an update it is made anew.
+        let work = self.work.join(format!("{:016x}", name.finish()));
+        let filled = self.args.iter().map(|arg| match arg.to_str().and_then(|arg| arg.strip_prefix("{work}/")) {
+            Some(below) => work.join(below).into(),
+            None => arg.clone(),
+        });
+        filled.collect()
     }
 }
 
@@ -46,18 +65,24 @@ pub struct LspServerConfig {
     pub servers: Vec<ServerSpec>,
     /// Handshake checks and formats this language itself.
     pub builtin: bool,
+    /// It is checked by its schema and gets suggestions from it.
+    pub by_schema: bool,
+    /// Where schemas stay that were fetched. Without it they are fetched anew each time.
+    pub schemas: Option<PathBuf>,
 }
 
 impl LspServerConfig {
     /// What is installed for a language.
     pub fn for_language(language_id: &str, places: &Places) -> Self {
         let found = servers_for(language_id, places);
-        let builtin = Builtin::for_document(language_id, "").is_some();
+        let own = Builtin::for_document(language_id, "");
+        let (builtin, by_schema) = (own.is_some(), own.and_then(has_schemas).is_some());
         let mut sources: Vec<&str> = found.iter().map(|found| found.helper.name).collect();
         if builtin {
             sources.push("Handshake");
         }
-        Self { command: sources.join(", "), servers: found.iter().map(ServerSpec::of).collect(), builtin }
+        let schemas = places.folder.as_ref().map(|folder| folder.join(handshake_dependencies::SCHEMAS));
+        Self { command: sources.join(", "), servers: found.iter().map(ServerSpec::of).collect(), builtin, by_schema, schemas }
     }
 
     pub fn is_configured(&self) -> bool {
