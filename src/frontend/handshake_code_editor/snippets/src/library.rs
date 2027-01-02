@@ -15,7 +15,7 @@ const BUILT_IN: &[&str] = &[
     include_str!("../builtin/web.code-snippets"),
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Snippet {
     pub name: String,
     /// What the person types to get it.

@@ -11,8 +11,15 @@ use crate::Wake;
 const PROPOSED: usize = 8;
 
 enum Job {
-    Check { document: u64, revision: u64, text: String, parts: Vec<Range<usize>> },
+    Check { document: u64, read: Box<dyn FnOnce() -> Option<ToCheck> + Send> },
     Suggest(String),
+}
+
+/// The text of one revision, and the parts of it to check: the comments and strings of code, or the whole of a text.
+pub struct ToCheck {
+    pub revision: u64,
+    pub text: String,
+    pub parts: Vec<Range<usize>>,
 }
 
 /// What the thread found.
@@ -53,20 +60,20 @@ impl Spelling {
             };
             while let Ok(first) = waiting.recv() {
                 let jobs: Vec<Job> = std::iter::once(first).chain(waiting.try_iter()).collect();
-                for (index, job) in jobs.iter().enumerate() {
-                    if is_overtaken(job, &jobs[index + 1..]) {
-                        continue;
-                    }
-                    tell(match job {
-                        Job::Check { document, revision, text, parts } => Unknown::Words {
-                            document: *document,
-                            revision: *revision,
-                            words: speller.check(text, parts, &*own),
-                        },
-                        Job::Suggest(word) => {
-                            Unknown::Meant { word: word.clone(), proposed: speller.suggest(word, PROPOSED) }
+                let overtaken: Vec<bool> =
+                    jobs.iter().enumerate().map(|(index, job)| is_overtaken(job, &jobs[index + 1..])).collect();
+                for (job, _) in jobs.into_iter().zip(overtaken).filter(|(_, overtaken)| !overtaken) {
+                    match job {
+                        Job::Check { document, read } => {
+                            let Some(ToCheck { revision, text, parts }) = read() else { continue };
+                            let words = speller.check(&text, &parts, &*own);
+                            tell(Unknown::Words { document, revision, words });
                         }
-                    });
+                        Job::Suggest(word) => {
+                            let proposed = speller.suggest(&word, PROPOSED);
+                            tell(Unknown::Meant { word, proposed });
+                        }
+                    }
                 }
             }
         };
@@ -77,10 +84,10 @@ impl Spelling {
         Ok(Self { jobs, found })
     }
 
-    /// Checks these parts of a text: the comments and strings of code, or the whole of a text. An earlier question
+    /// Checks a text that `read` gives on the thread of the check; nothing when it gives none. An earlier question
     /// about the same `document` that still waits is dropped.
-    pub fn check(&self, document: u64, revision: u64, text: String, parts: Vec<Range<usize>>) {
-        let _ = self.jobs.send(Job::Check { document, revision, text, parts });
+    pub fn check(&self, document: u64, read: impl FnOnce() -> Option<ToCheck> + Send + 'static) {
+        let _ = self.jobs.send(Job::Check { document, read: Box::new(read) });
     }
 
     pub fn suggest(&self, word: &str) {

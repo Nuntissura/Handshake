@@ -21,7 +21,7 @@ pub use folder::folder_snippets;
 pub use handshake_code_editor_snippets::{Library, Snippet};
 pub use handshake_code_editor_spelling::{Language, OwnWords};
 pub use offer::{Item, ItemKind, Offered};
-pub use spelling::{Spelling, Unknown};
+pub use spelling::{Spelling, ToCheck, Unknown};
 
 /// Asks for a drawing, from any thread.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;

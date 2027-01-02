@@ -6,7 +6,7 @@ use std::sync::{mpsc, Arc};
 use document_state::Actor;
 use handshake_code_editor_snippets::{suggest_in_string, Facts, Inserted, Layout, Library, Session, Snippet, Suggestions};
 
-use crate::offer::{self, Inserts, ItemKind, Offered};
+use crate::offer::{self, before_cursors, Inserts, ItemKind, Offered};
 use crate::{Editor, Wake};
 
 /// The keys that it wants to have before the editor.
@@ -147,6 +147,17 @@ impl Assist {
         self.filling.truncate(inside);
     }
 
+    /// Lists texts that can come in the place of `range`, such as the words that were meant.
+    pub fn propose(&mut self, range: Range<usize>, texts: &[String]) {
+        self.asked = None;
+        self.offered = offer::values(texts, vec![range]);
+    }
+
+    /// A snippet is being filled in.
+    pub fn is_filling(&self) -> bool {
+        !self.filling.is_empty()
+    }
+
     /// The person clicked a row of the list.
     pub fn choose(&mut self, row: usize, editor: &mut dyn Editor, by: Actor) -> Result<(), String> {
         let Some(offered) = self.offered.take() else { return Ok(()) };
@@ -171,6 +182,27 @@ impl Assist {
         self.close();
         let selections = editor.selections();
         self.put(snippet, selections, editor, by)
+    }
+
+    /// Runs the text of a snippet that a language server suggested, in the place of `replace` around the last cursor. At
+    /// the other cursors the same letters are replaced, where they stand there too.
+    pub fn suggested(
+        &mut self,
+        body: &str,
+        replace: Range<usize>,
+        editor: &mut dyn Editor,
+        by: Actor,
+    ) -> Result<(), String> {
+        self.close();
+        let selections = editor.selections();
+        let Some(last) = selections.last().cloned() else { return Ok(()) };
+        let typed = editor.text(replace.start.min(last.start)..last.start);
+        let mut places = before_cursors(editor, &selections, &typed);
+        if let Some(place) = places.last_mut() {
+            *place = replace;
+        }
+        let snippet = Snippet { body: body.to_owned(), ..Snippet::default() };
+        self.put(&snippet, places, editor, by)
     }
 
     /// Changes the text, and gives where the new texts are.

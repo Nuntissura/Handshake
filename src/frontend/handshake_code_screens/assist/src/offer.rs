@@ -47,6 +47,12 @@ pub struct Offered {
 }
 
 impl Offered {
+    /// The chosen one is a snippet with the text of the clipboard in it.
+    pub fn uses_clipboard(&self) -> bool {
+        let chosen = self.items.get(self.selected).map(|item| &item.inserts);
+        matches!(chosen, Some(Inserts::Snippet(snippet)) if snippet.body.contains("CLIPBOARD"))
+    }
+
     pub(crate) fn new(items: Vec<Item>, replace: Vec<Range<usize>>) -> Option<Self> {
         (!items.is_empty()).then_some(Self { items, selected: 0, replace })
     }
@@ -77,7 +83,7 @@ fn snippet_item(snippet: &Snippet, prefix: &str) -> Item {
 }
 
 /// The same text before every cursor is replaced; where it is not, the snippet only comes in.
-fn before_cursors(editor: &dyn Editor, selections: &[Range<usize>], typed: &str) -> Vec<Range<usize>> {
+pub(crate) fn before_cursors(editor: &dyn Editor, selections: &[Range<usize>], typed: &str) -> Vec<Range<usize>> {
     let replaced = |selection: &Range<usize>| {
         let (_, line) = editor.line(selection.start);
         let before = editor.text(line.start..selection.start);

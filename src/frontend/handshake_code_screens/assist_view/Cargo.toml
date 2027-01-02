@@ -1,0 +1,26 @@
+# WP-KERNEL-012 MT-283: joins ../assist (snippets, file paths, spelling) to the text surface
+# (../../handshake_text_view), with the words and the settings of the account.
+[workspace]
+
+[package]
+name = "handshake_code_assist_view"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Snippets, file paths and spelling marks in the code editor of the window."
+
+[dependencies]
+handshake_app_state_settings_host = { path = "../../handshake_app_state/settings_host" }
+handshake_backend_editor_store = { path = "../../handshake_backend/editor_store" }
+handshake_code_assist = { path = "../assist" }
+handshake_code_documents = { path = "../editor/documents" }
+handshake_code_editor_folder_search = { path = "../../handshake_code_editor/folder_search" }
+handshake_code_tools = { path = "../tools" }
+handshake_settings_catalogue = { path = "../../handshake_settings/catalogue" }
+handshake_settings_values = { path = "../../handshake_settings/values" }
+handshake_text_view_session = { path = "../../handshake_text_view/session" }
+tokio = { version = "1", features = ["rt"] }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
