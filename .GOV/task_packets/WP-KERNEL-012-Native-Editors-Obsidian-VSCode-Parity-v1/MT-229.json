@@ -454,7 +454,6 @@
     ],
     "their_place": "To be built with the HSKernel microtasks MT-233 to MT-255 that own the area; the development lead assigns each at the start of that block.",
     "whole_files_without_caller_waiting_for_operator": [
-      "src/backend/handshake_core/src/mcp/transport/duplex.rs",
       "src/backend/handshake_core/src/kernel/sandbox/hard_isolation_microvm.rs",
       "src/backend/handshake_core/src/kernel/sandbox/hard_isolation_container.rs"
     ],
@@ -470,5 +469,19 @@
       "the Operator's approval for the removal in b9a844282 is not recorded"
     ],
     "remedy": "One answer of the Operator for both"
+  },
+  "operator_approval_removal_20270102": {
+    "recorded_at_utc": "2027-01-02T02:17:54Z",
+    "operator_words": "Yes, remove it",
+    "question": "May the unused stand-in code and duplex.rs be removed?",
+    "covers": [
+      "the removal of unused stand-in code already made in commit b9a844282 (approved afterwards)",
+      "src/backend/handshake_core/src/mcp/transport/duplex.rs, removed in 99e31a92d"
+    ],
+    "does_not_cover": [
+      "kernel/sandbox/hard_isolation_microvm.rs",
+      "kernel/sandbox/hard_isolation_container.rs",
+      "any other file"
+    ]
   }
 }
