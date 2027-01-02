@@ -1,6 +1,16 @@
-use std::{fs, io, path::PathBuf};
+use std::{fs, io, path::{Path, PathBuf}};
 
-use tracing_subscriber::{fmt, prelude::*, EnvFilter};
+use tracing::{Event, Subscriber};
+use tracing_subscriber::{
+    fmt::{
+        self,
+        format::{Format, FormatEvent, FormatFields, Json, Writer},
+        FmtContext,
+    },
+    prelude::*,
+    registry::LookupSpan,
+    EnvFilter,
+};
 
 /// SurrealDB repeats one warning about field permissions with subqueries on every read (25720 lines in 13 minutes);
 /// it only says that such a read computes all fields. Everything else is logged from INFO on.
@@ -39,7 +49,8 @@ pub fn init_logging() {
         .with_target(true)
         .with_level(true)
         .with_writer(non_blocking)
-        .json();
+        .json()
+        .map_event_format(WithPlace);
 
     let stdout_layer = fmt::layer()
         .with_target(true)
@@ -55,6 +66,40 @@ pub fn init_logging() {
     if let Err(err) = log_dir_result {
         tracing::error!(target: "handshake_core", log_dir = %log_dir.display(), error = %err, "failed to create log directory");
     }
+}
+
+/// Adds the line of code that logged to a line of JSON, as `filename` and `line_number`.
+struct WithPlace(Format<Json>);
+
+impl<S, N> FormatEvent<S, N> for WithPlace
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+    N: for<'a> FormatFields<'a> + 'static,
+{
+    fn format_event(&self, context: &FmtContext<'_, S, N>, mut writer: Writer<'_>, event: &Event<'_>) -> std::fmt::Result {
+        let mut line = String::new();
+        self.0.format_event(context, Writer::new(&mut line), event)?;
+        let place = event.metadata().file().zip(event.metadata().line());
+        match (line.trim_end().strip_suffix('}'), place) {
+            (Some(start), Some((file, number))) => {
+                let file = serde_json::Value::from(without_own_folders(file));
+                writeln!(writer, r#"{start},"filename":{file},"line_number":{number}}}"#)
+            }
+            _ => writer.write_str(&line),
+        }
+    }
+}
+
+/// The compiler names files of other crates with the full path on the computer that built Handshake, user name
+/// included. What stays is the folder of the crate and the path in it.
+fn without_own_folders(file: &str) -> String {
+    let path = Path::new(file);
+    if !path.is_absolute() {
+        return file.to_owned();
+    }
+    let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
+    let from = parts.iter().rposition(|part| part == "src").map_or(parts.len() - 1, |src| src.saturating_sub(1));
+    parts[from..].join("/")
 }
 
 fn repo_root() -> Result<PathBuf, io::Error> {

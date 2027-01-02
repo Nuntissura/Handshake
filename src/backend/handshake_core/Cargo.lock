@@ -3065,6 +3065,7 @@ dependencies = [
  "handshake_dexterity",
  "handshake_document",
  "handshake_document_surreal",
+ "handshake_git",
  "handshake_job_admission",
  "handshake_member_enrollment",
  "handshake_model_lane_navigation",
@@ -3179,6 +3180,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_git"
+version = "0.1.0"
+dependencies = [
+ "handshake_program_environment",
+ "serde",
+ "sha2 0.10.9",
+ "similar",
+ "trash",
+]
+
+[[package]]
 name = "handshake_job_admission"
 version = "0.1.0"
 dependencies = [
@@ -3232,6 +3244,13 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.20",
  "uuid",
+]
+
+[[package]]
+name = "handshake_program_environment"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6917,6 +6936,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
+name = "similar"
+version = "2.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
+
+[[package]]
 name = "simple_asn1"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8206,6 +8231,18 @@ checksum = "1ad61aed86bc3faea4300c7aee358b4c6d0c8d6ccc36524c96e4c92ccf26e77e"
 dependencies = [
  "num-integer",
  "strength_reduce",
+]
+
+[[package]]
+name = "trash"
+version = "5.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e1720ba5e47e99caccf9c4ffa27fff6721ef3739be724bca9f1cff22e6a4e79"
+dependencies = [
+ "log",
+ "objc2",
+ "objc2-foundation",
+ "windows 0.62.2",
 ]
 
 [[package]]

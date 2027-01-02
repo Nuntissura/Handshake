@@ -1,239 +1,226 @@
-//! WP-KERNEL-009 MT-253 source-control REST surface.
+//! Source control of the folders that are opened in a workspace, with the crate [`handshake_git`].
 //!
-//! This is the product-callable wrapper over `crate::source_control`: local git
-//! only, typed JSON results, and explicit confirmation for destructive discard.
+//! All under `/workspaces/:workspace_id/source-control`. `root` is the folder of the repository, `run` an optional id
+//! that the caller makes up to find its progress again:
+//!
+//! - `GET  /repositories?depth=` → `{"repositories": [path]}` in the opened folders
+//! - `GET  /activity?since=&wait_ms=` → the commands of Git since then, and what runs now; waits like a terminal does
+//! - `POST /read` `{root, run?, read}` → [`handshake_git::Answer`]
+//! - `POST /change` `{root, run?, change}` and `/network` `{root, run?, network}` → [`handshake_git::Done`]
+//! - `POST /risk/prepare` `{root, run?, risk}` → [`handshake_git::Loss`]
+//! - `POST /risk/perform` `{root, run?, risk, seen}` → [`handshake_git::Done`]
+//! - `POST /init` `{root, run?}` and `/clone` `{parent, name, url, submodules?, run?}` → `{root}`
+//!
+//! A refusal of Git has the body of [`handshake_git::Error`]. Four rules hold for every route:
+//!
+//! - Rights come from the login: `fs.read` of the workspace to look, `fs.write` to change. What can lose work, and what
+//!   decides where work is sent to, needs the login of a person.
+//! - A repository is only reached when all its folders lie in folders that a person opened; see `opened_folders`.
+//! - In a folder that the person does not trust, only reading works, and Git starts none of its programs.
+//! - Every change has two receipts in the ledger: one before Git starts and one with the outcome.
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
+    time::Duration,
 };
 
-use async_trait::async_trait;
 use axum::{
-    extract::{Query, State},
+    extract::{Path as RoutePath, Query, State},
     http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
-use serde::Deserialize;
-use serde_json::{json, Value};
-use thiserror::Error;
-use uuid::Uuid;
-
-use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
-use crate::source_control::{
-    normalize_paths, validate_branch_name, DiffScope, SourceControlCommit,
-    SourceControlCommitFiles, SourceControlError, SourceControlFileVersion, SourceControlReceipt,
-    SourceControlRepository, SourceControlStatus, StoredVersion,
+use handshake_git::{
+    clone_repository, find_repositories, start_repository, without_sign_in, Change, Confirmed, Control, Done, Error,
+    ErrorKind, Network, Read, Repository, Risk,
 };
-use crate::storage::Database;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use super::authority::{self, AuthorizedResourceContext};
+use super::opened_folders::{person, plain, reach, workspace_right, Reach};
+use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
+use crate::storage::surreal::resource_authority::ResourceAction;
 use crate::AppState;
+use activity::{Activities, Activity, Running};
 
-type ApiError = (StatusCode, Json<Value>);
-type ApiResult<T> = Result<Json<T>, ApiError>;
-
-const HSK_HEADER_ACTOR_KIND: &str = "x-hsk-actor-kind";
-const HSK_HEADER_ACTOR_ID: &str = "x-hsk-actor-id";
-const HSK_HEADER_KERNEL_TASK_RUN_ID: &str = "x-hsk-kernel-task-run-id";
-const HSK_HEADER_SESSION_RUN_ID: &str = "x-hsk-session-run-id";
-const HSK_HEADER_CORRELATION_ID: &str = "x-hsk-correlation-id";
+mod activity;
 
 #[derive(Clone)]
-struct SourceControlApiState {
-    event_recorder: Arc<dyn SourceControlEventRecorder>,
-}
-
-#[derive(Debug, Clone)]
-pub struct SourceControlEventRecord {
-    pub operation: String,
-    pub repo_root: String,
-    pub paths: Vec<String>,
-    pub commit_message: Option<String>,
-    pub actor: KernelActor,
-    pub kernel_task_run_id: String,
-    pub session_run_id: String,
-    pub correlation_id: Option<String>,
-}
-
-#[derive(Debug, Error)]
-pub enum SourceControlReceiptError {
-    #[error("source-control receipt build failed: {0}")]
-    Build(String),
-    #[error("source-control receipt storage failed: {0}")]
-    Storage(String),
-}
-
-#[async_trait]
-pub trait SourceControlEventRecorder: Send + Sync {
-    async fn record(
-        &self,
-        record: SourceControlEventRecord,
-    ) -> Result<String, SourceControlReceiptError>;
-}
-
-struct KernelSourceControlEventRecorder {
-    storage: Arc<dyn Database>,
-}
-
-#[async_trait]
-impl SourceControlEventRecorder for KernelSourceControlEventRecorder {
-    async fn record(
-        &self,
-        record: SourceControlEventRecord,
-    ) -> Result<String, SourceControlReceiptError> {
-        let mut builder = NewKernelEvent::builder(
-            record.kernel_task_run_id,
-            record.session_run_id,
-            KernelEventType::SourceControlOperationRecorded,
-            record.actor,
-        )
-        .aggregate("source_control_repo", record.repo_root.clone())
-        .source_component("source_control_api")
-        .payload(json!({
-            "kind": "source_control_operation",
-            "operation": record.operation,
-            "repo_root": record.repo_root,
-            "paths": record.paths,
-            "commit_message": record.commit_message,
-            "phase": "pre_git_write",
-            "authority_source": crate::kernel::SURREAL_EVENT_LEDGER_AUTHORITY_SOURCE,
-        }));
-
-        if let Some(correlation_id) = record.correlation_id {
-            builder = builder.correlation_id(correlation_id);
-        }
-
-        let event = builder
-            .build()
-            .map_err(|err| SourceControlReceiptError::Build(err.to_string()))?;
-        let stored = self
-            .storage
-            .append_kernel_event(event)
-            .await
-            .map_err(|err| SourceControlReceiptError::Storage(err.to_string()))?;
-        Ok(stored.event_id)
-    }
+struct Api {
+    state: AppState,
+    activities: Activities,
 }
 
 pub fn routes(state: AppState) -> Router {
-    // MT-109 C2: repository reads and writes require an authenticated account session (deny by
-    // default); `routes_with_event_recorder` stays the unmounted composition seam for recorder tests.
-    routes_with_event_recorder(kernel_event_recorder(state.storage.clone())).route_layer(
-        axum::middleware::from_fn_with_state(
-            state,
-            crate::api::authority::require_authenticated_session,
-        ),
-    )
-}
-
-/// Builds the real EventLedger-backed source-control event recorder over the
-/// embedded SurrealDB store.
-///
-/// Exposed so real-store tests can drive write ops through the SAME recorder the
-/// product uses (instead of a recording test double) and then read the appended
-/// kernel event back from the EventLedger.
-pub fn kernel_event_recorder(storage: Arc<dyn Database>) -> Arc<dyn SourceControlEventRecorder> {
-    Arc::new(KernelSourceControlEventRecorder { storage })
-}
-
-pub fn routes_with_event_recorder(event_recorder: Arc<dyn SourceControlEventRecorder>) -> Router {
+    let at = |name: &str| format!("/workspaces/:workspace_id/source-control/{name}");
     Router::new()
-        .route("/source-control/status", get(status))
-        .route("/source-control/diff", get(diff))
-        .route("/source-control/file-version", get(file_version))
-        .route("/source-control/stage", post(stage))
-        .route("/source-control/unstage", post(unstage))
-        .route("/source-control/discard", post(discard))
-        .route("/source-control/commit", post(commit))
-        .route(
-            "/source-control/branches",
-            get(branches).post(create_branch),
-        )
-        .route("/source-control/switch", post(switch_branch))
-        .route("/source-control/init", post(init))
-        .route("/source-control/log", get(log))
-        .route("/source-control/commit-files", get(commit_files))
-        .route("/source-control/blame", get(blame))
-        .with_state(SourceControlApiState { event_recorder })
+        .route(&at("repositories"), get(repositories))
+        .route(&at("activity"), get(news))
+        .route(&at("read"), post(read))
+        .route(&at("change"), post(change))
+        .route(&at("network"), post(network))
+        .route(&at("risk/prepare"), post(prepare))
+        .route(&at("risk/perform"), post(perform))
+        .route(&at("init"), post(init))
+        .route(&at("clone"), post(clone))
+        .with_state(Api { state, activities: Activities::default() })
 }
 
-#[derive(Debug, Deserialize)]
-struct RepoQuery {
-    repo_path: String,
+enum Refusal {
+    /// Of the rights or the store.
+    Rights(StatusCode, Json<Value>),
+    Git(Error),
 }
 
-#[derive(Debug, Deserialize)]
-struct DiffQuery {
-    repo_path: String,
-    path: String,
-    scope: DiffScope,
+impl From<(StatusCode, Json<Value>)> for Refusal {
+    fn from((status, body): (StatusCode, Json<Value>)) -> Self {
+        Self::Rights(status, body)
+    }
 }
 
-#[derive(Debug, Deserialize)]
-struct StatusQuery {
-    repo_path: String,
-    /// Name each new file instead of its new folder.
-    #[serde(default)]
-    all_untracked: bool,
+impl From<Error> for Refusal {
+    fn from(error: Error) -> Self {
+        Self::Git(error)
+    }
 }
 
-#[derive(Debug, Deserialize)]
-struct FileVersionQuery {
-    repo_path: String,
-    path: String,
-    version: StoredVersion,
-    #[serde(default)]
-    commit: Option<String>,
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Rights(status, body) => (status, body).into_response(),
+            Self::Git(error) => {
+                let status = match error.kind {
+                    ErrorKind::Invalid | ErrorKind::NotARepository => StatusCode::BAD_REQUEST,
+                    ErrorKind::Changed | ErrorKind::Refused | ErrorKind::NotTrusted | ErrorKind::Stopped => StatusCode::CONFLICT,
+                    ErrorKind::Failed => StatusCode::UNPROCESSABLE_ENTITY,
+                    ErrorKind::NoGit => StatusCode::SERVICE_UNAVAILABLE,
+                };
+                (status, Json(error)).into_response()
+            }
+        }
+    }
 }
 
-#[derive(Debug, Deserialize)]
-struct CommitQuery {
-    repo_path: String,
-    commit: String,
+type Answered<T> = Result<Json<T>, Refusal>;
+
+// What comes in.
+
+#[derive(Deserialize)]
+struct ReadBody {
+    root: PathBuf,
+    run: Option<String>,
+    read: Read,
 }
 
-#[derive(Debug, Deserialize)]
-struct LogQuery {
-    repo_path: String,
-    #[serde(default)]
-    limit: Option<usize>,
+#[derive(Deserialize)]
+struct ChangeBody {
+    root: PathBuf,
+    run: Option<String>,
+    change: Change,
 }
 
-#[derive(Debug, Deserialize)]
-struct BlameQuery {
-    repo_path: String,
-    path: String,
+#[derive(Deserialize)]
+struct NetworkBody {
+    root: PathBuf,
+    run: Option<String>,
+    network: Network,
 }
 
-#[derive(Debug, Deserialize)]
-struct PathsRequest {
-    repo_path: String,
-    paths: Vec<String>,
+#[derive(Deserialize)]
+struct RiskBody {
+    root: PathBuf,
+    run: Option<String>,
+    risk: Risk,
 }
 
-#[derive(Debug, Deserialize)]
-struct DiscardRequest {
-    repo_path: String,
-    paths: Vec<String>,
-    confirmed: bool,
-    /// Touch only what is not staged; a file that is only staged is then left as it is.
-    #[serde(default)]
-    unstaged_only: bool,
+#[derive(Deserialize)]
+struct PerformBody {
+    root: PathBuf,
+    run: Option<String>,
+    risk: Risk,
+    /// Of the loss that the person saw.
+    seen: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct CommitRequest {
-    repo_path: String,
-    message: String,
+#[derive(Deserialize)]
+struct InitBody {
+    root: PathBuf,
+    run: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct BranchRequest {
-    repo_path: String,
+#[derive(Deserialize)]
+struct CloneBody {
+    parent: PathBuf,
     name: String,
+    url: String,
+    #[serde(default)]
+    submodules: bool,
+    run: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Depth {
+    #[serde(default = "usual_depth")]
+    depth: usize,
+}
+
+fn usual_depth() -> usize {
+    3
+}
+
+#[derive(Deserialize)]
+struct Since {
+    #[serde(default)]
+    since: u64,
+    #[serde(default)]
+    wait_ms: u64,
+}
+
+// Who asks, and what that caller can reach.
+
+struct Caller {
+    right: AuthorizedResourceContext,
+    reach: Reach,
+    activity: Arc<Activity>,
+}
+
+impl Api {
+    async fn caller(&self, headers: &HeaderMap, workspace_id: &str, action: ResourceAction) -> Result<Caller, Refusal> {
+        let right = workspace_right(&self.state, headers, workspace_id, action).await?;
+        let reach = reach(&self.state, headers, workspace_id, &right).await?;
+        let activity = self.activities.of(&right.account_id, workspace_id);
+        Ok(Caller { right, reach, activity })
+    }
+}
+
+fn outside(what: &Path) -> Error {
+    Error::new(ErrorKind::Refused, format!("{} is not in a folder that is opened in this workspace.", what.display()))
+}
+
+/// Open the repository of `root` after every folder of it was checked.
+fn open(reach: &Reach, root: &Path, mut control: Control) -> Result<Repository, Error> {
+    control.trusted = reach.holds(root).ok_or_else(|| outside(root))?;
+    let repository = Repository::open(root, control.clone())?;
+    let mut trusted = control.trusted;
+    for place in repository.places()? {
+        trusted &= reach.holds(&place).ok_or_else(|| {
+            let place = place.display();
+            let reason = format!("Git also uses {place} for this folder. Open that folder in this workspace too.");
+            Error::new(ErrorKind::Refused, reason)
+        })?;
+    }
+    if trusted == control.trusted {
+        return Ok(repository);
+    }
+    control.trusted = trusted;
+    Repository::open(root, control)
 }
 
 /// Sets the flag when the request is dropped, for example because the person stopped waiting.
@@ -245,350 +232,292 @@ impl Drop for StopOnDrop {
     }
 }
 
-/// Run a reading git command away from the server's own threads and end it when nobody waits for it.
-async fn read_repo<T: Send + 'static>(
-    repo_path: String,
-    read: impl FnOnce(&SourceControlRepository) -> Result<T, SourceControlError> + Send + 'static,
-) -> ApiResult<T> {
-    let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
-    let flag = stop.0.clone();
-    git_work(move || {
-        SourceControlRepository::open_stoppable(&repo_path, flag).and_then(|repo| read(&repo))
-    })
-    .await
-    .map(Json)
-}
-
-/// Run git away from the server's own threads. A write that started runs to its end.
-async fn git_work<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, SourceControlError> + Send + 'static,
-) -> Result<T, ApiError> {
-    match tokio::task::spawn_blocking(work).await {
-        Ok(result) => result.map_err(map_error),
-        Err(error) => Err(map_error(SourceControlError::GitIo(std::io::Error::other(
-            error,
-        )))),
-    }
-}
-
-async fn status(Query(query): Query<StatusQuery>) -> ApiResult<SourceControlStatus> {
-    let all_untracked = query.all_untracked;
-    read_repo(query.repo_path, move |repo| repo.status_with(all_untracked)).await
-}
-
-async fn diff(
-    Query(query): Query<DiffQuery>,
-) -> ApiResult<crate::source_control::SourceControlDiff> {
-    let DiffQuery {
-        repo_path,
-        path,
-        scope,
-    } = query;
-    read_repo(repo_path, move |repo| repo.diff(&path, scope)).await
-}
-
-async fn file_version(
-    Query(query): Query<FileVersionQuery>,
-) -> ApiResult<SourceControlFileVersion> {
-    let FileVersionQuery {
-        repo_path,
-        path,
-        version,
-        commit,
-    } = query;
-    read_repo(repo_path, move |repo| {
-        repo.file_version(&path, version, commit.as_deref())
-    })
-    .await
-}
-
-async fn commit_files(Query(query): Query<CommitQuery>) -> ApiResult<SourceControlCommitFiles> {
-    let CommitQuery { repo_path, commit } = query;
-    read_repo(repo_path, move |repo| repo.commit_files(&commit)).await
-}
-
-async fn stage(
-    State(state): State<SourceControlApiState>,
-    headers: HeaderMap,
-    Json(payload): Json<PathsRequest>,
-) -> ApiResult<SourceControlReceipt> {
-    let repo = repo(payload.repo_path).await?;
-    let paths = path_refs(&payload.paths);
-    let normalized_paths = normalize_paths(&paths).map_err(map_error)?;
-    let event_ledger_event_id =
-        record_write_receipt(&state, &headers, &repo, "stage", normalized_paths, None).await?;
-    let mut receipt = git_work(move || repo.stage(&path_refs(&payload.paths))).await?;
-    receipt.event_ledger_event_id = Some(event_ledger_event_id);
-    Ok(Json(receipt))
-}
-
-async fn unstage(
-    State(state): State<SourceControlApiState>,
-    headers: HeaderMap,
-    Json(payload): Json<PathsRequest>,
-) -> ApiResult<SourceControlReceipt> {
-    let repo = repo(payload.repo_path).await?;
-    let paths = path_refs(&payload.paths);
-    let normalized_paths = normalize_paths(&paths).map_err(map_error)?;
-    let event_ledger_event_id =
-        record_write_receipt(&state, &headers, &repo, "unstage", normalized_paths, None).await?;
-    let mut receipt = git_work(move || repo.unstage(&path_refs(&payload.paths))).await?;
-    receipt.event_ledger_event_id = Some(event_ledger_event_id);
-    Ok(Json(receipt))
-}
-
-async fn discard(
-    State(state): State<SourceControlApiState>,
-    headers: HeaderMap,
-    Json(payload): Json<DiscardRequest>,
-) -> ApiResult<SourceControlReceipt> {
-    let repo = repo(payload.repo_path).await?;
-    let paths = path_refs(&payload.paths);
-    let operation = if payload.unstaged_only {
-        "discard_unstaged"
-    } else {
-        "discard"
-    };
-    if !payload.confirmed {
-        return repo
-            .discard(&paths, payload.confirmed)
-            .map(Json)
-            .map_err(map_error);
-    }
-    let normalized_paths = normalize_paths(&paths).map_err(map_error)?;
-    let event_ledger_event_id =
-        record_write_receipt(&state, &headers, &repo, operation, normalized_paths, None).await?;
-    let mut receipt = git_work(move || {
-        let paths = path_refs(&payload.paths);
-        if payload.unstaged_only {
-            repo.discard_unstaged(&paths, payload.confirmed)
-        } else {
-            repo.discard(&paths, payload.confirmed)
+/// Runs Git away from the threads of the server, and shows it as running when it has a `run`.
+async fn on_disk<T: Send + 'static>(
+    activity: Arc<Activity>,
+    run: Option<String>,
+    stop: Arc<AtomicBool>,
+    work: impl FnOnce(Control) -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    let run = run.filter(|run| !run.is_empty() && run.len() <= 64);
+    let work = move || {
+        let _running = run.clone().map(|run| Running::start(activity.clone(), run));
+        let mut control = Control::default();
+        control.stop = stop;
+        if let Some(run) = run.clone() {
+            let activity = activity.clone();
+            control.progress = Some(Arc::new(move |text: &str| activity.said(&run, text)));
         }
+        control.log = Some(Arc::new(move |line: &handshake_git::LogLine| activity.add(run.clone(), line)));
+        work(control)
+    };
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|error| {
+        tracing::error!(target: "handshake_core::source_control", %error, "git work ended");
+        Err(Error::new(ErrorKind::Failed, "The server could not finish this."))
+    })
+}
+
+// Looking.
+
+async fn repositories(
+    State(api): State<Api>,
+    RoutePath(workspace_id): RoutePath<String>,
+    Query(Depth { depth }): Query<Depth>,
+    headers: HeaderMap,
+) -> Answered<Value> {
+    let caller = api.caller(&headers, &workspace_id, ResourceAction::Read).await?;
+    let found = on_disk(caller.activity, None, Arc::default(), move |_| {
+        let folders = caller.reach.folders().filter(|folder| caller.reach.holds(folder).is_some());
+        let mut found: Vec<PathBuf> = folders.flat_map(|folder| find_repositories(folder, depth.min(8))).collect();
+        found.sort();
+        found.dedup();
+        Ok(found)
     })
     .await?;
-    receipt.event_ledger_event_id = Some(event_ledger_event_id);
-    Ok(Json(receipt))
+    Ok(Json(json!({ "repositories": found })))
 }
 
-async fn commit(
-    State(state): State<SourceControlApiState>,
+async fn news(
+    State(api): State<Api>,
+    RoutePath(workspace_id): RoutePath<String>,
+    Query(Since { since, wait_ms }): Query<Since>,
     headers: HeaderMap,
-    Json(payload): Json<CommitRequest>,
-) -> ApiResult<SourceControlCommit> {
-    let repo = repo(payload.repo_path).await?;
-    let message = payload.message.trim().to_string();
-    if message.is_empty() {
-        return Err(map_error(SourceControlError::EmptyCommitMessage));
+) -> Answered<activity::News> {
+    let right = workspace_right(&api.state, &headers, &workspace_id, ResourceAction::Read).await?;
+    let activity = api.activities.of(&right.account_id, &workspace_id);
+    Ok(Json(activity.news(since, Duration::from_millis(wait_ms)).await))
+}
+
+async fn read(
+    State(api): State<Api>,
+    RoutePath(workspace_id): RoutePath<String>,
+    headers: HeaderMap,
+    Json(ReadBody { root, run, read }): Json<ReadBody>,
+) -> Answered<handshake_git::Answer> {
+    let Caller { reach, activity, .. } = api.caller(&headers, &workspace_id, ResourceAction::Read).await?;
+    let stop = StopOnDrop(Arc::default());
+    let work = move |control| open(&reach, &root, control)?.read(&read);
+    Ok(Json(on_disk(activity, run, stop.0.clone(), work).await?))
+}
+
+/// What an action would lose. For a remote it asks that remote, so it needs the right to change.
+async fn prepare(
+    State(api): State<Api>,
+    RoutePath(workspace_id): RoutePath<String>,
+    headers: HeaderMap,
+    Json(RiskBody { root, run, risk }): Json<RiskBody>,
+) -> Answered<handshake_git::Loss> {
+    let Caller { reach, activity, .. } = api.caller(&headers, &workspace_id, ResourceAction::Update).await?;
+    let stop = StopOnDrop(Arc::default());
+    let work = move |control| {
+        let repository = open(&reach, &root, control)?;
+        stays_within(&reach, &risk)?;
+        repository.prepare(&risk)
+    };
+    Ok(Json(on_disk(activity, run, stop.0.clone(), work).await?))
+}
+
+/// A worktree can be anywhere on the computer; one outside the opened folders is not removed from here.
+fn stays_within(reach: &Reach, risk: &Risk) -> Result<(), Error> {
+    match risk {
+        Risk::RemoveWorktree { path } if path.exists() && reach.holds(path).is_none() => Err(outside(path)),
+        _ => Ok(()),
     }
-    let event_ledger_event_id = record_write_receipt(
-        &state,
-        &headers,
-        &repo,
-        "commit",
-        Vec::new(),
-        Some(message.clone()),
+}
+
+// Changing.
+
+/// What a receipt says about an action.
+struct Receipt {
+    operation: &'static str,
+    root: PathBuf,
+    request: Value,
+}
+
+impl Receipt {
+    fn new(operation: &'static str, root: &Path, request: &impl Serialize) -> Self {
+        let mut request = serde_json::to_value(request).unwrap_or_default();
+        without_secrets(&mut request);
+        Self { operation, root: root.to_path_buf(), request }
+    }
+}
+
+/// Take sign-in details out of every address, and replace the text of a file by its hash.
+fn without_secrets(value: &mut Value) {
+    match value {
+        Value::String(text) => *text = without_sign_in(text),
+        Value::Array(items) => items.iter_mut().for_each(without_secrets),
+        Value::Object(fields) => {
+            for (name, field) in fields {
+                match field.as_str().filter(|_| name == "text") {
+                    Some(text) => *field = json!({ "sha256": format!("{:x}", Sha256::digest(text)), "bytes": text.len() }),
+                    None => without_secrets(field),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Writes one receipt of a change; `outcome` is absent while Git has not started. The backend writes it itself, with
+/// who asked in it: the caller's own rights to the ledger cover only the records of the store.
+async fn record(
+    state: &AppState,
+    right: &AuthorizedResourceContext,
+    receipt: &Receipt,
+    started_as: Option<&str>,
+    outcome: Option<Value>,
+) -> Result<String, (StatusCode, Json<Value>)> {
+    let actor = match right.actor_kind.as_str() {
+        "operator" => KernelActor::Operator(right.actor_id.clone()),
+        "system" => KernelActor::System(right.actor_id.clone()),
+        _ => KernelActor::ModelAdapter(right.actor_id.clone()),
+    };
+    let root = plain(&receipt.root).to_string_lossy().replace('\\', "/");
+    let mut event = NewKernelEvent::builder(
+        "KTR-SOURCE-CONTROL",
+        format!("SR-SOURCE-CONTROL-{}", right.session_id),
+        KernelEventType::SourceControlOperationRecorded,
+        actor,
     )
-    .await?;
-    let mut commit = git_work(move || repo.commit(&message)).await?;
-    commit.event_ledger_event_id = Some(event_ledger_event_id);
-    Ok(Json(commit))
+    .aggregate("source_control_repo", root.clone())
+    .source_component("source_control_api")
+    .payload(json!({
+        "kind": "source_control_operation",
+        "workspace_id": right.record_user_scope.workspace_id,
+        "principal_id": right.principal_id,
+        "session_id": right.session_id,
+        "operation": receipt.operation,
+        "repo_root": root,
+        "request": receipt.request,
+        "phase": if outcome.is_some() { "after_git" } else { "before_git" },
+        "outcome": outcome,
+    }));
+    if let Some(started_as) = started_as {
+        event = event.causation_id(started_as);
+    }
+    let failed = |error: String| {
+        tracing::error!(target: "handshake_core::source_control", error, "receipt failed");
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "source_control_receipt_failed"})))
+    };
+    let event = event.build().map_err(|error| failed(error.to_string()))?;
+    let stored = state.storage.append_kernel_event(event).await;
+    stored.map(|stored| stored.event_id).map_err(|error| failed(authority::storage_error_cause(&error).to_owned()))
 }
 
-async fn branches(
-    Query(query): Query<RepoQuery>,
-) -> ApiResult<Vec<crate::source_control::SourceControlBranch>> {
-    read_repo(query.repo_path, |repo| repo.branches()).await
+/// Does a change between its two receipts. It goes on when the caller is gone; only `stop` ends it.
+async fn recorded<T: Serialize + Send + 'static>(
+    state: AppState,
+    caller: Caller,
+    receipt: Receipt,
+    run: Option<String>,
+    stop: Arc<AtomicBool>,
+    work: impl FnOnce(&Reach, Control) -> Result<T, Error> + Send + 'static,
+) -> Result<T, Refusal> {
+    let Caller { right, reach, activity } = caller;
+    let whole = async move {
+        let started_as = record(&state, &right, &receipt, None, None).await?;
+        let result = on_disk(activity, run, stop, move |control| work(&reach, control)).await;
+        let mut outcome = match &result {
+            Ok(done) => json!({ "worked": true, "answer": done }),
+            Err(error) => json!({ "worked": false, "error": error }),
+        };
+        without_secrets(&mut outcome);
+        // Git is ready, so a failure here cannot undo the change. The first receipt is there, and the log names it.
+        if record(&state, &right, &receipt, Some(&started_as), Some(outcome)).await.is_err() {
+            tracing::error!(target: "handshake_core::source_control", started_as, "the outcome has no receipt");
+        }
+        result.map_err(Refusal::from)
+    };
+    tokio::spawn(whole).await.unwrap_or_else(|_| Err(authority::internal_error().into()))
 }
 
-async fn create_branch(
-    State(state): State<SourceControlApiState>,
+async fn change(
+    State(api): State<Api>,
+    RoutePath(workspace_id): RoutePath<String>,
     headers: HeaderMap,
-    Json(payload): Json<BranchRequest>,
-) -> ApiResult<SourceControlReceipt> {
-    let repo = repo(payload.repo_path).await?;
-    let branch_name = validate_branch_name(&payload.name).map_err(map_error)?;
-    let event_ledger_event_id = record_write_receipt(
-        &state,
-        &headers,
-        &repo,
-        "create_branch",
-        vec![branch_name.clone()],
-        None,
-    )
-    .await?;
-    let mut receipt = git_work(move || repo.create_branch(&branch_name)).await?;
-    receipt.event_ledger_event_id = Some(event_ledger_event_id);
-    Ok(Json(receipt))
+    Json(ChangeBody { root, run, change }): Json<ChangeBody>,
+) -> Answered<Done> {
+    // They decide where the work of the person is sent to, or which folder of this computer is read as a remote.
+    if matches!(change, Change::AddRemote { .. } | Change::SetRemoteUrl { .. }) {
+        person(&api.state, &headers).await?;
+    }
+    let caller = api.caller(&headers, &workspace_id, ResourceAction::Update).await?;
+    let receipt = Receipt::new("change", &root, &change);
+    let work = move |reach: &Reach, control: Control| {
+        let repository = open(reach, &root, control)?;
+        match &change {
+            Change::AddWorktree { path, .. } if !reach.can_make(path) => Err(outside(path)),
+            change => repository.change(change),
+        }
+    };
+    recorded(api.state, caller, receipt, run, Arc::default(), work).await.map(Json)
 }
 
-async fn switch_branch(
-    State(state): State<SourceControlApiState>,
+async fn network(
+    State(api): State<Api>,
+    RoutePath(workspace_id): RoutePath<String>,
     headers: HeaderMap,
-    Json(payload): Json<BranchRequest>,
-) -> ApiResult<SourceControlReceipt> {
-    let repo = repo(payload.repo_path).await?;
-    let branch_name = validate_branch_name(&payload.name).map_err(map_error)?;
-    let event_ledger_event_id = record_write_receipt(
-        &state,
-        &headers,
-        &repo,
-        "switch_branch",
-        vec![branch_name.clone()],
-        None,
-    )
-    .await?;
-    let mut receipt = git_work(move || repo.switch_branch(&branch_name)).await?;
-    receipt.event_ledger_event_id = Some(event_ledger_event_id);
-    Ok(Json(receipt))
+    Json(NetworkBody { root, run, network }): Json<NetworkBody>,
+) -> Answered<Done> {
+    let caller = api.caller(&headers, &workspace_id, ResourceAction::Update).await?;
+    let receipt = Receipt::new("network", &root, &network);
+    let stop = StopOnDrop(Arc::default());
+    let work = move |reach: &Reach, control: Control| open(reach, &root, control)?.network(&network);
+    recorded(api.state, caller, receipt, run, stop.0.clone(), work).await.map(Json)
+}
+
+/// The only way to what can lose work. The yes counts because of the login, never because of what the request says.
+async fn perform(
+    State(api): State<Api>,
+    RoutePath(workspace_id): RoutePath<String>,
+    headers: HeaderMap,
+    Json(PerformBody { root, run, risk, seen }): Json<PerformBody>,
+) -> Answered<Done> {
+    let person = person(&api.state, &headers).await?;
+    let caller = api.caller(&headers, &workspace_id, ResourceAction::Update).await?;
+    let receipt = Receipt::new("risk", &root, &risk);
+    let confirmed = Confirmed::by_person(person.identity.account_id, seen);
+    let work = move |reach: &Reach, control: Control| {
+        let repository = open(reach, &root, control)?;
+        stays_within(reach, &risk)?;
+        repository.perform(&risk, &confirmed)
+    };
+    recorded(api.state, caller, receipt, run, Arc::default(), work).await.map(Json)
 }
 
 async fn init(
-    State(state): State<SourceControlApiState>,
+    State(api): State<Api>,
+    RoutePath(workspace_id): RoutePath<String>,
     headers: HeaderMap,
-    Json(payload): Json<RepoQuery>,
-) -> ApiResult<SourceControlReceipt> {
-    let repo =
-        git_work(move || SourceControlRepository::without_history(payload.repo_path)).await?;
-    let event_ledger_event_id =
-        record_write_receipt(&state, &headers, &repo, "init", Vec::new(), None).await?;
-    let mut receipt = git_work(move || repo.init()).await?;
-    receipt.event_ledger_event_id = Some(event_ledger_event_id);
-    Ok(Json(receipt))
-}
-
-async fn log(Query(query): Query<LogQuery>) -> ApiResult<crate::source_control::SourceControlLog> {
-    let limit = query.limit.unwrap_or(50);
-    read_repo(query.repo_path, move |repo| repo.log(limit)).await
-}
-
-async fn blame(
-    Query(query): Query<BlameQuery>,
-) -> ApiResult<crate::source_control::SourceControlBlame> {
-    let BlameQuery { repo_path, path } = query;
-    read_repo(repo_path, move |repo| repo.blame(&path)).await
-}
-
-async fn repo(path: String) -> Result<SourceControlRepository, ApiError> {
-    git_work(move || SourceControlRepository::open(path)).await
-}
-
-fn path_refs(paths: &[String]) -> Vec<&str> {
-    paths.iter().map(String::as_str).collect()
-}
-
-async fn record_write_receipt(
-    state: &SourceControlApiState,
-    headers: &HeaderMap,
-    repo: &SourceControlRepository,
-    operation: &str,
-    paths: Vec<String>,
-    commit_message: Option<String>,
-) -> Result<String, ApiError> {
-    let context = receipt_context(headers)?;
-    state
-        .event_recorder
-        .record(SourceControlEventRecord {
-            operation: operation.to_string(),
-            repo_root: repo_root_id(repo.root()),
-            paths,
-            commit_message,
-            actor: context.actor,
-            kernel_task_run_id: context.kernel_task_run_id,
-            session_run_id: context.session_run_id,
-            correlation_id: context.correlation_id,
-        })
-        .await
-        .map_err(map_receipt_error)
-}
-
-struct ReceiptContext {
-    actor: KernelActor,
-    kernel_task_run_id: String,
-    session_run_id: String,
-    correlation_id: Option<String>,
-}
-
-fn receipt_context(headers: &HeaderMap) -> Result<ReceiptContext, ApiError> {
-    let actor_id = header_str(headers, HSK_HEADER_ACTOR_ID)
-        .unwrap_or("source-control-api")
-        .to_string();
-    let actor = match header_str(headers, HSK_HEADER_ACTOR_KIND).unwrap_or("system") {
-        "operator" => KernelActor::Operator(actor_id),
-        "model_adapter" => KernelActor::ModelAdapter(actor_id),
-        "toolgate" => KernelActor::ToolGate(actor_id),
-        "validation_runner" => KernelActor::ValidationRunner(actor_id),
-        "promotion_gate" => KernelActor::PromotionGate(actor_id),
-        "session_broker" => KernelActor::SessionBroker(actor_id),
-        "system" => KernelActor::System(actor_id),
-        other => {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(json!({
-                    "error": "invalid_source_control_actor_kind",
-                    "detail": format!("unsupported x-hsk-actor-kind {other}"),
-                })),
-            ));
-        }
+    Json(InitBody { root, run }): Json<InitBody>,
+) -> Answered<Value> {
+    let caller = api.caller(&headers, &workspace_id, ResourceAction::Update).await?;
+    let receipt = Receipt::new("init", &root, &json!({}));
+    let work = move |reach: &Reach, control: Control| {
+        reach.holds(&root).ok_or_else(|| outside(&root))?;
+        start_repository(&root, &control)?;
+        Ok(json!({ "root": root }))
     };
-
-    Ok(ReceiptContext {
-        actor,
-        kernel_task_run_id: header_str(headers, HSK_HEADER_KERNEL_TASK_RUN_ID)
-            .unwrap_or("KTR-MT-253-SOURCE-CONTROL")
-            .to_string(),
-        session_run_id: header_str(headers, HSK_HEADER_SESSION_RUN_ID)
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| format!("SR-SOURCE-CONTROL-{}", Uuid::now_v7())),
-        correlation_id: header_str(headers, HSK_HEADER_CORRELATION_ID).map(ToOwned::to_owned),
-    })
+    recorded(api.state, caller, receipt, run, Arc::default(), work).await.map(Json)
 }
 
-fn header_str<'a>(headers: &'a HeaderMap, key: &str) -> Option<&'a str> {
-    headers.get(key).and_then(|value| value.to_str().ok())
-}
-
-fn repo_root_id(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
-}
-
-fn map_receipt_error(err: SourceControlReceiptError) -> ApiError {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({
-            "error": "source_control_receipt_error",
-            "detail": err.to_string(),
-        })),
-    )
-}
-
-fn map_error(err: SourceControlError) -> (StatusCode, Json<Value>) {
-    let status = match err {
-        SourceControlError::DiscardRequiresConfirmation
-        | SourceControlError::DiscardInConflict { .. }
-        | SourceControlError::RepositoryLeftAlone { .. }
-        | SourceControlError::NothingToDiscard { .. } => StatusCode::CONFLICT,
-        SourceControlError::InvalidPath { .. }
-        | SourceControlError::InvalidRepository { .. }
-        | SourceControlError::InvalidBranchName { .. }
-        | SourceControlError::EmptyBranchName
-        | SourceControlError::EmptyCommitMessage
-        | SourceControlError::GitCommandFailed { .. } => StatusCode::BAD_REQUEST,
-        SourceControlError::GitIo(_) | SourceControlError::Stopped => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+/// Only for a person: the address can be any place that the person can sign in to, or a folder of this computer.
+async fn clone(
+    State(api): State<Api>,
+    RoutePath(workspace_id): RoutePath<String>,
+    headers: HeaderMap,
+    Json(CloneBody { parent, name, url, submodules, run }): Json<CloneBody>,
+) -> Answered<Value> {
+    person(&api.state, &headers).await?;
+    let caller = api.caller(&headers, &workspace_id, ResourceAction::Update).await?;
+    let request = json!({ "url": url, "submodules": submodules });
+    let receipt = Receipt::new("clone", &parent.join(&name), &request);
+    let stop = StopOnDrop(Arc::default());
+    let work = move |reach: &Reach, control: Control| {
+        reach.holds(&parent).ok_or_else(|| outside(&parent))?;
+        let root = clone_repository(&url, &parent, &name, submodules, &control)?;
+        Ok(json!({ "root": root }))
     };
-    // What git itself said, without the command line around it.
-    let reason = match &err {
-        SourceControlError::GitCommandFailed { stderr, .. } if !stderr.is_empty() => stderr.clone(),
-        other => other.to_string(),
-    };
-    (
-        status,
-        Json(json!({
-            "error": "source_control_error",
-            "detail": err.to_string(),
-            "reason": reason,
-        })),
-    )
+    recorded(api.state, caller, receipt, run, stop.0.clone(), work).await.map(Json)
 }

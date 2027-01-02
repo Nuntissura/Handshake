@@ -218,6 +218,8 @@ pub enum PreferenceConstraint {
     WorkProfileSelection,
     /// Accepts the window layout of the native app, see [`validate_native_worksurface_layout`].
     NativeWorksurfaceLayout,
+    /// Accepts `{"folders": [{"path", "trusted"}]}`.
+    OpenedFolders,
 }
 
 impl PreferenceConstraint {
@@ -231,7 +233,7 @@ impl PreferenceConstraint {
             PreferenceConstraint::SyntaxColorMap(_) | PreferenceConstraint::ChordMap
             | PreferenceConstraint::AccountSessionDuration
             | PreferenceConstraint::WorkProfileRegistry | PreferenceConstraint::WorkProfileSelection
-            | PreferenceConstraint::NativeWorksurfaceLayout => {
+            | PreferenceConstraint::NativeWorksurfaceLayout | PreferenceConstraint::OpenedFolders => {
                 PreferenceValueType::JsonObject
             }
         }
@@ -301,6 +303,8 @@ impl PreferenceSchemaEntry {
             }
             PreferenceConstraint::NativeWorksurfaceLayout => validate_native_worksurface_layout(value)
                 .map_err(|message| err("invalid_native_worksurface_layout", message.into()))?,
+            PreferenceConstraint::OpenedFolders => validate_opened_folders(value)
+                .map_err(|message| err("invalid_opened_folders", message.into()))?,
             PreferenceConstraint::WorkProfileRegistry => validate_work_profile_registry_value(value)
                 .map_err(|message| err("invalid_work_profile_registry", message))?,
             PreferenceConstraint::WorkProfileSelection => {
@@ -840,6 +844,41 @@ pub fn validate_native_worksurface_layout(value: &Value) -> Result<(), &'static 
     }
     if serde_json::to_vec(value).map_or(true, |bytes| bytes.len() > NATIVE_WORKSURFACE_LAYOUT_MAX_BYTES) {
         return Err("the layout is too large");
+    }
+    Ok(())
+}
+
+/// The folders on disk that a person opened in a workspace, and whether the person trusts them. Of an account in a
+/// workspace. Only `crate::api::opened_folders` writes it, after it saw the login of a person.
+pub const PREF_OPENED_FOLDERS: &str = "view-defaults.workspace.opened-folders";
+pub const OPENED_FOLDERS_MAX: usize = 64;
+
+pub fn opened_folders_entry() -> PreferenceSchemaEntry {
+    PreferenceSchemaEntry {
+        preference_id: PREF_OPENED_FOLDERS,
+        namespace: VIEW_DEFAULTS_NAMESPACE,
+        scope_kind: PreferenceScopeKind::Surface,
+        label: "Opened folders",
+        constraint: PreferenceConstraint::OpenedFolders,
+        redaction_class: RedactionClass::NonPublic,
+        default_value: json!({ "folders": [] }),
+    }
+}
+
+pub fn opened_folders_scope(workspace_id: &str, account_id: &str) -> PreferenceScope {
+    PreferenceScope {
+        kind: PreferenceScopeKind::Surface,
+        scope_ref: format!("opened-folders/{workspace_id}/{account_id}"),
+    }
+}
+
+fn validate_opened_folders(value: &Value) -> Result<(), &'static str> {
+    let folders = value["folders"].as_array().ok_or("the list of folders is missing")?;
+    let right = |folder: &Value| {
+        folder["path"].as_str().is_some_and(|path| std::path::Path::new(path).is_absolute()) && folder["trusted"].is_boolean()
+    };
+    if folders.len() > OPENED_FOLDERS_MAX || !folders.iter().all(right) {
+        return Err("there are too many folders, or one has no full path or no answer about trust");
     }
     Ok(())
 }
