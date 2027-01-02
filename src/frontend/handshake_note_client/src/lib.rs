@@ -94,7 +94,11 @@ impl NoteClient {
         }
         let reason = serde_json::from_slice::<serde_json::Value>(&body).ok();
         let reason = reason.and_then(|body| Some(body["reason"].as_str()?.to_owned()));
-        let reason = reason.unwrap_or_else(|| format!("The backend answered with {status}."));
+        let reason = reason.unwrap_or_else(|| match status {
+            // What is missing in a workspace is named with a reason; without one the backend has no such address.
+            StatusCode::NOT_FOUND => "This version of Handshake cannot do this with notes yet.".to_owned(),
+            _ => format!("The backend answered with {status}."),
+        });
         Err(match status {
             StatusCode::GONE => Broken::Gone,
             // A sign-in that ends is refused before this side knows of it.
