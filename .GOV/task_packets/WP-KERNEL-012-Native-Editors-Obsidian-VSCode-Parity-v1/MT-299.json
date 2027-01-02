@@ -239,5 +239,21 @@
       "Extension stores and third-party extensions"
     ]
   },
-  "operator_direction_ref_20270102": "packet.json#/operator_direction_notes_settings_dependencies_20270102"
+  "operator_direction_ref_20270102": "packet.json#/operator_direction_notes_settings_dependencies_20270102",
+  "lead_decision_20270102_open_settings": {
+    "recorded_at_utc": "2027-01-02T02:50:33Z",
+    "logic_commit": "9f730ea53",
+    "settings_with_an_owner_now": {
+      "metered network": "MT-319 (downloads); no new microtask",
+      "translucent window": "MT-314",
+      "slow start notice": "MT-316",
+      "media preview": "MT-290",
+      "timeline": "MT-291",
+      "place of references": "MT-293"
+    },
+    "comments_on_code": "Not in Handshake for now: stock VS Code has only the frame for it, its extensions bring the function.",
+    "models": "A model hands in a proposal, a person accepts it. The backend keeps the list of proposals after checking the login.",
+    "limit": "A model that works through the person's own login counts as the person; the app must keep models on their own login.",
+    "state_list": "Handshake_Artifacts/WP-KERNEL-012/MT-299/settings_state.json"
+  }
 }
