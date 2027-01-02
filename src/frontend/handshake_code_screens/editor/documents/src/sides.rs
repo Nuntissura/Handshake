@@ -279,19 +279,30 @@ impl Sides {
 
     /// Shows a file in the next column, which is made when there is none, and goes there.
     pub fn show_beside(&mut self, file: FileId) {
-        let to = self.next_column(self.at);
-        if to == self.all.len() {
-            self.insert(to, false);
-        }
-        self.at = to;
-        self.now().show(file);
+        self.side_for_open(false).show(file);
     }
 
     /// Shows a file in a new side below this one, and goes there.
     pub fn show_below(&mut self, file: FileId) {
-        self.at += 1;
-        self.insert(self.at, true);
-        self.now().show(file);
+        self.side_for_open(true).show(file);
+    }
+
+    pub(crate) fn open_beside(&mut self, file: FileId, below: bool) {
+        let new_tab = self.new_tab;
+        let side = self.side_for_open(below);
+        if !side.has(file) {
+            side.put(Tab::new(file), side.place_of_new(new_tab));
+        }
+        side.front = Some(file);
+    }
+
+    fn side_for_open(&mut self, below: bool) -> &mut Side {
+        let to = if below { self.at + 1 } else { self.next_column(self.at) };
+        if below || to == self.all.len() {
+            self.insert(to, below);
+        }
+        self.at = to;
+        self.now()
     }
 
     /// Takes the tab in front to the next side or the one before, and goes with it. False: there is nowhere to go.

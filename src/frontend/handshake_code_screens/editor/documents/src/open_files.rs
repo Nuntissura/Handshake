@@ -76,6 +76,12 @@ enum Why {
     ByItself,
 }
 
+enum OpenAt {
+    Background,
+    Current(Option<u32>, Option<u32>),
+    Beside,
+}
+
 struct Inner {
     options: Options,
     watch: Option<Arc<dyn SaveWatch>>,
@@ -607,17 +613,7 @@ impl OpenFiles {
 
     /// Opens a file in the side to the right of the one where the person works, which is made when there is none.
     pub fn open_beside(&self, path: &Path) -> FileId {
-        let id = self.open_or_find(path, false, |_| None);
-        let is_below = self.inner().options.tabs.beside_is_below;
-        self.change_sides(|sides| {
-            if is_below {
-                sides.show_below(id);
-            } else {
-                sides.show_beside(id);
-            }
-            true
-        });
-        id
+        self.open_or_find(path, false, OpenAt::Beside)
     }
 
     /// `change` gives whether something is different.
@@ -672,7 +668,7 @@ impl OpenFiles {
 
     /// Opens a file, or finds the tab that it has, and asks the editor to show it at this line and column, from 1.
     pub fn open(&self, path: &Path, line: Option<u32>, column: Option<u32>) -> FileId {
-        let id = self.open_or_find(path, false, |_| Some((line, column)));
+        let id = self.open_or_find(path, false, OpenAt::Current(line, column));
         self.inner().sides().now().keep(id);
         id
     }
@@ -692,7 +688,7 @@ impl OpenFiles {
                 sides.now().has(id) || (shows_where_open && sides.all().iter().any(|side| side.has(id)))
             })
         };
-        let id = self.open_or_find(path, false, |_| Some((None, None)));
+        let id = self.open_or_find(path, false, OpenAt::Current(None, None));
         if !has_tab {
             let mut inner = self.inner();
             let left = inner.sides().now().preview(id);
@@ -707,13 +703,13 @@ impl OpenFiles {
     /// The same without showing it, for a view beside the editor that works in the same text, such as a comparison. It has
     /// a tab, but the file in front stays there.
     pub fn read_in(&self, path: &Path) -> FileId {
-        self.open_or_find(path, false, |_| None)
+        self.open_or_find(path, false, OpenAt::Background)
     }
 
     /// Reads a file without a tab, for a small view of it, until [`release`](Self::release). When something is typed in it
     /// or it is opened, it gets a tab.
     pub fn hold(&self, path: &Path) -> FileId {
-        self.open_or_find(path, true, |_| None)
+        self.open_or_find(path, true, OpenAt::Background)
     }
 
     /// The view that held the file is closed.
@@ -728,9 +724,14 @@ impl OpenFiles {
         }
     }
 
-    fn open_or_find(&self, path: &Path, holds: bool, asks: impl FnOnce(FileId) -> Option<(Option<u32>, Option<u32>)>) -> FileId {
-        let (id, reads) = {
+    fn open_or_find(&self, path: &Path, holds: bool, at: OpenAt) -> FileId {
+        let (id, reads, left) = {
             let mut inner = self.inner();
+            // Settle existing tabs before adding the file, so an open beside puts its first tab in the destination.
+            let before = match at {
+                OpenAt::Beside => inner.sides().now().front,
+                _ => None,
+            };
             let open = inner.files.iter_mut().find(|file| file.is_at(path));
             let (id, reads) = match open {
                 Some(file) => {
@@ -746,18 +747,27 @@ impl OpenFiles {
                     (id, true)
                 }
             };
-            if let Some((line, column)) = asks(id) {
-                if inner.options.tabs.shows_where_open {
-                    inner.sides().go_to_file(id);
+            let left = match at {
+                OpenAt::Background => None,
+                OpenAt::Current(line, column) => {
+                    if inner.options.tabs.shows_where_open {
+                        inner.sides().go_to_file(id);
+                    }
+                    inner.ask(id, line, column);
+                    None
                 }
-                inner.ask(id, line, column);
-            }
-            (id, reads)
+                OpenAt::Beside => {
+                    let below = inner.options.tabs.beside_is_below;
+                    inner.sides.open_beside(id, below);
+                    if before == Some(id) { None } else { inner.left(before, Some(id)) }
+                }
+            };
+            (id, reads, left)
         };
         if reads {
             self.read(id, None, Actor::Person);
         }
-        self.0.changed();
+        self.left(left);
         id
     }
 
