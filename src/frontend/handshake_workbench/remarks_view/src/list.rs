@@ -120,14 +120,14 @@ impl Page for ListPage {
             }),
             Block::Switch { id: RESOLVED.to_owned(), name: "Also resolved ones".to_owned(), on: self.with_resolved },
         ];
-        if let Some(problem) = &held.all_problem {
-            blocks.push(Block::Message { id: "remarks.problem".to_owned(), words: Words::new(&**problem, Look::Bad) });
+        if let Some(problem) = held.problem() {
+            blocks.push(Block::Message { id: "remarks.problem".to_owned(), words: Words::new(problem, Look::Bad) });
             let label = "Try again".to_owned();
             let again = Button { id: AGAIN.to_owned(), name: label.clone(), label, ask: None, disabled: None, on: None };
             blocks.push(Block::Buttons(vec![again]));
         }
         let state = match &held.all {
-            None if held.all_problem.is_none() => Some("Reading the remarks"),
+            None if held.problem().is_none() => Some("Reading the remarks"),
             Some(all) if all.is_empty() => Some("There are no remarks. Select lines in a text and choose Add Remark on These Lines."),
             Some(_) if self.threads.is_empty() => Some("No remark fits."),
             _ => None,
@@ -157,7 +157,7 @@ impl Page for ListPage {
                 self.selected = number;
                 return self.open(number);
             }
-            Act::Press(id) if id == AGAIN => self.held.borrow_mut().read_all_again(),
+            Act::Press(id) if id == AGAIN => self.held.borrow_mut().try_again(),
             _ => {}
         }
         Ok(())

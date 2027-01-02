@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use handshake_remarks::{all, threads, Ask, Choices, On, OpenList, Place, TextRemarks, Thread};
+use handshake_remarks::{all, moved, threads, Ask, Choices, On, OpenList, Place, TextRemarks, Thread};
 use handshake_shell_part::backend::{AuthenticatedRequest, Method, Running};
 use handshake_shell_part::PartWaker;
 use handshake_text_view_session::TextDocument;
@@ -187,7 +187,11 @@ pub(crate) struct Held {
     pub all: Option<Vec<Thread>>,
     all_read: Option<Instant>,
     all_running: Option<Running<Answer>>,
-    pub all_problem: Option<String>,
+    all_problem: Option<String>,
+    /// Names that changed and that the store does not know yet.
+    moves: VecDeque<(String, String)>,
+    moving: Option<Running<Result<(), String>>>,
+    move_problem: Option<String>,
     /// A thread of the list that opens as soon as its text is shown.
     pub wanted: Option<(On, String)>,
     /// Wakes the list, which is not drawn while it is not shown.
@@ -223,6 +227,9 @@ impl Held {
             all_read: None,
             all_running: None,
             all_problem: None,
+            moves: VecDeque::new(),
+            moving: None,
+            move_problem: None,
             wanted: None,
             waker: None,
             shows_list: false,
@@ -255,7 +262,10 @@ impl Held {
             }
             (self.all, self.all_read, self.all_running, self.all_problem) = (None, None, None, None);
             (self.wanted, self.shows_list, self.showed_list) = (None, false, false);
+            self.moves.clear();
+            (self.moving, self.move_problem) = (None, None);
         }
+        self.send_moves();
         self.texts.retain(|_, text| text.document.as_ptr().is_null() || text.document.strong_count() > 0);
     }
 
@@ -303,6 +313,49 @@ impl Held {
         if self.all_running.is_none() && self.all_read.is_none_or(|read| read.elapsed() > AGAIN) {
             self.all_running = Some(Self::send(&self.given, all(workspace)));
         }
+    }
+
+    /// A file or folder has another name.
+    pub fn moved(&mut self, from: &str, to: &str) {
+        self.follow_owner();
+        if self.owner.is_some() {
+            self.moves.push_back((from.to_owned(), to.to_owned()));
+            self.send_moves();
+        }
+    }
+
+    /// One after the other: a later name can be for the same file. After one that did not work the rest waits until the
+    /// person tries again.
+    fn send_moves(&mut self) {
+        let Some((_, workspace)) = &self.owner else { return };
+        if let Some(answer) = self.moving.as_mut().and_then(Running::take) {
+            self.moving = None;
+            match answer {
+                Ok(()) => drop(self.moves.pop_front()),
+                Err(why) => self.move_problem = Some(format!("Remarks did not go along with a renamed file. {why}")),
+            }
+            self.all_read = None;
+        }
+        if self.moving.is_some() || self.move_problem.is_some() {
+            return;
+        }
+        if let Some((from, to)) = self.moves.front() {
+            let (path, body) = moved(workspace, &On::file(from), to);
+            let request = self.given.backend.request_with(Method::POST, &path, |request| request.json(&body));
+            self.moving = Some(self.given.backend.run(async move {
+                let status = request.send().await?.status();
+                if status.is_success() { Ok(()) } else { Err(format!("The backend answered {status}.")) }
+            }));
+        }
+    }
+
+    /// Why the list is not as it should be.
+    pub fn problem(&self) -> Option<&str> {
+        self.move_problem.as_deref().or(self.all_problem.as_deref())
+    }
+
+    pub fn try_again(&mut self) {
+        (self.move_problem, self.all_problem, self.all_read) = (None, None, None);
     }
 
     /// The list is asked for again at the next drawing.

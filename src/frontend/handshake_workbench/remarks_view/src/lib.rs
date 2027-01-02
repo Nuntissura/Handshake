@@ -13,6 +13,7 @@ mod list;
 mod thread;
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -66,6 +67,12 @@ impl Remarks {
             (on.clone(), text.open_line(document), held.choices().limited_height)
         };
         Some(line.map(|line| Inset { line, part: thread::part_of(Rc::clone(&self.0), on, rows) }))
+    }
+
+    /// Files or folders got another name here. Their remarks go along.
+    pub fn moved(&self, moved: &[(PathBuf, PathBuf)]) {
+        let names = moved.iter().filter_map(|(from, to)| Some((from.to_str()?, to.to_str()?)));
+        names.for_each(|(from, to)| self.0.borrow_mut().moved(from, to));
     }
 
     pub fn list(&self) -> Box<dyn Part> {
