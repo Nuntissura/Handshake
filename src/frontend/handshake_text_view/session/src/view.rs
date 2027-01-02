@@ -15,6 +15,7 @@ use handshake_text_mechanics::cursor::{Cursor, MoveDir};
 use handshake_text_mechanics::word_wrap::WrapConfig;
 
 use crate::document::TextDocument;
+use crate::folds::{self, Did, ViewFolds};
 use crate::rows::Row;
 
 /// The cursors of one pane on a document, and which rows it shows. Sizes are in logical pixels.
@@ -28,7 +29,9 @@ pub struct TextView {
     selections: Selections,
     typing: Typing,
     rows: VisualRowIndex,
-    folds: FoldSet,
+    folds: ViewFolds,
+    /// The text that the rows were laid out for.
+    laid_out: TextBuffer,
     hidden: Vec<Range<usize>>,
     row_moves: RowMoves,
     caret_view: CaretView,
@@ -43,13 +46,13 @@ pub struct TextView {
 impl TextView {
     pub fn new(document: Arc<TextDocument>) -> Self {
         let (text, seen) = document.text();
-        let folds = FoldSet::default();
+        let folds = ViewFolds::default();
         let inputs = RowInputs {
             buffer_revision: seen,
             wrap: WrapConfig { enabled: false, wrap_column: None, viewport_width_px: 0.0 },
             glyph_width: 1.0,
         };
-        let rows = VisualRowIndex::build(inputs, &text, &folds);
+        let rows = VisualRowIndex::build(inputs, &text, folds.set());
         Self {
             document,
             seen,
@@ -57,6 +60,7 @@ impl TextView {
             typing: Typing::default(),
             rows,
             folds,
+            laid_out: text,
             hidden: Vec::new(),
             row_moves: RowMoves::default(),
             caret_view: CaretView::default(),
@@ -75,18 +79,50 @@ impl TextView {
 
     /// Takes over what others changed, and lays out the rows that changed.
     fn sync(&mut self) -> TextBuffer {
+        let before = self.rows.revision();
         let buffer = {
             let buffer = self.document.buffer();
             self.document.follow(&mut self.seen, &mut self.selections, &mut self.typing, &buffer);
             buffer.clone()
         };
+        self.move_folds(before, &buffer);
         let inputs = RowInputs {
             buffer_revision: self.seen,
             wrap: WrapConfig { enabled: self.wrap, wrap_column: None, viewport_width_px: self.size.0 },
             glyph_width: self.glyph,
         };
-        self.rows.update(inputs, &buffer, &self.folds);
+        self.rows.update(inputs, &buffer, self.folds.set());
+        self.laid_out = buffer.clone();
         buffer
+    }
+
+    /// The folds keep their lines when lines come or go before them.
+    fn move_folds(&mut self, before: u64, buffer: &TextBuffer) {
+        let (old, new) = (self.laid_out.len_lines(), buffer.len_lines());
+        if before == self.seen || old == new {
+            return;
+        }
+        let changes = self.document.changes_since(before).unwrap_or_default();
+        let first = changes.iter().flat_map(|change| change.edits.iter()).map(|edit| edit.start).min().unwrap_or(0);
+        let line = line_of(first.min(self.laid_out.len_bytes()), &self.laid_out);
+        self.folds.lines_moved(line, new as isize - old as isize);
+        self.rows.folds_changed();
+    }
+
+    /// Looks for what can be folded in the text of now.
+    fn find_folds(&mut self, buffer: &TextBuffer) {
+        if !self.folds.is_late(self.seen) {
+            return;
+        }
+        let Some((language, tree)) = self.document.structure(self.seen) else { return };
+        if self.folds.find(self.seen, buffer, language, tree) {
+            self.rows.folds_changed();
+        }
+    }
+
+    /// Something of the view is still being made on another thread: draw again soon.
+    pub fn is_waiting(&self) -> bool {
+        self.folds.is_late(self.seen)
     }
 
     // What is shown.
@@ -96,7 +132,12 @@ impl TextView {
     pub fn lay_out(&mut self, size: (f32, f32), glyph: f32, row: f32) -> bool {
         (self.size, self.glyph, self.line) = (size, glyph.max(1.0), row.max(1.0));
         let buffer = self.sync();
+        self.find_folds(&buffer);
         let shows = self.caret_view.take(self.caret());
+        if shows && self.folds.reveal(line_of(self.caret(), &buffer)) {
+            self.rows.folds_changed();
+        }
+        self.sync();
         if shows {
             let top = self.row_of(self.caret(), &buffer) as f32 * self.line;
             if let Some(to) = scroll_to_show(self.scroll_y, self.size.1, top, top + self.line, 0.0) {
@@ -121,7 +162,7 @@ impl TextView {
             let end = line_end(row.logical_line, &buffer);
             let range = row.byte_start..end.clamp(row.byte_start, row.byte_end);
             let is_first = row.wrap_index == 0;
-            let fold = self.folds.region_starting_at(row.logical_line).filter(|_| is_first).map(|region| region.folded);
+            let fold = self.folds.set().region_starting_at(row.logical_line).filter(|_| is_first).map(|region| region.folded);
             Row {
                 number: window.first_row + index,
                 line: row.logical_line,
@@ -168,23 +209,60 @@ impl TextView {
         self.caret_view.ask();
     }
 
-    /// The regions that can be folded, from whoever knows them. One that was folded and begins at the same line stays so.
-    pub fn set_folds(&mut self, mut regions: Vec<FoldRegion>) {
-        for region in &mut regions {
-            region.folded |= self.folds.region_starting_at(region.start_line).is_some_and(|old| old.folded);
-        }
-        self.folds.set_regions(regions);
+    /// The regions that can be folded, from who knows them better than the text itself, as for a note. From then on they
+    /// are not looked for here. One that was folded and begins at the same line stays so.
+    pub fn set_folds(&mut self, regions: Vec<FoldRegion>) {
+        self.folds.give(regions);
         self.rows.folds_changed();
     }
 
     pub fn folds(&self) -> &FoldSet {
-        &self.folds
+        self.folds.set()
     }
 
     /// Folds or unfolds the region that begins at `line`.
     pub fn toggle_fold(&mut self, line: usize) {
-        self.folds.toggle(line);
+        if self.folds.toggle(line) {
+            self.leave_folded();
+        }
+    }
+
+    /// A cursor in lines that were folded goes to the end of the line that is left of them.
+    fn leave_folded(&mut self) {
         self.rows.folds_changed();
+        let buffer = self.sync();
+        let place = |at: usize| {
+            let line = line_of(at, &buffer);
+            let shown = self.folds.shown_line(line);
+            if shown == line { at } else { line_end(shown, &buffer) }
+        };
+        let cursors = self.selections.cursors.cursors();
+        if cursors.iter().all(|cursor| place(cursor.head) == cursor.head) {
+            return;
+        }
+        let moved = cursors.iter().map(|cursor| match place(cursor.head) {
+            head if head == cursor.head => *cursor,
+            head => Cursor::caret(head),
+        });
+        let moved = moved.collect();
+        self.selections.cursors.set_cursors(moved, &buffer);
+        self.moved();
+    }
+
+    fn run_fold(&mut self, name: &str) -> bool {
+        let buffer = self.sync();
+        self.find_folds(&buffer);
+        let cursors = &self.selections.cursors;
+        let primary = cursors.primary();
+        let selected = line_of(primary.min(), &buffer)..=line_of(primary.max(), &buffer);
+        let lines: Vec<usize> = cursors.cursors().iter().map(|cursor| line_of(cursor.head, &buffer)).collect();
+        match self.folds.run(name, line_of(primary.head, &buffer), selected, &lines) {
+            None => return false,
+            Some(Did::Nothing) => {}
+            Some(Did::Folded) => self.leave_folded(),
+            Some(Did::Goes(line)) => self.set_selections(vec![Cursor::caret(line_start(line, &buffer))]),
+        }
+        true
     }
 
     /// Stretches that are not shown, in order, such as the marks of a note. The cursors step over them.
@@ -321,13 +399,17 @@ impl TextView {
     /// The names that [`Self::run`] knows. Copy, cut and paste need the clipboard, so they are for the pane: cut is
     /// [`Self::copy_text`] and then `run("cut")`.
     pub fn commands() -> impl Iterator<Item = &'static str> {
-        MOVES.iter().copied().chain(OTHERS.iter().copied()).chain(Command::ALL.iter().map(|command| command.id()))
+        let own = MOVES.iter().chain(&OTHERS).chain(&folds::COMMANDS).copied();
+        own.chain(Command::ALL.iter().map(|command| command.id()))
     }
 
     /// Whether the text changed, or `None` when it is no command of the view.
     pub fn run(&mut self, name: &str, actor: Actor) -> Option<bool> {
         if MOVES.contains(&name) {
             self.run_move(name);
+            return Some(false);
+        }
+        if folds::COMMANDS.contains(&name) && self.run_fold(name) {
             return Some(false);
         }
         match name {
@@ -394,15 +476,16 @@ impl TextView {
             let anchor = if extend { self.selections.cursors.primary().anchor } else { head };
             self.selections.cursors.set_cursors(vec![Cursor::selection(anchor, head)], &buffer);
         } else {
-            let (direction, back) = match step {
-                "left" => (MoveDir::Left, true),
-                "right" => (MoveDir::Right, false),
-                "word_left" => (MoveDir::WordLeft, true),
-                _ => (MoveDir::WordRight, false),
+            let direction = match step {
+                "left" => MoveDir::Left,
+                "right" => MoveDir::Right,
+                "word_left" => MoveDir::WordLeft,
+                _ => MoveDir::WordRight,
             };
             self.selections.move_all(direction, extend, &buffer);
-            self.step_over_hidden(back, extend, &buffer);
         }
+        let back = matches!(step, "left" | "word_left" | "up" | "page_up" | "line_start" | "doc_start");
+        self.step_over_hidden(back, extend, &buffer);
         self.moved();
     }
 
@@ -421,7 +504,7 @@ impl TextView {
         }
         let moved = cursors.iter().map(|cursor| {
             let head = over(cursor.head);
-            Cursor::selection(if extend { cursor.anchor } else { head }, head)
+            Cursor::selection(if extend && cursor.is_selection() { cursor.anchor } else { head }, head)
         });
         let moved = moved.collect();
         self.selections.cursors.set_cursors(moved, buffer);
@@ -441,6 +524,7 @@ impl TextView {
                 self.row_moves.stay_at_row_end(&self.selections.cursors, self.rows.revision());
             }
         }
+        self.step_over_hidden(false, true, &buffer);
         self.caret_view.accept(self.caret());
         self.selections.note_cursors(self.seen);
     }

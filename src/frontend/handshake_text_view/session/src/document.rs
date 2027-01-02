@@ -11,6 +11,7 @@ use handshake_code_editor_selection::Selections;
 use handshake_code_editor_typing::{Applied, Indent, Place, Typing};
 use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::{Cursor, CursorSet};
+use tree_sitter::Tree;
 
 use crate::history::{History, Snapshot};
 use crate::marks::{self, Mark, MarkKind};
@@ -334,6 +335,12 @@ impl TextDocument {
         let end = range.end.min(text.len_bytes());
         let start = range.start.min(end);
         language.quiet_parts(&text.byte_slice_to_string(start..end), start, tree.as_ref())
+    }
+
+    /// The language, and the syntax tree of the text of `revision`; `None` while that is being made.
+    pub(crate) fn structure(&self, revision: u64) -> Option<(&'static Language, Option<Tree>)> {
+        let inner = self.lock();
+        inner.colours.is_parsed().then(|| (inner.language, inner.colours.tree_at(revision)))
     }
 
     /// What a view types or does. First its cursors follow what others changed after `seen`. Gives the number of places

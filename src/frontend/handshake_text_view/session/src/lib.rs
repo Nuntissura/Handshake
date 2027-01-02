@@ -7,6 +7,7 @@
 
 mod assist;
 mod document;
+mod folds;
 mod history;
 mod marks;
 mod rows;
@@ -25,5 +26,6 @@ pub use document_state::Actor;
 pub use handshake_code_editor_highlight::{Edit, HighlightScope, HighlightSpan, Language, Quiet};
 pub use handshake_code_editor_text_input::Composition;
 pub use handshake_code_editor_typing::{Indent, Rules};
+pub use handshake_code_structure::folding::{FoldRegion, FoldSet};
 pub use handshake_text_mechanics::buffer::TextBuffer;
 pub use handshake_text_mechanics::cursor::{Cursor, CursorSet};
