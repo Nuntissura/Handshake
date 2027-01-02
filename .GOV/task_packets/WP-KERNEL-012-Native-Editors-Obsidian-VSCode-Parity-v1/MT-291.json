@@ -223,5 +223,12 @@
     "done": "Started 2027-01-02 before its dependencies passed, on the Operator's words; it passes after them.",
     "open": "All criteria.",
     "started_before_dependencies": "Started 2027-01-02 before its dependencies passed, on the Operator's words; it passes after them."
+  },
+  "operator_seen_20270102": {
+    "recorded_at_utc": "2027-01-02T04:44:12Z",
+    "operator_words": "it did work i edited the file in handshake and saved it there, then reopened it in vs code",
+    "program": "Handshake_Artifacts/WP-KERNEL-012/notes-window-1/handshake_shell.exe (debug build, commit fdcfd3d1b)",
+    "seen": "The Operator edited a file in the new window, saved it, and found it in VS Code.",
+    "not_a_pass": "No criterion is closed by this alone; the remaining criteria and the independent check stay open."
   }
 }
