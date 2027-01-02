@@ -5,7 +5,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-321",
   "created_at_utc": "2027-01-02T05:43:42Z",
-  "updated_at_utc": "2027-01-02T05:45:30Z",
+  "updated_at_utc": "2027-01-02T05:49:10Z",
   "identity": {
     "mt_id": "MT-321",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -226,5 +226,22 @@
     "decision": "What is typed in a quick note is kept in the database at once, without a button. The Save button gives it a name and a place among the notes of the workspace; the small menu beside it saves a copy as a Markdown file in a folder that the person chooses. The card shows which of the two has happened.",
     "reason": "The Operator left the choice open. It follows the standing direction: notes live in the database, export on demand. The file is a copy; the note in the database stays the one that counts.",
     "operator_may_change_it": true
+  },
+  "lead_decisions_20270102": {
+    "recorded_at_utc": "2027-01-02T05:49:10Z",
+    "basis": "handover/MT-321.md (inspection, code read only)",
+    "operator_may_change_them": true,
+    "decisions": [
+      "When it becomes a note: as in the Portal. Zero results after a complete search, or a long text (160 characters, a second line or wrapping), also when there are results.",
+      "Pins: a press opens the quick note, a press on the open one closes it (the words of the Operator). The Portal only swaps drafts there; the Handpick core already has open and close.",
+      "A quick note without a name carries its first line as its name and stands in a list \"Quick notes\" in Notes. It is never removed by itself; an empty one is not kept. Deleting goes the same way as with every note and can be taken back.",
+      "Files and folders are added as a link to their place on disk. A copy into Handshake is a second choice, for pictures too.",
+      "When the backend cannot be reached, the text stays in the card, which says that it is not kept yet. The window does not close without asking, and keeping goes on by itself afterwards.",
+      "The logic stays in the Handpick asset; the card is drawn by a separate crate in the product on Kumihimo. The interface for sources and actions depends on no screen crate; the present Source of 8e544d93b does and has to be split.",
+      "Motion: the one reveal of the Portal, 200 ms, calm end; none when the person wants less motion."
+    ],
+    "unverified": [
+      "Whether Loom reads the tags of the new note server."
+    ]
   }
 }
