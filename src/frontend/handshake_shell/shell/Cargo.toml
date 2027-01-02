@@ -35,7 +35,7 @@ handshake_code_tools = { path = "../../handshake_code_screens/tools" }
 handshake_code_choices = { path = "../../handshake_code_screens/editor/choices" }
 handshake_code_arrivals = { path = "../../handshake_code_screens/editor/arrivals" }
 handshake_code_places = { path = "../../handshake_code_screens/language/places" }
-handshake_search_bar = { path = "../../handshake_workbench/search_bar" }
+handshake_search_card = { path = "../../handshake_workbench/search_card" }
 handshake_compare_screen = { path = "../../handshake_code_screens/compare" }
 handshake_kept_saves = { path = "../../handshake_code_screens/compare/saves" }
 handshake_code_editor_explorer = { path = "../../handshake_code_editor/explorer" }

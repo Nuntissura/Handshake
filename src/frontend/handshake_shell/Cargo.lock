@@ -2189,7 +2189,7 @@ dependencies = [
  "handshake_code_editor_selection",
  "handshake_code_language",
  "handshake_page_view",
- "handshake_search_bar",
+ "handshake_search_source",
  "handshake_shell_part",
  "handshake_text_view_session",
  "lsp-types",
@@ -2246,7 +2246,7 @@ dependencies = [
  "handshake_code_editor_quick_open",
  "handshake_code_editor_snippets",
  "handshake_page_view",
- "handshake_search_bar",
+ "handshake_search_source",
  "handshake_shell_part",
  "serde_json",
 ]
@@ -2752,10 +2752,26 @@ version = "0.1.0"
 dependencies = [
  "handpick",
  "handshake_code_editor_quick_open",
- "handshake_page_view",
- "handshake_shell_part",
- "serde_json",
+ "handshake_search_source",
  "unicode-normalization",
+]
+
+[[package]]
+name = "handshake_search_card"
+version = "0.1.0"
+dependencies = [
+ "handshake_note_pane",
+ "handshake_note_tools",
+ "handshake_page_view",
+ "handshake_search_bar",
+ "handshake_search_source",
+ "handshake_shell_part",
+ "handshake_shell_window",
+ "handshake_shortcuts",
+ "handshake_text_pane",
+ "handshake_text_view_session",
+ "kumihimo-ui",
+ "serde_json",
 ]
 
 [[package]]
@@ -2763,6 +2779,14 @@ name = "handshake_search_rows"
 version = "0.1.0"
 dependencies = [
  "handshake_page_view",
+]
+
+[[package]]
+name = "handshake_search_source"
+version = "0.1.0"
+dependencies = [
+ "document_state",
+ "handpick",
 ]
 
 [[package]]
@@ -2914,7 +2938,7 @@ dependencies = [
  "handshake_note_search",
  "handshake_page_view",
  "handshake_runtime_instance",
- "handshake_search_bar",
+ "handshake_search_card",
  "handshake_settings_catalogue",
  "handshake_settings_pages",
  "handshake_settings_registry",
@@ -3361,7 +3385,7 @@ dependencies = [
  "handshake_command_list",
  "handshake_messages",
  "handshake_page_view",
- "handshake_search_bar",
+ "handshake_search_source",
  "handshake_settings_registry",
  "handshake_settings_values",
  "handshake_shell_part",

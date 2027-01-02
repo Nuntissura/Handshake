@@ -186,11 +186,11 @@ pub(crate) fn parts(
         handshake_code_search::search_view(files.clone(), Rc::clone(&rules)),
         handshake_code_search::todo_list(files.clone(), Rc::clone(&rules)),
         handshake_code_search::quick_search(files.clone(), rules),
-        handshake_search_bar::part(vec![
+        handshake_search_card::part(vec![
             Box::new(handshake_code_tools::FindFiles::new(files.clone())),
             handshake_workbench_pages::commands(&workbench),
             handshake_code_places::symbols(&places),
-        ])?,
+        ], Rc::clone(&pages.shortcuts))?,
         handshake_code_debug_screen::part(files.clone(), trust, runtime.clone()),
         handshake_shell_account::part(backend, app),
         handshake_settings_view::part(Rc::clone(&settings), own, more, bring),
