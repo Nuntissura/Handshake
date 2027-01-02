@@ -2,69 +2,219 @@
 //! rest when asked for (Ctrl+F6, or another part's `show` or `open`). Each part adds its one line here and its crate to
 //! this crate's Cargo.toml.
 
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
+use handshake_app_pages::{AppPages, StartPages};
+use handshake_app_state_debug_export::App as Program;
+use handshake_app_state_settings_host::{SettingsHost, Shared};
 use handshake_backend_loom::LoomBackend;
+use handshake_code_editor_files::recovery_dir;
+use handshake_code_debug_screen::AccountTrust;
+use handshake_code_language::{Home, Languages};
 use handshake_code_search::{Rules, SearchRules};
 use handshake_explorer_screen::Signs;
-use handshake_git::PullHow;
+use handshake_messages::{Messages, Weight};
+use handshake_page_view::Page;
 use handshake_settings_registry::Place;
-use handshake_settings_view::{DependenciesPage, Entry};
+use handshake_settings_pages::{JsonPage, ProfilesPage, ProposalsPage};
+use handshake_settings_view::{Bring, DependenciesPage, Entry};
 use handshake_shell_app::{Act, App};
 use handshake_shell_backend::{Backend, Event};
-use handshake_shell_part::Part;
+use handshake_shell_part::{Part, WindowKeeper};
+use handshake_shell_parts::MenuSource;
+use handshake_shortcuts::Shortcuts;
 use handshake_source_control_host::{Access, BackendHost, Given};
 use handshake_source_control_screen::Choices;
 use handshake_terminal_part::Door;
 use handshake_text_part::OpenFiles;
 use handshake_text_view_session::Assist;
+use handshake_workbench_pages::Workbench;
 
-use crate::following::SharedOwner;
+use crate::following::{SharedOwner, Waker, THIS_COMPUTER};
 
 /// Typing without completion, snippets and spelling: every function of [`Assist`] may be left out.
 struct PlainTyping;
 
 impl Assist for PlainTyping {}
 
+/// The parts, and what the window itself needs of them.
+pub(crate) struct Mounted {
+    pub(crate) parts: Vec<Box<dyn Part>>,
+    /// With the settings of the person and the shortcuts of the window.
+    pub(crate) pages: AppPages,
+    pub(crate) menus: MenuSource,
+    pub(crate) messages: Rc<RefCell<Messages>>,
+    pub(crate) languages: Languages,
+}
+
 /// The runtime of `backend` does the work of the parts that is not done on the window's thread. `files` are the open
-/// files and folders of the whole window, and `owner` whose they are.
+/// files and folders of the whole window, and `owner` whose they are. The error is a mistake in the code of Handshake.
 pub(crate) fn parts(
     backend: &Rc<Backend>,
     app: &Rc<App>,
     files: &OpenFiles,
     terminals: &Door,
     owner: &SharedOwner,
-) -> Vec<Box<dyn Part>> {
+    waker: &Waker,
+) -> Result<Mounted, String> {
     let runtime = backend.runtime();
-    let dependencies = DependenciesPage::new(runtime.clone(), Vec::new(), Box::new(|| {}));
-    let source_control = BackendHost::new(source_control(backend, app, files, owner), runtime.clone());
+    // One of each for the whole window.
+    let settings: Shared = Rc::new(RefCell::new(SettingsHost::new(runtime.clone(), waker.wake())?));
+    let trust = AccountTrust::new(files.clone());
+    let messages = Rc::<RefCell<Messages>>::default();
+    let languages = Languages::new(Home {
+        files: files.clone(),
+        trust: trust.clone(),
+        runtime: runtime.clone(),
+        messages: Rc::clone(&messages),
+        wake: waker.wake(),
+    });
+    let pages = AppPages {
+        settings: Rc::clone(&settings),
+        shortcuts: Rc::new(RefCell::new(Shortcuts::new([]))),
+        runtime: runtime.clone(),
+        backend: backend.address().to_owned(),
+        opened: files.folders(),
+        events: Rc::default(),
+        app: Program::new(env!("CARGO_PKG_VERSION"), if cfg!(debug_assertions) { "debug" } else { "release" }),
+        start_note: Rc::default(),
+    };
+    let workbench = Workbench {
+        settings: Rc::clone(&settings),
+        shortcuts: Rc::clone(&pages.shortcuts),
+        place: Rc::default(),
+        recent: recovery_dir(THIS_COMPUTER).map(|dir| dir.join("recent-commands.json")),
+        messages: Rc::clone(&messages),
+        output: Rc::default(),
+    };
+    let asked = Rc::clone(&settings);
+    let menus = MenuSource {
+        bar: Rc::new(move || asked.borrow().options().menu_bar),
+        place: Rc::clone(&workbench.place),
+    };
+    let found_again = languages.clone();
+    let dependencies = DependenciesPage::new(runtime.clone(), Vec::new(), Box::new(move || found_again.look_again()));
+    let own: Vec<(Place, Box<dyn Page>)> = vec![
+        (Place::Dependencies, Box::new(dependencies)),
+        (Place::Shortcuts, pages.shortcuts()),
+        (Place::UpdatesAndSafety, pages.health()),
+    ];
+    let entry = |id, title, page| Entry { id, title, level: 0, page };
+    let more = vec![
+        entry("settings.profiles", "Profiles", Box::new(ProfilesPage::new(Rc::clone(&settings))) as Box<dyn Page>),
+        entry("settings.proposals", "Proposals of models", Box::new(ProposalsPage::new(Rc::clone(&settings)))),
+        entry("settings.json", "Settings as JSON", Box::new(JsonPage::new(Rc::clone(&settings)))),
+    ];
+    let bring = bring(backend, app, files, trust.clone(), &pages);
+    let source_control = BackendHost::new(source_control(backend, app, files, owner, &settings), runtime.clone());
     let (source_control, _margin) = handshake_source_control_screen::part(Box::new(source_control));
+    let (seen, chosen) = (Rc::clone(app), Rc::clone(&settings));
+    let notes = handshake_note_part::Given {
+        workspace: Box::new(move || seen.seen().workspace.clone()),
+        choices: Box::new(move || {
+            let options = chosen.borrow().options();
+            handshake_note_part::Choices { view: options.note_view, callouts: options.callout_types.clone() }
+        }),
+        in_front: handshake_note_part::InFront::default(),
+        links: None,
+    };
     let rules: Rules = Rc::new(SearchRules::default);
-    vec![
+    let mut parts = vec![
         handshake_explorer_screen::part(files.clone(), Signs::default()),
         handshake_text_part::part(files.clone(), Box::new(|| Box::new(PlainTyping))),
+        handshake_note_part::part(notes),
         handshake_terminal_part::part(runtime.clone(), handshake_terminal_part::Settings::default(), terminals),
         source_control,
         handshake_code_search::search_view(files.clone(), Rc::clone(&rules)),
         handshake_code_search::todo_list(files.clone(), Rc::clone(&rules)),
         handshake_code_search::quick_search(files.clone(), rules),
         handshake_code_tools::open_file(files.clone()),
-        handshake_settings_view::part(vec![Entry::of(Place::Dependencies, Box::new(dependencies))]),
-    ]
+        handshake_code_debug_screen::part(files.clone(), trust, runtime.clone()),
+        handshake_shell_account::part(backend, app),
+        handshake_settings_view::part(Rc::clone(&settings), own, more, bring),
+        pages.notices(),
+        handshake_help_page::help(backend.address(), runtime.clone()),
+    ];
+    parts.extend(handshake_code_language::parts(&languages));
+    parts.extend(handshake_workbench_pages::parts(&workbench));
+    Ok(Mounted { parts, pages, menus, messages, languages })
 }
 
-fn source_control(backend: &Rc<Backend>, app: &Rc<App>, files: &OpenFiles, owner: &SharedOwner) -> Given {
-    let (client, state) = (Rc::clone(backend), Rc::clone(app));
-    let access = move || -> Option<Access> {
-        let account = client.account()?;
-        let workspace = state.seen().workspace.clone()?;
-        Some((Arc::new(LoomBackend::new(client.address(), Some(account))), workspace))
+/// Around the keeper of the layout: what the person chose to see first. The pages to choose from add themselves here as
+/// soon as they are parts of the window.
+pub(crate) fn at_start(
+    pages: &AppPages,
+    messages: &Rc<RefCell<Messages>>,
+    keeper: Box<dyn WindowKeeper>,
+) -> Box<dyn WindowKeeper> {
+    let messages = Rc::clone(messages);
+    let say = move |text| {
+        messages.borrow_mut().say(Weight::Info, "Start", text, Vec::new(), Instant::now());
     };
+    pages.at_start(keeper, StartPages { pages: Vec::new(), notes: Some("notes"), opened_with_file: false, say: Box::new(say) })
+}
+
+/// Who is signed in, the open workspace, its folder and whether that is trusted, for the settings and the health page.
+fn bring(backend: &Rc<Backend>, app: &Rc<App>, files: &OpenFiles, trust: AccountTrust, pages: &AppPages) -> Bring {
+    // An ended session is no log out: then the settings of the person stay until the next sign-in.
+    let left = Rc::new(Cell::new(false));
+    let (leaving, stored) = (Rc::clone(&left), Rc::clone(&pages.settings));
+    backend.store_first(move || {
+        leaving.set(true);
+        stored.borrow_mut().store_now()
+    });
+    let (backend, app, files, events) = (Rc::clone(backend), Rc::clone(app), files.clone(), Rc::clone(&pages.events));
+    let (mut account, mut open) = (None, None);
+    Box::new(move |settings| {
+        let (now, workspace) = (backend.account(), app.seen().workspace.clone());
+        let same = match (&account, &now) {
+            (Some(before), Some(now)) => Arc::ptr_eq(before, now),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            match &now {
+                Some(account) => {
+                    left.set(false);
+                    settings.signed_in(backend.address(), Arc::clone(account), Instant::now());
+                }
+                None if left.take() => settings.signed_out(),
+                None => {}
+            }
+        }
+        if !same || workspace != open {
+            *events.borrow_mut() = access(&backend, &app);
+            account = now;
+            open.clone_from(&workspace);
+        }
+        settings.set_workspace(workspace);
+        settings.set_folder(files.folders().into_iter().next());
+        settings.set_trust(trust.now());
+    })
+}
+
+/// The open workspace with the sign-in of the person.
+fn access(backend: &Backend, app: &App) -> Option<Access> {
+    let account = backend.account()?;
+    let workspace = app.seen().workspace.clone()?;
+    Some((Arc::new(LoomBackend::new(backend.address(), Some(account))), workspace))
+}
+
+fn source_control(
+    backend: &Rc<Backend>,
+    app: &Rc<App>,
+    files: &OpenFiles,
+    owner: &SharedOwner,
+    settings: &Shared,
+) -> Given {
+    let asked = (Rc::clone(backend), Rc::clone(app));
     let (client, state, owner, opened) = (Rc::clone(backend), Rc::clone(app), Rc::clone(owner), files.clone());
-    let unsaved = files.clone();
+    let (unsaved, settings) = (files.clone(), Rc::clone(settings));
     Given {
-        access: Box::new(access),
+        access: Box::new(move || access(&asked.0, &asked.1)),
         opened: Box::new(move || {
             // Only the folders that belong to this account and workspace.
             let now = (client.account()?.account_id.clone(), state.seen().workspace.clone()?);
@@ -74,7 +224,10 @@ fn source_control(backend: &Rc<Backend>, app: &Rc<App>, files: &OpenFiles, owner
         unsaved: Box::new(move || {
             unsaved.files().into_iter().filter(|file| file.unsaved).filter_map(|file| file.path).collect()
         }),
-        choices: Box::new(|| Choices { fetch_every: None, pull: PullHow::Merge }),
+        choices: Box::new(move || {
+            let options = settings.borrow().options();
+            Choices { fetch_every: options.fetch_every, pull: options.sync_how }
+        }),
     }
 }
 

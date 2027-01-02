@@ -4,8 +4,14 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
+use handshake_app_state_settings_host::Shared;
 use handshake_code_editor_files::recovery_dir;
+use handshake_code_language::Languages;
+use handshake_messages::{Messages, Weight};
+use handshake_settings_catalogue::terminal;
 use handshake_shell_app::App;
 use handshake_shell_backend::Backend;
 use handshake_shell_part::{Layout, MotionPreference, PartWaker, WindowKeeper};
@@ -13,12 +19,27 @@ use handshake_terminal_part::Door;
 use handshake_text_part::OpenFiles;
 
 /// The lists while nobody is signed in. No account has this id: theirs are longer.
-const THIS_COMPUTER: &str = "this-computer";
+pub(crate) const THIS_COMPUTER: &str = "this-computer";
 
 /// The account and the workspace whose lists are open; inside, `None` for those of this computer.
 pub(crate) type Owner = Option<(String, String)>;
 /// `None` before the first look. Parts compare it with who is signed in, so that no folder reaches another account.
 pub(crate) type SharedOwner = Rc<RefCell<Option<Owner>>>;
+
+/// Asks for a frame of the window, from any thread. Before the window is there nothing has to be drawn.
+#[derive(Clone, Default)]
+pub(crate) struct Waker(Arc<OnceLock<PartWaker>>);
+
+impl Waker {
+    pub(crate) fn wake(&self) -> Arc<dyn Fn() + Send + Sync> {
+        let waker = Arc::clone(&self.0);
+        Arc::new(move || {
+            if let Some(waker) = waker.get() {
+                waker.wake();
+            }
+        })
+    }
+}
 
 /// Goes around the keeper of the layout, because that is asked after everything that happens in the window.
 pub(crate) struct Following {
@@ -30,6 +51,12 @@ pub(crate) struct Following {
     pub(crate) owner: SharedOwner,
     /// The workspace and the folder that the terminals were told of.
     pub(crate) project: Option<(String, PathBuf)>,
+    pub(crate) waker: Waker,
+    pub(crate) settings: Shared,
+    /// The state of the settings that the terminals were told of.
+    pub(crate) revision: Option<u64>,
+    pub(crate) messages: Rc<RefCell<Messages>>,
+    pub(crate) languages: Languages,
 }
 
 impl Following {
@@ -40,6 +67,26 @@ impl Following {
         if project != self.project {
             self.project.clone_from(&project);
             self.terminals.set_project(project);
+        }
+        self.follow_settings();
+        self.languages.update();
+    }
+
+    fn follow_settings(&mut self) {
+        let mut host = self.settings.borrow_mut();
+        let mut told = host.take_told();
+        let settings = host.settings();
+        if self.revision.replace(settings.revision()) != Some(settings.revision()) {
+            match terminal::terminal(settings, handshake_terminal_part::Settings::default().appearance.theme) {
+                Ok((terminal, missing)) => {
+                    self.terminals.set_settings(terminal);
+                    told.extend(missing);
+                }
+                Err(problem) => told.push(problem),
+            }
+        }
+        for told in told {
+            self.messages.borrow_mut().say(Weight::Warning, "Settings", told, Vec::new(), Instant::now());
         }
     }
 
@@ -65,6 +112,7 @@ impl Following {
 
 impl WindowKeeper for Following {
     fn started(&mut self, waker: PartWaker) {
+        let _ = self.waker.0.set(waker.clone());
         self.keeper.started(waker);
         self.follow();
     }

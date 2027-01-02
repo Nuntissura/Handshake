@@ -16,6 +16,9 @@
 //! acknowledgement (no device, exit 4, a refused window, exit 5, a failed loop, a refused heartbeat, an unsettled close, a
 //! panic) leaves the watcher untold, and it records the end as unexpected.
 
+// A window of its own is enough: no console beside it. What it prints still goes to a file or pipe that it was given.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::process::ExitCode;
 
 use handshake_shell::ExitKind;
@@ -26,6 +29,8 @@ mod following;
 mod keeper;
 #[cfg(windows)]
 mod mounted;
+#[cfg(windows)]
+mod told;
 
 fn main() -> ExitCode {
     run()
@@ -55,7 +60,7 @@ fn run() -> ExitCode {
         let backend = match handshake_shell_backend::Backend::open() {
             Ok(backend) => std::rc::Rc::new(backend),
             Err(message) => {
-                eprintln!("{message}");
+                told::cannot_start(&message);
                 return Err("the window cannot start");
             }
         };
@@ -67,6 +72,11 @@ fn run() -> ExitCode {
             .map_err(|_| "Windows gave no thread for the open files; close other programs and start again")?;
         let terminals = handshake_terminal_part::Door::default();
         let owner = following::SharedOwner::default();
+        let waker = following::Waker::default();
+        let mounted = mounted::parts(&backend, &app, &files, &terminals, &owner, &waker).map_err(|problem| {
+            eprintln!("{problem}");
+            "the window cannot start"
+        })?;
         // The Palmistry session: the lease, the version 2 ring, the signed launch and its handshake marker. A refusal at any
         // step is a degrade (no watcher), never a failed start.
         let started = palmistry::start(ring_path);
@@ -79,16 +89,23 @@ fn run() -> ExitCode {
         } = started;
         let outcome = run_program(
             ProgramConfig {
-                parts: mounted::parts(&backend, &app, &files, &terminals, &owner),
+                parts: mounted.parts,
+                shortcuts: std::rc::Rc::clone(&mounted.pages.shortcuts),
+                menus: mounted.menus,
                 title: "Handshake".to_owned(),
                 keeper: Box::new(following::Following {
-                    keeper: Box::new(keeper::Keeper::new(std::rc::Rc::clone(&app))),
+                    keeper: mounted::at_start(&mounted.pages, &mounted.messages, Box::new(keeper::Keeper::new(std::rc::Rc::clone(&app)))),
                     backend: std::rc::Rc::clone(&backend),
                     app,
                     files,
                     terminals,
                     owner,
                     project: None,
+                    waker,
+                    settings: mounted.pages.settings,
+                    revision: None,
+                    messages: mounted.messages,
+                    languages: mounted.languages,
                 }),
                 backend: Some(backend),
                 ..ProgramConfig::operator_root(ring)
@@ -102,7 +119,7 @@ fn run() -> ExitCode {
     });
     match outcome {
         Err(refusal) => {
-            eprintln!("{}", refusal.line());
+            told::cannot_start(&refusal.line());
             ExitCode::from(ExitKind::NoDeviceAuthority.code())
         }
         Ok(Err(message)) => {
@@ -112,7 +129,7 @@ fn run() -> ExitCode {
         Ok(Ok(outcome)) => {
             if let Some(state) = &outcome.unavailable {
                 println!("{}", state.line());
-                eprintln!("{}", state.text());
+                told::cannot_start(&state.text());
             }
             println!("{}", outcome.line());
             ExitCode::from(outcome.kind.code())

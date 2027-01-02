@@ -33,6 +33,8 @@ handshake_code_tools = { path = "../../handshake_code_screens/tools" }
 handshake_explorer_screen = { path = "../../handshake_code_screens/explorer" }
 handshake_backend_loom = { path = "../../handshake_backend/loom" }
 handshake_git = { path = "../../../backend/handshake_git", default-features = false }
+handshake_shell_account = { path = "../account" }
+handshake_code_debug_screen = { path = "../../handshake_code_screens/debug/screen" }
 handshake_source_control_host = { path = "../../handshake_code_screens/source_control/host" }
 handshake_source_control_screen = { path = "../../handshake_code_screens/source_control/screen" }
 handshake_terminal_part = { path = "../../handshake_code_screens/terminal/part" }
@@ -40,6 +42,17 @@ handshake_text_view_session = { path = "../../handshake_text_view/session" }
 handshake_text_part = { path = "../../handshake_text_view/part" }
 handshake_settings_registry = { path = "../../handshake_settings/registry" }
 handshake_settings_view = { path = "../../handshake_settings_view" }
+handshake_settings_pages = { path = "../../handshake_settings_pages" }
+handshake_settings_catalogue = { path = "../../handshake_settings/catalogue" }
+handshake_app_state_settings_host = { path = "../../handshake_app_state/settings_host" }
+handshake_app_state_debug_export = { path = "../../handshake_app_state/debug_export" }
+handshake_app_pages = { path = "../../handshake_app_pages/window" }
+handshake_page_view = { path = "../../handshake_page_view" }
+handshake_note_part = { path = "../../handshake_note_editor/part" }
+handshake_messages = { path = "../../handshake_workbench/messages" }
+handshake_workbench_pages = { path = "../../handshake_workbench/pages" }
+handshake_help_page = { path = "../../handshake_workbench/help" }
+handshake_code_language = { path = "../../handshake_code_screens/language/host" }
 ui_heartbeat = { path = "../../handshake_host_ports/ui_heartbeat" }
 frame_capture = { path = "../../handshake_host_ports/frame_capture" }
 mcp_wire = { path = "../../handshake_host_ports/mcp_wire" }
@@ -57,6 +70,9 @@ handshake_runtime_instance = { path = "../../../backend/handshake_runtime_instan
 uuid = { version = "=1.23.3", features = ["v7"] }
 zeroize = "=1.9.0"
 rand = "=0.9.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 
 [[bin]]
 name = "handshake_shell"
