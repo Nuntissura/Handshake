@@ -7,11 +7,11 @@ use std::sync::{Arc, Weak};
 
 use handshake_app_state_settings_host::Shared;
 use handshake_backend_editor_store::Words;
-use handshake_code_assist::{folder_snippets, Library, Snippet, Spelling, ToCheck, Unknown, Wake};
+use handshake_code_assist::{folder_snippets, Library, Offers, Snippet, Spelling, ToCheck, Unknown, Wake};
 use handshake_code_documents::OpenFiles;
 use handshake_code_editor_folder_search::Target;
 use handshake_code_tools::Target as SnippetTarget;
-use handshake_settings_catalogue::{language_name, snippets, spelling};
+use handshake_settings_catalogue::{language_name, snippets, spelling, suggestions};
 use handshake_settings_values::Settings;
 use handshake_text_view_session::{Actor, Mark, MarkKind, TextDocument};
 use tokio::runtime::Handle;
@@ -51,6 +51,7 @@ struct Own {
     /// The snippets of the editor and the person, without those of the folders.
     own_library: RefCell<Library>,
     library: RefCell<Arc<Library>>,
+    offers: Cell<Offers>,
     /// The folders whose snippets were read.
     folders: RefCell<Vec<PathBuf>>,
     spelling: RefCell<Option<Spelling>>,
@@ -88,6 +89,7 @@ impl CodeHelp {
             right: Right::default(),
             library: RefCell::new(Arc::new(own.clone())),
             own_library: RefCell::new(own),
+            offers: Cell::default(),
             folders: RefCell::default(),
             spelling: RefCell::default(),
             checked: RefCell::default(),
@@ -105,6 +107,7 @@ impl CodeHelp {
     fn set_settings(&self, settings: &Settings) -> Result<(), String> {
         let (languages, words, library) =
             (spelling::languages(settings)?, spelling::words(settings)?, snippets::library(settings)?);
+        self.0.offers.set(suggestions::offers(settings)?);
         let check = match languages.is_empty() {
             true => None,
             false => {
@@ -169,6 +172,10 @@ impl CodeHelp {
 
     pub(crate) fn library(&self) -> Arc<Library> {
         Arc::clone(&self.0.library.borrow())
+    }
+
+    pub(crate) fn offers(&self) -> Offers {
+        self.0.offers.get()
     }
 
     pub(crate) fn clipboard(&self) -> Option<String> {

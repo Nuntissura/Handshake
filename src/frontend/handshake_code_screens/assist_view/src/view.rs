@@ -76,6 +76,7 @@ impl ViewHelp {
 impl session::Assist for ViewHelp {
     fn frame(&mut self, view: &mut TextView) {
         self.help.frame(view.document());
+        self.assist.set_offers(self.help.offers());
         let library = self.help.library();
         if !Arc::ptr_eq(&library, &self.library) {
             self.assist.set_library(Arc::clone(&library));

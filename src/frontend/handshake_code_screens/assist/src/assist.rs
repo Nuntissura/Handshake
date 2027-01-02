@@ -22,6 +22,21 @@ pub enum Key {
     Escape,
 }
 
+/// What is listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Offers {
+    /// Something is listed while the person types, and not only when asked for.
+    pub while_typing: bool,
+    pub snippets: bool,
+    pub paths: bool,
+}
+
+impl Default for Offers {
+    fn default() -> Self {
+        Self { while_typing: true, snippets: true, paths: true }
+    }
+}
+
 /// File paths that are being looked up for this place in the text.
 struct Asked {
     cursor: usize,
@@ -32,6 +47,7 @@ struct Asked {
 
 pub struct Assist {
     library: Arc<Library>,
+    offers: Offers,
     wake: Wake,
     offered: Option<Offered>,
     asked: Option<Asked>,
@@ -49,11 +65,15 @@ fn word_around(line: &str, at: usize) -> &str {
 
 impl Assist {
     pub fn new(library: Arc<Library>, wake: Wake) -> Self {
-        Self { library, wake, offered: None, asked: None, filling: Vec::new() }
+        Self { library, offers: Offers::default(), wake, offered: None, asked: None, filling: Vec::new() }
     }
 
     pub fn set_library(&mut self, library: Arc<Library>) {
         self.library = library;
+    }
+
+    pub fn set_offers(&mut self, offers: Offers) {
+        self.offers = offers;
     }
 
     /// For the list of all snippets.
@@ -69,7 +89,11 @@ impl Assist {
 
     /// The person typed or deleted a character. Call [`edited`](Self::edited) first.
     pub fn typed(&mut self, editor: &dyn Editor) {
-        self.offer(editor, false);
+        if self.offers.while_typing {
+            self.offer(editor, false);
+        } else {
+            self.close();
+        }
     }
 
     /// The person asked what fits here, with Ctrl+Space.
@@ -78,8 +102,11 @@ impl Assist {
     }
 
     fn offer(&mut self, editor: &dyn Editor, asked: bool) {
-        self.offered = offer::snippets(editor, &self.library, asked);
+        self.offered = offer::snippets(editor, &self.library, asked).filter(|_| self.offers.snippets);
         self.asked = None;
+        if !self.offers.paths {
+            return;
+        }
         let selections = editor.selections();
         let ([selection], Some(file)) = (&selections[..], editor.file()) else { return };
         let (folder, cursor) = (editor.folder(), selection.end);

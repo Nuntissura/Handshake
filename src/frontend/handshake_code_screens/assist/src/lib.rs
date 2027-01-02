@@ -15,7 +15,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-pub use assist::{Assist, Key};
+pub use assist::{Assist, Key, Offers};
 pub use document_state::Actor;
 pub use folder::folder_snippets;
 pub use handshake_code_editor_snippets::{Library, Snippet};
