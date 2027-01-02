@@ -3,6 +3,8 @@
 
 mod log;
 mod page;
+mod watching;
 
 pub use log::{read_log, Level, Log, LogLine, LOG_FILE};
 pub use page::{Event, Input, Line, Page, Program, Recent, State, Wrong};
+pub use watching::{Watcher, Watching};

@@ -59,7 +59,7 @@ impl Page for HealthPage {
                 let mut inside = vec![Block::Line(vec![words(line.name, Look::Strong)], Some(words(line.text, look(line.state))))];
                 inside.extend(line.advice.map(|advice| Block::Text(words(advice, Look::Normal))));
                 blocks.push(Block::Card(Card {
-                    id: format!("{ID}.{}", line.name.to_lowercase()),
+                    id: format!("{ID}.{}", line.name.to_lowercase().replace(' ', "-")),
                     name: line.name.to_owned(),
                     value: [Some(line.text), line.advice].into_iter().flatten().collect::<Vec<_>>().join(". "),
                     blocks: inside,

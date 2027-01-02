@@ -42,7 +42,7 @@ fn only_allowed_fields_reach_the_file() {
     let info = HealthInfo { status: SECRET.into(), database: SECRET.into(), migration: Some(4) };
     for health in [Health::Failed(SECRET.into()), Health::Answers(info)] {
         let page = Page::new(Input {
-            health: &health, programs: Some(vec![program.clone(), Program { expected: false, ..program.clone() }]), recent: Some(recent.clone()), log: Some(log.clone()),
+            health: &health, programs: Some(vec![program.clone(), Program { expected: false, ..program.clone() }]), recent: Some(recent.clone()), log: Some(log.clone()), watching: None,
         });
         assert!(!page.healthy() && page.programs[0].name == "Git" && page.programs.len() == 1);
         let settings = BTreeMap::from([("reduce_motion", Setting::Switch(true)), ("theme", Setting::Word("dark"))]);

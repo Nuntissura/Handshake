@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use handshake_app_state_background::Health;
 use handshake_app_state_debug_export::{App, DebugFile, Setting};
-use handshake_app_state_health::{read_log, Input, Log, Page, Program, Recent, Wrong};
+use handshake_app_state_health::{read_log, Input, Log, Page, Program, Recent, Watching, Wrong};
 use handshake_backend_loom::LoomBackend;
 use handshake_dependencies::{default_folder, states, Places, State};
 use handshake_health_page::Host;
@@ -35,6 +35,7 @@ pub struct Given {
     /// `None` while nobody is signed in or no workspace is open.
     pub events: Box<dyn Fn() -> Option<Events>>,
     pub settings: Box<dyn Fn() -> BTreeMap<&'static str, Setting>>,
+    pub watching: Box<dyn Fn() -> Option<Watching>>,
 }
 
 enum Answer {
@@ -80,6 +81,7 @@ impl Host for HealthHost {
     fn look(&mut self) {
         let (sender, waker) = (self.sender.clone(), self.waker.clone());
         let (backend, opened, events) = (self.given.backend.clone(), (self.given.opened)(), (self.given.events)());
+        let watching = (self.given.watching)();
         self.looked_with = Some(opened.clone());
         self.runtime.spawn(async move {
             let on_disk = tokio::task::spawn_blocking({
@@ -92,7 +94,7 @@ impl Host for HealthHost {
                 None => None,
             };
             let (programs, log) = on_disk.await.map_or((None, None), |(programs, log)| (Some(programs), log));
-            let _ = sender.send(Answer::Found(Page::new(Input { health: &health, programs, recent, log }), opened));
+            let _ = sender.send(Answer::Found(Page::new(Input { health: &health, programs, recent, log, watching }), opened));
             if let Some(waker) = waker {
                 waker.wake();
             }

@@ -1,0 +1,12 @@
+[package]
+name = "handshake_shell_crash_dumps"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Asks the crash watcher, at a crash of this process, to write its memory to a file from outside."
+
+[dependencies]
+# The same family as Palmistry, which is the other end.
+crash-handler = "0.7"
+minidumper = "0.10"
+tracing = "0.1"

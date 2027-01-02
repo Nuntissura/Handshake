@@ -29,7 +29,9 @@ use std::cell::RefCell;
 use std::io;
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
+use handshake_app_state_health::{Watcher, Watching};
 use handshake_diag_ring::ring::DiagRingWriterV2;
 use handshake_diag_ring::schema::DiagEventV2;
 use handshake_diag_ring::{
@@ -39,6 +41,8 @@ use handshake_runtime_instance::{
     acquire_embedded_runtime_instance_lease, resolve_embedded_runtime_host_scope,
     EmbeddedRuntimeInstanceLease,
 };
+use handshake_shell_backend::Backend;
+use handshake_shell_watcher::{for_reports, Connection, TransportKey};
 use palmistry_launch::{
     control_socket_name, launch_palmistry_signed_at, resolve_palmistry_exe, LaunchSession,
     PalmistryHandle, ShutdownAcknowledgement, ShutdownOutcome,
@@ -53,11 +57,20 @@ use crate::shutdown::{ShutdownWatcher, WatcherAck};
 pub trait OwnedWatcher {
     /// Tell the watcher this process closed cleanly and wait, boundedly, for its exit. Consumes the watcher.
     fn shut_down(self: Box<Self>) -> ShutdownOutcome;
+
+    /// The launcher's own handle, to connect the watcher with the backend.
+    fn handle(&mut self) -> Option<&mut PalmistryHandle> {
+        None
+    }
 }
 
 impl OwnedWatcher for PalmistryHandle {
     fn shut_down(self: Box<Self>) -> ShutdownOutcome {
         (*self).shutdown()
+    }
+
+    fn handle(&mut self) -> Option<&mut PalmistryHandle> {
+        Some(self)
     }
 }
 
@@ -77,10 +90,11 @@ pub fn watcher_ack(outcome: &ShutdownOutcome) -> WatcherAck {
     }
 }
 
-/// The program's [`ShutdownWatcher`] over the watcher the launcher started, or over none.
+/// The program's [`ShutdownWatcher`] over the watcher the launcher started, or over none. A clone is the same watcher.
+#[derive(Clone)]
 pub struct PalmistryWatcher {
     /// Never dropped: see the module documentation. Taken once, by the one question.
-    owned: RefCell<Option<ManuallyDrop<Box<dyn OwnedWatcher>>>>,
+    owned: Rc<RefCell<Option<ManuallyDrop<Box<dyn OwnedWatcher>>>>>,
     /// Whether the signed handshake was confirmed. An unconfirmed watcher is shut down and reported not connected.
     confirmed: bool,
 }
@@ -89,7 +103,7 @@ impl PalmistryWatcher {
     /// No watcher: the launch was not made or degraded. The answer is [`WatcherAck::NotConnected`].
     pub fn none() -> Self {
         Self {
-            owned: RefCell::new(None),
+            owned: Rc::default(),
             confirmed: false,
         }
     }
@@ -104,7 +118,7 @@ impl PalmistryWatcher {
     /// [`PalmistryWatcher::from_handle`].
     pub fn over(watcher: Box<dyn OwnedWatcher>, confirmed: bool) -> Self {
         Self {
-            owned: RefCell::new(Some(ManuallyDrop::new(watcher))),
+            owned: Rc::new(RefCell::new(Some(ManuallyDrop::new(watcher)))),
             confirmed,
         }
     }
@@ -131,6 +145,28 @@ impl ShutdownWatcher for PalmistryWatcher {
         } else {
             WatcherAck::NotConnected
         }
+    }
+}
+
+/// Connects the watcher with the backend, and knows how it does.
+pub struct Watch {
+    watcher: PalmistryWatcher,
+    connection: Connection,
+}
+
+impl Watch {
+    /// Goes on with the connection, and never waits. Ask it after everything that happens in the window. The answer holds
+    /// what the person is told of crashes and freezes of earlier runs.
+    pub fn follow(&mut self, backend: &Backend, workspace: Option<&str>) -> Vec<String> {
+        let mut owned = self.watcher.owned.borrow_mut();
+        let handle = owned.as_mut().and_then(|watcher| watcher.handle());
+        self.connection.advance(handle, backend, workspace)
+    }
+
+    /// For the health page: what is recorded now.
+    pub fn watching(&self) -> Watching {
+        let watcher = self.connection.state();
+        Watching { watcher, dumps: watcher != Watcher::Off && handshake_shell_crash_dumps::is_ready() }
     }
 }
 
@@ -165,7 +201,7 @@ impl Degrade {
 /// Everything the signed launch is made of, built once and read by both the ring and the launch, so the two cannot
 /// disagree: the launcher's own session record (session id and ring path, with no marker sink: the ring writer belongs to
 /// the heartbeat and a function pointer cannot reach it), the control socket, the process instance, the one launch nonce,
-/// the signing seed and the launch-local transport key.
+/// the signing seed and the public half of the transport key.
 pub struct LaunchInputs {
     /// The launcher's own session record: `session_id` is the session uuid, the lease's instance id and the ring's owner.
     pub session: LaunchSession,
@@ -176,7 +212,7 @@ pub struct LaunchInputs {
     /// The ring's launch nonce: the value the ring is made with and the watcher is told with `--ring-nonce`.
     pub launch_nonce: [u8; 16],
     seed: Zeroizing<[u8; 32]>,
-    /// A launch-local, non-zero transport key. No secret half is held: the shell never adopts the watcher (MT-199 does).
+    /// The public half of the key with which the backend seals what it sends this window for the watcher.
     pub transport_public_key: [u8; 32],
 }
 
@@ -209,7 +245,7 @@ fn distinct_from(session: Uuid, mut next: impl FnMut() -> Uuid) -> Uuid {
 const DISTINCT_TRIES: u32 = 8;
 
 impl LaunchInputs {
-    fn new(session: Uuid, ring_path: PathBuf) -> Self {
+    fn new(session: Uuid, ring_path: PathBuf, transport_public_key: [u8; 32]) -> Self {
         let session_id = session.to_string();
         Self {
             control_socket: control_socket_name(&session_id),
@@ -217,11 +253,13 @@ impl LaunchInputs {
                 session_id,
                 ring_path,
                 marker_sink: None,
+                // Without it the watcher records in its own folder, and the backend cannot take the reports.
+                survivor_dir: for_reports().unwrap_or_default(),
             },
             process_instance_id: distinct_from(session, Uuid::now_v7),
             launch_nonce: non_zero::<16>(),
             seed: Zeroizing::new(non_zero::<32>()),
-            transport_public_key: non_zero::<32>(),
+            transport_public_key,
         }
     }
 
@@ -296,6 +334,8 @@ impl Seams<'static> {
 pub struct Prepared {
     /// The launch inputs: one set.
     pub inputs: LaunchInputs,
+    /// The key whose public half the inputs hold.
+    pub transport_key: TransportKey,
     /// The lease, bound to the session id. Keep it in a named binding until the program has returned.
     pub lease: Option<EmbeddedRuntimeInstanceLease>,
     /// The ring, made with the inputs' nonce, if it could be made.
@@ -352,7 +392,8 @@ pub fn prepare(ring_path: Option<&Path>, seams: &Seams<'_>) -> Prepared {
         || default_backing_path(&session.to_string()),
         Path::to_path_buf,
     );
-    let inputs = LaunchInputs::new(session, ring_path);
+    let transport_key = TransportKey::new();
+    let inputs = LaunchInputs::new(session, ring_path, transport_key.public());
     let mut degrade = None;
     let lease = match (seams.host_scope)() {
         Err(_) => {
@@ -379,6 +420,7 @@ pub fn prepare(ring_path: Option<&Path>, seams: &Seams<'_>) -> Prepared {
     }
     Prepared {
         inputs,
+        transport_key,
         lease,
         ring,
         degrade,
@@ -432,6 +474,8 @@ pub struct Started {
     pub ring: Option<DiagRingWriterV2>,
     /// The program's [`ShutdownWatcher`]: over the launched watcher, or over none.
     pub watcher: PalmistryWatcher,
+    /// The same watcher, for its connection with the backend.
+    pub watch: Watch,
     /// The lease. Keep it in a named binding that lives until `run_program` has returned.
     pub lease: Option<EmbeddedRuntimeInstanceLease>,
     /// How the start ended.
@@ -453,6 +497,7 @@ pub fn start_with(ring_path: Option<&Path>, seams: &Seams<'_>) -> Started {
     let prepared = prepare(ring_path, seams);
     let Prepared {
         inputs,
+        transport_key,
         lease,
         ring,
         degrade,
@@ -483,6 +528,7 @@ pub fn start_with(ring_path: Option<&Path>, seams: &Seams<'_>) -> Started {
                     LaunchState::Degraded(Degrade::SpawnFailed)
                 }
                 Ok(handle) => {
+                    handshake_shell_crash_dumps::connect(handle.crash_socket());
                     watcher = PalmistryWatcher::from_handle(handle);
                     classify(watcher.confirmed())
                 }
@@ -494,6 +540,7 @@ pub fn start_with(ring_path: Option<&Path>, seams: &Seams<'_>) -> Started {
     }
     Started {
         ring,
+        watch: Watch { watcher: watcher.clone(), connection: Connection::new(transport_key) },
         watcher,
         lease,
         state,

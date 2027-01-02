@@ -134,6 +134,7 @@ pub struct LaunchSession {
     pub session_id: String,
     pub ring_path: PathBuf,
     pub marker_sink: Option<LaunchMarkerSink>,
+    pub survivor_dir: Option<PathBuf>,
 }
 
 impl PalmistryLaunchSession for LaunchSession {
@@ -145,6 +146,9 @@ impl PalmistryLaunchSession for LaunchSession {
     }
     fn marker_sink(&self) -> Option<LaunchMarkerSink> {
         self.marker_sink
+    }
+    fn survivor_dir(&self) -> Option<PathBuf> {
+        self.survivor_dir.clone()
     }
 }
 

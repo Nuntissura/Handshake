@@ -3,6 +3,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::log::{time, Log};
+use crate::watching::{lines, Watching};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -87,6 +88,8 @@ pub struct Input<'a> {
     /// `None` while they were not read, or could not be.
     pub recent: Option<Recent>,
     pub log: Option<Log>,
+    /// `None` while the window has not looked.
+    pub watching: Option<Watching>,
 }
 
 /// The whole page.
@@ -130,8 +133,10 @@ impl Page {
             Some(programs) if programs.is_empty() => good("Programs", "all there"),
             Some(_) => bad("Programs", "not all in order", "The list below says which ones and what to do."),
         };
+        let mut all = vec![backend, database, line];
+        all.extend(lines(input.watching));
         Self {
-            lines: vec![backend, database, line],
+            lines: all,
             migration,
             programs: programs.unwrap_or_default(),
             recent: input.recent,
@@ -144,14 +149,14 @@ impl Page {
     }
 }
 
-fn good(name: &'static str, text: &'static str) -> Line {
+pub(crate) fn good(name: &'static str, text: &'static str) -> Line {
     Line { name, state: State::Good, text, advice: None }
 }
 
-fn bad(name: &'static str, text: &'static str, advice: &'static str) -> Line {
+pub(crate) fn bad(name: &'static str, text: &'static str, advice: &'static str) -> Line {
     Line { name, state: State::Bad, text, advice: Some(advice) }
 }
 
-fn unknown(name: &'static str) -> Line {
+pub(crate) fn unknown(name: &'static str) -> Line {
     Line { name, state: State::Unknown, text: "not known yet", advice: None }
 }

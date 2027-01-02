@@ -4,10 +4,11 @@ mod kept;
 mod notices;
 mod start;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use handshake_app_state_debug_export::App;
+use handshake_app_state_health::Watching;
 use handshake_app_state_settings_host::{By, Shared};
 use handshake_health_host::{Events, Given, HealthHost, Opened};
 use handshake_health_page::HealthPage;
@@ -34,6 +35,8 @@ pub struct AppPages {
     /// Who is signed in, with the open workspace. The program keeps it up to date.
     pub events: Rc<RefCell<Option<Events>>>,
     pub app: App,
+    /// How the crash watcher does. The program keeps it up to date.
+    pub watching: Rc<Cell<Option<Watching>>>,
     /// The note that the person starts with, until it is opened. Empty at first.
     pub start_note: Rc<RefCell<Option<String>>>,
 }
@@ -57,13 +60,14 @@ impl AppPages {
 
     /// For Settings > Updates and safety.
     pub fn health(&self) -> Box<dyn Page> {
-        let (events, settings) = (self.events.clone(), self.settings.clone());
+        let (events, settings, watching) = (self.events.clone(), self.settings.clone(), self.watching.clone());
         let given = Given {
             app: self.app,
             backend: self.backend.clone(),
             opened: self.opened.clone(),
             events: Box::new(move || events.borrow().clone()),
             settings: Box::new(move || kept::for_debug_file(settings.borrow().settings())),
+            watching: Box::new(move || watching.get()),
         };
         Box::new(HealthPage::new(Box::new(HealthHost::new(given, self.runtime.clone()))))
     }
