@@ -194,8 +194,13 @@ fn move_checked(path: &Path, target: &Path) -> Result<(), String> {
 }
 
 /// Into the Windows Recycle Bin, or not at all: what Windows could only delete for good stays where it is.
-#[cfg(windows)]
 pub fn delete_to_recycle_bin(path: &Path) -> Result<(), String> {
+    recycle(path).map(drop)
+}
+
+/// The same, and says where it is in the Recycle Bin, for [`restore`]. `None`: Windows did not tell.
+#[cfg(windows)]
+pub fn recycle(path: &Path) -> Result<Option<PathBuf>, String> {
     let shown = PathBuf::from(plain(path));
     let name = shown.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_owned();
     // A name Windows rewrites would delete a different file.
@@ -209,21 +214,36 @@ pub fn delete_to_recycle_bin(path: &Path) -> Result<(), String> {
         ));
     }
     // A thread of its own: the shell needs a COM apartment.
-    let outcome = std::thread::spawn(move || recycle::into_the_bin(&shown))
+    let outcome = std::thread::spawn(move || bin::into_the_bin(&shown))
         .join()
         .unwrap_or_else(|_| Err("the Windows shell call ended early".to_owned()));
     let still_there = path.symlink_metadata().is_ok();
     match outcome {
-        Ok(recycle::Outcome::Refused) => Err(format!(
+        Ok(bin::Outcome::Refused) => Err(format!(
             "{name} cannot go to the Recycle Bin (it is too large, or this drive has none). It was not deleted."
         )),
-        Ok(recycle::Outcome::ForGood) => {
+        Ok(bin::Outcome::ForGood) => {
             Err(format!("Windows deleted {name} for good: it did not go to the Recycle Bin."))
         }
-        Ok(recycle::Outcome::Moved) if !still_there => Ok(()),
-        Ok(recycle::Outcome::Moved) => Err(format!("{name} was not moved to the Recycle Bin.")),
+        Ok(bin::Outcome::Moved(place)) if !still_there => Ok(place),
+        Ok(bin::Outcome::Moved(_)) => Err(format!("{name} was not moved to the Recycle Bin.")),
         Err(why) => Err(format!("{name} was not moved to the Recycle Bin: {why}")),
     }
+}
+
+/// Out of the Recycle Bin to the place where it was. What stands there by now stays, and so does the one in the bin.
+pub fn restore(in_the_bin: &Path, path: &Path) -> Result<(), String> {
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    if in_the_bin.symlink_metadata().is_err() {
+        return Err(format!("{name} is not in the Recycle Bin any more."));
+    }
+    move_without_replacing(in_the_bin, path).map_err(|error| format!("Cannot put {name} back: {error}"))?;
+    // Windows keeps the old place of `$Rxyz` in `$Ixyz` beside it. Without this the bin still shows an empty entry.
+    let record = in_the_bin.file_name().and_then(|name| name.to_str()).and_then(|name| name.strip_prefix("$R"));
+    if let Some(rest) = record {
+        let _ = std::fs::remove_file(in_the_bin.with_file_name(format!("$I{rest}")));
+    }
+    Ok(())
 }
 
 /// Whether `dir` is on a drive built into this computer. Unknown counts as not.
@@ -244,24 +264,25 @@ fn on_fixed_drive(dir: &Path) -> bool {
 /// `IFileOperation` asks before each delete and says whether the item goes to the bin. Without that
 /// answer Windows deletes for good what the bin cannot take.
 #[cfg(windows)]
-mod recycle {
-    use std::path::Path;
+mod bin {
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use ::windows::Win32::Foundation::E_ABORT;
     use ::windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
     };
     use ::windows::Win32::UI::Shell::{
         FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem,
         SHCreateItemFromParsingName, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI,
-        FOF_SILENT, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+        FOF_SILENT, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
     };
     use windows_core::{implement, Ref, HRESULT, PCWSTR};
 
     pub(super) enum Outcome {
-        Moved,
+        /// And where it is now, when Windows tells.
+        Moved(Option<PathBuf>),
         /// Windows had no place for it in the bin; the delete was stopped.
         Refused,
         ForGood,
@@ -271,6 +292,7 @@ mod recycle {
     struct Seen {
         refused: AtomicBool,
         for_good: AtomicBool,
+        place: Mutex<Option<PathBuf>>,
     }
 
     #[implement(IFileOperationProgressSink)]
@@ -294,8 +316,11 @@ mod recycle {
             deleted: HRESULT,
             in_the_bin: Ref<'_, IShellItem>,
         ) -> windows_core::Result<()> {
-            if deleted.is_ok() && in_the_bin.is_null() {
-                self.seen.for_good.store(true, Ordering::SeqCst);
+            match in_the_bin.as_ref() {
+                _ if deleted.is_err() => {}
+                // Called once for what was asked, and not for what is in a folder.
+                Some(item) => *self.seen.place.lock().unwrap_or_else(|held| held.into_inner()) = place_of(item),
+                None => self.seen.for_good.store(true, Ordering::SeqCst),
             }
             Ok(())
         }
@@ -388,6 +413,16 @@ mod recycle {
         }
     }
 
+    fn place_of(item: &IShellItem) -> Option<PathBuf> {
+        // SAFETY: Windows gives a NUL-terminated string, which is copied before it is freed once.
+        unsafe {
+            let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let place = name.to_string().ok().map(PathBuf::from);
+            CoTaskMemFree(Some(name.0.cast_const().cast()));
+            place
+        }
+    }
+
     pub(super) fn into_the_bin(path: &Path) -> Result<Outcome, String> {
         // SAFETY: the thread is new, and the apartment is left after every COM object is released.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok().map_err(|error| error.to_string())?;
@@ -419,12 +454,13 @@ mod recycle {
         if seen.for_good.load(Ordering::SeqCst) {
             return Ok(Outcome::ForGood);
         }
-        done.map(|()| Outcome::Moved).map_err(|error| error.to_string())
+        let place = seen.place.lock().unwrap_or_else(|held| held.into_inner()).take();
+        done.map(|()| Outcome::Moved(place)).map_err(|error| error.to_string())
     }
 }
 
 #[cfg(not(windows))]
-pub fn delete_to_recycle_bin(_path: &Path) -> Result<(), String> {
+pub fn recycle(_path: &Path) -> Result<Option<PathBuf>, String> {
     Err("Deleting to the Recycle Bin is available on Windows.".to_owned())
 }
 
