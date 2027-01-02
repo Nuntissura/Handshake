@@ -12,8 +12,12 @@ description = "Shows the open file in front in the product window, says whether 
 handshake_code_documents = { path = "../../handshake_code_screens/editor/documents" }
 handshake_code_editor_editor_config = { path = "../../handshake_code_editor/editor_config" }
 handshake_code_editor_text_encoding = { path = "../../handshake_code_editor/text_encoding" }
+handshake_code_tools = { path = "../../handshake_code_screens/tools" }
+handshake_file_dialog = { path = "../../handshake_file_dialog" }
+handshake_media_files = { path = "../../handshake_code_screens/editor/media" }
 handshake_page_view = { path = "../../handshake_page_view" }
 handshake_shell_part = { path = "../../handshake_shell/part" }
+handshake_shell_window = { path = "../../handshake_shell/window" }
 handshake_text_pane = { path = "../pane" }
 handshake_text_view_session = { path = "../session" }
 # The one Kumihimo revision of the product window.

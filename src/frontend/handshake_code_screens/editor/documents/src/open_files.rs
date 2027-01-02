@@ -365,13 +365,17 @@ impl OpenFiles {
 
     /// The person works in this file now.
     pub fn set_front(&self, id: Option<FileId>) {
+        self.bring(id, true);
+    }
+
+    fn bring(&self, id: Option<FileId>, counts: bool) {
         let left = {
             let mut inner = self.inner();
             if inner.front == id {
                 return;
             }
             let left = std::mem::replace(&mut inner.front, id);
-            if let Some(path) = id.and_then(|id| inner.find(id)?.path.clone()) {
+            if let Some(path) = id.filter(|_| counts).and_then(|id| inner.find(id)?.path.clone()) {
                 inner.recent.used(&key(&path));
                 inner.is_to_keep = true;
             }
@@ -379,6 +383,25 @@ impl OpenFiles {
         };
         if let Some(left) = left {
             self.save_by_itself(left);
+        }
+        self.0.changed();
+    }
+
+    /// Brings a file to the front on the way of [`walk`](Self::walk): it does not count as used yet.
+    pub fn show(&self, id: FileId) {
+        self.bring(Some(id), false);
+    }
+
+    /// Moves a tab by one place, to the left or to the right.
+    pub fn move_tab(&self, id: FileId, right: bool) {
+        {
+            let files = &mut self.inner().files;
+            let Some(at) = files.iter().position(|file| file.id == id) else { return };
+            let to = if right { at + 1 } else { at.wrapping_sub(1) };
+            if to >= files.len() {
+                return;
+            }
+            files.swap(at, to);
         }
         self.0.changed();
     }
@@ -403,6 +426,16 @@ impl OpenFiles {
 
     /// Opens a file, or finds the tab that it has, and asks the editor to show it at this line and column, from 1.
     pub fn open(&self, path: &Path, line: Option<u32>, column: Option<u32>) -> FileId {
+        self.open_or_find(path, |id| Some(Asked { id, line, column }))
+    }
+
+    /// The same without showing it, for a view beside the editor that works in the same text, such as a comparison. It has
+    /// a tab, but the file in front stays there.
+    pub fn read_in(&self, path: &Path) -> FileId {
+        self.open_or_find(path, |_| None)
+    }
+
+    fn open_or_find(&self, path: &Path, asks: impl FnOnce(FileId) -> Option<Asked>) -> FileId {
         let (id, reads) = {
             let mut inner = self.inner();
             let open = inner.files.iter().find(|file| file.is_at(path));
@@ -411,7 +444,7 @@ impl OpenFiles {
                 Some(file) => (file.id, matches!(file.state, State::NotRead(_))),
                 None => (inner.add(Some(path.to_owned()), file_name(path)), true),
             };
-            inner.asked.push(Asked { id, line, column });
+            inner.asked.extend(asks(id));
             (id, reads)
         };
         if reads {

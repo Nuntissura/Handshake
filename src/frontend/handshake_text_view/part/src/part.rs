@@ -1,26 +1,67 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use handshake_code_documents::{Actor, Asked, FileId, OpenFiles, Outside};
+use handshake_code_documents::form::FileForm;
+use handshake_code_documents::viewer::Viewer;
+use handshake_code_documents::{Actor, Asked, FileId, FileInfo, OpenFiles, Outside, State};
+use handshake_code_editor_text_encoding::{Encoding, Form};
 use handshake_page_view::PageView;
 use handshake_shell_part::shortcuts::{Command, Context};
 use handshake_shell_part::{
     Closing, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
 };
 use handshake_text_pane::{actor, TextPane};
-use handshake_text_view_session::TextView;
+use handshake_text_view_session::{Eol, Indent, Language, TextView};
 use kumihimo_ui::design::MetricToken;
-use kumihimo_ui::display::Prim;
+use kumihimo_ui::display::{ImageId, Prim};
 use kumihimo_ui::geom::Rect;
+use kumihimo_ui::paint::ImageRef;
 use kumihimo_ui::tokens::ColorToken;
 use serde_json::Value;
 
 use crate::bar::{Bar, Choice, Shown};
-use crate::MakeAssist;
+use crate::choose::{Chooser, Purpose};
+use crate::picker::Picker;
+use crate::status::{About, Status};
+use crate::tabs::{TabAct, Tabs};
+use crate::views::FileView;
+use crate::{MakeAssist, Terminal};
 
 /// Commands beside those of the text.
-const OWN: [&str; 3] = ["save", "save_all", "new_file"];
+const OWN: [&str; 29] = [
+    "save",
+    "save_all",
+    "save_as",
+    "new_file",
+    "open_file",
+    "close_tab",
+    "close_group_tabs",
+    "close_all_tabs",
+    "close_saved_tabs",
+    "reopen_closed_tab",
+    "next_tab",
+    "previous_tab",
+    "next_recent_tab",
+    "previous_recent_tab",
+    "open_tab_1",
+    "open_tab_2",
+    "open_tab_3",
+    "open_tab_4",
+    "open_tab_5",
+    "open_tab_6",
+    "open_tab_7",
+    "open_tab_8",
+    "open_last_tab",
+    "move_tab_left",
+    "move_tab_right",
+    "change_language",
+    "run_selection_in_terminal",
+    "run_file_in_terminal",
+    "copy_path",
+];
 /// Commands of the text that a pane carries out with the clipboard, or that belong to what helps with typing.
 const OF_PANE: [&str; 11] = [
     "copy",
@@ -35,14 +76,35 @@ const OF_PANE: [&str; 11] = [
     "leave_snippet",
     "quick_fix",
 ];
-/// The height of a line of words and of the buttons in the bar.
-const WORDS: f32 = 20.0;
-const BUTTONS: f32 = 32.0;
+/// How many closed files can be opened again, the last one first.
+const CLOSED: usize = 50;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Focus {
     Text,
     Bar,
+    Tabs,
+    Status,
+    Picker,
+}
+
+/// What closes as soon as its text is saved.
+#[derive(Clone, PartialEq, Eq)]
+enum Closes {
+    Window,
+    Tabs(Vec<FileId>),
+}
+
+/// What is chosen in the list above the text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Picks {
+    Indent,
+    Language,
+    Eol,
+    /// Whether the encoding is for reading again or for saving.
+    EncodingFor,
+    ReadAs,
+    SaveAs,
 }
 
 pub(crate) struct TextPart {
@@ -50,22 +112,37 @@ pub(crate) struct TextPart {
     assist: MakeAssist,
     runs: Vec<&'static str>,
     panes: HashMap<FileId, TextPane>,
+    /// For files that are no text, and tables.
+    views: HashMap<FileId, FileView>,
+    /// Tables that the person wants to see as text.
+    as_text: HashSet<FileId>,
+    waker: Option<PartWaker>,
     /// Where to go in files that are still being read.
     wanted: Vec<Asked>,
+    tabs: Tabs,
+    status: Status,
+    picker: Option<(Picks, Picker)>,
+    chooser: Chooser,
     bar: PageView,
     shown: Rc<RefCell<Shown>>,
     bar_area: Rect,
     focus: Focus,
     /// What the pointer went down in gets it until it goes up.
     held: Option<Focus>,
-    /// The window closes as soon as everything is saved.
-    closes: bool,
+    /// What was asked to close and has unsaved text.
+    closing: Option<Closes>,
+    /// It closes as soon as everything in it is saved, which this asked for.
+    closes: Option<Actor>,
     /// The person gives up what is not saved.
     gives_up: bool,
+    /// The file that Ctrl+Tab reached. It counts as the last used one when something else is done.
+    walked: Option<FileId>,
+    closed: Vec<(PathBuf, u32, u32)>,
+    terminal: Option<Terminal>,
 }
 
 impl TextPart {
-    pub fn new(files: OpenFiles, assist: MakeAssist) -> Self {
+    pub fn new(files: OpenFiles, assist: MakeAssist, terminal: Option<Terminal>) -> Self {
         let shown = Rc::new(RefCell::new(Shown::default()));
         let mut runs: Vec<_> = OWN.into_iter().chain(OF_PANE).chain(TextView::commands()).collect();
         runs.sort_unstable();
@@ -75,14 +152,25 @@ impl TextPart {
             assist,
             runs,
             panes: HashMap::new(),
+            views: HashMap::new(),
+            as_text: HashSet::new(),
+            waker: None,
             wanted: Vec::new(),
+            tabs: Tabs::default(),
+            status: Status::default(),
+            picker: None,
+            chooser: Chooser::default(),
             bar: PageView::new("text.bar", "File", Box::new(Bar(Rc::clone(&shown)))).beside_another(),
             shown,
             bar_area: Rect::xywh(0.0, 0.0, 0.0, 0.0),
             focus: Focus::Text,
             held: None,
-            closes: false,
+            closing: None,
+            closes: None,
             gives_up: false,
+            walked: None,
+            closed: Vec::new(),
+            terminal,
         }
     }
 
@@ -95,6 +183,8 @@ impl TextPart {
         }
         let files = self.files.files();
         self.panes.retain(|id, _| files.iter().any(|file| file.id == *id));
+        self.views.retain(|id, _| files.iter().any(|file| file.id == *id));
+        self.as_text.retain(|id| files.iter().any(|file| file.id == *id));
         self.wanted.retain(|wanted| files.iter().any(|file| file.id == wanted.id));
         if self.files.front().is_none() {
             self.files.set_front(files.last().map(|file| file.id));
@@ -111,6 +201,8 @@ impl TextPart {
                 }
             }
         }
+        self.take_view(front.and_then(|id| files.iter().find(|file| file.id == id)));
+        self.tabs.take(&files, front);
         let panes = &mut self.panes;
         self.wanted.retain(|wanted| {
             let Some(pane) = panes.get_mut(&wanted.id) else { return true };
@@ -121,31 +213,318 @@ impl TextPart {
             false
         });
         let mut shown = self.shown.borrow_mut();
-        shown.file = front.and_then(|id| files.iter().find(|file| file.id == id).cloned());
+        let file = front.and_then(|id| files.iter().find(|file| file.id == id).cloned());
+        if shown.file.as_ref().map(|file| file.id) != front {
+            shown.refused = None;
+        }
+        shown.file = file;
         if let Some(problem) = self.files.take_problem() {
             shown.refused = Some(problem);
         }
-        if shown.closing.is_some() {
-            shown.closing = Some(files.iter().filter(|file| file.unsaved).map(|file| file.name.clone()).collect());
+        if let Some(closing) = &self.closing {
+            let names = names_of(&unsaved(&files, closing));
+            shown.closing = (!names.is_empty()).then_some(names);
         }
+        drop(shown);
+        if self.closes.is_none() && self.shown.borrow().closing.is_none() {
+            self.closing = None;
+        }
+        self.tell_status();
     }
 
+    /// What the line under the text says.
+    fn tell_status(&mut self) {
+        let file = self.shown.borrow().file.clone();
+        let Some(file) = file else { return self.status.take(String::new(), Vec::new()) };
+        let state = match (&file.state, file.saving, file.unsaved) {
+            (State::Reading, ..) => "Opening",
+            (State::NotRead(_), ..) => "Not opened",
+            (State::Ready(_), true, _) => "Saving",
+            (State::Ready(_), false, true) => "Not saved",
+            (State::Ready(_), false, false) => "Saved",
+        };
+        let left = match &file.path {
+            Some(path) => format!("{state}: {}", path.display()),
+            None => state.to_owned(),
+        };
+        let mut right = Vec::new();
+        if file.state == State::Ready(Viewer::Table) {
+            right.push((About::View, if self.views.contains_key(&file.id) { "Table" } else { "Text" }.to_owned()));
+        }
+        if let (Some(pane), Some(form)) = (self.panes.get_mut(&file.id), file.form) {
+            let text = Arc::clone(pane.view().document());
+            let (start, before) = pane.view().line_before_caret();
+            let line = text.text().0.byte_to_line(start).map_or(1, |line| line + 1);
+            if !self.views.contains_key(&file.id) {
+                right.push((About::Place, format!("Line {line}, column {}", before.chars().count() + 1)));
+                right.push((About::Indent, indent_words(text.indent())));
+            }
+            right.push((About::Encoding, form.encoding_label()));
+            right.push((About::Eol, if form.is_mixed { "LF and CRLF" } else { eol_words(form.eol) }.to_owned()));
+            right.push((About::Language, text.language().label.to_owned()));
+        }
+        self.status.take(left, right);
+    }
+
+    /// Makes the view of a file that is not shown as text, and lets go of one that does not fit any more.
+    fn take_view(&mut self, front: Option<&FileInfo>) {
+        let Some((file, waker)) = front.zip(self.waker.as_ref()) else { return };
+        let viewer = match file.state {
+            State::Ready(Viewer::Table) if self.as_text.contains(&file.id) => Viewer::Text,
+            State::Ready(viewer) => viewer,
+            _ => return,
+        };
+        if self.views.get(&file.id).is_some_and(|view| view.is_of(viewer, file.read)) {
+            return;
+        }
+        match FileView::open(&self.files, file.id, viewer, waker) {
+            Some(view) => self.views.insert(file.id, view),
+            None => self.views.remove(&file.id),
+        };
+    }
+
+    fn view(&self) -> Option<&FileView> {
+        self.views.get(&self.files.front()?)
+    }
+
+    fn view_mut(&mut self) -> Option<&mut FileView> {
+        self.views.get_mut(&self.files.front()?)
+    }
+
+    /// The text in front; `None` while its table is shown.
     fn pane(&mut self) -> Option<&mut TextPane> {
+        if self.view().is_some() {
+            return None;
+        }
         self.panes.get_mut(&self.files.front()?)
     }
 
     fn front(&self) -> Option<&TextPane> {
+        if self.view().is_some() {
+            return None;
+        }
         self.panes.get(&self.files.front()?)
     }
 
     fn save(&mut self, by: Actor) {
         let Some(id) = self.files.front() else { return };
+        if self.files.file(id).is_some_and(|file| file.path.is_none()) {
+            return self.save_as(id, by);
+        }
         let refused = self.files.save(id, by).err();
         let asks = self.files.file(id).is_some_and(|file| file.outside == Some(Outside::Changed));
         self.shown.borrow_mut().refused = refused;
         if asks {
             self.ask();
         }
+    }
+
+    /// Asks the person where it is saved.
+    fn save_as(&mut self, id: FileId, by: Actor) {
+        let asked = if by == Actor::Model {
+            Err("Only the person at this computer chooses where a file is saved.".to_owned())
+        } else {
+            let name = self.files.file(id).map_or_else(String::new, |file| file.name);
+            self.chooser.ask(Purpose::Save(id, by), &name)
+        };
+        self.shown.borrow_mut().refused = asked.err();
+    }
+
+    /// Takes the answer of a dialog.
+    fn chosen(&mut self) {
+        let Some((purpose, chosen)) = self.chooser.take() else { return };
+        let done = match (purpose, chosen) {
+            (_, Err(why)) => Err(why),
+            (Purpose::Open, Ok(Some(path))) => {
+                self.files.open(&path, None, None);
+                Ok(())
+            }
+            (Purpose::Save(id, by), Ok(Some(path))) => self.files.save_as(id, path, by),
+            (Purpose::Open, Ok(None)) => Ok(()),
+            (Purpose::Save(..), Ok(None)) => {
+                // Who does not say where it goes does not close it either.
+                (self.closes, self.closing) = (None, None);
+                self.shown.borrow_mut().closing = None;
+                Ok(())
+            }
+        };
+        if done.is_err() {
+            self.closes = None;
+        }
+        self.shown.borrow_mut().refused = done.err();
+    }
+
+    /// Closes these files. Of those with unsaved text the person is asked first.
+    fn close_tabs(&mut self, ids: Vec<FileId>) {
+        let (mut left, mut asked) = (Vec::new(), None);
+        for id in ids {
+            self.remember(id);
+            if self.files.close(id).is_err() {
+                asked = asked.or(Some(id));
+                left.push(id);
+            }
+        }
+        if let Some(asked) = asked {
+            // The person sees what the question is about.
+            self.files.set_front(Some(asked));
+            let closing = Closes::Tabs(left);
+            self.shown.borrow_mut().closing = Some(names_of(&unsaved(&self.files.files(), &closing)));
+            self.closing = Some(closing);
+            self.ask();
+        } else {
+            self.focus = Focus::Text;
+        }
+    }
+
+    /// For opening it again where the person was.
+    fn remember(&mut self, id: FileId) {
+        let Some(path) = self.files.file(id).and_then(|file| file.path) else { return };
+        let (line, column) = self.panes.get_mut(&id).map_or((1, 1), |pane| {
+            let (start, before) = pane.view().line_before_caret();
+            let line = pane.view().document().text().0.byte_to_line(start).unwrap_or(0);
+            (line as u32 + 1, before.chars().count() as u32 + 1)
+        });
+        self.closed.retain(|(closed, ..)| *closed != path);
+        self.closed.push((path, line, column));
+        if self.closed.len() > CLOSED {
+            self.closed.remove(0);
+        }
+    }
+
+    fn reopen_closed(&mut self) -> bool {
+        while let Some((path, line, column)) = self.closed.pop() {
+            if !self.files.files().iter().any(|file| file.path.as_ref() == Some(&path)) {
+                self.files.open(&path, Some(line), Some(column));
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Shows the tab that is this many to the right of the one in front.
+    fn step_tab(&mut self, by: isize) {
+        let files = self.files.files();
+        let Some(at) = files.iter().position(|file| Some(file.id) == self.files.front()) else { return };
+        let to = (at as isize + by).rem_euclid(files.len() as isize) as usize;
+        self.files.set_front(Some(files[to].id));
+    }
+
+    fn show_tab(&mut self, file: Option<&FileInfo>) -> bool {
+        if let Some(file) = file {
+            self.files.set_front(Some(file.id));
+            self.focus = Focus::Text;
+        }
+        file.is_some()
+    }
+
+    fn take_tab(&mut self, act: Option<TabAct>) {
+        match act {
+            Some(TabAct::Show(id)) => {
+                self.files.set_front(Some(id));
+                self.focus = Focus::Text;
+            }
+            Some(TabAct::Close(id)) => self.close_tabs(vec![id]),
+            None => {}
+        }
+    }
+
+    /// Opens the list for what was pressed in the line under the text.
+    fn change(&mut self, about: About, context: &mut PartContext<'_>) {
+        let front = self.files.front();
+        if let (About::View, Some(id)) = (about, front) {
+            if !self.as_text.remove(&id) {
+                self.as_text.insert(id);
+            }
+            return;
+        }
+        let (Some(text), Some(form)) = (
+            front.and_then(|id| self.files.text(id)),
+            front.and_then(|id| self.files.file(id)).and_then(|file| file.form),
+        ) else {
+            return;
+        };
+        let (picks, title, options, now) = match about {
+            About::View => return,
+            About::Place => return context.run("go_to_line"),
+            About::Indent => {
+                let now = text.indent();
+                let now = INDENTS.iter().position(|(width, spaces)| (*width, *spaces) == (now.width, now.spaces));
+                let options = INDENTS.iter().map(|(width, spaces)| indent_words(Indent { width: *width, spaces: *spaces }));
+                (Picks::Indent, "Indent of this file", options.collect(), now)
+            }
+            About::Eol => {
+                let options = vec!["LF, for Linux, macOS and the web".to_owned(), "CRLF, for Windows".to_owned()];
+                (Picks::Eol, "Line ends of this file", options, Some(usize::from(form.eol == Eol::Crlf)))
+            }
+            About::Encoding => {
+                let options = vec!["Read the file again in another encoding".to_owned(), "Save in another encoding".to_owned()];
+                (Picks::EncodingFor, "Encoding of this file", options, None)
+            }
+            About::Language => {
+                let options = Language::all().iter().map(|language| language.label.to_owned()).collect();
+                let now = Language::all().iter().position(|language| language.id == text.language().id);
+                (Picks::Language, "Language of this file", options, now)
+            }
+        };
+        self.pick(picks, title, options, now);
+    }
+
+    fn pick(&mut self, picks: Picks, title: &str, options: Vec<String>, now: Option<usize>) {
+        self.picker = Some((picks, Picker::new(title, options, now)));
+        self.focus = Focus::Picker;
+    }
+
+    /// Carries out what was taken from the list.
+    fn picked(&mut self) {
+        let Some((picks, picker)) = &self.picker else { return };
+        let Some((option, by)) = picker.take() else { return };
+        let picks = *picks;
+        self.leave_picker();
+        let Some(id) = self.files.front() else { return };
+        let Some(text) = self.files.text(id) else { return };
+        let Some(form) = self.files.file(id).and_then(|file| file.form) else { return };
+        let done = match picks {
+            Picks::Indent => {
+                if let Some((width, spaces)) = INDENTS.get(option) {
+                    text.set_indent(Indent { width: *width, spaces: *spaces });
+                }
+                Ok(())
+            }
+            Picks::Eol => {
+                let eol = if option == 0 { Eol::Lf } else { Eol::Crlf };
+                self.files.set_form(id, FileForm { eol, is_mixed: false, ..form });
+                Ok(())
+            }
+            Picks::EncodingFor => {
+                let (picks, title) = match option {
+                    0 => (Picks::ReadAs, "Read the file again in"),
+                    _ => (Picks::SaveAs, "Save in"),
+                };
+                let names = forms().map(|form| FileForm { text: form, eol: Eol::Lf, is_mixed: false }.encoding_label());
+                let now = forms().position(|one| one == form.text);
+                return self.pick(picks, title, names.collect(), now);
+            }
+            Picks::ReadAs => forms().nth(option).map_or(Ok(()), |form| self.files.reopen_as(id, form.encoding, by)),
+            Picks::SaveAs => {
+                if let Some(chosen) = forms().nth(option) {
+                    self.files.set_form(id, FileForm { text: chosen, ..form });
+                    self.save(by);
+                }
+                return;
+            }
+            Picks::Language => {
+                if let Some(language) = Language::all().get(option) {
+                    text.set_language(language);
+                }
+                Ok(())
+            }
+        };
+        self.shown.borrow_mut().refused = done.err();
+    }
+
+    fn leave_picker(&mut self) {
+        self.picker = None;
+        self.focus = Focus::Text;
     }
 
     /// The keyboard goes to the buttons of the bar.
@@ -166,21 +545,35 @@ impl TextPart {
                 Ok(())
             }
             (Choice::SaveAndClose, _) => {
-                self.files.save_all(by);
-                self.closes = true;
+                for file in self.closing.iter().flat_map(|closing| unsaved(&self.files.files(), closing)) {
+                    if file.path.is_some() {
+                        // What goes wrong is told beside the file.
+                        let _ = self.files.save(file.id, by);
+                    }
+                }
+                self.closes = Some(by);
                 Ok(())
             }
             (Choice::CloseAnyway, _) if by == Actor::Model => {
                 Err("Only the person at this computer gives up text that is not saved.".to_owned())
             }
             (Choice::CloseAnyway, _) => {
-                self.gives_up = true;
-                context.close_window();
-                Ok(())
+                self.shown.borrow_mut().closing = None;
+                match self.closing.take() {
+                    Some(Closes::Tabs(ids)) => ids.into_iter().try_for_each(|id| match self.files.file(id) {
+                        Some(_) => self.files.discard(id, by),
+                        None => Ok(()),
+                    }),
+                    _ => {
+                        self.gives_up = true;
+                        context.close_window();
+                        Ok(())
+                    }
+                }
             }
             (Choice::Stay, _) => {
                 self.shown.borrow_mut().closing = None;
-                self.closes = false;
+                (self.closing, self.closes) = (None, None);
                 Ok(())
             }
             (_, None) => Ok(()),
@@ -191,33 +584,104 @@ impl TextPart {
     }
 
     fn close_when_saved(&mut self, context: &mut PartContext<'_>) {
-        if !self.closes {
-            return;
-        }
+        let (Some(by), Some(closing)) = (self.closes, self.closing.clone()) else { return };
         let files = self.files.files();
-        if files.iter().any(|file| file.saving) {
+        let left = unsaved(&files, &closing);
+        if self.chooser.is_open() || left.iter().any(|file| file.saving) {
             return;
         }
-        self.closes = false;
-        if files.iter().all(|file| !file.unsaved) {
-            context.close_window();
+        if left.is_empty() {
+            (self.closing, self.closes) = (None, None);
+            self.shown.borrow_mut().closing = None;
+            match closing {
+                Closes::Window => context.close_window(),
+                Closes::Tabs(ids) => self.close_tabs(ids.into_iter().filter(|id| self.files.file(*id).is_some()).collect()),
+            }
             return;
         }
-        let without = files.iter().find(|file| file.unsaved && file.path.is_none());
-        let why = without.map(|file| format!("{} has no place on disk yet.", file.name));
-        let why = why.or_else(|| files.iter().find_map(|file| file.problem.clone()));
-        self.shown.borrow_mut().refused = why;
+        // Text without a file needs a place first, one after the other.
+        let without = left.iter().find(|file| file.path.is_none()).map(|file| file.id);
+        if let Some(id) = without.filter(|_| left.iter().all(|file| file.problem.is_none())) {
+            self.save_as(id, by);
+            return;
+        }
+        self.closes = None;
+        let why = left.iter().find_map(|file| file.problem.clone());
+        self.shown.borrow_mut().refused = why.or_else(|| Some("Not everything could be saved.".to_owned()));
         self.ask();
+    }
+
+    /// Something else is done after Ctrl+Tab, so the file that it reached is the one used last.
+    fn end_walk(&mut self) {
+        // The window stayed open after all, so what is typed from now on is asked about again.
+        self.gives_up = false;
+        if let Some(id) = self.walked.take() {
+            self.files.walked(id);
+        }
+    }
+
+    /// The selected text, or the lines of the cursors, or the whole file.
+    fn run_in_terminal(&mut self, whole: bool, context: &mut PartContext<'_>) -> bool {
+        let path = self.files.front().and_then(|id| self.files.file(id)?.path);
+        let text = if whole { None } else { self.pane().and_then(|pane| pane.view().copy_text()) };
+        let Some(terminal) = &self.terminal else { return false };
+        match (whole, path, text) {
+            (true, Some(path), _) => (terminal.run_file)(path),
+            (false, _, Some(text)) => (terminal.run)(text),
+            _ => return false,
+        }
+        context.show("terminal");
+        true
     }
 
     /// A save that comes by itself leaves the lines alone in which the person types.
     fn tell_cursors(&mut self) {
         let Some(id) = self.files.front() else { return };
         if let Some(pane) = self.panes.get_mut(&id) {
-            let heads = pane.view().selections().cursors.cursors().iter().map(|cursor| cursor.head).collect();
+            let main = pane.view().caret();
+            let all = pane.view().selections().cursors.cursors().iter().map(|cursor| cursor.head);
+            let heads = std::iter::once(main).chain(all.filter(|head| *head != main)).collect();
             self.files.set_cursors(id, heads);
         }
     }
+}
+
+/// The widths of an indent that are offered, and whether it is made of spaces.
+const INDENTS: [(usize, bool); 8] =
+    [(2, true), (3, true), (4, true), (6, true), (8, true), (2, false), (4, false), (8, false)];
+
+fn indent_words(indent: Indent) -> String {
+    format!("{}: {}", if indent.spaces { "Spaces" } else { "Tab width" }, indent.width)
+}
+
+fn eol_words(eol: Eol) -> &'static str {
+    match eol {
+        Eol::Lf => "LF",
+        Eol::Crlf => "CRLF",
+    }
+}
+
+/// Every encoding that a file can be written in, and UTF-8 also with its mark.
+fn forms() -> impl Iterator<Item = Form> {
+    Encoding::all().flat_map(|encoding| {
+        let is_utf_8 = encoding == Encoding::UTF_8;
+        let is_utf_16 = encoding.name().starts_with("UTF-16");
+        let marked = is_utf_8.then_some(Form { encoding, mark: true });
+        std::iter::once(Form { encoding, mark: is_utf_16 }).chain(marked)
+    })
+}
+
+/// The unsaved files among those that are to close.
+fn unsaved(files: &[FileInfo], closing: &Closes) -> Vec<FileInfo> {
+    let is_in = |id: &FileId| match closing {
+        Closes::Window => true,
+        Closes::Tabs(ids) => ids.contains(id),
+    };
+    files.iter().filter(|file| (file.unsaved || file.saving) && is_in(&file.id)).cloned().collect()
+}
+
+fn names_of(files: &[FileInfo]) -> Vec<String> {
+    files.iter().map(|file| file.name.clone()).collect()
 }
 
 impl Part for TextPart {
@@ -231,39 +695,76 @@ impl Part for TextPart {
 
     fn started(&mut self, waker: PartWaker) {
         self.bar.started(waker.clone());
+        self.chooser.started(waker.clone());
+        self.waker = Some(waker.clone());
         self.files.on_change(move || waker.wake());
     }
 
     fn woken(&mut self, context: &mut PartContext<'_>) {
+        self.chosen();
         self.close_when_saved(context);
     }
 
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
         self.update();
         let area = frame.area();
-        let (words, buttons) = self.shown.borrow().lines();
-        let gaps = (words + buttons - 1) as f32 * frame.design.metric(MetricToken::SpacingS5);
-        let pads = 2.0 * frame.design.metric(MetricToken::SpacingS6);
-        let high = (words as f32 * WORDS + buttons as f32 * BUTTONS + gaps + pads).min(area.h());
-        self.bar_area = Rect::xywh(0.0, 0.0, area.w(), high);
-        let below = Rect::new(0.0, high, area.x1, area.y1);
+        let metric = |token| frame.design.metric(token);
+        let (tabs, status) = (metric(MetricToken::SizeFrameTabStripH), metric(MetricToken::SizeFrameStatusBarH));
         let color = frame.design.color(ColorToken::SurfacePanel);
-        frame.list.push(Prim::Rect { rect: below, color });
+        frame.list.push(Prim::Rect { rect: area, color });
+        let has_file = self.files.front().is_some();
+        let top = if has_file { tabs.min(area.h()) } else { 0.0 };
+        self.tabs.draw(Rect::new(0.0, 0.0, area.x1, top), frame);
+        let foot = if has_file { (area.y1 - status).max(top) } else { area.y1 };
         let focused = frame.focused;
+        // Its height is known after it was drawn once.
+        let before = frame.list.items.len();
+        for _ in 0..2 {
+            let high = self.bar.height().min(foot - top);
+            self.bar_area = Rect::new(0.0, top, area.x1, top + high);
+            if high <= 0.0 {
+                break;
+            }
+            frame.list.items.truncate(before);
+            self.bar.draw(self.bar_area, focused && self.focus == Focus::Bar, frame);
+            if self.bar.height().min(foot - top) == high {
+                break;
+            }
+        }
+        let below = Rect::new(0.0, self.bar_area.y1, area.x1, foot);
         frame.focused = focused && self.focus == Focus::Text;
-        if let Some(pane) = self.pane() {
+        if let Some(view) = self.view_mut() {
+            view.draw(below, frame);
+        } else if let Some(pane) = self.pane() {
             pane.draw(below, frame);
         }
         frame.focused = focused;
-        self.bar.draw(self.bar_area, focused && self.focus == Focus::Bar, frame);
+        self.status.draw(Rect::new(0.0, foot, area.x1, area.y1), frame);
+        if let Some((_, picker)) = &mut self.picker {
+            picker.draw(Rect::new(0.0, top, area.x1, foot), focused && self.focus == Focus::Picker, frame);
+        }
     }
 
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {
-        let under = |at| if self.bar_area.contains(at) { Focus::Bar } else { Focus::Text };
+        let under = |at| match &self.picker {
+            Some((_, picker)) if picker.contains(at) => Focus::Picker,
+            _ if self.tabs.contains(at) => Focus::Tabs,
+            _ if self.status.contains(at) => Focus::Status,
+            _ if self.bar_area.contains(at) => Focus::Bar,
+            _ => Focus::Text,
+        };
         let to = match input {
             PartInput::PointerDown { at, .. } => {
                 let to = under(*at);
-                self.focus = to;
+                if to != Focus::Picker {
+                    self.picker = None;
+                }
+                // The tabs and the line under the text leave the keyboard where it is.
+                match to {
+                    Focus::Tabs | Focus::Status if self.focus != Focus::Picker => {}
+                    Focus::Tabs | Focus::Status => self.focus = Focus::Text,
+                    to => self.focus = to,
+                }
                 self.held = Some(to);
                 to
             }
@@ -280,18 +781,48 @@ impl Part for TextPart {
                 if let PartInput::Focus(false) = input {
                     self.held = None;
                 }
+                self.tabs.leave();
+                self.status.leave();
                 self.bar.input(input, context);
                 Focus::Text
             }
             _ => self.focus,
         };
-        if to == Focus::Bar {
+        if !matches!(input, PartInput::PointerMoved { .. } | PartInput::PointerLeft) {
+            self.end_walk();
+        }
+        if let PartInput::PointerMoved { .. } = input {
+            // What the pointer left looks as before.
+            if to != Focus::Tabs {
+                self.tabs.leave();
+            }
+            if to != Focus::Status {
+                self.status.leave();
+            }
+            context.redraw();
+        }
+        if to == Focus::Tabs {
+            let act = self.tabs.input(input);
+            self.take_tab(act);
+        } else if to == Focus::Status {
+            if let Some(about) = self.status.input(input) {
+                self.change(about, context);
+            }
+        } else if let (Focus::Picker, Some((_, picker))) = (to, &mut self.picker) {
+            let used = picker.view.input(input, context);
+            if !used && matches!(input, PartInput::Key { .. }) {
+                self.leave_picker();
+            }
+            self.picked();
+        } else if to == Focus::Bar {
             let used = self.bar.input(input, context);
             // Tab beyond the last button, and Escape, go back to the text.
             if !used && matches!(input, PartInput::Key { .. }) {
                 self.focus = Focus::Text;
             }
             self.decide(context);
+        } else if let Some(view) = self.view_mut() {
+            view.input(input, context);
         } else if let Some(pane) = self.pane() {
             pane.input(input, context);
             self.tell_cursors();
@@ -300,21 +831,46 @@ impl Part for TextPart {
 
     fn text_focus(&self) -> Option<PartText> {
         match self.focus {
-            Focus::Text => self.front()?.text_focus(),
             Focus::Bar => self.bar.text_focus(),
+            Focus::Picker => self.picker.as_ref()?.1.view.text_focus(),
+            Focus::Text | Focus::Tabs | Focus::Status => match self.view() {
+                Some(view) => view.text_focus(),
+                None => self.front()?.text_focus(),
+            },
         }
     }
 
     fn accessibility(&self, tree: &mut PartTree) {
-        self.bar.accessibility(tree);
-        if let Some(pane) = self.front() {
+        self.tabs.accessibility(tree);
+        if self.bar_area.h() > 0.0 {
+            self.bar.accessibility(tree);
+        }
+        if let Some(view) = self.view() {
+            view.accessibility(tree);
+        } else if let Some(pane) = self.front() {
             pane.accessibility(tree);
+        }
+        if self.files.front().is_some() {
+            self.status.accessibility(tree);
+        }
+        if let Some((_, picker)) = &self.picker {
+            picker.view.accessibility(tree);
         }
     }
 
     fn action(&mut self, action: &PartAction<'_>, context: &mut PartContext<'_>) {
-        if self.bar.action(action, context) {
+        if let Some(act) = self.tabs.action(action) {
+            self.take_tab(act);
+        } else if let Some(about) = self.status.action(action) {
+            self.change(about, context);
+        } else if self.picker.as_mut().is_some_and(|(_, picker)| picker.view.action(action, context)) {
+            self.picked();
+        } else if self.bar.action(action, context) {
             self.decide(context);
+        } else if let Some(view) = self.view_mut() {
+            if view.action(action, context) {
+                self.focus = Focus::Text;
+            }
         } else if let Some(pane) = self.pane() {
             if pane.action(action, context) {
                 self.focus = Focus::Text;
@@ -328,22 +884,78 @@ impl Part for TextPart {
     }
 
     fn key_context(&self) -> Context {
-        match (self.focus, self.front()) {
-            (Focus::Text, Some(pane)) => pane.key_context(),
+        if let (Focus::Text, Some(view)) = (self.focus, self.view()) {
+            return view.key_context();
+        }
+        match (self.focus, self.front(), &self.picker) {
+            (Focus::Picker, _, Some((_, picker))) => picker.view.key_context(),
+            (Focus::Text, Some(pane), _) => pane.key_context(),
             _ => self.bar.key_context(),
         }
     }
 
-    fn run(&mut self, command: &'static Command, _: Option<&Value>, context: &mut PartContext<'_>) -> bool {
+    fn run(&mut self, command: &'static Command, args: Option<&Value>, context: &mut PartContext<'_>) -> bool {
+        let by = actor(context.origin);
+        if !matches!(command.name, "next_recent_tab" | "previous_recent_tab") {
+            self.end_walk();
+        }
+        let (files, front) = (self.files.files(), self.files.front());
         match command.name {
-            "save" => self.save(actor(context.origin)),
-            "save_all" => self.files.save_all(actor(context.origin)),
+            "save" => self.save(by),
+            "save_all" => self.files.save_all(by),
+            "save_as" => match front {
+                Some(id) => self.save_as(id, by),
+                None => return false,
+            },
             "new_file" => {
-                self.files.new_file();
+                let id = self.files.new_file();
+                self.files.set_front(Some(id));
+                self.focus = Focus::Text;
+            }
+            "open_file" if by == Actor::Model => return false,
+            "open_file" => {
+                let asked = self.chooser.ask(Purpose::Open, "");
+                self.shown.borrow_mut().refused = asked.err();
+            }
+            "close_tab" => match front {
+                Some(id) => self.close_tabs(vec![id]),
+                None => return false,
+            },
+            "close_group_tabs" | "close_all_tabs" => self.close_tabs(files.iter().map(|file| file.id).collect()),
+            "close_saved_tabs" => {
+                self.close_tabs(files.iter().filter(|file| !file.unsaved).map(|file| file.id).collect());
+            }
+            "reopen_closed_tab" => return self.reopen_closed(),
+            "next_tab" => self.step_tab(1),
+            "previous_tab" => self.step_tab(-1),
+            "next_recent_tab" | "previous_recent_tab" => {
+                let Some(id) = self.files.walk(command.name == "previous_recent_tab") else { return false };
+                self.walked = Some(id);
+                self.files.show(id);
+                self.focus = Focus::Text;
+            }
+            "open_last_tab" => return self.show_tab(files.last()),
+            "move_tab_left" | "move_tab_right" => match front {
+                Some(id) => self.files.move_tab(id, command.name == "move_tab_right"),
+                None => return false,
+            },
+            "change_language" => self.change(About::Language, context),
+            "copy_path" => {
+                let Some(path) = front.and_then(|id| self.files.file(id)?.path) else { return false };
+                let copied = context.copy(&path.display().to_string());
+                self.shown.borrow_mut().refused = copied.err().map(|code| format!("The path was not copied ({code})."));
+            }
+            "run_selection_in_terminal" | "run_file_in_terminal" => {
+                return by == Actor::Person && self.run_in_terminal(command.name == "run_file_in_terminal", context);
             }
             name => {
-                if self.focus == Focus::Bar {
-                    return false;
+                if let Some(number) = name.strip_prefix("open_tab_").and_then(|number| number.parse::<usize>().ok()) {
+                    return self.show_tab(files.get(number.saturating_sub(1)));
+                }
+                match (self.focus, &mut self.picker) {
+                    (Focus::Bar, _) => return self.bar.run(command, args, context),
+                    (Focus::Picker, Some((_, picker))) => return picker.view.run(command, args, context),
+                    _ => {}
                 }
                 let Some(pane) = self.pane() else { return false };
                 let did = pane.run(name, context).is_some();
@@ -361,14 +973,19 @@ impl Part for TextPart {
         true
     }
 
+    fn image(&self, image: ImageId) -> Option<ImageRef<'_>> {
+        // Also a view that is not in front: its last drawing may still be on the way.
+        self.views.values().find_map(|view| view.image(image))
+    }
+
     fn closing(&mut self) -> Closing {
-        let files = self.files.files();
-        let names: Vec<String> = files.iter().filter(|file| file.unsaved).map(|file| file.name.clone()).collect();
+        let names = names_of(&unsaved(&self.files.files(), &Closes::Window));
         if names.is_empty() || self.gives_up {
             self.files.finish();
             return Closing::Ready;
         }
         self.shown.borrow_mut().closing = Some(names);
+        self.closing = Some(Closes::Window);
         self.ask();
         Closing::Asks
     }

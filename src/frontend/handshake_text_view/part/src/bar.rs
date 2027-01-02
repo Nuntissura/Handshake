@@ -1,4 +1,4 @@
-//! What stands above the text: the name of the file, whether it is saved, and what the person has to decide.
+//! What stands above the text when something has to be said or decided.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -48,7 +48,7 @@ impl Choice {
 #[derive(Default)]
 pub(crate) struct Shown {
     pub file: Option<FileInfo>,
-    /// The names of the files that keep the window open.
+    /// The names of the unsaved files that were asked to close, or that keep the window open.
     pub closing: Option<Vec<String>>,
     /// Why something that was asked did not happen.
     pub refused: Option<String>,
@@ -71,7 +71,7 @@ impl Shown {
     fn messages(&self) -> Vec<String> {
         let mut messages = Vec::new();
         if let Some(names) = &self.closing {
-            messages.push(format!("Not saved: {}. What is not saved is lost when the window closes.", names.join(", ")));
+            messages.push(format!("Not saved: {}. What is not saved is lost when it closes.", names.join(", ")));
         } else if let Some(file) = &self.file {
             match file.outside {
                 Some(Outside::Changed) => {
@@ -83,10 +83,10 @@ impl Shown {
             if let State::NotRead(why) = &file.state {
                 messages.push(format!("This file could not be read: {why}"));
             }
-            if let (State::Ready(viewer), None) = (&file.state, file.form) {
-                messages.push(format!("This file is not text ({}), so it is not shown here.", viewer.name()));
-            }
             messages.extend(file.problem.as_ref().map(|why| format!("Not saved: {why}")));
+        }
+        if self.file.is_none() && self.closing.is_none() {
+            messages.push("No file is open.".to_owned());
         }
         messages.extend(self.refused.clone());
         messages
@@ -95,11 +95,6 @@ impl Shown {
     pub fn asks(&self) -> bool {
         !self.choices().is_empty()
     }
-
-    /// The lines of words and of buttons, for the height.
-    pub fn lines(&self) -> (usize, usize) {
-        (1 + self.messages().len(), usize::from(self.asks()))
-    }
 }
 
 pub(crate) struct Bar(pub Rc<RefCell<Shown>>);
@@ -107,21 +102,10 @@ pub(crate) struct Bar(pub Rc<RefCell<Shown>>);
 impl Page for Bar {
     fn blocks(&self) -> Vec<Block> {
         let shown = self.0.borrow();
-        let state = shown.file.as_ref().map(|file| match (&file.state, file.saving, file.unsaved) {
-            (State::Reading, ..) => Words::new("Opening", Look::Busy),
-            (State::NotRead(_), ..) => Words::new("Not opened", Look::Bad),
-            (State::Ready(_), true, _) => Words::new("Saving", Look::Busy),
-            (State::Ready(_), false, true) => Words::new("Not saved", Look::Busy),
-            (State::Ready(_), false, false) => Words::new("Saved", Look::Good),
-        });
-        let name = shown.file.as_ref().map_or("No file is open.", |file| &file.name);
-        let mut left = vec![Words::new(name, Look::Strong)];
-        if let Some(path) = shown.file.as_ref().and_then(|file| file.path.as_ref()) {
-            left.push(Words::new(path.display().to_string(), Look::Quiet));
-        }
-        let mut blocks = vec![Block::Line(left, state)];
+        let mut blocks = Vec::new();
         for (at, message) in shown.messages().into_iter().enumerate() {
-            let words = Words::new(message, if shown.closing.is_some() { Look::Normal } else { Look::Bad });
+            let is_quiet = shown.closing.is_some() || (shown.file.is_none() && shown.refused.is_none());
+            let words = Words::new(message, if is_quiet { Look::Normal } else { Look::Bad });
             blocks.push(Block::Message { id: format!("text.bar.message-{at}"), words });
         }
         let button = |choice: &Choice| Button {

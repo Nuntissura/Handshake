@@ -5,8 +5,14 @@
 //! `handshake_code_documents`; what happens in the text that of `handshake_text_pane`.
 
 mod bar;
+mod choose;
 mod part;
+mod picker;
+mod status;
+mod tabs;
+mod views;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use handshake_code_documents::{AutoSave, Options};
@@ -29,7 +35,20 @@ pub fn open_files() -> std::io::Result<OpenFiles> {
 /// Gives each view of a file what helps with typing in it.
 pub type MakeAssist = Box<dyn Fn() -> Box<dyn Assist>>;
 
+/// The terminal of the window, for the commands that run something of a file in it.
+pub struct Terminal {
+    /// Runs this text.
+    pub run: Box<dyn Fn(String)>,
+    /// Runs this file.
+    pub run_file: Box<dyn Fn(PathBuf)>,
+}
+
 /// The part with the id `text`.
 pub fn part(files: OpenFiles, assist: MakeAssist) -> Box<dyn Part> {
-    Box::new(part::TextPart::new(files, assist))
+    Box::new(part::TextPart::new(files, assist, None))
+}
+
+/// The same with the commands that run something in the terminal.
+pub fn part_with_terminal(files: OpenFiles, assist: MakeAssist, terminal: Terminal) -> Box<dyn Part> {
+    Box::new(part::TextPart::new(files, assist, Some(terminal)))
 }

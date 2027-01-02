@@ -100,6 +100,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "bit-set"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08807e080ed7f9d5433fa9b275196cfc35414f66a0c79d864dc51a0d825231a3"
+dependencies = [
+ "bit-vec",
+]
+
+[[package]]
+name = "bit-vec"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7"
+
+[[package]]
 name = "bitflags"
 version = "1.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -331,6 +346,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-deque"
+version = "0.8.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a"
+dependencies = [
+ "crossbeam-epoch",
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-epoch"
+version = "0.9.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -483,6 +517,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fancy-regex"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1996b6de38a7c9efb92dddfc0f5da1a909aa1bee8a91641da1372caa861157b7"
+dependencies = [
+ "bit-set",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "ferriki-textmate"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -570,6 +615,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
+]
+
+[[package]]
+name = "frizbee"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19435f276a44d90570cb403d22fbe4b20c80eabc134f718d6ec0ae888eb47edc"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -743,11 +797,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_csv_table"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_code_editor_editor_config"
 version = "0.1.0"
 dependencies = [
  "document_state",
  "ec4rs",
+]
+
+[[package]]
+name = "handshake_code_editor_file_patterns"
+version = "0.1.0"
+dependencies = [
+ "globset",
 ]
 
 [[package]]
@@ -764,6 +829,19 @@ dependencies = [
  "windows",
  "windows-core",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "handshake_code_editor_folder_search"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "handshake_code_editor_file_patterns",
+ "handshake_code_editor_files",
+ "handshake_code_editor_quick_open",
+ "handshake_code_editor_text_encoding",
+ "ignore",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -815,11 +893,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_quick_open"
+version = "0.1.0"
+dependencies = [
+ "frizbee",
+]
+
+[[package]]
 name = "handshake_code_editor_selection"
 version = "0.1.0"
 dependencies = [
  "handshake_text_mechanics 0.1.0",
  "tree-sitter",
+]
+
+[[package]]
+name = "handshake_code_editor_snippets"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "fancy-regex",
+ "jsonc-parser",
+ "serde",
+ "uuid",
 ]
 
 [[package]]
@@ -873,6 +969,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_tools"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_documents",
+ "handshake_code_editor_csv_table",
+ "handshake_code_editor_folder_search",
+ "handshake_code_editor_quick_open",
+ "handshake_code_editor_snippets",
+ "handshake_page_view",
+ "handshake_shell_part",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_diff_merge"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=7e6c64c529575b69ea3f30bc5bab42a133e5ee66#7e6c64c529575b69ea3f30bc5bab42a133e5ee66"
@@ -880,6 +990,13 @@ dependencies = [
  "handshake_text_mechanics 0.1.0",
  "serde_json",
  "similar",
+]
+
+[[package]]
+name = "handshake_file_dialog"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]
@@ -897,6 +1014,14 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "similar",
+]
+
+[[package]]
+name = "handshake_media_files"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "windows-core",
 ]
 
 [[package]]
@@ -1024,8 +1149,18 @@ dependencies = [
 name = "handshake_text_drawing"
 version = "0.1.0"
 dependencies = [
+ "handshake_text_heights",
+ "handshake_text_look",
  "kumihimo-ui",
 ]
+
+[[package]]
+name = "handshake_text_heights"
+version = "0.1.0"
+
+[[package]]
+name = "handshake_text_look"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_text_mechanics"
@@ -1056,6 +1191,7 @@ dependencies = [
  "handshake_shell_part",
  "handshake_shell_window",
  "handshake_text_drawing",
+ "handshake_text_look",
  "handshake_text_view_session",
  "kumihimo-ui",
 ]
@@ -1067,8 +1203,12 @@ dependencies = [
  "handshake_code_documents",
  "handshake_code_editor_editor_config",
  "handshake_code_editor_text_encoding",
+ "handshake_code_tools",
+ "handshake_file_dialog",
+ "handshake_media_files",
  "handshake_page_view",
  "handshake_shell_part",
+ "handshake_shell_window",
  "handshake_text_pane",
  "handshake_text_view_session",
  "kumihimo-ui",
@@ -1086,7 +1226,9 @@ dependencies = [
  "handshake_code_editor_typing",
  "handshake_code_editor_view_model",
  "handshake_code_structure",
+ "handshake_text_heights",
  "handshake_text_mechanics 0.1.0",
+ "tree-sitter",
 ]
 
 [[package]]
@@ -1369,6 +1511,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ignore"
+version = "0.4.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df0a7d5f105e76bda602bed0a44af048542d3c9af12ec35aaf16f106c6f34270"
+dependencies = [
+ "crossbeam-deque",
+ "globset",
+ "log",
+ "memchr",
+ "regex-automata",
+ "same-file",
+ "walkdir",
+ "winapi-util",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1468,6 +1626,15 @@ dependencies = [
  "futures-util",
  "tokio",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "jsonc-parser"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d6acd8814253b75f9e4bf41ce7d0900a1c44fd34407fe13db33949cfb8366480"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -2220,7 +2387,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
