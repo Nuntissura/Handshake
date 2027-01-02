@@ -31,7 +31,7 @@ pub(crate) struct Record {
     /// The window that asked for it, and the number of its request.
     pub window: i64,
     pub request: i64,
-    pub update: Bytes,
+    pub delta: Bytes,
     /// As JSON; empty for the first entry, whose text is in its snapshot.
     pub changes: String,
     pub previous: String,
@@ -96,7 +96,7 @@ impl Record {
             login: login_name(&made.login),
             window: made.window as i64,
             request: made.request as i64,
-            update: update.into(),
+            delta: update.into(),
             changes: serde_json::to_string(changes).expect("text and numbers"),
             previous: previous.to_owned(),
             hash: String::new(),
@@ -121,7 +121,7 @@ impl Record {
             self.login,
             self.window,
             self.request,
-            sha(&*self.update),
+            sha(&*self.delta),
             sha(&self.changes),
         ]);
         sha(parts.to_string())

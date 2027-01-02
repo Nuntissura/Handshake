@@ -279,7 +279,7 @@ impl Store {
         self.revision.load(Ordering::Acquire)
     }
 
-    async fn read<R: SurrealValue>(&self, statement: &str, binds: Binds) -> Result<Vec<R>, NoteError> {
+    pub async fn read<R: SurrealValue>(&self, statement: &str, binds: Binds) -> Result<Vec<R>, NoteError> {
         let rows = self.database.rows(statement.to_owned(), binds).await.map_err(unavailable)?;
         rows.into_iter().map(|row| R::from_value(row).map_err(unavailable)).collect()
     }
@@ -483,7 +483,7 @@ impl Store {
             let mut document = Document::load(&snapshot.state, window).map_err(|fault| damaged(fault.0))?;
             // An entry that came after the head was read belongs to the next one who reads.
             for record in records.iter().filter(|record| record.number <= head.number) {
-                document.take(&record.update).map_err(|fault| damaged(fault.0))?;
+                document.take(&record.delta).map_err(|fault| damaged(fault.0))?;
             }
             Ok(Loaded { text: document.text(), document, head, since })
         });

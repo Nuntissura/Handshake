@@ -313,7 +313,7 @@ impl Note {
                 let held = Held { text: self.text.clone(), state: self.document.state(), head: self.head.clone() };
                 let _ = reply.send(held);
                 if let Ok(Some(Added { record, splices })) = go.await {
-                    self.document.take(&record.update).map_err(|fault| fault.0)?;
+                    self.document.take(&record.delta).map_err(|fault| fault.0)?;
                     place::apply(&mut self.text, &place::of_splices(&splices));
                     self.saved.send_replace(record.number);
                     self.follow(record, splices, None, 0)?;
@@ -466,7 +466,7 @@ impl Note {
     ) -> Result<(), String> {
         let by = record.by();
         for (_, window) in self.windows.iter().filter(|(id, _)| **id != from) {
-            window.tell(&record.update, &by);
+            window.tell(&record.delta, &by);
         }
         self.head.number = record.number;
         self.head.hash = record.hash.clone();

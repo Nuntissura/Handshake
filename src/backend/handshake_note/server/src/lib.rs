@@ -5,6 +5,7 @@
 
 mod action;
 mod anchor;
+mod held;
 mod house;
 mod index;
 mod journal;
@@ -13,6 +14,7 @@ mod note;
 mod routes;
 mod store;
 
+pub use held::Held;
 pub use house::House;
 pub use routes::{routes, Host};
 pub use store::{Binds, Database, NoteNow, NoteState};

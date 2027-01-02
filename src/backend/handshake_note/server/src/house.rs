@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use handshake_note_interface::{Actor, By, Entry, Left, NoteError, NoteId, Rebuilt, Tampered};
 use handshake_note_parse::Derived;
@@ -12,6 +13,7 @@ use handshake_note_sync::{document, Document, SharedText};
 use tokio::sync::{oneshot, RwLock};
 
 use crate::anchor::{self, Anchors};
+use crate::held::Held;
 use crate::index::{self, Difference, Rows};
 use crate::journal::{self, Journal, Kept};
 use crate::log::{self, Made, Record};
@@ -29,6 +31,7 @@ pub struct Shared {
     open: Mutex<HashMap<String, Sender>>,
     windows: Mutex<HashMap<u64, Arc<Window>>>,
     opening: tokio::sync::Mutex<()>,
+    held: Arc<crate::held::All>,
     /// An action over many notes holds it, so that no note opens halfway.
     pub(crate) gate: Arc<RwLock<()>>,
 }
@@ -54,6 +57,7 @@ impl House {
             open: Mutex::default(),
             windows: Mutex::default(),
             opening: tokio::sync::Mutex::default(),
+            held: Arc::default(),
             gate: Arc::default(),
         }));
         let path = folder.join("journal.bin");
@@ -101,6 +105,11 @@ impl House {
     /// The saved texts of several notes, read at once. A note that is gone or in another workspace is left out.
     pub async fn texts(&self, workspace: &str, notes: &[NoteId]) -> Result<Vec<NoteNow>, NoteError> {
         self.store.texts(workspace, notes).await
+    }
+
+    /// The saved notes of a workspace, kept in memory while they are searched, and whether they are still being read.
+    pub async fn held(&self, workspace: &str, patience: Duration) -> Result<(Arc<Vec<Held>>, bool), NoteError> {
+        self.held.held(self, workspace, patience).await
     }
 
     pub(crate) fn journal(&self) -> &Journal {
@@ -288,7 +297,7 @@ impl House {
             let differs = |number: i64, reason: &str| Some((number as u64, reason.to_owned()));
             let mut document = Document::new(1 << 41);
             for record in &log {
-                if document.take(&record.update).is_err() {
+                if document.take(&record.delta).is_err() {
                     return differs(record.number, "This entry cannot be read.");
                 }
                 if record.number == snapshot.number {

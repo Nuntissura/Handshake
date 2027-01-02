@@ -21,19 +21,19 @@ const AT_ONCE: usize = 12;
 
 /// What the action does in one note.
 #[derive(Default)]
-struct Work {
-    pieces: Vec<Piece>,
-    places: usize,
-    left: Vec<Left>,
+pub(crate) struct Work {
+    pub pieces: Vec<Piece>,
+    pub places: usize,
+    pub left: Vec<Left>,
 }
 
-struct Plan {
-    id: String,
-    by: By,
-    row: Action,
-    retitle: Option<(String, String)>,
+pub(crate) struct Plan {
+    pub id: String,
+    pub by: By,
+    pub row: Action,
+    pub retitle: Option<(String, String)>,
     /// For a note, the entry after which its later entries matter to the work.
-    since: HashMap<String, i64>,
+    pub since: HashMap<String, i64>,
 }
 
 struct Ready {
@@ -44,7 +44,7 @@ struct Ready {
 }
 
 /// Says what to do in a note: its head, its text, what the text consists of, and the later entries.
-type Worker = dyn Fn(&Head, &str, &Derived, &[Record]) -> Result<Work, String> + Send + Sync;
+pub(crate) type Worker = dyn Fn(&Head, &str, &Derived, &[Record]) -> Result<Work, String> + Send + Sync;
 
 fn prepare(
     plan: &Plan,
@@ -84,7 +84,12 @@ async fn later(house: &House, plan: &Plan, note: &str) -> Result<Vec<Record>, No
     }
 }
 
-async fn act(house: &House, notes: Vec<String>, plan: Plan, worker: Arc<Worker>) -> Result<Acted, NoteError> {
+pub(crate) async fn act(
+    house: &House,
+    notes: Vec<String>,
+    plan: Plan,
+    worker: Arc<Worker>,
+) -> Result<Acted, NoteError> {
     let plan = Arc::new(plan);
     // One id for the whole action: no note knows it yet.
     let window = document::fresh_window();
@@ -262,11 +267,18 @@ fn encoded(title: &str) -> String {
     out
 }
 
-fn left(head: &Head, reason: impl Into<String>) -> Left {
+pub(crate) fn left(head: &Head, reason: impl Into<String>) -> Left {
     Left { name: head.title.clone(), reason: reason.into() }
 }
 
-fn row(head: &Head, login: &Actor, what: String, from: &str, to: &str, takes_back: Option<String>) -> Action {
+pub(crate) fn row(
+    head: &Head,
+    login: &Actor,
+    what: String,
+    from: &str,
+    to: &str,
+    takes_back: Option<String>,
+) -> Action {
     let (kind, author) = match login {
         Actor::Person(id) => ("person", id),
         Actor::Model(id) => ("model", id),
@@ -284,7 +296,7 @@ fn row(head: &Head, login: &Actor, what: String, from: &str, to: &str, takes_bac
     }
 }
 
-fn action_id() -> String {
+pub(crate) fn action_id() -> String {
     format!("{:013x}{:x}", log::now(), document::fresh_window())
 }
 
