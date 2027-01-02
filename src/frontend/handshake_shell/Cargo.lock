@@ -91,6 +91,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc7eb209b1518d6bb87b283c20095f5228ecda460da70b44f0802523dea6da04"
 
 [[package]]
+name = "android_system_properties"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "204ddd8b860c1ff4b89d3cef1d23180caa4d0c34d34c9c2b009bc441ffb94d0f"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "ash"
 version = "0.38.0+1.3.281"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -108,6 +117,12 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 [[package]]
 name = "author_ids"
 version = "0.1.0"
+
+[[package]]
+name = "autocfg"
+version = "1.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "base64"
@@ -248,6 +263,28 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "chrono"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
+dependencies = [
+ "iana-time-zone",
+ "num-traits",
+ "serde",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "chrono-tz"
+version = "0.10.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6139a8597ed92cf816dfb33f5dd6cf0bb93a6adc938f11039f371bc5bcd26c3"
+dependencies = [
+ "chrono",
+ "phf",
 ]
 
 [[package]]
@@ -730,6 +767,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake-account-activation"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "handshake-diag-ring"
 version = "0.1.0"
 dependencies = [
@@ -750,8 +796,120 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_background"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
+name = "handshake_app_state_layout"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_app_state_motion"
 version = "0.1.0"
+
+[[package]]
+name = "handshake_app_state_navigation"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "handshake_app_state_session"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "handshake_rich_editor_account",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "handshake_app_state_settings"
+version = "0.1.0"
+dependencies = [
+ "action_port",
+ "chrono-tz",
+ "handshake_shortcuts",
+ "iana-time-zone",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_app_state_workspace"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_session",
+ "uuid",
+]
+
+[[package]]
+name = "handshake_backend_account"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_session",
+ "handshake_backend_connection",
+ "reqwest",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "handshake_backend_connection"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_session",
+ "reqwest",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_layout"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_layout",
+ "handshake_app_state_session",
+ "handshake_backend_connection",
+ "reqwest",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_settings"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_session",
+ "handshake_app_state_settings",
+ "handshake_backend_connection",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "handshake_backend_workspaces"
+version = "0.1.0"
+dependencies = [
+ "handshake-account-activation",
+ "handshake_app_state_session",
+ "handshake_app_state_workspace",
+ "handshake_backend_account",
+ "handshake_backend_connection",
+ "handshake_runtime_instance",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
 
 [[package]]
 name = "handshake_code_editor_helper_process"
@@ -822,6 +980,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_rich_editor_account"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_runtime_instance"
 version = "0.1.0"
 dependencies = [
@@ -876,6 +1038,7 @@ dependencies = [
  "handshake_settings_registry",
  "handshake_settings_view",
  "handshake_shell_accessibility",
+ "handshake_shell_app",
  "handshake_shell_input",
  "handshake_shell_part",
  "handshake_shell_parts",
@@ -901,6 +1064,25 @@ dependencies = [
  "handshake_shell_input",
  "handshake_shell_window",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "handshake_shell_app"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_background",
+ "handshake_app_state_layout",
+ "handshake_app_state_motion",
+ "handshake_app_state_navigation",
+ "handshake_app_state_session",
+ "handshake_app_state_settings",
+ "handshake_app_state_workspace",
+ "handshake_backend_layout",
+ "handshake_backend_settings",
+ "handshake_backend_workspaces",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -1157,6 +1339,30 @@ dependencies = [
  "tokio",
  "tower-service",
  "tracing",
+]
+
+[[package]]
+name = "iana-time-zone"
+version = "0.1.65"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e31bc9ad994ba00e440a8aa5c9ef0ec67d5cb5e5cb0cc7f8b744a35b389cc470"
+dependencies = [
+ "android_system_properties",
+ "core-foundation-sys",
+ "iana-time-zone-haiku",
+ "js-sys",
+ "log",
+ "wasm-bindgen",
+ "windows-core",
+]
+
+[[package]]
+name = "iana-time-zone-haiku"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f31827a206f56af32e590ba56d5d2d085f558508192593743f16b2306495269f"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -1594,6 +1800,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-traits"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "num_enum"
 version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1868,6 +2083,24 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "phf"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "913273894cec178f401a31ec4b656318d95473527be05c0752cc41cdc32be8b7"
+dependencies = [
+ "phf_shared",
+]
+
+[[package]]
+name = "phf_shared"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06005508882fb681fd97892ecff4b7fd0fee13ef1aa569f8695dae7ab9099981"
+dependencies = [
+ "siphasher",
+]
 
 [[package]]
 name = "pin-project"
@@ -2464,6 +2697,12 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
+
+[[package]]
+name = "siphasher"
+version = "1.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 
 [[package]]
 name = "sirocco"

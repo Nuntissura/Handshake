@@ -1,0 +1,23 @@
+# WP-KERNEL-012 MT-218: the state behind the product window that is neither of a page nor of the sign-in: the
+# workspaces, and the settings and the layout of the open one. Draws nothing. Its only user is the window's program.
+[package]
+name = "handshake_shell_app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Runs the workspace, settings, layout, navigation and motion state of Handshake for the product window, on a thread of its own."
+
+[dependencies]
+handshake_app_state_background = { path = "../../handshake_app_state/background" }
+handshake_app_state_layout = { path = "../../handshake_app_state/layout_state" }
+handshake_app_state_motion = { path = "../../handshake_app_state/motion" }
+handshake_app_state_navigation = { path = "../../handshake_app_state/navigation" }
+handshake_app_state_session = { path = "../../handshake_app_state/session" }
+handshake_app_state_settings = { path = "../../handshake_app_state/settings" }
+handshake_app_state_workspace = { path = "../../handshake_app_state/workspace" }
+handshake_backend_layout = { path = "../../handshake_backend/layout" }
+handshake_backend_settings = { path = "../../handshake_backend/settings" }
+handshake_backend_workspaces = { path = "../../handshake_backend/workspaces" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+uuid = { version = "1", features = ["v4"] }
