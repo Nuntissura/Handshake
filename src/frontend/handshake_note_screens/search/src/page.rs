@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use handshake_loom_search_query::wire::{Answer, Ask, Hit, Sort};
 use handshake_loom_search_query::{Line, Query};
 use handshake_note_place::target;
+use handshake_shell_part::OpenTarget;
 use handshake_page_view::{Act, Block, Button, Choice, List, Look, Row, Wish, Words};
 use handshake_search_rows::{button, field, list, many, toggle};
 use handshake_shell_backend::Backend;
@@ -357,6 +358,12 @@ impl Search {
             }
             _ => {}
         }
+    }
+
+    /// The note of a row, to drag it into another one.
+    pub fn carries(&self, list: &str, row: usize) -> Option<OpenTarget> {
+        let (hit, _) = self.places.get(row).filter(|_| list == RESULTS)?;
+        Some(target(&self.hits[*hit].note, None))
     }
 
     pub fn take_copy(&mut self) -> Option<String> {

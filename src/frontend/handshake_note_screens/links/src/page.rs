@@ -9,6 +9,7 @@ use handshake_note_interface::{Acted, AllNotes, NoteId};
 use handshake_note_links::{LinkMentions, LinkedNotes, Mention};
 use handshake_note_place::target;
 use handshake_page_view::{Act, Actor, Block, Choice, Command, Look, Page, Row, Wish, Words};
+use handshake_shell_part::OpenTarget;
 use handshake_search_rows::{button, field, list, many, toggle};
 use serde_json::Value;
 
@@ -324,6 +325,14 @@ impl Page for LinksPage {
         // Also those of links that were followed in a note: this is asked after every wake of the window.
         let led = self.desk.take_led().into_iter().map(Wish::Open);
         std::mem::take(&mut self.wishes).into_iter().chain(led).collect()
+    }
+
+    fn carries(&self, _list: &str, row: usize) -> Option<OpenTarget> {
+        match self.at.get(row)? {
+            At::Section => None,
+            At::Group(group) => Some(target(&self.groups[*group].note.as_ref()?.0, None)),
+            At::Place(group, _) => Some(target(&self.groups[*group].inside.0, None)),
+        }
     }
 
     fn runs(&self) -> &[&'static str] {

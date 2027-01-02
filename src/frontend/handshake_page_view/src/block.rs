@@ -34,6 +34,11 @@ pub trait Page {
         Vec::new()
     }
 
+    /// What a row of a list is when it is dragged to another part, for example into a note.
+    fn carries(&self, _list: &str, _row: usize) -> Option<OpenTarget> {
+        None
+    }
+
     /// The commands of `handshake_shortcuts` that it carries out. Asked once.
     fn runs(&self) -> &[&'static str] {
         &[]

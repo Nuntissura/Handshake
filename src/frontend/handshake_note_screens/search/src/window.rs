@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use handshake_page_view::{Act, Actor, Block, Page, PageView, Wish};
 use handshake_shell_part::shortcuts::{Command, Context};
-use handshake_shell_part::{Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker};
+use handshake_shell_part::{OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker};
 use serde_json::Value;
 
 use crate::page::Search;
@@ -60,6 +60,10 @@ impl Page for OnPage {
 
     fn wishes(&mut self) -> Vec<Wish> {
         self.0.borrow_mut().take_wishes()
+    }
+
+    fn carries(&self, list: &str, row: usize) -> Option<OpenTarget> {
+        self.0.borrow().carries(list, row)
     }
 
     fn runs(&self) -> &[&'static str] {

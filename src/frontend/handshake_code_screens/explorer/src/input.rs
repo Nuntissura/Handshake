@@ -375,6 +375,13 @@ impl ExplorerPart {
                 // The press is no click any more.
                 self.interaction.pressed = None;
             }
+            if let Some(dragged) = self.dragged.take_if(|dragged| dragged.active && !(0.0..self.size.0).contains(&at.x)) {
+                // Another part can take the files, for example a note.
+                let files = self.explorer.meant(Some(&dragged.path)).into_iter();
+                let files = files.map(|path| OpenTarget::File { path, line: None, column: None });
+                context.carry(files.collect());
+                return context.redraw();
+            }
             if self.dragged.as_ref().is_some_and(|dragged| dragged.active) {
                 let into = self.folder_at(at);
                 if let Some(dragged) = &mut self.dragged {
@@ -475,7 +482,7 @@ impl ExplorerPart {
     }
 
     /// The folder that files go into when they are dropped here.
-    fn folder_at(&mut self, at: Point) -> Option<PathBuf> {
+    pub(crate) fn folder_at(&mut self, at: Point) -> Option<PathBuf> {
         let inside = at.x >= 0.0 && at.x < self.size.0 && at.y >= self.head && at.y < self.head + self.view_height();
         if !inside {
             return None;

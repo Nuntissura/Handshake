@@ -393,6 +393,9 @@ impl State {
         if let Some(target) = wishes.open {
             self.open(control, by, &target);
         }
+        if let Some(what) = wishes.carry {
+            self.begin_carrying(control, by, part, what);
+        }
         if let Some((spot, at, without)) = wishes.menu {
             let area = self.slots[part].area;
             self.open_spot(spot, Point::new(area.x0 + at.x, area.y0 + at.y), &without);

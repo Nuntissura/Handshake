@@ -2,13 +2,14 @@
 
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::mpsc;
 
 use handshake_note_interface::{AllNotes, Arrange, NoteId};
 use handshake_note_link_typing::LinkTyping;
-use handshake_note_links::{find_heading, links, Heading, Link, LinkedNotes, Spot, SpotKind, Spots};
+use handshake_note_links::{find_heading, write, links, Heading, Link, LinkedNotes, Spot, SpotKind, Spots};
 use handshake_note_parse::Derived;
 use handshake_note_part::{Followed, LinkKind, Links};
-use handshake_note_place::target;
+use handshake_note_place::{read_target, target};
 use handshake_shell_part::OpenTarget;
 use handshake_text_view_session::Assist;
 use url::Url;
@@ -18,18 +19,37 @@ use crate::desk::{why, Desk, Led, Notes};
 /// More than a note has.
 const ALL: usize = 1 << 30;
 
-pub(crate) struct Following(Desk);
+pub(crate) struct Following {
+    desk: Desk,
+    /// Until the names of the notes are read.
+    reads: Option<mpsc::Receiver<()>>,
+}
 
 impl Following {
     pub fn new(desk: Desk) -> Self {
-        Self(desk)
+        Self { desk, reads: None }
+    }
+
+    /// Reads the names of the notes for the next time. It happens on another thread.
+    fn read_names(&mut self, notes: Notes) {
+        if self.reads.as_ref().is_some_and(|reads| matches!(reads.try_recv(), Err(mpsc::TryRecvError::Empty))) {
+            return;
+        }
+        let (done, reads) = mpsc::channel();
+        let read = move || {
+            // What goes wrong is said where the names are needed.
+            let _ = notes.finder.names();
+        };
+        if self.desk.work(&done, read).is_ok() {
+            self.reads = Some(reads);
+        }
     }
 }
 
 impl Links for Following {
     fn assist(&self, note: &NoteId) -> Box<dyn Assist> {
         let note = note.clone();
-        Box::new(LinkTyping::new(Rc::new(move || Some(note.clone())), self.0.source()))
+        Box::new(LinkTyping::new(Rc::new(move || Some(note.clone())), self.desk.source()))
     }
 
     fn follow(&mut self, note: &NoteId, link: Followed) -> Option<OpenTarget> {
@@ -39,26 +59,26 @@ impl Links for Following {
             match url.scheme() {
                 "http" | "https" | "mailto" => {
                     if let Err(why) = open_outside(&url) {
-                        (self.0.given().say)(why);
+                        (self.desk.given().say)(why);
                     }
                     return None;
                 }
                 "file" => match url.to_file_path() {
                     Ok(path) => return Some(OpenTarget::File { path, line: None, column: None }),
                     Err(()) => {
-                        (self.0.given().say)(format!("{address} is no file on this computer."));
+                        (self.desk.given().say)(format!("{address} is no file on this computer."));
                         return None;
                     }
                 },
                 _ => {}
             }
         }
-        match self.0.notes() {
+        match self.desk.notes() {
             Some(notes) => {
                 let note = note.clone();
-                self.0.lead(move || lead(&notes, &note, &address, link.kind));
+                self.desk.lead(move || lead(&notes, &note, &address, link.kind));
             }
-            None => (self.0.given().say)("Sign in and open a workspace to follow this link.".to_owned()),
+            None => (self.desk.given().say)("Sign in and open a workspace to follow this link.".to_owned()),
         }
         None
     }
@@ -67,6 +87,20 @@ impl Links for Following {
         let name = path.file_name()?.to_string_lossy().replace('\\', "\\\\").replace('[', "\\[").replace(']', "\\]");
         let address = Url::from_file_path(path).ok()?.to_string().replace('(', "%28").replace(')', "%29");
         Some(format!("[{name}]({address})"))
+    }
+
+    fn to_target(&mut self, note: &NoteId, target: &OpenTarget) -> Option<String> {
+        if let OpenTarget::File { path, .. } = target {
+            return self.to_file(note, path);
+        }
+        let (to, _) = read_target(target)?;
+        let notes = self.desk.notes()?;
+        let style = (self.desk.given().choices)().style;
+        let text = notes.finder.known_names().and_then(|names| write(&names, &note.0, to, None, None, style));
+        if text.is_none() {
+            self.read_names(notes);
+        }
+        text
     }
 }
 

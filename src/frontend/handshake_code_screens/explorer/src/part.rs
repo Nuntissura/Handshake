@@ -10,7 +10,8 @@ use handshake_shell_part::accessibility::accesskit::Action;
 use handshake_shell_part::accessibility::RequestData;
 use handshake_shell_part::shortcuts::{Command, Context};
 use handshake_shell_part::{
-    node_key, ClipboardFiles, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
+    node_key, ClipboardFiles, CursorShape, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree,
+    PartWaker,
 };
 use handshake_shell_window::{Origin, PointerButton};
 use kumihimo_ui::controls::scroll::{scroll_bar, Scroll, ScrollDrag};
@@ -395,6 +396,17 @@ impl Part for ExplorerPart {
             PartInput::PointerDown { at, button: PointerButton::Secondary, .. } => self.menu(*at, context),
             PartInput::PointerUp { at, button: PointerButton::Primary, mods } => self.pointer_up(*at, *mods, context),
             PartInput::Wheel { y, .. } => self.offset = self.scroll().clamp(self.offset + f64::from(*y)),
+            // Files of this tree that were over another part came back.
+            PartInput::Carried { at, what } => {
+                if !files_of(what).is_empty() && self.folder_at(*at).is_some() {
+                    context.cursor(CursorShape::Move);
+                }
+            }
+            PartInput::Dropped { at, what } => {
+                if let Some(into) = self.folder_at(*at) {
+                    self.dropped(files_of(what), into, false, context.origin);
+                }
+            }
             PartInput::Files { at, paths } => self.files_dropped(*at, paths, context.origin),
             PartInput::Focus(false) => {
                 self.drag.end();
@@ -503,4 +515,12 @@ impl Part for ExplorerPart {
             _ => {}
         }
     }
+}
+
+fn files_of(what: &[OpenTarget]) -> Vec<PathBuf> {
+    let file = |target: &OpenTarget| match target {
+        OpenTarget::File { path, .. } => Some(path.clone()),
+        _ => None,
+    };
+    what.iter().filter_map(file).collect()
 }

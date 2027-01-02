@@ -62,6 +62,7 @@ pub struct Wishes {
     pub reveal: Option<&'static str>,
     pub hide: bool,
     pub open: Option<OpenTarget>,
+    pub carry: Option<Vec<OpenTarget>>,
     pub run: Option<&'static str>,
     pub menu: Option<(Spot, Point, Vec<&'static str>)>,
     pub close_window: bool,
@@ -124,6 +125,12 @@ impl<'a> PartContext<'a> {
     /// Have the part that can open it do so.
     pub fn open(&mut self, target: OpenTarget) {
         self.wishes.open = Some(target);
+    }
+
+    /// Begin to drag this out of the part, while the button of the pointer is down. From now on the parts under the pointer
+    /// get [`crate::PartInput::Carried`] and [`crate::PartInput::Dropped`], and this part hears no more of this press.
+    pub fn carry(&mut self, what: Vec<OpenTarget>) {
+        self.wishes.carry = Some(what);
     }
 
     /// Run this command of `handshake_shortcuts` after this call, as if its keys were pressed where the person works. A part

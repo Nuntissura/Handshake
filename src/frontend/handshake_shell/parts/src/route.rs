@@ -1,7 +1,7 @@
 //! Input of the window to the part it is for.
 
 use handshake_shell_input::{Composition, Input, InputEvent, KeyPhase, LogicalKey, NamedKey};
-use handshake_shell_part::{key_of, CursorShape, PartInput, Place, WHEEL_LINE};
+use handshake_shell_part::{key_of, CursorShape, OpenTarget, PartInput, Place, WHEEL_LINE};
 use handshake_shell_window::{
     ClientPoint, ContactPhase, Control, FilesDropped, Modifiers, PointerButton, PressState, WHEEL_DETENT,
 };
@@ -29,12 +29,14 @@ pub(crate) struct Pointer {
     contact: Option<u64>,
     click: Option<(Point, u64, PointerButton, u32)>,
     mods: Modifiers,
+    /// What is dragged from one part to another.
+    carried: Option<Vec<OpenTarget>>,
 }
 
 impl Pointer {
     /// What it was over is not shown any more.
     pub(crate) fn let_go(&mut self) {
-        (self.over, self.divider, self.click) = (None, false, None);
+        (self.over, self.divider, self.click, self.carried) = (None, false, None, None);
     }
 }
 
@@ -147,6 +149,9 @@ impl State {
 
     /// Keys of the window itself; whether it was one.
     fn own_key(&mut self, control: &Control, by: By<'_>, key: &LogicalKey) -> bool {
+        if *key == LogicalKey::Named(NamedKey::Escape) && self.stop_carrying(control, by) {
+            return true;
+        }
         match (key, self.above) {
             (LogicalKey::Named(NamedKey::Escape), Some(above)) => {
                 self.hide(control, by, above);
@@ -177,6 +182,41 @@ impl State {
         }
     }
 
+    /// The part that it came from hears no more of this press.
+    pub(crate) fn begin_carrying(&mut self, control: &Control, by: By<'_>, part: usize, what: Vec<OpenTarget>) {
+        if self.pointer.held > 0 && !what.is_empty() {
+            (self.pointer.over, self.pointer.click) = (None, None);
+            self.pointer.carried = Some(what);
+            self.give(control, by, part, &PartInput::PointerLeft);
+        }
+    }
+
+    /// Nothing is dropped. False: nothing was dragged.
+    fn stop_carrying(&mut self, control: &Control, by: By<'_>) -> bool {
+        let was = self.pointer.carried.take().is_some();
+        if was {
+            if let Some(part) = self.pointer.over.take() {
+                self.give(control, by, part, &PartInput::CarriedAway);
+            }
+            self.todo.cursor = Some(CursorShape::Arrow);
+            self.todo.redraw = true;
+        }
+        was
+    }
+
+    fn carried(&mut self, control: &Control, by: By<'_>, at: Point, what: &[OpenTarget]) {
+        let part = self.part_at(at);
+        if self.pointer.over != part {
+            if let Some(before) = std::mem::replace(&mut self.pointer.over, part) {
+                self.give(control, by, before, &PartInput::CarriedAway);
+            }
+        }
+        self.todo.cursor = Some(CursorShape::NotAllowed);
+        if let Some(part) = part {
+            self.give(control, by, part, &PartInput::Carried { at: self.local(part, at), what });
+        }
+    }
+
     fn at_divider(&self, at: Point) -> bool {
         let on_top = self.top_part().is_some_and(|part| self.slots[part].area.contains(at));
         self.above.is_none() && !on_top && at.y >= self.body() && self.divider().is_some_and(|x| (at.x - x).abs() <= GRAB)
@@ -198,6 +238,11 @@ impl State {
                 self.share = (at.x / self.size.0).clamp(0.05, 0.95);
                 self.todo.redraw = true;
             }
+            return;
+        }
+        if let Some(what) = self.pointer.carried.take() {
+            self.carried(control, by, at, &what);
+            self.pointer.carried = Some(what);
             return;
         }
         if self.pointer.held == 0 && self.menu_moved(at) {
@@ -278,7 +323,18 @@ impl State {
             self.pointer.divider = self.pointer.held > 0;
             return;
         }
-        if let Some(part) = self.pointer.over {
+        if self.pointer.held == 0 {
+            if let Some(what) = self.pointer.carried.take() {
+                self.carried(control, by, at, &what);
+                self.todo.cursor = Some(CursorShape::Arrow);
+                if let Some(part) = self.pointer.over {
+                    self.move_focus(control, by, part);
+                    self.give(control, by, part, &PartInput::Dropped { at: self.local(part, at), what: &what });
+                }
+                return;
+            }
+        }
+        if let Some(part) = self.pointer.over.filter(|_| self.pointer.carried.is_none()) {
             let input = PartInput::PointerUp { at: self.local(part, at), button, mods: mods(self.pointer.mods) };
             self.give(control, by, part, &input);
         }

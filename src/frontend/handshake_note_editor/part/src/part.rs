@@ -8,7 +8,7 @@ use handshake_note_tools::{FileChoice, Tools, Wish};
 use handshake_page_view::PageView;
 use handshake_shell_part::shortcuts::{Command, Context};
 use handshake_shell_part::{
-    Closing, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
+    Closing, CursorShape, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
 };
 use kumihimo_ui::controls::Key;
 use kumihimo_ui::display::{ImageId, Prim};
@@ -165,6 +165,51 @@ impl NotesPart {
         let texts: Vec<_> = paths.iter().filter_map(|path| links.to_file(&note.id, path)).collect();
         if !texts.is_empty() {
             note.pane.replace(place..place, "", &texts.join("\n"), by);
+        }
+    }
+
+    /// The links to what is dragged from another part, at a place in the text. None: no link can be made there.
+    fn carried_links(&mut self, at: Point, what: &[OpenTarget]) -> Option<(Focus, usize, String)> {
+        let over = self.under(at);
+        if !matches!(over, Focus::Text | Focus::Beside) {
+            return None;
+        }
+        let note = self.book.front_mut()?;
+        let id = note.id.clone();
+        let pane = pane_of(note, over == Focus::Beside).filter(|pane| pane.view() != View::Reading)?;
+        let place = pane.byte_at(at)?;
+        let links = self.given.links.as_mut()?;
+        let texts: Vec<_> = what.iter().filter_map(|target| links.to_target(&id, target)).collect();
+        (!texts.is_empty()).then(|| (over, place, texts.join("\n")))
+    }
+
+    /// Something of another part is dragged here. On the text it becomes a link; on the names of the open notes, or where
+    /// none is open, it is opened.
+    fn carried(&mut self, at: Point, what: &[OpenTarget], is_dropped: bool, context: &mut PartContext<'_>) {
+        let opens = self.book.front().is_none() || self.under(at) == Focus::Head;
+        let links = if opens { None } else { self.carried_links(at, what) };
+        let (place, over) = (links.as_ref().filter(|_| !is_dropped).map(|_| at), self.under(at));
+        if let Some(note) = self.book.front_mut() {
+            note.pane.drop_at(place.filter(|_| over == Focus::Text));
+            if let Some(beside) = &mut note.beside {
+                beside.drop_at(place.filter(|_| over == Focus::Beside));
+            }
+        }
+        if !is_dropped {
+            if opens || links.is_some() {
+                context.cursor(CursorShape::Move);
+            }
+        } else if opens {
+            if let Some(target) = what.first() {
+                context.open(target.clone());
+            }
+        } else if let Some((over, place, text)) = links {
+            self.focus = over;
+            if let Some(pane) = self.pane() {
+                pane.replace(place..place, "", &text, handshake_text_pane::actor(context.origin));
+            }
+        } else {
+            self.shown.borrow_mut().messages.push("No link could be made here.".to_owned());
         }
     }
 
@@ -422,6 +467,20 @@ impl Part for NotesPart {
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {
         if let PartInput::Files { at, paths } = input {
             return self.drop_files(*at, paths, handshake_text_pane::actor(context.origin));
+        }
+        match input {
+            PartInput::Carried { at, what } => return self.carried(*at, what, false, context),
+            PartInput::Dropped { at, what } => return self.carried(*at, what, true, context),
+            PartInput::CarriedAway => {
+                if let Some(note) = self.book.front_mut() {
+                    note.pane.drop_at(None);
+                    if let Some(beside) = &mut note.beside {
+                        beside.drop_at(None);
+                    }
+                }
+                return;
+            }
+            _ => {}
         }
         // A menu that is open gets everything first, and the name of a button goes when the pointer leaves it.
         let is_pointer = matches!(input, PartInput::PointerMoved { .. } | PartInput::PointerLeft);

@@ -70,6 +70,10 @@ pub trait Links {
 
     /// The text of the link to a file that was dropped on this note.
     fn to_file(&mut self, note: &NoteId, path: &Path) -> Option<String>;
+
+    /// The text of the link to what is dragged over this note, such as another note. This does not wait. None: nothing can
+    /// be linked to it, or not yet; it is asked again when the pointer moves and when it is dropped.
+    fn to_target(&mut self, note: &NoteId, target: &OpenTarget) -> Option<String>;
 }
 
 /// What the part asks the window.

@@ -29,6 +29,9 @@ use crate::part::chord_of;
 /// How many nodes an assistive tool gets of one page.
 const DESCRIBED: usize = 20_000;
 
+/// So far the pointer goes before a press on a row becomes dragging, in logical pixels.
+const FAR: f32 = 6.0;
+
 /// A question over the page.
 pub(crate) struct Question {
     button: String,
@@ -62,6 +65,8 @@ pub struct PageView {
     drag: ScrollDrag,
     /// The field that the pointer selects in.
     selecting: Option<String>,
+    /// Where the pointer went down on a row that can be dragged away, and what that is.
+    may_carry: Option<(Point, OpenTarget)>,
     /// Where is typed, as drawn last.
     typing: Option<PartText>,
     pub(crate) area: Rect,
@@ -90,6 +95,7 @@ impl PageView {
             beside: false,
             drag: ScrollDrag::default(),
             selecting: None,
+            may_carry: None,
             typing: None,
             area: Rect::xywh(0.0, 0.0, 1.0, 1.0),
             lane: 0.0,
@@ -454,6 +460,7 @@ impl PageView {
                 true
             }
             PartInput::PointerUp { at, button: PointerButton::Primary, .. } => {
+                self.may_carry = None;
                 self.drag.end();
                 self.held.grids.values_mut().for_each(|grid| grid.drag.end());
                 self.release_area_bar();
@@ -477,7 +484,7 @@ impl PageView {
             }
             PartInput::Focus(false) => {
                 self.open = None;
-                self.selecting = None;
+                (self.selecting, self.may_carry) = (None, None);
                 self.drag.end();
                 self.interaction.pressed = None;
                 true
@@ -496,6 +503,13 @@ impl PageView {
         }
         if self.drag_grid_bar(at, context.design) || self.drag_area_bar(at, context.design) {
             context.redraw();
+            return;
+        }
+        let far = |from: &Point| (from.x - at.x).abs().max((from.y - at.y).abs()) > FAR;
+        if let Some((_, what)) = self.may_carry.take_if(|(from, _)| far(from)) {
+            // The release is no press of the row any more.
+            self.interaction.pressed = None;
+            context.carry(vec![what]);
             return;
         }
         if let Some((edit, at)) = self.selecting.clone().and_then(|id| self.edit_at(&id, at)) {
@@ -538,6 +552,9 @@ impl PageView {
             return;
         }
         self.leave_cell(pressed.as_deref(), by);
+        self.may_carry = pressed.as_deref().and_then(|id| self.cell(id)).and_then(|(list, row, _)| {
+            Some((at, self.page.carries(&list, row)?))
+        });
         if let Some(id) = pressed {
             if let Some((table, row, column)) = self.cell(&id).filter(|_| clicks == 2) {
                 self.edit_cell(&table, row, column);
