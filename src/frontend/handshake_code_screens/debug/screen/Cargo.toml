@@ -1,0 +1,14 @@
+[package]
+name = "handshake_code_debug_screen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Running and debugging on the screen: a part of the product window."
+
+[dependencies]
+handshake_code_programs = { path = "../programs" }
+handshake_page_view = { path = "../../../handshake_page_view" }
+handshake_shell_part = { path = "../../../handshake_shell/part" }
+handshake_shell_window = { path = "../../../handshake_shell/window" }
+strip-ansi-escapes = "0.2"
+tokio = { version = "1", features = ["fs", "rt", "time"] }

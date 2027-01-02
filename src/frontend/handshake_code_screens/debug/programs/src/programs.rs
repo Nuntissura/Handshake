@@ -185,6 +185,10 @@ impl Programs {
         self.inner.asks.told()
     }
 
+    pub fn tell(&self, text: impl Into<String>) {
+        self.inner.asks.tell(text);
+    }
+
     pub fn clear_told(&self) {
         self.inner.asks.clear_told();
     }
