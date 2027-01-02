@@ -110,7 +110,7 @@ fn count_segment(segment: &Seg, text: &str, rows: &mut Rows, sign: i64) {
             I::Tag => put("note_tags", short(&item.a.to_lowercase()), item.a.to_lowercase(), String::new()),
             I::Prop => {
                 if matches!(item.a.to_lowercase().as_str(), "tags" | "tag") {
-                    for tag in tags(&item.b) {
+                    for tag in tags(&item.b).into_iter().map(|tag| tag.to_lowercase()) {
                         put("note_tags", short(&tag), tag, String::new());
                     }
                 }
@@ -130,13 +130,13 @@ fn count_segment(segment: &Seg, text: &str, rows: &mut Rows, sign: i64) {
 }
 
 /// The tags in the value of the property `tags`, which the parser gives as JSON.
-fn tags(value: &str) -> Vec<String> {
+pub(crate) fn tags(value: &str) -> Vec<String> {
     let names: Vec<String> = match serde_json::from_str(value) {
         Ok(serde_json::Value::Array(all)) => all.iter().filter_map(|tag| tag.as_str()).map(str::to_owned).collect(),
         Ok(serde_json::Value::String(all)) => all.split([',', ' ']).map(str::to_owned).collect(),
         _ => Vec::new(),
     };
-    let name = |tag: String| tag.trim().trim_start_matches('#').to_lowercase();
+    let name = |tag: String| tag.trim().trim_start_matches('#').to_owned();
     names.into_iter().map(name).filter(|tag| !tag.is_empty()).collect()
 }
 

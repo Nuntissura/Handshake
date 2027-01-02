@@ -2,7 +2,7 @@
 
 use handshake_note_interface::{Acted, NoteError, NoteId};
 use handshake_note_links::{
-    FromNote, LinkMentions, LinkedNotes, Named, RenameBlock, RenameHeading, SpotFound, Spots,
+    FromNote, LinkMentions, LinkedNotes, Named, RenameBlock, RenameHeading, SpotFound, Spots, Tag,
 };
 use reqwest::Method;
 use serde::de::DeserializeOwned;
@@ -24,6 +24,10 @@ impl LinkedNotes for NoteClient {
 
     fn spots(&self, wanted: &Spots) -> Result<Vec<SpotFound>, NoteError> {
         self.loom("spots", Some(wanted))
+    }
+
+    fn tags(&self) -> Result<Vec<Tag>, NoteError> {
+        self.loom("tags", None::<&()>)
     }
 
     fn name_block(&self, block: &SpotFound) -> Result<String, NoteError> {

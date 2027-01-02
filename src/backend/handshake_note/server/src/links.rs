@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -13,19 +14,24 @@ use axum::{Json, Router};
 use handshake_note_interface::{Acted, Actor, NoteError, NoteId, NoteInfo};
 use handshake_note_links::{
     around, blocks, headings, linked, links, mentions, title_key, Block, Edit, FromNote, LinkMentions, Mention, Move,
-    Named, Names, Place, RenameBlock, RenameHeading, SpotFound, SpotKind, SpotMove, Spots,
+    Named, Names, Place, RenameBlock, RenameHeading, SpotFound, SpotKind, SpotMove, Spots, Tag,
 };
-use handshake_note_parse::Derived;
+use handshake_note_parse::{Derived, I};
 use handshake_note_sync::document::fresh_window;
 use handshake_note_sync::place::Piece;
 use surrealdb_types::SurrealValue;
 
 use crate::action::{act, Plan, Work, Worker};
+use crate::held::Held;
 use crate::house::House;
+use crate::index;
 use crate::log::Record;
 use crate::order::{left, Order};
 use crate::routes::{answer, at, Answer, Host};
 use crate::store::{bind, unavailable, Head, NoteNow, Store};
+
+/// So long the tags wait for texts that are still being read; then they are those of the texts that are there.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 /// Texts that are read and looked through at once.
 const GROUP: usize = 200;
@@ -165,6 +171,12 @@ impl House {
             title: head.title,
         });
         Ok(Names::new(named.collect()))
+    }
+
+    /// The tags of all notes, in the texts and in their properties; those of most notes first.
+    pub async fn tags(&self, workspace: &str) -> Result<Vec<Tag>, NoteError> {
+        let (notes, _) = self.held(workspace, PATIENCE).await?;
+        tokio::task::spawn_blocking(move || tags_of(&notes)).await.map_err(unavailable)
     }
 
     /// Notes with a link that can mean this note. Which of them do, only their text says.
@@ -438,6 +450,35 @@ impl House {
     }
 }
 
+fn tags_of(notes: &[Held]) -> Vec<Tag> {
+    // By the tag in small letters: how many notes have it, and how often it is written in each way.
+    let mut all: HashMap<String, (usize, BTreeMap<String, usize>)> = HashMap::new();
+    for note in notes {
+        let derived = note.derived();
+        let mut own = HashSet::new();
+        for item in derived.segs.iter().flat_map(|segment| segment.items()) {
+            let written = match item.k {
+                I::Tag => vec![item.a.trim_start_matches('#').to_owned()],
+                I::Prop if matches!(item.a.to_lowercase().as_str(), "tags" | "tag") => index::tags(&item.b),
+                _ => continue,
+            };
+            for name in written {
+                let small = name.to_lowercase();
+                let (notes, ways) = all.entry(small.clone()).or_default();
+                *notes += usize::from(own.insert(small));
+                *ways.entry(name).or_default() += 1;
+            }
+        }
+    }
+    let tags = all.into_values().filter_map(|(notes, ways)| {
+        let (name, _) = ways.into_iter().max_by_key(|(_, times)| *times)?;
+        Some(Tag { name, notes })
+    });
+    let mut tags: Vec<Tag> = tags.collect();
+    tags.sort_by(|a, b| b.notes.cmp(&a.notes).then_with(|| a.name.cmp(&b.name)));
+    tags
+}
+
 fn spots_in(note: &NoteId, text: &str, kind: SpotKind, words: &[String]) -> Vec<SpotFound> {
     let derived = Derived::full(text);
     let fits = |spot: &SpotFound| {
@@ -466,6 +507,7 @@ fn spots_in(note: &NoteId, text: &str, kind: SpotKind, words: &[String]) -> Vec<
 /// The routes, which the host puts beside those of the notes:
 ///
 /// - `POST /workspaces/:workspace/loom/notes/names` and `/spots`, and `/blocks/name`;
+/// - `GET /workspaces/:workspace/loom/notes/tags`;
 /// - `GET .../notes/:note/links` and `/mentions`, and `POST .../mentions/link`;
 /// - `POST .../notes/:note/headings/rename` and `/blocks/rename`.
 pub fn loom_routes<H: Host>(host: H) -> Router {
@@ -473,6 +515,7 @@ pub fn loom_routes<H: Host>(host: H) -> Router {
     Router::new()
         .route(&path("names"), post(names::<H>))
         .route(&path("spots"), post(spots::<H>))
+        .route(&path("tags"), get(tags::<H>))
         .route(&path("blocks/name"), post(name_block::<H>))
         .route(&path(":note/links"), get(links_to::<H>))
         .route(&path(":note/mentions"), get(mentions_of::<H>))
@@ -509,6 +552,11 @@ async fn spots<H: Host>(
 ) -> Answer {
     host.login(&headers, &workspace, false).await?;
     answer(host.house().await?.spots(&workspace, wanted).await)
+}
+
+async fn tags<H: Host>(State(host): State<H>, Path(workspace): Path<String>, headers: HeaderMap) -> Answer {
+    host.login(&headers, &workspace, false).await?;
+    answer(host.house().await?.tags(&workspace).await)
 }
 
 async fn name_block<H: Host>(

@@ -10,7 +10,7 @@ mod relink;
 mod spots;
 
 pub use asked::{
-    FromNote, LinkMentions, LinkedNotes, Mention, Place, RenameBlock, RenameHeading, SpotFound, SpotKind, Spots,
+    FromNote, LinkMentions, LinkedNotes, Mention, Place, RenameBlock, RenameHeading, SpotFound, SpotKind, Spots, Tag,
 };
 pub use link::{links, write, Form, Link, Paths, Spot, Style};
 pub use mentions::{linked, mentions};

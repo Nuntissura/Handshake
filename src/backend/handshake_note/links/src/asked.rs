@@ -81,12 +81,23 @@ pub struct RenameBlock {
     pub to: String,
 }
 
+/// A tag that notes have.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tag {
+    /// Without the `#`, as it is written most often: large and small letters are the same.
+    pub name: String,
+    /// How many notes have it.
+    pub notes: usize,
+}
+
 /// The links between all notes. These functions may take a moment: call them outside the thread of a window. Every
 /// action is one that can be taken back.
 pub trait LinkedNotes: Send + Sync {
     /// The names of all notes, with a number that changes with them. `None`: still as at the number `known`.
     fn names(&self, known: Option<u64>) -> Result<Option<(u64, Vec<Named>)>, NoteError>;
     fn spots(&self, wanted: &Spots) -> Result<Vec<SpotFound>, NoteError>;
+    /// All tags, those of most notes first.
+    fn tags(&self) -> Result<Vec<Tag>, NoteError>;
     /// The name of this block, and a new one when it has none.
     fn name_block(&self, block: &SpotFound) -> Result<String, NoteError>;
     fn links_to(&self, note: &NoteId) -> Result<Vec<FromNote>, NoteError>;
