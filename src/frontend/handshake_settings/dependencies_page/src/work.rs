@@ -6,7 +6,7 @@ use std::sync::mpsc;
 
 use document_state::Actor;
 use handshake_dependencies as store;
-use handshake_dependencies::{Installed, Item, ItemState, Order, Places, State};
+use handshake_dependencies::{Installed, Item, ItemState, Order, Origin, Places, State};
 use tokio::runtime::Handle;
 use tokio::task::AbortHandle;
 
@@ -123,10 +123,16 @@ impl Dependencies {
                 Answer::Checked(id, state) => {
                     self.checking.remove(&id);
                     let Some(state) = state else { continue };
-                    if state.state == State::Present {
-                        self.notes.insert(id, "Every file is as it was installed.".to_owned());
-                    } else {
-                        self.notes.remove(&id);
+                    match (state.state, state.origin) {
+                        (State::Present, Some(Origin::Handshake)) => {
+                            self.notes.insert(id, "Every file is as it was installed.".to_owned());
+                        }
+                        (State::Present, _) => {
+                            self.notes.insert(id, "It is not from Handshake, so its files cannot be compared.".to_owned());
+                        }
+                        _ => {
+                            self.notes.remove(&id);
+                        }
                     }
                     if let Some(found) = self.found.iter_mut().find(|found| found.state.id == state.id) {
                         found.state = state;

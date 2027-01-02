@@ -148,14 +148,14 @@ impl Dependencies {
         }
         let missing = self.missing();
         if missing.is_empty() {
-            return "All programs that come with Handshake are here.".to_owned();
+            return "Handshake has all its programs.".to_owned();
         }
         let bytes = missing.iter().map(|item| item.bytes()).sum();
         let count = match missing.len() {
-            1 => "1 program is".to_owned(),
-            count => format!("{count} programs are"),
+            1 => "1 program".to_owned(),
+            count => format!("{count} programs"),
         };
-        format!("{count} missing, damaged or old. Together they are a download of {}.", size(bytes))
+        format!("Handshake still has to fetch {count} of its own, a download of {}.", size(bytes))
     }
 
     fn page_buttons(&self, id: &str) -> Vec<Button> {
@@ -171,7 +171,7 @@ impl Dependencies {
         let mut buttons = vec![button("look-again", "Look again", Action::Look)];
         let missing = self.missing();
         if !missing.is_empty() {
-            let mut all = button("fetch-missing", "Install all that is missing", Action::FetchMissing);
+            let mut all = button("fetch-missing", "Install all", Action::FetchMissing);
             all.ask = Some(agree(&missing));
             all.disabled = self.is_busy().then_some(WAIT);
             buttons.push(all);
@@ -201,7 +201,10 @@ impl Dependencies {
         let advice = match found.state.state {
             State::Missing if !item.can_be_fetched() => Some(NO_CHECKSUM),
             State::Missing if found.fetched > 0 => Some("A part of the download is here. Press Continue to go on."),
-            _ => found.state.advice,
+            State::Missing => None,
+            State::Damaged => Some("Files of it are gone or changed."),
+            State::TooOld => Some("The list has a newer version."),
+            State::Present => found.state.advice,
         };
         let note = self.notes.get(&item.id).cloned().or_else(|| advice.map(str::to_owned));
         let downloads = item.downloads.iter().map(|download| {
