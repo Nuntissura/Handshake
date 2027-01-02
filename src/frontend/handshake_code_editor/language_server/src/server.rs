@@ -11,7 +11,7 @@ use handshake_code_editor_helper_process::{
 };
 use lsp_types::{
     ApplyWorkspaceEditParams, DocumentDiagnosticReport, DocumentDiagnosticReportKind, PublishDiagnosticsParams,
-    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions, Url,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions, Url, WorkspaceEdit,
 };
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -37,6 +37,13 @@ pub(crate) struct Shared {
     pub reports: Reports,
     pub host: Arc<dyn EditorHost>,
     pub trust: Arc<dyn FolderTrust>,
+}
+
+impl Shared {
+    /// Before anybody sees it.
+    pub(crate) fn check_edit(&self, edit: WorkspaceEdit) -> Result<(WorkspaceEdit, Vec<(String, i64)>), EditProblem> {
+        self.documents.check_edit(edit, self.host.changes_files())
+    }
 }
 
 pub(crate) struct Server {
@@ -205,7 +212,7 @@ impl Server {
             "rootUri": root,
             "rootPath": self.name.root,
             "workspaceFolders": [folder(&root, &self.name.root)],
-            "capabilities": of_this_editor(),
+            "capabilities": of_this_editor(self.shared.host.changes_files()),
             "initializationOptions": self.spec.initialization_options,
         });
         let answer = connection.request("initialize", greeting, time_limit("initialize")).await;
@@ -430,7 +437,7 @@ impl Server {
         let Ok(params) = serde_json::from_value::<ApplyWorkspaceEditParams>(params) else {
             return refuse("the edit could not be read");
         };
-        let (edit, versions) = match self.shared.documents.check_edit(params.edit) {
+        let (edit, versions) = match self.shared.check_edit(params.edit) {
             Ok(checked) => checked,
             Err(EditProblem::Outdated) => return refuse("the text has changed since"),
             Err(EditProblem::FileOperations) => return refuse("this editor does not create, rename or delete files"),

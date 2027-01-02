@@ -8,6 +8,12 @@ use tokio::sync::oneshot;
 /// The port to the host. Called on a task of the runtime; it must return at once.
 pub trait EditorHost: Send + Sync {
     fn event(&self, event: ServerEvent);
+
+    /// Whether the editor can also do edits that create, rename or delete files: it shows all steps first and does them
+    /// with `handshake_code_editor_workspace_edit`. Otherwise such an edit is refused, for its text alone is half of it.
+    fn changes_files(&self) -> bool {
+        false
+    }
 }
 
 /// The answer without a connected host: nothing is shown and every proposed edit is refused.

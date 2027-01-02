@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use handshake_code_editor_panels_model::{normalized_path_key, path_from_lsp_uri};
-use lsp_types::{DocumentChangeOperation, DocumentChanges, Url, WorkspaceEdit};
+use lsp_types::{DocumentChangeOperation, DocumentChanges, ResourceOp, Url, WorkspaceEdit};
 
 use crate::connection::lock;
 
@@ -69,7 +69,11 @@ impl Documents {
     }
 
     /// Checks an edit before anybody sees it: with the addresses of the host, and the versions of the open documents.
-    pub(crate) fn check_edit(&self, mut edit: WorkspaceEdit) -> Result<(WorkspaceEdit, Vec<(String, i64)>), EditProblem> {
+    pub(crate) fn check_edit(
+        &self,
+        mut edit: WorkspaceEdit,
+        changes_files: bool,
+    ) -> Result<(WorkspaceEdit, Vec<(String, i64)>), EditProblem> {
         let mut versions = Vec::new();
         let mut see = |uri: &mut Url, made_for: Option<i32>| {
             *uri = self.spelling(uri);
@@ -92,7 +96,11 @@ impl Documents {
                         DocumentChangeOperation::Edit(edit) => {
                             see(&mut edit.text_document.uri, edit.text_document.version)?;
                         }
-                        DocumentChangeOperation::Op(_) => return Err(EditProblem::FileOperations),
+                        DocumentChangeOperation::Op(_) if !changes_files => return Err(EditProblem::FileOperations),
+                        DocumentChangeOperation::Op(ResourceOp::Create(create)) => see(&mut create.uri, None)?,
+                        DocumentChangeOperation::Op(ResourceOp::Delete(delete)) => see(&mut delete.uri, None)?,
+                        // The new address stays as it is: it may differ from the old one only in capital letters.
+                        DocumentChangeOperation::Op(ResourceOp::Rename(rename)) => see(&mut rename.old_uri, None)?,
                     }
                 }
             }
@@ -116,6 +124,6 @@ impl Documents {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EditProblem {
     Outdated,
-    /// It would create, rename or delete files. Doing only its text part would leave half of it.
+    /// It would create, rename or delete files, and the host does not do that. Its text alone would be half of it.
     FileOperations,
 }

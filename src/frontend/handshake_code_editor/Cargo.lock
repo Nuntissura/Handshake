@@ -1108,6 +1108,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_workspace_edit"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_files",
+ "handshake_code_editor_helper_process",
+ "handshake_code_editor_panels_model",
+ "lsp-types",
+]
+
+[[package]]
 name = "handshake_code_structure"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=a7938150463bf4d62e2830fb3c2fa08eb63a4875#a7938150463bf4d62e2830fb3c2fa08eb63a4875"

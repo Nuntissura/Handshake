@@ -1,3 +1,3 @@
 [workspace]
-members = ["builtin_languages", "csv_table", "debug_adapter", "document_state", "editor_config", "emmet", "explorer_rules", "file_history", "file_patterns", "files", "folder_search", "helper_catalogue", "helper_process", "highlight", "intelligence", "language_server", "panels_model", "quick_open", "run_tasks", "selection", "snippets", "spelling", "text_encoding", "text_input", "todo_comments", "typing", "view_model"]
+members = ["builtin_languages", "csv_table", "debug_adapter", "document_state", "editor_config", "emmet", "explorer_rules", "file_history", "file_patterns", "files", "folder_search", "helper_catalogue", "helper_process", "highlight", "intelligence", "language_server", "panels_model", "quick_open", "run_tasks", "selection", "snippets", "spelling", "text_encoding", "text_input", "todo_comments", "typing", "view_model", "workspace_edit"]
 resolver = "2"

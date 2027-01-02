@@ -53,7 +53,7 @@ impl std::fmt::Display for LspError {
             Self::TooLong => "the language server took too long",
             Self::Ended => "the language server has ended",
             Self::Refused(why) => why,
-            Self::FileOperations => "it would also create, rename or delete files, which the editor does not do",
+            Self::FileOperations => "it would also create, rename or delete files, which this editor does not do here",
         })
     }
 }

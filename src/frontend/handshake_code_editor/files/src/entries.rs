@@ -74,8 +74,22 @@ fn move_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
 pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf, String> {
     check_name(new_name)?;
     let target = path.parent().ok_or("This cannot be renamed.")?.join(new_name);
-    move_without_replacing(path, &target).map_err(|error| format!("Cannot rename to {new_name}: {error}"))?;
+    move_checked(path, &target)?;
     Ok(target)
+}
+
+/// To another folder in `root`, which must be there, or to another name. A link that leads out of `root` is no way.
+pub fn move_to(root: &Path, path: &Path, target: &Path) -> Result<(), String> {
+    keep_inside(Some(root), path.parent())?;
+    keep_inside(Some(root), target.parent())?;
+    move_checked(path, target)
+}
+
+/// Windows moves within one drive, as a whole or not at all. To a drive that is mounted in the folder it says no.
+fn move_checked(path: &Path, target: &Path) -> Result<(), String> {
+    let name = target.file_name().and_then(|name| name.to_str()).ok_or("The new name is not usable.")?;
+    check_name(name)?;
+    move_without_replacing(path, target).map_err(|error| format!("Cannot rename to {name}: {error}"))
 }
 
 /// Into the Windows Recycle Bin, or not at all: what Windows could only delete for good stays where it is.

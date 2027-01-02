@@ -4,8 +4,9 @@ use lsp_types::{SemanticTokenModifier, SemanticTokenType};
 use serde_json::{json, Value};
 
 /// Only what is really handled: a server plans its answers by this.
-pub(crate) fn of_this_editor() -> Value {
+pub(crate) fn of_this_editor(changes_files: bool) -> Value {
     let all_kinds = |last: u32| (1..=last).collect::<Vec<_>>();
+    let file_operations: &[&str] = if changes_files { &["create", "rename", "delete"] } else { &[] };
     json!({
         // Every server must know UTF-16, and the editor counts its columns in it.
         "general": {
@@ -19,9 +20,12 @@ pub(crate) fn of_this_editor() -> Value {
             "showDocument": { "support": false },
         },
         "workspace": {
-            // Without file operations: an edit that creates or removes files cannot be previewed yet.
             "applyEdit": true,
-            "workspaceEdit": { "documentChanges": true, "failureHandling": "abort" },
+            "workspaceEdit": {
+                "documentChanges": true,
+                "resourceOperations": file_operations,
+                "failureHandling": "undo",
+            },
             "configuration": true,
             "didChangeConfiguration": { "dynamicRegistration": true },
             "workspaceFolders": true,

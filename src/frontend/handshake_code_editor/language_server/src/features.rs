@@ -280,7 +280,7 @@ impl LspClient {
         params["newName"] = json!(new_name);
         match self.ask_first::<WorkspaceEdit>(uri, "textDocument/rename", params).await {
             None | Some(Ok(None)) => Ok(WorkspaceEdit::default()),
-            Some(Ok(Some(edit))) => Ok(self.shared.documents.check_edit(edit)?.0),
+            Some(Ok(Some(edit))) => Ok(self.shared.check_edit(edit)?.0),
             Some(Err(error)) => Err(error),
         }
     }
@@ -318,7 +318,7 @@ impl LspClient {
                             continue;
                         }
                         if let Some(edit) = action.edit.take() {
-                            let Ok((edit, _)) = self.shared.documents.check_edit(edit) else { continue };
+                            let Ok((edit, _)) = self.shared.check_edit(edit) else { continue };
                             action.edit = Some(edit);
                         }
                         action.command.as_ref()

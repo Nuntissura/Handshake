@@ -1,0 +1,12 @@
+[package]
+name = "handshake_code_editor_workspace_edit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Edits that a language server proposes for several files of a trusted folder: shown as steps first, then done as a whole."
+
+[dependencies]
+handshake_code_editor_files = { path = "../files" }
+handshake_code_editor_helper_process = { path = "../helper_process" }
+handshake_code_editor_panels_model = { path = "../panels_model" }
+lsp-types = "0.95"
