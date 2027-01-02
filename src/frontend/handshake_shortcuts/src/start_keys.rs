@@ -4,7 +4,7 @@
 use crate::{commands, rule::Rule, Keys, Source, When};
 
 pub(crate) fn start_keys() -> Vec<Rule> {
-    [EVERYWHERE, WORKBENCH, TEXT, CODE, FIELDS, TERMINAL, NOTES, ESCAPE]
+    [EVERYWHERE, WORKBENCH, TEXT, CODE, FIELDS, TERMINAL, NOTES, EXPLORER, ESCAPE]
         .into_iter()
         .flat_map(|(when, keys)| keys.iter().map(move |row| (when, row)))
         .map(|(when, (keys, command, more))| {
@@ -376,6 +376,23 @@ const NOTES: Table = ("(noteFocus || noteReading)", &[
     ("ctrl+/", "toggle_note_comment", "noteFocus"),
     ("ctrl+;", "add_property", ""),
     ("ctrl+shift+v", "paste_plain", "noteFocus"),
+]);
+
+const EXPLORER: Table = ("listFocus && filesExplorerFocus && !inputFocus", &[
+    ("ctrl+enter", "explorer_open_to_side", ""),
+    ("ctrl+x", "explorer_cut", ""),
+    ("ctrl+c", "explorer_copy", ""),
+    ("ctrl+v", "explorer_paste", ""),
+    ("escape", "explorer_cancel_cut", ""),
+    ("f2", "explorer_rename", ""),
+    ("delete", "explorer_delete", ""),
+    ("shift+delete", "explorer_delete_for_good", ""),
+    ("shift+alt+c", "explorer_copy_path", ""),
+    ("ctrl+k ctrl+shift+c", "explorer_copy_relative_path", ""),
+    ("shift+alt+r", "explorer_reveal", ""),
+    ("shift+alt+f", "explorer_find_in_folder", ""),
+    ("ctrl+left", "explorer_collapse_all", ""),
+    ("ctrl+a", "explorer_select_all", ""),
 ]);
 
 /// Escape closes what lies on top first.

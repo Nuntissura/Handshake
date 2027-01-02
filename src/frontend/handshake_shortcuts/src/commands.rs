@@ -224,6 +224,31 @@ commands! {
     "reveal_in_explorer", "workbench.action.files.revealActiveFileInWindows", "Reveal Active File in File Explorer";
     "compare_with_saved", "workbench.files.action.compareWithSaved", "Compare Active File with Saved";
 
+    // The tree of files
+    "explorer_new_file", "explorer.newFile", "New File…";
+    "explorer_new_folder", "explorer.newFolder", "New Folder…";
+    "explorer_open_to_side", "explorer.openToSide", "Open to the Side";
+    "explorer_cut", "filesExplorer.cut", "Cut";
+    "explorer_copy", "filesExplorer.copy", "Copy";
+    "explorer_paste", "filesExplorer.paste", "Paste";
+    "explorer_cancel_cut", "filesExplorer.cancelCut", "Cancel Cut";
+    "explorer_rename", "renameFile", "Rename…";
+    "explorer_delete", "moveFileToTrash", "Delete";
+    "explorer_delete_for_good", "deleteFile", "Delete Permanently";
+    "explorer_copy_path", "copyFilePath", "Copy Path";
+    "explorer_copy_relative_path", "copyRelativeFilePath", "Copy Relative Path";
+    "explorer_reveal", "revealFileInOS", "Reveal in File Explorer";
+    "explorer_terminal", "openInIntegratedTerminal", "Open in Integrated Terminal";
+    "explorer_select_to_compare", "selectForCompare", "Select for Compare";
+    "explorer_compare_with_selected", "compareFiles", "Compare with Selected";
+    "explorer_compare_selected", "compareSelected", "Compare Selected";
+    "explorer_find_in_folder", "filesExplorer.findInFolder", "Find in Folder…";
+    "explorer_collapse_all", "workbench.files.action.collapseExplorerFolders", "Collapse Folders in Explorer";
+    "explorer_refresh", "workbench.files.action.refreshFilesExplorer", "Refresh Explorer";
+    "explorer_select_all", "list.selectAll", "Select All in Explorer";
+    "add_folder", "workbench.action.addRootFolder", "Add Folder to Workspace…";
+    "remove_folder", "removeRootFolder", "Remove Folder from Workspace";
+
     // Tabs, groups and windows
     "new_tab", "", "New Tab";
     "close_tab", "workbench.action.closeActiveEditor", "Close Tab";

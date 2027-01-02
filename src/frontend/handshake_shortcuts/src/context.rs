@@ -39,6 +39,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("noteReading", "a note is open in reading view"),
     ("terminalFocus", "the keyboard is in a terminal"),
     ("listFocus", "the keyboard is in a list or tree"),
+    ("filesExplorerFocus", "the keyboard is in the tree of files"),
     ("canvasFocus", "the keyboard is on a canvas"),
     ("graphFocus", "the keyboard is on a graph"),
     ("findInputFocussed", "the cursor is in the find or replace field"),
