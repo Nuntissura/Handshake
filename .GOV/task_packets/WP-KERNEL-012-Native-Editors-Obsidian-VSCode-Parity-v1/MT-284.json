@@ -207,5 +207,33 @@
     "non_goals": [
       "Extension stores and third-party extensions"
     ]
+  },
+  "lead_decision_note_form_20270102": {
+    "recorded_at_utc": "2027-01-02T00:44:30Z",
+    "decision": "The note form of WP-KERNEL-012-note-design-20270101.md stands: exact Markdown text with an append-only log and snapshots; everything else derived. Text CRDT: Yrs, behind a small interface of our own so that it can be replaced.",
+    "trial": "Handshake_Artifacts/WP-KERNEL-012/note-text-trial (results/run-1798848314.json, run-1798849749.json, run-1798849769.json), SurrealDB 3.2.0: 65 checks passed, 4 failed",
+    "failed": [
+      "Yrs 17.3 ms for one character that changes the meaning of the whole 1 MB note (limit 16)",
+      "Yrs max 23.4 ms after 50,000 scattered edits (limit 16)",
+      "confirmed on a busy SATA SSD max 2,566 ms (limit 16)",
+      "removal of the last log entry with the head adjusted is not noticed"
+    ],
+    "design_changes": [
+      "one client id per window or session, mapped to the person by the backend",
+      "save behind the typing, in groups, with 'saved' shown separately; log entries plus snapshots",
+      "full parse off the typing path",
+      "proposals of models are checked per passage, not against the whole note",
+      "newest log hash also kept outside the database",
+      "deleted text stays in the log",
+      "large rename in the background with progress",
+      "INSERT for new rows and UPDATE for existing ones"
+    ],
+    "gate": "The approved Master Spec text and the start of this MT wait for a second round on SurrealDB 3.3.5 in which the four failed points pass and parts 2, 4 and 5 are repeated.",
+    "not_proven": [
+      "power failure",
+      "equality with real Obsidian",
+      "network between people",
+      "kill during a rename on a busy disk"
+    ]
   }
 }
