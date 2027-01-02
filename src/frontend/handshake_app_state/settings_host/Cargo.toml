@@ -1,0 +1,30 @@
+[package]
+name = "handshake_app_state_settings_host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What the app does around the settings: keeping them, the settings of a folder, what models propose, and the options of each part."
+
+[dependencies]
+document_state = { path = "../../handshake_code_editor/document_state" }
+handshake_app_state_language_host = { path = "../language_host" }
+handshake_app_state_session = { path = "../session" }
+handshake_app_state_start_page = { path = "../start_page" }
+handshake_code_editor_emmet = { path = "../../handshake_code_editor/emmet" }
+handshake_code_editor_explorer_rules = { path = "../../handshake_code_editor/explorer_rules" }
+handshake_code_editor_file_history = { path = "../../handshake_code_editor/file_history" }
+handshake_code_editor_files = { path = "../../handshake_code_editor/files" }
+handshake_code_editor_language_server = { path = "../../handshake_code_editor/language_server" }
+handshake_code_editor_run_tasks = { path = "../../handshake_code_editor/run_tasks" }
+handshake_code_editor_spelling = { path = "../../handshake_code_editor/spelling" }
+handshake_code_editor_text_encoding = { path = "../../handshake_code_editor/text_encoding" }
+handshake_code_editor_todo_comments = { path = "../../handshake_code_editor/todo_comments" }
+handshake_code_editor_typing = { path = "../../handshake_code_editor/typing" }
+handshake_git = { path = "../../../backend/handshake_git", default-features = false }
+handshake_settings_backend = { path = "../../handshake_settings/backend" }
+handshake_settings_catalogue = { path = "../../handshake_settings/catalogue" }
+handshake_settings_registry = { path = "../../handshake_settings/registry" }
+handshake_settings_saving = { path = "../../handshake_settings/saving" }
+handshake_settings_values = { path = "../../handshake_settings/values" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt"] }

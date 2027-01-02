@@ -1,0 +1,62 @@
+use handshake_app_state_start_page::StartPage;
+use handshake_code_editor_emmet::Settings as Emmet;
+use handshake_code_editor_explorer_rules::{Hidden, Nesting};
+use handshake_code_editor_file_history::Rules;
+use handshake_code_editor_run_tasks::Shell;
+use handshake_code_editor_spelling::Language;
+use handshake_code_editor_text_encoding::Encoding;
+use handshake_code_editor_todo_comments::Tags;
+use handshake_code_editor_typing::TypingSettings;
+use handshake_git::PullHow;
+use handshake_settings_catalogue::{app, emmet, files, git, history, spelling, tasks, todo, typing};
+use handshake_settings_values::Settings;
+
+/// The settings as the options of each part. What also depends on a document or on the colours is asked with
+/// [`SettingsHost::settings`](crate::SettingsHost::settings): `files::on_save`, `typing::format`, `emmet::syntax` and
+/// `terminal::terminal` of `handshake_settings_catalogue`.
+pub struct Options {
+    pub start_page: StartPage,
+    /// For `Shortcuts::read`.
+    pub shortcuts: String,
+    pub typing: TypingSettings,
+    /// For a file that is not UTF-8.
+    pub other_encoding: Encoding,
+    pub hidden: Hidden,
+    pub hidden_from_search: Vec<String>,
+    pub nesting: Nesting,
+    /// `None` when no versions of files are kept.
+    pub history: Option<Rules>,
+    pub emmet: Emmet,
+    /// None when spelling is not checked.
+    pub spelling: Vec<Language>,
+    pub own_words: spelling::Words,
+    pub todo: Tags,
+    /// `None` when Git does not fetch by itself.
+    pub fetch_every: Option<i64>,
+    pub sync_how: PullHow,
+    /// The error is for the person who starts a task: the chosen shell is not on this computer.
+    pub task_shell: Result<Option<Shell>, String>,
+}
+
+impl Options {
+    /// The error is a mistake in the code of Handshake, not of the person.
+    pub(crate) fn read(settings: &Settings) -> Result<Self, String> {
+        Ok(Self {
+            start_page: app::start_page(settings)?,
+            shortcuts: app::shortcuts(settings)?,
+            typing: typing::typing(settings)?,
+            other_encoding: files::other_encoding(settings)?,
+            hidden: files::hidden(settings)?,
+            hidden_from_search: files::hidden_from_search(settings)?,
+            nesting: files::nesting(settings)?,
+            history: history::rules(settings)?,
+            emmet: emmet::emmet(settings)?,
+            spelling: spelling::languages(settings)?,
+            own_words: spelling::words(settings)?,
+            todo: todo::tags(settings)?,
+            fetch_every: git::fetch_every(settings)?,
+            sync_how: git::sync_how(settings)?,
+            task_shell: tasks::shell(settings),
+        })
+    }
+}
