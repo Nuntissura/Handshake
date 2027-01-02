@@ -225,6 +225,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ae3f5d315924270530207e2a68396c3cc547f6dca3fbdca317cfb1a51edb593"
 
 [[package]]
+name = "cabinet"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+dependencies = [
+ "cabinet-peak",
+]
+
+[[package]]
+name = "cabinet-peak"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+
+[[package]]
+name = "cabinet_host"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
+]
+
+[[package]]
 name = "calloop"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -888,6 +908,8 @@ dependencies = [
 name = "handshake_code_editor_explorer"
 version = "0.1.0"
 dependencies = [
+ "cabinet",
+ "cabinet_host",
  "handshake_app_state_code_folder",
  "handshake_app_state_document_lifecycle",
  "handshake_app_state_problems",

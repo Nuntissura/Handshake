@@ -6,6 +6,8 @@ publish = false
 description = "The file tree of the opened folders without a screen: rows, selection, filter, marks, and copying, moving and deleting."
 
 [dependencies]
+cabinet = { git = "https://github.com/Nuntissura/assets.git", rev = "c56cc9500243d9ad027e20cc291c71352c936a3a", version = "=0.1.0", default-features = false }
+cabinet_host = { path = "../../cabinet_host" }
 handshake_app_state_code_folder = { path = "../../handshake_app_state/code_folder" }
 handshake_app_state_document_lifecycle = { path = "../../handshake_app_state/document_lifecycle" }
 handshake_app_state_problems = { path = "../../handshake_app_state/problems" }

@@ -3,8 +3,10 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use cabinet::ChildrenState;
 use handshake_app_state_code_folder::{Directory, Entry, Tree};
 
+use crate::shown::{Line, Lines, What};
 use crate::View;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,25 +28,20 @@ pub struct Row {
     /// Folders that hold only one folder are on one line with it, with `/` between the names.
     pub name: String,
     pub depth: usize,
-    /// What opening and closing acts on: the first folder of the line.
-    pub(crate) top: PathBuf,
     /// Git leaves it out.
     pub ignored: bool,
     /// Bytes of `name` at which the letters of the filter start.
     pub found: Vec<usize>,
 }
 
+/// Everything that was read of an opened folder, also below folders that are closed now.
 pub(crate) struct Build<'a> {
     pub view: &'a View,
     pub tree: &'a Tree,
     /// The rules for files on disk hold for it.
     pub on_disk: bool,
-    /// Files whose nested files are shown.
-    pub nests: &'a HashSet<PathBuf>,
     pub ignored: &'a HashSet<PathBuf>,
-    pub rows: Vec<Row>,
-    /// Folders on one line with the one above, which have to be listed.
-    pub to_open: Vec<PathBuf>,
+    pub lines: &'a mut Lines,
 }
 
 pub(crate) fn inside(root: &Path, path: &Path) -> String {
@@ -56,11 +53,6 @@ pub(crate) fn root_name(root: &Path) -> String {
 }
 
 impl Build<'_> {
-    fn note(&mut self, dir: &Path, text: String, depth: usize) {
-        let (path, top) = (dir.to_owned(), dir.to_owned());
-        self.rows.push(Row { kind: Kind::Note, path, name: text, depth, top, ignored: false, found: Vec::new() });
-    }
-
     fn shown<'e>(&self, entries: &'e [Entry], ignored: bool) -> Vec<&'e Entry> {
         if !self.on_disk {
             return entries.iter().collect();
@@ -73,67 +65,56 @@ impl Build<'_> {
         entries.iter().filter(|entry| !hides(entry)).collect()
     }
 
-    pub fn directory(&mut self, dir: &Path, depth: usize, ignored: bool) {
+    pub fn directory(&mut self, dir: &Path, under: Option<usize>, ignored: bool) {
         let tree = self.tree;
         let entries = match tree.directory(dir) {
-            Directory::Loading => return self.note(dir, "Loading…".to_owned(), depth),
-            Directory::Failed(why) => return self.note(dir, format!("Cannot read this folder: {why}"), depth),
+            Directory::Loading => return self.lines.state(under, dir, ChildrenState::Loading),
+            Directory::Failed(why) => return self.lines.state(under, dir, ChildrenState::Failed(why.to_owned())),
             Directory::Ready(entries) => self.shown(entries, ignored),
         };
         let (folders, files): (Vec<&Entry>, Vec<&Entry>) = entries.into_iter().partition(|entry| entry.is_dir);
         for folder in folders {
-            self.folder(folder, depth, ignored);
+            self.folder(folder, under, ignored);
+        }
+        if !self.on_disk {
+            for file in files {
+                self.file(file, under, false, false);
+            }
+            return;
         }
         let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
         let own = dir.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
-        if !self.on_disk {
-            return files.into_iter().for_each(|file| self.file(file, depth, None, false));
-        }
         for nest in self.view.nesting.nest(&own, &names) {
-            let file = files[nest.file];
-            let open = self.nests.contains(&file.path);
-            self.file(file, depth, (!nest.under.is_empty()).then_some(open), ignored);
-            if open {
-                nest.under.iter().for_each(|under| self.file(files[*under], depth + 1, None, ignored));
+            let over = self.file(files[nest.file], under, !nest.under.is_empty(), ignored);
+            for below in &nest.under {
+                self.file(files[*below], Some(over), false, ignored);
             }
         }
     }
 
-    fn file(&mut self, file: &Entry, depth: usize, nested: Option<bool>, ignored: bool) {
-        self.rows.push(Row {
-            kind: Kind::File { nested },
-            path: file.path.clone(),
-            name: file.name.clone(),
-            depth,
-            top: file.path.clone(),
-            ignored: ignored || self.ignored.contains(&file.path),
-            found: Vec::new(),
-        });
+    fn file(&mut self, file: &Entry, under: Option<usize>, nests: bool, ignored: bool) -> usize {
+        let ignored = ignored || self.ignored.contains(&file.path);
+        let (what, path) = (What::File { nests }, file.path.clone());
+        self.lines.add(under, file.name.clone(), Line { what, path, dirs: Vec::new(), ignored, found: Vec::new() })
     }
 
-    fn folder(&mut self, folder: &Entry, depth: usize, ignored: bool) {
+    fn folder(&mut self, folder: &Entry, under: Option<usize>, ignored: bool) {
         let tree = self.tree;
-        let open = tree.is_open(&folder.path);
         let mut ignored = ignored || self.ignored.contains(&folder.path);
-        let (mut path, mut name) = (folder.path.clone(), folder.name.clone());
-        while open && self.view.compact {
+        let (mut path, mut name, mut dirs) = (folder.path.clone(), folder.name.clone(), vec![folder.path.clone()]);
+        while self.view.compact {
             let Directory::Ready(entries) = tree.directory(&path) else { break };
             let shown = self.shown(entries, ignored);
             let [only] = shown.as_slice() else { break };
             if !only.is_dir || only.is_link {
                 break;
             }
-            if !tree.is_open(&only.path) {
-                self.to_open.push(only.path.clone());
-                break;
-            }
             ignored |= self.ignored.contains(&only.path);
             (path, name) = (only.path.clone(), format!("{name}/{}", only.name));
+            dirs.push(path.clone());
         }
-        let (kind, top) = (Kind::Folder { open }, folder.path.clone());
-        self.rows.push(Row { kind, path: path.clone(), name, depth, top, ignored, found: Vec::new() });
-        if open {
-            self.directory(&path, depth + 1, ignored);
-        }
+        let line = Line { what: What::Folder, path: path.clone(), dirs, ignored, found: Vec::new() };
+        let at = self.lines.add(under, name, line);
+        self.directory(&path, Some(at), ignored);
     }
 }

@@ -5,15 +5,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use cabinet::Navigation;
 use handshake_app_state_code_folder::{Directory, Tree};
 use handshake_code_editor_explorer_rules::{Hidden, Nesting};
 use handshake_code_editor_files::plain;
 use handshake_code_editor_folder_search::{Names, Scope};
 
 use crate::background::{Answer, Background};
-use crate::picked::Picked;
+use crate::picked::without_covered;
 use crate::place::{self, Place, Read};
 use crate::rows::{inside, root_name, Build};
+use crate::shown::{Line, Lines, Shown, What};
 use crate::{filter, Done, Keys, Kind, OpenFile, Row, Work};
 
 /// How long a change on disk can stay unseen.
@@ -59,13 +61,13 @@ pub struct Explorer {
     /// The places first, then the folders on disk.
     roots: Vec<Tree>,
     places: BTreeMap<PathBuf, Arc<dyn Place>>,
-    closed_roots: HashSet<PathBuf>,
     view: View,
     wake: Arc<dyn Fn() + Send + Sync>,
     background: Background,
-    nests: HashSet<PathBuf>,
     ignored: HashSet<PathBuf>,
-    picked: Picked,
+    /// The opened folders, and beside them what the filter found.
+    all: Shown,
+    found: Shown,
     typed: String,
     /// The files of each folder while a filter is typed.
     names: Vec<(PathBuf, Option<Names>)>,
@@ -73,13 +75,16 @@ pub struct Explorer {
     edit: Option<Edit>,
     /// Shown paler until they are put somewhere.
     cut: HashSet<PathBuf>,
-    /// Open the folders down to this file, and show it.
-    reveal: Option<PathBuf>,
+    /// Open the folders down to the first of these, and select them all as soon as they are read.
+    reveal: Vec<PathBuf>,
     scroll_to: Option<PathBuf>,
     working: usize,
     done: Vec<Done>,
     rows: Vec<Row>,
+    /// Something else was read than `rows` shows.
     stale: bool,
+    /// Something was opened or closed since `rows`.
+    turned: bool,
     next_look: Option<Instant>,
 }
 
@@ -88,24 +93,24 @@ impl Explorer {
         Self {
             roots: Vec::new(),
             places: BTreeMap::new(),
-            closed_roots: HashSet::new(),
             view,
             background: Background::new(Arc::clone(&wake)),
             wake,
-            nests: HashSet::new(),
             ignored: HashSet::new(),
-            picked: Picked::default(),
+            all: Shown::default(),
+            found: Shown::default(),
             typed: String::new(),
             names: Vec::new(),
             names_run: 0,
             edit: None,
             cut: HashSet::new(),
-            reveal: None,
+            reveal: Vec::new(),
             scroll_to: None,
             working: 0,
             done: Vec::new(),
             rows: Vec::new(),
             stale: true,
+            turned: true,
             next_look: None,
         }
     }
@@ -253,37 +258,70 @@ impl Explorer {
     // The rows.
 
     pub fn rows(&mut self) -> &[Row] {
-        while std::mem::take(&mut self.stale) {
-            if !self.typed.is_empty() {
-                self.rows = filter::rows(&self.names, &self.typed, |root| self.name_of(root));
-                break;
+        if std::mem::take(&mut self.stale) {
+            let filtered = !self.typed.is_empty();
+            let lines = if filtered {
+                filter::lines(&self.names, &self.typed, |root| self.name_of(root))
+            } else {
+                self.lines_of_folders()
+            };
+            let roots = &self.roots;
+            let opens = |line: &Line| match line.what {
+                What::Root => true,
+                What::File { .. } => false,
+                What::Folder => filtered || line.dirs.first().is_some_and(|dir| roots.iter().any(|tree| tree.is_open(dir))),
+            };
+            let shown = if filtered { &mut self.found } else { &mut self.all };
+            if let Err(why) = shown.set(lines, opens) {
+                self.done.push(Done { failed: vec![format!("The files cannot be shown: {why}")], ..Done::default() });
             }
-            let several = self.roots.len() > 1;
-            let (mut rows, mut to_open) = (Vec::new(), Vec::new());
-            for tree in &self.roots {
-                let (view, nests, ignored) = (&self.view, &self.nests, &self.ignored);
-                let on_disk = !self.places.contains_key(tree.root());
-                let mut build = Build { view, tree, on_disk, nests, ignored, rows, to_open };
-                let open = !self.closed_roots.contains(tree.root());
-                if several {
-                    let path = tree.root().to_owned();
-                    let (kind, name) = (Kind::Root { open }, self.name_of(&path));
-                    build.rows.push(Row { kind, top: path.clone(), path, name, depth: 0, ignored: false, found: Vec::new() });
-                }
-                if open || !several {
-                    build.directory(tree.root(), usize::from(several), false);
-                }
-                (rows, to_open) = (build.rows, build.to_open);
-            }
-            self.rows = rows;
-            for path in to_open {
-                if let Some(tree) = self.tree_of(&path) {
-                    tree.toggle(&path);
-                    self.stale = true;
-                }
-            }
+            self.turned = true;
+        }
+        if std::mem::take(&mut self.turned) {
+            self.read_what_is_open();
+            self.rows = self.shown().rows();
         }
         &self.rows
+    }
+
+    fn shown(&self) -> &Shown {
+        if self.typed.is_empty() {
+            &self.all
+        } else {
+            &self.found
+        }
+    }
+
+    fn shown_mut(&mut self) -> &mut Shown {
+        if self.typed.is_empty() {
+            &mut self.all
+        } else {
+            &mut self.found
+        }
+    }
+
+    fn lines_of_folders(&self) -> Lines {
+        let mut lines = Lines::default();
+        let several = self.roots.len() > 1;
+        for tree in &self.roots {
+            let path = tree.root().to_owned();
+            let on_disk = !self.places.contains_key(&path);
+            let root = Line { what: What::Root, path: path.clone(), dirs: Vec::new(), ignored: false, found: Vec::new() };
+            let under = several.then(|| lines.add(None, self.name_of(&path), root));
+            let mut build = Build { view: &self.view, tree, on_disk, ignored: &self.ignored, lines: &mut lines };
+            build.directory(&path, under, false);
+        }
+        lines
+    }
+
+    /// Cabinet says what is open; the folders on disk are read and watched accordingly.
+    fn read_what_is_open(&mut self) {
+        let folders: Vec<(PathBuf, bool)> = self.all.folders().map(|(dir, open)| (dir.to_owned(), open)).collect();
+        for (dir, open) in folders {
+            if let Some(tree) = self.tree_of(&dir).filter(|tree| tree.root() != dir && tree.is_open(&dir) != open) {
+                tree.toggle(&dir);
+            }
+        }
     }
 
     fn name_of(&self, root: &Path) -> String {
@@ -296,7 +334,7 @@ impl Explorer {
     }
 
     pub fn is_picked(&self, path: &Path) -> bool {
-        self.picked.paths.contains(path)
+        self.shown().is_picked(path)
     }
 
     pub fn is_cut(&self, path: &Path) -> bool {
@@ -304,15 +342,14 @@ impl Explorer {
     }
 
     pub fn focus(&self) -> Option<&Path> {
-        self.picked.focus.as_deref()
+        self.shown().focus()
     }
 
     // What a person does.
 
     /// A click on a row. Opening a file is for the app: one click for a look, two to keep it open.
     pub fn click(&mut self, path: &Path, keys: Keys) {
-        self.rows();
-        self.picked.pick(path, keys, &self.rows);
+        self.by_hand().pick(path, keys);
         if keys == Keys::default() {
             self.toggle(path);
         }
@@ -321,113 +358,86 @@ impl Explorer {
     /// The pointer or a model went to a row, for example for its menu. A row that is selected already leaves the
     /// selection as it is; without a row nothing is selected.
     pub fn point(&mut self, path: Option<&Path>) {
-        match path {
-            Some(path) if self.is_picked(path) => self.picked.focus = Some(path.to_owned()),
-            Some(path) => self.picked.only(path.to_owned()),
-            None => self.picked = Picked::default(),
-        }
+        self.by_hand().point(path);
+    }
+
+    /// The tree as it is now, for a person who goes somewhere: what was still to be revealed is not any more.
+    fn by_hand(&mut self) -> &mut Shown {
+        self.rows();
+        self.reveal.clear();
+        self.shown_mut()
     }
 
     /// Opens or closes a folder. A file is left alone.
     pub fn toggle(&mut self, path: &Path) {
-        let Some(row) = self.rows.iter().find(|row| row.path == path) else { return };
-        let (kind, top) = (row.kind, row.top.clone());
-        if !self.typed.is_empty() {
-            return;
+        let shown = self.by_hand();
+        if matches!(shown.what(path), Some(What::Root | What::Folder)) {
+            shown.turn(path);
+            self.turned = true;
         }
-        match kind {
-            Kind::Root { open: true } => drop(self.closed_roots.insert(top)),
-            Kind::Root { open: false } => drop(self.closed_roots.remove(&top)),
-            Kind::Folder { .. } => {
-                if let Some(tree) = self.tree_of(&top) {
-                    tree.toggle(&top);
-                }
-            }
-            Kind::File { .. } | Kind::Note => return,
-        }
-        self.stale = true;
     }
 
     /// Shows or hides the files under a file.
     pub fn toggle_nested(&mut self, path: &Path) {
-        if !self.nests.remove(path) {
-            self.nests.insert(path.to_owned());
+        let shown = self.by_hand();
+        if shown.what(path) == Some(What::File { nests: true }) {
+            shown.turn(path);
+            self.turned = true;
         }
-        self.stale = true;
     }
 
     pub fn close_all(&mut self) {
-        for tree in &mut self.roots {
-            let open: Vec<PathBuf> = tree.opened().map(Path::to_owned).collect();
-            open.iter().for_each(|dir| tree.toggle(dir));
-        }
-        self.nests.clear();
-        self.stale = true;
+        self.by_hand().close_all();
+        self.turned = true;
     }
 
     pub fn step(&mut self, step: Move, keys: Keys) {
-        self.rows();
-        let Some(last) = self.rows.len().checked_sub(1) else { return };
-        let at = self.picked.focus.as_ref().and_then(|focus| self.rows.iter().position(|row| row.path == *focus));
-        let here = at.unwrap_or(0);
+        let shown = self.by_hand();
         let to = match step {
-            _ if at.is_none() => 0,
-            Move::Up => here.saturating_sub(1),
-            Move::Down => here + 1,
-            Move::First => 0,
-            Move::Last => last,
-            Move::By(rows) => here.saturating_add_signed(rows),
-            Move::Left | Move::Right => {
-                let (row, right) = (&self.rows[here], step == Move::Right);
-                let path = row.path.clone();
-                match row.kind {
-                    Kind::Folder { open } | Kind::Root { open } if open != right && self.typed.is_empty() => {
-                        return self.toggle(&path);
-                    }
-                    Kind::File { nested: Some(open) } if open != right => return self.toggle_nested(&path),
-                    _ if right => here + usize::from(!matches!(row.kind, Kind::File { nested: None } | Kind::Note)),
-                    _ => self.rows[..here].iter().rposition(|above| above.depth < row.depth).unwrap_or(here),
-                }
+            Move::Up => Navigation::Up,
+            Move::Down => Navigation::Down,
+            Move::Left => Navigation::Left,
+            Move::Right => Navigation::Right,
+            Move::First => Navigation::Home,
+            Move::Last => Navigation::End,
+            // Cabinet knows no steps of more than one row.
+            Move::By(rows) => {
+                let at = shown.start().or_else(|| shown.go_by(rows, keys.shift));
+                return self.scroll_to = at;
             }
         };
-        let path = self.rows[to.min(last)].path.clone();
-        self.picked.pick(&path, Keys { ctrl: false, ..keys }, &self.rows);
-        self.scroll_to = Some(path);
+        self.scroll_to = shown.start().or_else(|| shown.go(to, keys.shift));
+        self.turned = true;
     }
 
     pub fn pick_all(&mut self) {
-        self.rows();
-        self.picked.all(&self.rows);
+        self.by_hand().pick_all();
     }
 
     /// Opens the folders down to a file and selects it, as when its tab comes to the front.
     pub fn reveal(&mut self, path: &Path) {
-        self.reveal = self.root_of(path).is_some().then(|| path.to_owned());
+        self.reveal = self.root_of(path).map(|_| path.to_owned()).into_iter().collect();
         self.go_on_revealing();
     }
 
+    /// Cabinet reveals only what was read, so the folders above are opened one after the other until it was.
     fn go_on_revealing(&mut self) {
-        let Some(path) = self.reveal.clone() else { return };
-        let Some(root) = self.root_of(&path).map(Path::to_owned) else { return self.reveal = None };
-        if self.closed_roots.remove(&root) {
-            self.stale = true;
+        let Some(first) = self.reveal.first().cloned() else { return };
+        self.rows();
+        let paths = std::mem::take(&mut self.reveal);
+        if self.shown_mut().show(&paths) {
+            self.scroll_to = Some(first);
+            self.turned = true;
+            return;
         }
-        let mut above: Vec<PathBuf> = path.ancestors().skip(1).take_while(|dir| *dir != root).map(Path::to_owned).collect();
-        above.reverse();
-        let Some(tree) = self.tree_of(&path) else { return };
-        for dir in &above {
-            if !tree.is_open(dir) {
-                tree.toggle(dir);
-                self.stale = true;
-                return;
-            }
-            if tree.directory(dir) == Directory::Loading {
-                return;
-            }
+        self.reveal = paths;
+        for dir in first.ancestors().skip(1) {
+            let opened = self.shown_mut().open(dir, true);
+            self.turned |= opened;
         }
-        self.reveal = None;
-        self.picked.only(path.clone());
-        self.scroll_to = Some(path);
+        if self.turned {
+            self.rows();
+        }
     }
 
     // The filter.
@@ -439,6 +449,8 @@ impl Explorer {
     /// Shows only the files whose name fits. An empty text shows the whole tree again.
     pub fn filter(&mut self, typed: &str) {
         let typed = typed.trim();
+        self.rows();
+        let picked = self.shown().picked();
         let starts = self.typed.is_empty() && !typed.is_empty();
         self.typed = typed.to_owned();
         self.stale = true;
@@ -448,10 +460,18 @@ impl Explorer {
             self.background.stop_names();
             self.names.clear();
             self.names_run += 1;
+            self.found = Shown::default();
+        }
+        if (starts || typed.is_empty()) && !picked.is_empty() {
+            self.reveal = picked;
         }
     }
 
     fn read_names(&mut self) {
+        // The rows go away until the names are read again; what was selected comes back with them.
+        if self.reveal.is_empty() {
+            self.reveal = self.found.picked();
+        }
         self.background.stop_names();
         self.names_run += 1;
         self.names = self.roots().map(|root| (root.to_owned(), None)).collect();
@@ -485,10 +505,8 @@ impl Explorer {
     /// Opens the field for a name in the tree.
     pub fn edit(&mut self, edit: Edit) {
         if let Edit::NewFile { dir } | Edit::NewFolder { dir } = &edit {
-            if let Some(tree) = self.tree_of(dir).filter(|tree| tree.root() != dir && !tree.is_open(dir)) {
-                tree.toggle(dir);
-                self.stale = true;
-            }
+            let opened = self.by_hand().open(dir, true);
+            self.turned |= opened;
         }
         self.edit = Some(edit);
     }
@@ -515,15 +533,18 @@ impl Explorer {
 
     /// What a command on this row is about: the selection when the row is in it, else only the row.
     pub fn meant(&self, at: Option<&Path>) -> Vec<PathBuf> {
-        self.picked.meant(at)
+        match at {
+            Some(at) if !self.is_picked(at) => vec![at.to_owned()],
+            _ => without_covered(self.shown().picked()),
+        }
     }
 
     /// The two files to compare, in the order of the tree.
     pub fn pair(&self) -> Option<(PathBuf, PathBuf)> {
-        let files = |row: &&Row| matches!(row.kind, Kind::File { .. }) && self.is_picked(&row.path);
-        let mut picked = self.rows.iter().filter(files).map(|row| row.path.clone());
-        let pair = (picked.next()?, picked.next()?);
-        (picked.next().is_none() && self.picked.paths.len() == 2).then_some(pair)
+        let picked = self.shown().picked();
+        let [old, new] = picked.as_slice() else { return None };
+        let is_file = |path: &Path| matches!(self.shown().what(path), Some(What::File { .. }));
+        (is_file(old) && is_file(new)).then(|| (old.clone(), new.clone()))
     }
 
     /// For the clipboard of Windows, which holds the files themselves. `cut` moves them when they are pasted.
@@ -546,11 +567,9 @@ impl Explorer {
         Some(if cut { Work::Move { from, into } } else { Work::Copy { from, into } })
     }
 
-    /// Files that were dragged to a row. From another program they are always copied; inside the tree they move,
-    /// unless Ctrl is down.
-    pub fn drop_on(&self, from: Vec<PathBuf>, from_outside: bool, keys: Keys, at: Option<&Path>) -> Option<Work> {
-        let into = self.target(at)?;
-        Some(if from_outside || keys.ctrl { Work::Copy { from, into } } else { Work::Move { from, into } })
+    /// Whether what is dragged from one row can go into this folder: not into itself or below it.
+    pub fn may_move(&self, path: &Path, into: &Path) -> bool {
+        self.shown().may_move(path, into)
     }
 
     /// The paths as text, one on each line.
@@ -605,12 +624,9 @@ impl Explorer {
 
     fn take_done(&mut self, done: Done) {
         self.working = self.working.saturating_sub(1);
-        self.picked.follow(&done.moved);
         let new: Vec<PathBuf> = done.made.iter().chain(done.moved.iter().filter_map(|(_, to)| to.as_ref())).cloned().collect();
-        if let Some(first) = new.first().cloned() {
-            self.picked.only(first.clone());
-            self.picked.paths.extend(new);
-            self.scroll_to = Some(first);
+        if !new.is_empty() {
+            self.reveal = new;
         }
         self.refresh();
         self.done.push(done);

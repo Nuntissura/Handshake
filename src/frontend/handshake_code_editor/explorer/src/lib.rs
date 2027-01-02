@@ -5,6 +5,9 @@
 //! files is [`Work`]: it runs on a thread of its own and comes back as [`Done`]. [`Marks`] says what is drawn beside a
 //! name.
 //!
+//! Cabinet holds what is open, selected and has the keyboard (`shown`). Reading the disk, the files themselves and the
+//! typed names are ours.
+//!
 //! Only a person changes files with this. The app refuses a model before it calls [`Explorer::start`].
 
 mod background;
@@ -13,6 +16,7 @@ mod marks;
 mod picked;
 mod place;
 mod rows;
+mod shown;
 mod tree;
 mod work;
 

@@ -3,39 +3,39 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+use cabinet::ChildrenState;
 use handshake_code_editor_folder_search::Names;
 
-use crate::{Kind, Row};
+use crate::shown::{Line, Lines, What};
 
 /// More rows than this say nothing to a person.
 const MOST: usize = 2_000;
 
-/// `names` are the files of each folder, in the order of the folders.
-pub(crate) fn rows(names: &[(PathBuf, Option<Names>)], typed: &str, name_of: impl Fn(&Path) -> String) -> Vec<Row> {
-    let mut rows = Vec::new();
-    let depth = usize::from(names.len() > 1);
+/// `names` are the files of each folder, in the order of the folders. Cabinet only finds names that are loaded and that
+/// hold the text just as it is typed, so the finding is done here, and Cabinet shows what was found.
+pub(crate) fn lines(names: &[(PathBuf, Option<Names>)], typed: &str, name_of: impl Fn(&Path) -> String) -> Lines {
+    let mut lines = Lines::default();
+    let several = names.len() > 1;
     for (root, names) in names {
-        if depth == 1 {
-            rows.push(row(Kind::Root { open: true }, root.clone(), name_of(root), 0, Vec::new()));
-        }
+        let under = several.then(|| lines.add(None, name_of(root), line(What::Root, root.clone(), Vec::new())));
         let Some(names) = names else {
-            rows.push(row(Kind::Note, root.clone(), "Loading…".to_owned(), depth, Vec::new()));
+            lines.state(under, root, ChildrenState::Loading);
             continue;
         };
         let found = names.find(typed, MOST);
         let marks: HashMap<&str, &[usize]> = found.iter().map(|found| (found.name.as_str(), &found.marks[..])).collect();
         let mut files: Vec<&str> = marks.keys().copied().collect();
         files.sort_unstable_by_key(|name| name.to_lowercase());
-        below(root, "", &files, &marks, depth, &mut rows);
+        below(root, "", &files, &marks, under, &mut lines);
     }
-    rows
+    lines
 }
 
-fn row(kind: Kind, path: PathBuf, name: String, depth: usize, found: Vec<usize>) -> Row {
-    Row { kind, top: path.clone(), path, name, depth, ignored: false, found }
+fn line(what: What, path: PathBuf, found: Vec<usize>) -> Line {
+    Line { what, path, dirs: Vec::new(), ignored: false, found }
 }
 
-fn below(root: &Path, folder: &str, files: &[&str], marks: &HashMap<&str, &[usize]>, depth: usize, rows: &mut Vec<Row>) {
+fn below(root: &Path, folder: &str, files: &[&str], marks: &HashMap<&str, &[usize]>, under: Option<usize>, lines: &mut Lines) {
     let mut folders: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut own = Vec::new();
     for file in files {
@@ -50,11 +50,11 @@ fn below(root: &Path, folder: &str, files: &[&str], marks: &HashMap<&str, &[usiz
     for (name, files) in folders {
         let whole = format!("{folder}{name}");
         let found = files.first().map_or_else(Vec::new, |file| hits(folder.len(), whole.len(), file));
-        rows.push(row(Kind::Folder { open: true }, root.join(&whole), name.to_owned(), depth, found));
-        below(root, &format!("{whole}/"), &files, marks, depth + 1, rows);
+        let at = lines.add(under, name.to_owned(), line(What::Folder, root.join(&whole), found));
+        below(root, &format!("{whole}/"), &files, marks, Some(at), lines);
     }
     for file in own {
         let found = hits(folder.len(), file.len(), file);
-        rows.push(row(Kind::File { nested: None }, root.join(file), file[folder.len()..].to_owned(), depth, found));
+        lines.add(under, file[folder.len()..].to_owned(), line(What::File { nests: false }, root.join(file), found));
     }
 }

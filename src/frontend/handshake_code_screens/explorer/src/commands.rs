@@ -327,7 +327,7 @@ impl ExplorerPart {
         if copies {
             return self.start(Work::Copy { from, into }, origin);
         }
-        let from: Vec<_> = from.into_iter().filter(|path| path.parent() != Some(&into) && !into.starts_with(path)).collect();
+        let from: Vec<_> = from.into_iter().filter(|path| path.parent() != Some(&into) && self.explorer.may_move(path, &into)).collect();
         if from.is_empty() {
             return;
         }
