@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "handshake_embed_views_model"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What an embed in a note shows and what can be done with it, without a screen toolkit, and pictures as plain pixels."
+
+[dependencies]
+handshake_asset_resolver = { path = "../../handshake_asset_resolver" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

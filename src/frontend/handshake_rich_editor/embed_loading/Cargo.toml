@@ -1,0 +1,14 @@
+[package]
+name = "handshake_rich_editor_embed_loading"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Finds and loads what the text of a note embeds: pictures, videos, albums, slideshows and parts of other notes."
+
+[dependencies]
+handshake_asset_resolver = { path = "../../handshake_asset_resolver" }
+handshake_embed_views_model = { path = "../../handshake_embed_views/model" }
+handshake_note_parse = { path = "../../../backend/handshake_note/parse" }
+handshake_rich_editor_embed_model = { path = "../embed_model" }
+handshake_rich_editor_markdown = { path = "../markdown" }
+tokio = { version = "1", features = ["rt", "sync"] }
