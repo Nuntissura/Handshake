@@ -1,4 +1,4 @@
-//! The open file in front, as a part of the product window.
+//! The open files with their tabs, in one or more sides next to each other, as a part of the product window.
 //!
 //! [`open_files`] makes the one list of open files that the parts of a window share, and [`part`] shows the file that
 //! [`OpenFiles::open`] or an [`handshake_shell_part::OpenTarget::File`] asked for. Reading and writing is the work of
@@ -10,6 +10,7 @@ mod format;
 mod part;
 mod path_line;
 mod picker;
+mod side_by_side;
 mod status;
 mod tabs;
 mod views;
@@ -68,5 +69,5 @@ pub fn part(files: OpenFiles, assist: MakeAssist) -> Box<dyn Part> {
 
 /// The same with the other things of the window.
 pub fn part_with(files: OpenFiles, assist: MakeAssist, given: Given) -> Box<dyn Part> {
-    Box::new(part::TextPart::new(files, assist, given))
+    Box::new(side_by_side::SideBySide::new(files, part::Shared::new(assist, given)))
 }

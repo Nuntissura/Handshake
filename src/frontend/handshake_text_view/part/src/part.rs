@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use handshake_code_documents::form::FileForm;
 use handshake_code_documents::viewer::Viewer;
-use handshake_code_documents::{Actor, Asked, FileId, FileInfo, OpenFiles, State};
+use handshake_code_documents::{Actor, Asked, FileId, FileInfo, OfSide, State};
 use handshake_code_editor_text_encoding::{Encoding, Form};
 use handshake_page_view::PageView;
 use handshake_shell_part::shortcuts::{Command, Context};
@@ -120,10 +120,36 @@ enum Picks {
     SaveAs,
 }
 
+/// What all sides have together.
+#[derive(Clone)]
+pub(crate) struct Shared {
+    assist: Rc<MakeAssist>,
+    terminal: Option<Rc<Terminal>>,
+    inset: Option<Rc<RefCell<MakeInset>>>,
+    path_above: Option<Rc<dyn PathAbove>>,
+    choices: Option<Rc<dyn Choices>>,
+    format: Option<Rc<dyn Format>>,
+    closed: Rc<RefCell<Vec<(PathBuf, u32, u32)>>>,
+}
+
+impl Shared {
+    pub fn new(assist: MakeAssist, given: Given) -> Self {
+        Self {
+            assist: Rc::new(assist),
+            terminal: given.terminal.map(Rc::new),
+            inset: given.inset.map(|inset| Rc::new(RefCell::new(inset))),
+            path_above: given.path_above.map(Rc::from),
+            choices: given.choices.map(Rc::from),
+            format: given.format.map(Rc::from),
+            closed: Rc::default(),
+        }
+    }
+}
+
+/// One side: its tabs and the file in front of them.
 pub(crate) struct TextPart {
-    files: OpenFiles,
-    assist: MakeAssist,
-    runs: Vec<&'static str>,
+    files: OfSide,
+    assist: Rc<MakeAssist>,
     panes: HashMap<FileId, TextPane>,
     /// For files that are no text, and tables.
     views: HashMap<FileId, FileView>,
@@ -133,7 +159,7 @@ pub(crate) struct TextPart {
     /// Where to go in files that are still being read.
     wanted: Vec<Asked>,
     tabs: Tabs,
-    path_above: Option<Box<dyn PathAbove>>,
+    path_above: Option<Rc<dyn PathAbove>>,
     path: PathLine,
     /// What the list offers instead of a step of the path.
     beside: Vec<Step>,
@@ -154,38 +180,42 @@ pub(crate) struct TextPart {
     gives_up: bool,
     /// The file that Ctrl+Tab reached. It counts as the last used one when something else is done.
     walked: Option<FileId>,
-    closed: Vec<(PathBuf, u32, u32)>,
-    terminal: Option<Terminal>,
-    inset: Option<MakeInset>,
+    closed: Rc<RefCell<Vec<(PathBuf, u32, u32)>>>,
+    terminal: Option<Rc<Terminal>>,
+    inset: Option<Rc<RefCell<MakeInset>>>,
     /// What each text showed between its lines last.
     inset_seen: HashMap<FileId, u64>,
     /// The text with an inset that did not start yet.
     new_inset: Option<FileId>,
-    choices: Option<Box<dyn Choices>>,
+    choices: Option<Rc<dyn Choices>>,
     /// For which choices and which language each text was dressed.
     dressed: HashMap<FileId, (u64, &'static str)>,
-    format: Option<Box<dyn Format>>,
+    format: Option<Rc<dyn Format>>,
     /// How many saves wait for their formatting.
     formatting: Rc<Cell<usize>>,
 }
 
 impl TextPart {
-    pub fn new(files: OpenFiles, assist: MakeAssist, given: Given) -> Self {
-        let shown = Rc::new(RefCell::new(Shown::default()));
+    /// Those that a side carries out.
+    pub fn commands() -> Vec<&'static str> {
         let mut runs: Vec<_> = OWN.into_iter().chain(OF_PANE).chain(TextView::commands()).collect();
         runs.sort_unstable();
         runs.dedup();
+        runs
+    }
+
+    pub fn new(files: OfSide, shared: Shared) -> Self {
+        let shown = Rc::new(RefCell::new(Shown::default()));
         Self {
             files,
-            assist,
-            runs,
+            assist: shared.assist,
             panes: HashMap::new(),
             views: HashMap::new(),
             as_text: HashSet::new(),
             waker: None,
             wanted: Vec::new(),
             tabs: Tabs::default(),
-            path_above: given.path_above,
+            path_above: shared.path_above,
             path: PathLine::default(),
             beside: Vec::new(),
             status: Status::default(),
@@ -200,14 +230,14 @@ impl TextPart {
             closes: None,
             gives_up: false,
             walked: None,
-            closed: Vec::new(),
-            terminal: given.terminal,
-            inset: given.inset,
+            closed: shared.closed,
+            terminal: shared.terminal,
+            inset: shared.inset,
             inset_seen: HashMap::new(),
             new_inset: None,
-            choices: given.choices,
+            choices: shared.choices,
             dressed: HashMap::new(),
-            format: given.format,
+            format: shared.format,
             formatting: Rc::default(),
         }
     }
@@ -266,7 +296,7 @@ impl TextPart {
             shown.refused = Some(problem);
         }
         if let Some(closing) = &self.closing {
-            let names = names_of(&unsaved(&files, closing));
+            let names = names_of(&self.unsaved(closing));
             shown.closing = (!names.is_empty()).then_some(names);
         }
         drop(shown);
@@ -283,10 +313,11 @@ impl TextPart {
 
     /// Puts what belongs between the lines of the text in front there.
     fn take_inset(&mut self, front: Option<FileId>) {
-        let (Some(make), Some(id), Some(waker)) = (&mut self.inset, front, &self.waker) else { return };
+        let (Some(make), Some(id), Some(waker)) = (&self.inset, front, &self.waker) else { return };
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let document = Arc::clone(pane.view().document());
-        match make(&document, self.inset_seen.entry(id).or_default()) {
+        let made = (make.borrow_mut())(&document, self.inset_seen.entry(id).or_default());
+        match made {
             Some(Some((line, mut part))) => {
                 part.started(waker.clone());
                 pane.set_inset(Some(Inset { line, part }));
@@ -423,7 +454,7 @@ impl TextPart {
             // The person sees what the question is about.
             self.files.set_front(Some(asked));
             let closing = Closes::Tabs(left);
-            self.shown.borrow_mut().closing = Some(names_of(&unsaved(&self.files.files(), &closing)));
+            self.shown.borrow_mut().closing = Some(names_of(&self.unsaved(&closing)));
             self.closing = Some(closing);
             self.ask();
         } else {
@@ -439,21 +470,36 @@ impl TextPart {
             let line = pane.view().document().text().0.byte_to_line(start).unwrap_or(0);
             (line as u32 + 1, before.chars().count() as u32 + 1)
         });
-        self.closed.retain(|(closed, ..)| *closed != path);
-        self.closed.push((path, line, column));
-        if self.closed.len() > CLOSED {
-            self.closed.remove(0);
+        let mut all = self.closed.borrow_mut();
+        all.retain(|(closed, ..)| *closed != path);
+        all.push((path, line, column));
+        if all.len() > CLOSED {
+            all.remove(0);
         }
     }
 
     fn reopen_closed(&mut self) -> bool {
-        while let Some((path, line, column)) = self.closed.pop() {
+        loop {
+            let Some((path, line, column)) = self.closed.borrow_mut().pop() else { return false };
             if !self.files.files().iter().any(|file| file.path.as_ref() == Some(&path)) {
                 self.files.open(&path, Some(line), Some(column));
                 return true;
             }
         }
-        false
+    }
+
+    /// Whether it asks about unsaved text.
+    pub fn is_asking(&self) -> bool {
+        self.closing.is_some()
+    }
+
+    /// The unsaved files among those that are to close.
+    fn unsaved(&self, closing: &Closes) -> Vec<FileInfo> {
+        let files = match closing {
+            Closes::Window => self.files.all().files(),
+            Closes::Tabs(ids) => self.files.files().into_iter().filter(|file| ids.contains(&file.id)).collect(),
+        };
+        files.into_iter().filter(|file| file.unsaved || file.saving).collect()
     }
 
     /// Shows the tab that is this many to the right of the one in front.
@@ -624,7 +670,7 @@ impl TextPart {
                 Ok(())
             }
             (Choice::SaveAndClose, _) => {
-                let left = self.closing.iter().flat_map(|closing| unsaved(&self.files.files(), closing));
+                let left = self.closing.iter().flat_map(|closing| self.unsaved(closing));
                 for file in left.collect::<Vec<_>>() {
                     if file.path.is_some() {
                         self.store(file.id, true, by);
@@ -664,8 +710,7 @@ impl TextPart {
 
     fn close_when_saved(&mut self, context: &mut PartContext<'_>) {
         let (Some(by), Some(closing)) = (self.closes, self.closing.clone()) else { return };
-        let files = self.files.files();
-        let left = unsaved(&files, &closing);
+        let left = self.unsaved(&closing);
         if self.chooser.is_open() || self.formatting.get() > 0 || left.iter().any(|file| file.saving) {
             return;
         }
@@ -750,15 +795,6 @@ fn forms() -> impl Iterator<Item = Form> {
     })
 }
 
-/// The unsaved files among those that are to close.
-fn unsaved(files: &[FileInfo], closing: &Closes) -> Vec<FileInfo> {
-    let is_in = |id: &FileId| match closing {
-        Closes::Window => true,
-        Closes::Tabs(ids) => ids.contains(id),
-    };
-    files.iter().filter(|file| (file.unsaved || file.saving) && is_in(&file.id)).cloned().collect()
-}
-
 fn names_of(files: &[FileInfo]) -> Vec<String> {
     files.iter().map(|file| file.name.clone()).collect()
 }
@@ -775,8 +811,7 @@ impl Part for TextPart {
     fn started(&mut self, waker: PartWaker) {
         self.bar.started(waker.clone());
         self.chooser.started(waker.clone());
-        self.waker = Some(waker.clone());
-        self.files.on_change(move || waker.wake());
+        self.waker = Some(waker);
     }
 
     fn backend_changed(&mut self, context: &mut PartContext<'_>) {
@@ -786,7 +821,7 @@ impl Part for TextPart {
     }
 
     fn person_left(&mut self) {
-        self.closed.clear();
+        self.closed.borrow_mut().clear();
         self.wanted.clear();
         (self.picker, self.closing, self.closes, self.terminal) = (None, None, None, None);
         self.gives_up = false;
@@ -998,10 +1033,6 @@ impl Part for TextPart {
         }
     }
 
-    fn runs(&self) -> &[&'static str] {
-        &self.runs
-    }
-
     fn key_context(&self) -> Context {
         if let (Focus::Text, Some(view)) = (self.focus, self.view()) {
             return view.key_context();
@@ -1023,7 +1054,7 @@ impl Part for TextPart {
             "save" => self.save(true, by),
             "save_without_formatting" => self.save(false, by),
             "save_all" => {
-                for file in files.iter().filter(|file| file.unsaved && file.path.is_some()) {
+                for file in self.files.all().files().iter().filter(|file| file.unsaved && file.path.is_some()) {
                     self.store(file.id, true, by);
                 }
             }
@@ -1101,7 +1132,7 @@ impl Part for TextPart {
     }
 
     fn closing(&mut self) -> Closing {
-        let names = names_of(&unsaved(&self.files.files(), &Closes::Window));
+        let names = names_of(&self.unsaved(&Closes::Window));
         if names.is_empty() || self.gives_up {
             self.files.finish();
             return Closing::Ready;
