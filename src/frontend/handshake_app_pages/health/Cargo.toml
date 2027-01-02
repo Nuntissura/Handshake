@@ -1,0 +1,11 @@
+[package]
+name = "handshake_health_page"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The health page with the debug file, and the message about missing programs, as plain data."
+
+[dependencies]
+handshake_app_state_debug_export = { path = "../../handshake_app_state/debug_export" }
+handshake_app_state_health = { path = "../../handshake_app_state/health" }
+handshake_page_view = { path = "../../handshake_page_view" }

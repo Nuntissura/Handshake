@@ -1,0 +1,10 @@
+[package]
+name = "handshake_start_page_choice"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The choice of the page that opens at the start, as plain data."
+
+[dependencies]
+handshake_app_state_start_page = { path = "../../handshake_app_state/start_page" }
+handshake_page_view = { path = "../../handshake_page_view" }

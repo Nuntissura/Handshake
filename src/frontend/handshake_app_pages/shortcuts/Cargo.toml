@@ -1,0 +1,10 @@
+[package]
+name = "handshake_shortcuts_page"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The page Settings > Shortcuts as plain data: search, recording by pressing keys, conditions and double use."
+
+[dependencies]
+handshake_page_view = { path = "../../handshake_page_view" }
+handshake_shortcuts = { path = "../../handshake_shortcuts" }

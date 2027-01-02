@@ -1,7 +1,7 @@
 # WP-KERNEL-012 MT-280: pages of Handshake itself as plain data, and the keys of the window for handshake_shortcuts.
 [workspace]
 resolver = "2"
-members = ["keys"]
+members = ["keys", "shortcuts", "health", "start_page"]
 
 [profile.dev]
 debug = "line-tables-only"
