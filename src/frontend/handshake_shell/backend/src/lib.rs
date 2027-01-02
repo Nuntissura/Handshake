@@ -194,6 +194,11 @@ impl Backend {
         result
     }
 
+    /// Only looks, and wakes nothing.
+    pub fn sign_in_seen<R>(&self, looks: impl FnOnce(&SignIn) -> R) -> R {
+        looks(&self.inner.borrow().sign_in)
+    }
+
     /// Do this step of the sign-in. Before the backend answers, a log in waits for it.
     pub fn press(&self, action: Action) {
         self.inner.borrow_mut().pressed = Some(action);
@@ -225,9 +230,9 @@ impl Backend {
             (inner.reach.answers(), inner.account.is_some())
         };
         match (answers, signed_in) {
-            (true, true) => "Signed in.".to_owned(),
-            (true, false) => "Nobody is signed in. Folders and files on this computer work.".to_owned(),
-            (false, _) => "No backend: nobody can sign in now. Folders and files on this computer work.".to_owned(),
+            (true, true) => "Signed in. Click here for the account and the workspaces.".to_owned(),
+            (true, false) => "Nobody is signed in: click here to sign in. Folders and files on this computer work.".to_owned(),
+            (false, _) => "No backend: nobody can sign in now. Folders and files on this computer work. Click here for more.".to_owned(),
         }
     }
 

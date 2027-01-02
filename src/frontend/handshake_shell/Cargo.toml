@@ -12,7 +12,7 @@
 # and so no member; so is the heartbeat port (`../handshake_host_ports/ui_heartbeat`), a dependency of `shell`.
 [workspace]
 resolver = "2"
-members = ["app", "window", "surface", "input", "accessibility", "part", "parts", "backend", "shell"]
+members = ["app", "window", "surface", "input", "accessibility", "part", "parts", "backend", "account", "shell"]
 
 # accessibility's Windows adapter is the Operator's asset copy of accesskit_windows 0.29.2 (Kumihimo third-party,
 # kumihimo-provenance.yaml), at the revision the current application patches in (../handshake_native/Cargo.toml

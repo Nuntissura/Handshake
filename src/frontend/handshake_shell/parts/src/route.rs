@@ -9,13 +9,15 @@ use kumihimo_ui::composition::CompositionEvent;
 use kumihimo_ui::controls::Mods;
 use kumihimo_ui::geom::Point;
 
-use crate::state::{By, State};
+use crate::state::{By, State, FOOT};
 
 /// How close to the divider it is taken, in logical pixels.
 const GRAB: f32 = 4.0;
 /// Two presses are a double click within this time (nanoseconds) and distance.
 const DOUBLE: u64 = 500_000_000;
 const NEAR: f32 = 4.0;
+/// The part with the account page.
+const ACCOUNT: &str = "account";
 
 #[derive(Default)]
 pub(crate) struct Pointer {
@@ -211,6 +213,18 @@ impl State {
         if self.pointer.held == 0 && self.menu_pressed(control, by, at) {
             self.over(control, by, None);
             self.pointer.held = 1;
+            return;
+        }
+        // The foot says who is signed in; the account page stands behind it.
+        if self.pointer.held == 0 && button == PointerButton::Primary && at.y >= self.size.1 - FOOT {
+            self.over(control, by, None);
+            self.pointer.held = 1;
+            if let Some(account) = self.slots.iter().position(|slot| slot.id == ACCOUNT) {
+                match self.above == Some(account) {
+                    true => self.hide(control, by, account),
+                    false => self.show(control, by, account),
+                }
+            }
             return;
         }
         if self.pointer.held == 0 {
