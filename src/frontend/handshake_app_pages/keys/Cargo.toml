@@ -1,0 +1,11 @@
+[package]
+name = "handshake_window_keys"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A key of a Handshake window as a key of handshake_shortcuts."
+
+[dependencies]
+handshake_shell_input = { path = "../../handshake_shell/input" }
+handshake_shell_window = { path = "../../handshake_shell/window" }
+handshake_shortcuts = { path = "../../handshake_shortcuts" }
