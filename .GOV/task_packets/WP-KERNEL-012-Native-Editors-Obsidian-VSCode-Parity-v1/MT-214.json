@@ -9018,7 +9018,8 @@
     "check": "tests/handshake_shell checks.rs::lost_and_missing_devices_recover_or_end_readably (AC214-9, PROT-047)",
     "state": "RED twice; it was green at d2290270d",
     "seen": "The run stops itself after 30 s; one wake came 16 to 19 s late, so 2 of 3 device losses were reached",
-    "cause": "UNVERIFIED. The machine was heavily loaded, and uncommitted changes of MT-278 were in the build.",
-    "to_do": "Repeat once on a quiet machine, on the commit alone. If it is red again, AC214-9 and PROT-047 are open again. MT-214 is not used as proof for AC214-9 until then."
+    "cause": "Fault in the product and in the check. The window's only thread stood still three times for 5 to 19 s while the device and its first swapchain were made again; Windows confirmed it as not responding. The check also stopped on 30 s of clock time.",
+    "to_do": "Also off the window's thread at program start; a window opened during recovery waits; the person is told. Then one run on the exact commit, and one in the quiet live round. AC214-9 and PROT-047 are open until then.",
+    "repair": "d78e595f4: recovery on a thread of its own; the check ends on what happens. The repaired recovery has not run yet."
   }
 }
