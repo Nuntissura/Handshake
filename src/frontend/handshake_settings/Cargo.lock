@@ -1030,6 +1030,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_loom_search_query"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "handshake_note_parse",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_menus"
 version = "0.1.0"
 dependencies = [
@@ -1063,6 +1074,16 @@ name = "handshake_note_structure"
 version = "0.1.0"
 dependencies = [
  "handshake_note_parse",
+]
+
+[[package]]
+name = "handshake_remarks"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "handshake_code_editor_highlight",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1104,9 +1125,11 @@ dependencies = [
  "handshake_command_list",
  "handshake_dependencies",
  "handshake_git",
+ "handshake_loom_search_query",
  "handshake_menus",
  "handshake_messages",
  "handshake_note_presentation",
+ "handshake_remarks",
  "handshake_settings_registry",
  "handshake_settings_values",
  "handshake_terminal_panel",
