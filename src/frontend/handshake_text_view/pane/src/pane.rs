@@ -9,7 +9,7 @@ use handshake_shell_part::{
     node_key, CaretPlace, CursorShape, LogicalRect, MotionPreference, PartContext, PartFrame, PartInput, PartText,
 };
 use handshake_shell_window::{Origin, PointerButton};
-use handshake_text_drawing::{Caret, Heights, Hit, Look, Shot, Surface, Zone};
+use handshake_text_drawing::{Caret, Hit, Look, Shot, Surface, Zone};
 use handshake_text_look::{Options, Wrap, SIZES};
 use handshake_text_view_session::{Actor, Assist, Composition, Cursor, ListEntry, TextDocument, TextView, Wrap as Wrapping};
 use kumihimo_ui::composition::{CompositionEvent, CompositionState};
@@ -83,6 +83,8 @@ pub struct TextPane {
     added: Added,
     /// There is a bar for scrolling up and down.
     has_bar: bool,
+    /// The rooms of `added`, or the height of a line, changed since the view knew them.
+    rooms_moved: bool,
     drag: Option<Drag>,
     /// Since when the caret stands still.
     still: Instant,
@@ -114,6 +116,7 @@ impl TextPane {
             across: Bar::new(Axis::Row),
             added: Added::default(),
             has_bar: true,
+            rooms_moved: false,
             drag: None,
             still: Instant::now(),
             popup: Popup::default(),
@@ -139,17 +142,46 @@ impl TextPane {
         self.view.set_scroll_beyond(options.beyond_last);
         self.options = options.clone();
         self.look = look_of(&self.options, self.zoom);
+        self.rooms_moved = true;
     }
 
     /// Makes the letters larger or smaller than chosen; 0 takes that back.
     pub fn set_zoom(&mut self, zoom: f32) {
         self.zoom = zoom.clamp(SIZES.start() - self.options.size, SIZES.end() - self.options.size);
         self.look = look_of(&self.options, self.zoom);
+        self.rooms_moved = true;
     }
 
     /// What some lines show beside their text, in the order of the lines. They do not move when the text changes.
     pub fn set_lines(&mut self, lines: Vec<LineLook>) {
+        self.rooms_moved |= !lines.iter().map(room).eq(self.added.lines.iter().map(room));
         self.added.lines = lines;
+    }
+
+    /// How far the text is scrolled to the right.
+    pub fn scrolled_sideways(&self) -> f32 {
+        self.scroll_x
+    }
+
+    /// Empty room under the last line, in rows.
+    pub fn set_room_below(&mut self, rows: f32) {
+        self.rooms_moved |= rows != self.added.room_below;
+        self.added.room_below = rows;
+    }
+
+    /// The rooms in sight as they were drawn last, for who fills them: the line under each, and its place. The one under
+    /// the last line has the number of the lines.
+    pub fn room_rects(&self) -> Vec<(usize, Rect)> {
+        let mut rooms: Vec<_> = self.surface.rooms().collect();
+        let heights = self.view.heights();
+        let scrolled = f64::from(self.view.scrolled().0);
+        let y = |at: f64| self.area.y0 + (at - scrolled) as f32;
+        let (end, total) = (y(heights.place(heights.rows()).0), y(heights.total()));
+        if total > end && end < self.area.y1 {
+            let words = self.surface.words();
+            rooms.push((self.view.document().text().0.len_lines(), Rect::new(words.x0, end, words.x1, total)));
+        }
+        rooms
     }
 
     /// Grounds behind letters, as bytes of the document. They do not move when the text changes.
@@ -221,9 +253,13 @@ impl TextPane {
         let right = if self.has_bar { LANE } else { 0.0 };
         let words = Rect::new(area.x0, area.y0, (area.x1 - right).max(area.x0), area.y1);
         let lines = document.text().0.len_lines();
-        let (glyph, room) = self.surface.measure(frame.text, &self.look, words, lines);
+        let (glyph, width) = self.surface.measure(frame.text, &self.look, words, lines);
         let line = self.look.line_height;
-        let shows = self.view.lay_out((room, area.h()), glyph, line);
+        if std::mem::take(&mut self.rooms_moved) {
+            let rooms = self.added.lines.iter().map(room).filter(|(_, rows)| *rows > 0.0);
+            self.view.set_rooms(rooms.map(|(at, rows)| (at, rows * line)).collect(), self.added.room_below * line);
+        }
+        let shows = self.view.lay_out((width, area.h()), glyph, line);
         self.tell();
         self.with_assist(|assist, view| assist.frame(view));
         self.tell();
@@ -235,13 +271,12 @@ impl TextPane {
         if more || self.view.is_waiting() {
             frame.again = Some(SOON);
         }
-        let heights = Heights::new(line, self.view.total_rows(), &[], 0.0);
         let cursors = self.view.selections().cursors.cursors();
         let mut shot = Shot {
             area: words,
             look: &self.look,
             rows,
-            heights: &heights,
+            heights: self.view.heights(),
             lines,
             scroll: (self.scroll_x, f64::from(scrolled)),
             carets: cursors.iter().map(|one| Caret { at: one.head, ends_row: self.view.at_row_end(one.head) }).collect(),
@@ -254,11 +289,11 @@ impl TextPane {
         let follows = shows || self.composed.composing();
         let place = shot.carets.last().filter(|_| follows).and_then(|caret| self.surface.typing_place(*caret));
         if let Some(place) = place {
-            let beside = (BESIDE * glyph).min(room / 3.0);
-            let (from, to) = (words.x1 - room + beside, words.x1 - glyph - beside);
+            let beside = (BESIDE * glyph).min(width / 3.0);
+            let (from, to) = (words.x1 - width + beside, words.x1 - glyph - beside);
             self.scroll_x += (place.x0 - from).min(0.0) + (place.x0 - to).max(0.0);
         }
-        self.scroll_x = if self.look.wraps { 0.0 } else { self.scroll_x.clamp(0.0, (widest - room).max(0.0)) };
+        self.scroll_x = if self.look.wraps { 0.0 } else { self.scroll_x.clamp(0.0, (widest - width).max(0.0)) };
         self.surface.scroll_to_x(self.scroll_x);
 
         let shape = if self.view.overtypes() { self.options.overtype_caret } else { self.options.caret };
@@ -274,8 +309,8 @@ impl TextPane {
         let lane = Rect::new(words.x1, area.y0, area.x1, area.y1);
         self.down.place(lane, f64::from(furthest + area.h()), area.h(), line);
         self.down.draw(frame.design, f64::from(scrolled), frame.list);
-        let lane = Rect::new((words.x1 - room).max(words.x0), (area.y1 - LANE).max(area.y0), words.x1, area.y1);
-        self.across.place(lane, f64::from(widest), room, glyph * 4.0);
+        let lane = Rect::new((words.x1 - width).max(words.x0), (area.y1 - LANE).max(area.y0), words.x1, area.y1);
+        self.across.place(lane, f64::from(widest), width, glyph * 4.0);
         self.across.draw(frame.design, f64::from(self.scroll_x), frame.list);
         self.draw_list(frame);
     }
@@ -653,6 +688,11 @@ impl TextPane {
         let caret = CaretPlace { viewport: rect(self.area), caret: rect(place), scroll_x, scroll_y };
         Some(PartText { field: node_key(&self.id), accepts_ime: !self.view.is_read_only(), caret })
     }
+}
+
+/// The line, and the rows of room above it.
+fn room(look: &LineLook) -> (usize, f32) {
+    (look.line, look.room_above)
 }
 
 /// The column of the pointer in its line, counted from 0, also behind the end of it.

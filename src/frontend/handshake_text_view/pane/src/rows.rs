@@ -29,6 +29,8 @@ pub struct LineLook {
 pub(crate) struct Added {
     /// In the order of the lines.
     pub lines: Vec<LineLook>,
+    /// In rows.
+    pub room_below: f32,
     /// Grounds behind letters, by bytes of the document.
     pub fills: Vec<(Range<usize>, Rgba8)>,
 }

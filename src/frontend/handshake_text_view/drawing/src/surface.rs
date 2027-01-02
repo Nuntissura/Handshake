@@ -243,11 +243,16 @@ impl Surface {
         self.composing.map(|at| &self.placed[at]).filter(|placed| placed.laid.is_composing())
     }
 
-    /// The room above a row in view that [`Heights`] left there, for who fills it: the row and the place.
+    /// The place beside the margin.
+    pub fn words(&self) -> Rect {
+        Rect { x0: self.area.x0 + self.margin, ..self.area }
+    }
+
+    /// The room above a row in view that [`Heights`] left there, for who fills it: the line and the place.
     pub fn rooms(&self) -> impl Iterator<Item = (usize, Rect)> + '_ {
         let (x, width) = (self.area.x0 + self.margin, self.area.w() - self.margin);
         self.placed.iter().filter(|placed| placed.top > placed.room_top).map(move |placed| {
-            (placed.row().number, Rect::xywh(x, placed.room_top, width, placed.top - placed.room_top))
+            (placed.row().line, Rect::xywh(x, placed.room_top, width, placed.top - placed.room_top))
         })
     }
 
