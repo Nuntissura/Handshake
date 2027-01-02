@@ -380,7 +380,7 @@ pub struct HandshakeApp {
     note_loads: notes::Notes,
     pending_note_references: HashMap<RichDocumentViewKey, note_reference_navigation::PendingReference>,
     /// Notes without a document on the server: their first saves and their closing.
-    new_notes: new_note::NewNotes,
+    new_notes: new_note::NewNotesHost,
     code_files: code_files_view::CodeFiles,
     code_opening: code_opening::CodeOpening,
     code_saves: code_saving::CodeSaves,
@@ -3305,7 +3305,7 @@ impl HandshakeApp {
             let left_rail = &mut self.left_rail;
             let explorer = &mut self.code_files.explorer;
             let explorer_workspace = self.active_project_id.as_str();
-            let index_line = self.code_files.index.line(explorer_workspace);
+            let index_line = self.code_files.index.state.line(Instant::now(), explorer_workspace);
             let rail = egui::SidePanel::left("left-rail")
                 .resizable(rail_open)
                 .min_width(if rail_open { 180.0 } else { 40.0 })

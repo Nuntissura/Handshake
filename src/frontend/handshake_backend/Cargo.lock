@@ -506,6 +506,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_code_index"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_collections"
 version = "0.1.0"
 dependencies = [
@@ -737,6 +741,17 @@ dependencies = [
  "serde",
  "serde_json",
  "zeroize",
+]
+
+[[package]]
+name = "handshake_backend_code_index"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_code_index",
+ "handshake_backend_loom",
+ "reqwest",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

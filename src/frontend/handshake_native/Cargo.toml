@@ -111,6 +111,8 @@ handshake_app_state_shared_find = { path = "../handshake_app_state/shared_find" 
 handshake_app_state_relevant_memory = { path = "../handshake_app_state/relevant_memory" }
 handshake_app_state_language_host = { path = "../handshake_app_state/language_host" }
 handshake_app_state_locus = { path = "../handshake_app_state/locus" }
+handshake_app_state_code_index = { path = "../handshake_app_state/code_index" }
+handshake_backend_code_index = { path = "../handshake_backend/code_index" }
 handshake_app_state_stage = { path = "../handshake_app_state/stage" }
 handshake_app_state_flight_recorder = { path = "../handshake_app_state/flight_recorder" }
 handshake_app_state_session_limit = { path = "../handshake_app_state/session_limit" }

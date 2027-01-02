@@ -1,0 +1,11 @@
+# Checks of the first save of a new note, and of closing and leaving meanwhile (MT-218). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_app_state_new_notes_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+handshake_app_state_document_lifecycle = { path = "../../src/frontend/handshake_app_state/document_lifecycle" }

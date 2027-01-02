@@ -1,0 +1,6 @@
+[package]
+name = "handshake_app_state_code_index"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Indexing the code of a folder: whether a workspace has an index, the run under way, and its end."

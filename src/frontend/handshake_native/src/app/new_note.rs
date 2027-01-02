@@ -3,6 +3,10 @@
 //! The first save creates the document. From then on the tab shows that document, with its text, undo and
 //! caret unchanged, and is saved like every other note.
 use super::*;
+use std::sync::mpsc;
+
+use handshake_app_state_document_lifecycle::new_notes::{CloseChoice, Leave, LeaveChoice, NewNotes, Running};
+pub(super) use handshake_app_state_document_lifecycle::new_notes::Leaving;
 use handshake_code_editor_files::Decision;
 use crate::editor_pane_factories::{is_new_note_id, new_note_id};
 use crate::rich_editor::document_model::doc_json::to_content_json_value;
@@ -14,48 +18,34 @@ use crate::rich_editor::save::first_save::{self, FirstSave, FirstSaveContent, Fi
 struct Try {
     content: FirstSaveContent,
     saved: EditorSaveContext,
-}
-
-struct Running {
-    id: uuid::Uuid,
-    sent: Try,
-    /// An earlier try without an answer, which is looked for first.
-    earlier: Option<Try>,
     account: Option<Arc<crate::local_account::AuthenticatedContext>>,
-    task: Option<tokio::task::JoinHandle<()>>,
 }
 
 /// The document as stored, and whether it is the one of the earlier try.
 type Created = (serde_json::Value, bool);
+/// The note, the number of its save, and the answer.
+type Answer = (String, u64, Result<Created, FirstSaveError>);
 
-/// The first saves under way, by note id. The start note has the id `""`.
-#[derive(Default)]
-struct Saves {
-    running: HashMap<String, Running>,
-    unanswered: HashMap<String, Try>,
-    delivered: Vec<(String, uuid::Uuid, Result<Created, FirstSaveError>)>,
-}
-
-/// Where the person goes while a new note still has text that is stored nowhere.
-#[derive(Clone, PartialEq, Eq)]
-pub(super) enum Leaving {
-    App,
-    Workspace(String),
-}
-
-#[derive(Default)]
-pub(super) struct NewNotes {
-    saves: Arc<Mutex<Saves>>,
-    /// The tab of a new note with unsaved text that is to be closed: the person is asked first.
-    closing: Option<(PaneId, String)>,
-    close_after_save: Option<(PaneId, String)>,
-    /// Leaving waits until the new notes are stored or the person gives their text up.
-    leaving: Option<Leaving>,
-    give_up_text: bool,
+/// The start note has the id `""`.
+pub(super) struct NewNotesHost {
+    state: NewNotes<Try>,
+    sender: mpsc::Sender<Answer>,
+    answers: mpsc::Receiver<Answer>,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
     /// The empty note whose Save the status line answered, and what the person looked at then.
     nothing_to_save: Option<(String, ShownPlace)>,
     /// The start note was closed with text that is being stored: the status line says when it is a document.
     storing_closed_start_note: bool,
+}
+
+impl Default for NewNotesHost {
+    fn default() -> Self {
+        let (sender, answers) = mpsc::channel();
+        Self {
+            state: NewNotes::default(), sender, answers, tasks: Vec::new(),
+            nothing_to_save: None, storing_closed_start_note: false,
+        }
+    }
 }
 
 /// The active pane and what its active tab shows.
@@ -65,32 +55,18 @@ const NOTHING_TO_SAVE: &str = "This note is empty, so there is nothing to save y
 const CLOSED_START_NOTE_NOT_SAVED: &str =
     "The note you closed was not saved, but its text is kept: View > Open Rich Note brings it back.";
 
-impl NewNotes {
-    fn saves(&self) -> std::sync::MutexGuard<'_, Saves> {
-        self.saves.lock().unwrap_or_else(|error| error.into_inner())
-    }
-
+impl NewNotesHost {
     pub(super) fn clear(&mut self) {
-        *self.saves() = Saves::default();
-        self.closing = None;
-        self.close_after_save = None;
-        self.leaving = None;
-        self.give_up_text = false;
+        self.state.clear();
         self.storing_closed_start_note = false;
     }
 
     pub(super) fn holds_a_close(&self) -> bool {
-        self.closing.is_some() || self.close_after_save.is_some()
+        self.state.holds_a_close()
     }
 }
 
-enum LeavingChoice {
-    Again,
-    GiveUp,
-    Stay,
-}
-
-fn leaving_dialog(ctx: &egui::Context, message: &str, can_try_again: bool) -> Option<LeavingChoice> {
+fn leaving_dialog(ctx: &egui::Context, message: &str, can_try_again: bool) -> Option<LeaveChoice> {
     let mut choice = None;
     let id = egui::Id::new("new-note-leaving-dialog");
     crate::app::centred(ctx, egui::Window::new("Unsaved notes")).id(id).collapsible(false).resizable(false).show(ctx, |ui| {
@@ -102,9 +78,9 @@ fn leaving_dialog(ctx: &egui::Context, message: &str, can_try_again: bool) -> Op
         ui.label(message);
         ui.horizontal(|ui| {
             for (enabled, label, name, answer) in [
-                (can_try_again, "Try again", "retry", LeavingChoice::Again),
-                (true, "Leave without saving", "discard", LeavingChoice::GiveUp),
-                (true, "Stay", "stay", LeavingChoice::Stay),
+                (can_try_again, "Try again", "retry", LeaveChoice::Again),
+                (true, "Leave without saving", "discard", LeaveChoice::GiveUp),
+                (true, "Stay", "stay", LeaveChoice::Stay),
             ] {
                 let button = ui.add_enabled(enabled, egui::Button::new(label));
                 ui.ctx().accesskit_node_builder(button.id, |node| {
@@ -194,39 +170,33 @@ impl HandshakeApp {
     }
 
     /// Send the first save of a note, one at a time.
-    fn send_first_save(&self, note_id: &str) {
+    fn send_first_save(&mut self, note_id: &str) {
         let states = self.new_note_states(note_id);
         let Some(owner) = states.first()
             .map(|state| state.lock().unwrap_or_else(|error| error.into_inner()).document_owner())
         else {
             return;
         };
-        let mut saves = self.new_notes.saves();
-        if !saves.running.contains_key(note_id) {
+        if !self.new_notes.state.is_saving(note_id) {
             let read = owner.with_save_gate(|gate| {
                 let document = gate.document();
                 gate.current_context().map(|saved| (first_save::title_of(document), to_content_json_value(document), saved))
             });
-            let (Some((title, content_json, saved)), Some(runtime)) = (read, self.runtime_handle.as_ref()) else {
-                drop(saves);
+            let (Some((title, content_json, saved)), Some(runtime)) = (read, self.runtime_handle.clone()) else {
                 self.set_first_save(note_id, FirstSave::Failed(
                     "This note cannot be saved now: its account session has ended. The text is still here.".to_owned(),
                 ));
                 return;
             };
-            let sent = Try {
-                content: FirstSaveContent {
-                    workspace_id: self.active_project_id.clone(),
-                    title,
-                    content_json,
-                    known_documents: self.left_rail.project_tree.documents().iter()
-                        .map(|document| document.id.clone()).collect(),
-                },
-                saved,
-            };
-            let id = uuid::Uuid::now_v7();
-            let earlier = saves.unanswered.get(note_id).cloned();
             let account = self.local_account.context().cloned();
+            let content = FirstSaveContent {
+                workspace_id: self.active_project_id.clone(),
+                title,
+                content_json,
+                known_documents: self.left_rail.project_tree.documents().iter()
+                    .map(|document| document.id.clone()).collect(),
+            };
+            let run = self.new_notes.state.start(note_id, Try { content, saved, account: account.clone() });
             let client = crate::backend::knowledge_documents::KnowledgeDocumentsClient::with_base_url(
                 self.rich_doc_base_url.clone(),
             ).with_optional_authenticated_context(account.clone());
@@ -234,49 +204,43 @@ impl HandshakeApp {
                 crate::rich_editor::save::save_manager::new_session_run_id(), "new-note",
             );
             let request = first_save::create(
-                client, headers, account.is_some(), sent.content.clone(),
-                earlier.as_ref().map(|earlier| earlier.content.clone()),
+                client, headers, account.is_some(), run.sent.content, run.earlier.map(|earlier| earlier.content),
             );
-            let cell = Arc::clone(&self.new_notes.saves);
-            let wake = self.frame_ctx.clone();
-            let key = note_id.to_owned();
-            let task = runtime.spawn(async move {
+            let (sender, wake, note) = (self.new_notes.sender.clone(), self.frame_ctx.clone(), note_id.to_owned());
+            self.new_notes.tasks.retain(|task| !task.is_finished());
+            self.new_notes.tasks.push(runtime.spawn(async move {
                 let result = request.await;
-                cell.lock().unwrap_or_else(|error| error.into_inner()).delivered.push((key, id, result));
+                let _ = sender.send((note, run.id, result));
                 if let Some(wake) = wake { wake.request_repaint(); }
-            });
-            saves.running.insert(note_id.to_owned(), Running { id, sent, earlier, account, task: Some(task) });
+            }));
         }
-        drop(saves);
         self.set_first_save(note_id, FirstSave::Sending);
     }
 
     /// The last chance to store new notes when the app ends without asking first. The tasks end with the
     /// answers.
-    pub(super) fn send_unsaved_new_notes(&self) -> Vec<tokio::task::JoinHandle<()>> {
-        if !self.new_notes.give_up_text && self.local_account.context().is_some_and(|account| account.is_active()) {
-            for note_id in self.new_notes_with_unsaved_text() {
-                self.send_first_save(&note_id);
-            }
+    pub(super) fn send_unsaved_new_notes(&mut self) -> Vec<tokio::task::JoinHandle<()>> {
+        if !self.new_notes.state.gives_up_text() && self.local_account.context().is_some_and(|account| account.is_active()) {
+            self.send_first_saves(&self.new_notes_with_unsaved_text());
         }
-        self.new_notes.saves().running.values_mut().filter_map(|running| running.task.take()).collect()
+        std::mem::take(&mut self.new_notes.tasks)
+    }
+
+    fn send_first_saves(&mut self, notes: &[String]) {
+        for note_id in notes {
+            self.send_first_save(note_id);
+        }
     }
 
     /// `true` when leaving has to wait, because a new note has text that is stored nowhere. Its document is
     /// created now; [`Self::drive_leaving`] goes on when that is done, or asks the person when it fails.
     pub(super) fn hold_leaving(&mut self, to: Leaving) -> bool {
-        if self.new_notes.give_up_text {
-            return false;
-        }
         let unsaved = self.new_notes_with_unsaved_text();
-        if unsaved.is_empty() {
-            return false;
+        let waits = self.new_notes.state.hold_leaving(to, &unsaved);
+        if waits {
+            self.send_first_saves(&unsaved);
         }
-        for note_id in &unsaved {
-            self.send_first_save(note_id);
-        }
-        self.new_notes.leaving = Some(to);
-        true
+        waits
     }
 
     /// Go on leaving once every new note is stored. Until then a window says what is going on.
@@ -288,49 +252,35 @@ impl HandshakeApp {
         if ctx.input(|input| input.viewport().close_requested()) && self.hold_leaving(Leaving::App) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        let Some(leaving) = self.new_notes.leaving.clone() else { return };
         let unsaved = self.new_notes_with_unsaved_text();
-        let mut go = unsaved.is_empty();
-        if !go {
-            let saving = unsaved.iter().any(|note_id| self.new_notes.saves().running.contains_key(note_id));
-            let reason = unsaved.iter().find_map(|note_id| {
-                let state = self.new_note_states(note_id).into_iter().next()?;
-                let state = state.lock().unwrap_or_else(|error| error.into_inner());
-                match &state.first_save {
-                    FirstSave::Failed(message) => Some(message.clone()),
-                    _ => None,
+        let problem = unsaved.iter().find_map(|note_id| {
+            let state = self.new_note_states(note_id).into_iter().next()?;
+            let state = state.lock().unwrap_or_else(|error| error.into_inner());
+            match &state.first_save {
+                FirstSave::Failed(message) => Some(message.clone()),
+                _ => None,
+            }
+        });
+        match self.new_notes.state.leave(&unsaved, problem.as_deref()) {
+            None => {}
+            Some(Leave::Waits { message, can_try_again }) => {
+                let Some(choice) = leaving_dialog(ctx, &message, can_try_again) else { return };
+                self.new_notes.state.choose_leave(choice);
+                if choice == LeaveChoice::Again {
+                    self.send_first_saves(&unsaved);
                 }
-            });
-            let message = match reason.filter(|_| !saving) {
-                None => "Your new notes are being saved first.".to_owned(),
-                Some(reason) => format!(
-                    "Not saved yet: {} new note(s). Their text is lost if you leave now.\n{reason}", unsaved.len(),
-                ),
-            };
-            match leaving_dialog(ctx, &message, !saving) {
-                Some(LeavingChoice::Again) => {
-                    for note_id in &unsaved {
-                        self.send_first_save(note_id);
+                ctx.request_repaint();
+            }
+            Some(Leave::Go(leaving)) => {
+                match leaving {
+                    Leaving::App => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                    Leaving::Workspace(workspace) => {
+                        self.open_workspace(&workspace);
+                        self.new_notes.state.left();
                     }
                 }
-                Some(LeavingChoice::GiveUp) => {
-                    self.new_notes.give_up_text = true;
-                    go = true;
-                }
-                Some(LeavingChoice::Stay) => self.new_notes.leaving = None,
-                None => {}
+                ctx.request_repaint();
             }
-        }
-        if go {
-            self.new_notes.leaving = None;
-            match leaving {
-                Leaving::App => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                Leaving::Workspace(workspace) => {
-                    self.open_workspace(&workspace);
-                    self.new_notes.give_up_text = false;
-                }
-            }
-            ctx.request_repaint();
         }
     }
 
@@ -367,17 +317,10 @@ impl HandshakeApp {
                 self.new_notes.nothing_to_save = Some((note_id, self.shown_place()));
             }
         }
-        let delivered = std::mem::take(&mut self.new_notes.saves().delivered);
-        for (note_id, id, result) in delivered {
-            let running = {
-                let mut saves = self.new_notes.saves();
-                if saves.running.get(&note_id).is_none_or(|running| running.id != id) {
-                    continue;
-                }
-                saves.running.remove(&note_id)
-            };
-            if let Some(running) = running {
-                self.finish_first_save(ctx, &note_id, running, result);
+        let answers: Vec<Answer> = self.new_notes.answers.try_iter().collect();
+        for (note_id, id, result) in answers {
+            if let Some(run) = self.new_notes.state.answered(&note_id, id) {
+                self.finish_first_save(ctx, &note_id, run, result);
                 ctx.request_repaint();
             }
         }
@@ -387,15 +330,15 @@ impl HandshakeApp {
         &mut self,
         ctx: &egui::Context,
         note_id: &str,
-        running: Running,
+        running: Running<Try>,
         result: Result<Created, FirstSaveError>,
     ) {
-        let same_account = match (&running.account, self.local_account.context()) {
+        let same_account = match (&running.sent.account, self.local_account.context()) {
             (Some(sent), Some(now)) => Arc::ptr_eq(sent, now),
             (None, None) => true,
             _ => false,
         };
-        let closing = self.new_notes.close_after_save.take_if(|(_, note)| note == note_id);
+        let closing = self.new_notes.state.close_after_save(note_id);
         // Whatever this save brings, a later save of a start note is not about the closed one.
         let closed_start_note =
             note_id.is_empty() && std::mem::take(&mut self.new_notes.storing_closed_start_note);
@@ -416,23 +359,21 @@ impl HandshakeApp {
                     self.quick_switcher_nav_status =
                         Some(format!("The note you closed is saved as the document '{}'.", document.title));
                 }
-                let source = if is_earlier { running.earlier.unwrap_or(running.sent) } else { running.sent };
+                let source = running.earlier.filter(|_| is_earlier).unwrap_or(running.sent);
                 // Text typed after the earlier try, or in a tab that closes now, is saved at once.
                 self.open_created_document(ctx, note_id, source.saved, document, is_earlier || closing.is_some())
             }
             Err(error) => {
                 if error.outcome_unknown {
-                    // A try that was only looked for stays the one to look for.
-                    let open = if error.created_nothing { running.earlier } else { None }.unwrap_or(running.sent);
-                    self.new_notes.saves().unanswered.insert(note_id.to_owned(), open);
+                    self.new_notes.state.stays_open(note_id, running, error.created_nothing);
                 }
                 Err(error.message)
             }
         };
         match stored {
             Ok(document_id) => {
-                self.new_notes.saves().unanswered.remove(note_id);
-                if let Some((pane, _)) = closing {
+                self.new_notes.state.stored(note_id);
+                if let Some(pane) = closing {
                     let tab = self.panes.bars.get(&pane)
                         .and_then(|bar| bar.tabs.iter().position(|tab| shows_note(tab, &document_id)));
                     if let Some(index) = tab {
@@ -555,12 +496,7 @@ impl HandshakeApp {
         if self.retained_rich_document_views(note_id).len() > 1 || !self.new_note_has_unsaved_text(note_id) {
             return false;
         }
-        let close = Some((pane.clone(), note_id.to_owned()));
-        if self.new_notes.saves().running.contains_key(note_id) {
-            self.new_notes.close_after_save = close;
-        } else {
-            self.new_notes.closing = close;
-        }
+        self.new_notes.state.hold_close(pane.clone(), note_id);
         true
     }
 
@@ -578,7 +514,7 @@ impl HandshakeApp {
         {
             self.send_first_save("");
             // Nothing runs when the save could not even be sent.
-            let sent = self.new_notes.saves().running.contains_key("");
+            let sent = self.new_notes.state.is_saving("");
             self.new_notes.storing_closed_start_note = sent;
             if !sent {
                 self.quick_switcher_nav_status = Some(CLOSED_START_NOTE_NOT_SAVED.to_owned());
@@ -587,11 +523,12 @@ impl HandshakeApp {
     }
 
     pub(super) fn drive_new_note_close_dialog(&mut self, ctx: &egui::Context) {
-        let Some((pane, note_id)) = self.new_notes.closing.clone() else { return };
+        let asked = self.new_notes.state.asks_about().map(|(pane, note)| (pane.clone(), note.to_owned()));
+        let Some((pane, note_id)) = asked else { return };
         let index = self.panes.bars.get(&pane)
             .and_then(|bar| bar.tabs.iter().position(|tab| shows_note(tab, &note_id)));
         let Some(index) = index else {
-            self.new_notes.closing = None;
+            self.new_notes.state.choose_close(CloseChoice::Cancel);
             return;
         };
         let choice = unsaved_close_dialog(
@@ -604,10 +541,13 @@ impl HandshakeApp {
                 Some("Only the person at this computer discards an unsaved note.".to_owned());
             return;
         }
-        self.new_notes.closing = None;
+        self.new_notes.state.choose_close(match choice {
+            UnsavedCloseChoice::Save => CloseChoice::Save,
+            UnsavedCloseChoice::Discard => CloseChoice::Discard,
+            UnsavedCloseChoice::Cancel => CloseChoice::Cancel,
+        });
         match choice {
             UnsavedCloseChoice::Save => {
-                self.new_notes.close_after_save = Some((pane, note_id.clone()));
                 self.send_first_save(&note_id);
             }
             UnsavedCloseChoice::Discard => {

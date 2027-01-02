@@ -4,4 +4,5 @@ pub mod code_opening;
 pub mod code_path;
 pub mod code_save;
 pub mod code_saving;
+pub mod new_notes;
 pub mod notes;

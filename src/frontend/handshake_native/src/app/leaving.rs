@@ -6,7 +6,7 @@ impl HandshakeApp {
     /// Send the text that is not stored yet: the journal saves it, a note keeps it as its draft, and
     /// a new note is created with it. The tasks
     /// end with the answers.
-    pub(super) fn send_unsaved_text(&self) -> Vec<tokio::task::JoinHandle<()>> {
+    pub(super) fn send_unsaved_text(&mut self) -> Vec<tokio::task::JoinHandle<()>> {
         let mounted = self.editor_mounts.secondary.journal_slot.lock().ok().and_then(|slot| slot.clone());
         let mut sent = Vec::new();
         for journal in mounted.iter().chain(self.editor_mounts.secondary.calendar.left.values()) {
