@@ -134,6 +134,7 @@ pub(crate) fn parts(
         }),
         in_front: in_front.clone(),
         links: None,
+        shortcuts: Rc::clone(&pages.shortcuts),
     };
     let (seen, asked) = (Rc::clone(app), Rc::clone(&settings));
     let note_search = handshake_note_search::Given {

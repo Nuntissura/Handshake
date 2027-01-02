@@ -17,6 +17,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use handshake_shell_part::shortcuts::Shortcuts;
 use handshake_shell_part::{OpenTarget, Part};
 use handshake_text_view_session::{Assist, TextDocument};
 
@@ -79,6 +80,8 @@ pub struct Given {
     /// The part keeps it up to date; its clones are for other parts.
     pub in_front: InFront,
     pub links: Option<Box<dyn Links>>,
+    /// For the keys that the buttons above the note show.
+    pub shortcuts: Rc<RefCell<Shortcuts>>,
 }
 
 /// The part with the id `notes`.

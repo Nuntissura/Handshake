@@ -2591,6 +2591,7 @@ dependencies = [
  "handshake_note_links",
  "handshake_note_pane",
  "handshake_note_place",
+ "handshake_note_tools",
  "handshake_page_view",
  "handshake_shell_backend",
  "handshake_shell_part",
@@ -2645,6 +2646,19 @@ dependencies = [
  "handshake_note_interface",
  "serde",
  "yrs",
+]
+
+[[package]]
+name = "handshake_note_tools"
+version = "0.1.0"
+dependencies = [
+ "handshake_file_dialog",
+ "handshake_shell_part",
+ "handshake_shell_window",
+ "handshake_shortcuts",
+ "handshake_text_pane",
+ "handshake_text_view_session",
+ "kumihimo-ui",
 ]
 
 [[package]]

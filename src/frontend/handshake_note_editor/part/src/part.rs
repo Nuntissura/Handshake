@@ -4,11 +4,13 @@ use std::sync::Arc;
 
 use handshake_note_interface::{NoteId, Saved};
 use handshake_note_pane::{Actor, NotePane, View};
+use handshake_note_tools::{FileChoice, Tools, Wish};
 use handshake_page_view::PageView;
 use handshake_shell_part::shortcuts::{Command, Context};
 use handshake_shell_part::{
     Closing, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
 };
+use kumihimo_ui::controls::Key;
 use kumihimo_ui::display::{ImageId, Prim};
 use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::paint::ImageRef;
@@ -33,6 +35,7 @@ enum Focus {
     Text,
     Beside,
     Head,
+    Tools,
     Footnotes,
 }
 
@@ -43,6 +46,10 @@ pub(crate) struct NotesPart {
     book: Notebook,
     shown: Shared,
     head: PageView,
+    tools: Tools,
+    /// The file that the person chooses, and for which note.
+    file: FileChoice,
+    file_for: Option<(NoteId, Actor)>,
     footnotes: PageView,
     shows_footnotes: bool,
     focus: Focus,
@@ -61,6 +68,7 @@ impl NotesPart {
         runs.dedup();
         let head = Box::new(Head::new(Rc::clone(&shown)));
         let footnotes = Box::new(Footnotes::new(Rc::clone(&shown)));
+        let tools = Tools::new("notes.tools", Rc::clone(&given.shortcuts), given.links.is_some());
         Self {
             given,
             waker: None,
@@ -68,6 +76,9 @@ impl NotesPart {
             book: Notebook::default(),
             shown,
             head: PageView::new("notes.head", "Note", head).beside_another(),
+            tools,
+            file: FileChoice::default(),
+            file_for: None,
             footnotes: PageView::new("notes.footnotes", "Footnotes", footnotes).beside_another(),
             shows_footnotes: false,
             focus: Focus::Text,
@@ -154,6 +165,38 @@ impl NotesPart {
         let texts: Vec<_> = paths.iter().filter_map(|path| links.to_file(&note.id, path)).collect();
         if !texts.is_empty() {
             note.pane.replace(place..place, "", &texts.join("\n"), by);
+        }
+    }
+
+    /// Carries out what was pressed above the note. The keyboard goes back to the text, unless a menu opened.
+    fn use_tool(&mut self, context: &mut PartContext<'_>) {
+        self.focus = if self.tools.is_open() { Focus::Tools } else { Focus::Text };
+        let Some(wish) = self.tools.take_wish() else { return };
+        let Some(note) = self.book.front_mut() else { return };
+        match wish {
+            Wish::Run(command) => _ = note.pane.run(command, context),
+            Wish::Tag => note.pane.begin_tag(context),
+            Wish::AddFile => {
+                if let Some(waker) = &self.waker {
+                    self.file_for = Some((note.id.clone(), handshake_text_pane::actor(context.origin)));
+                    self.file.ask(waker.clone());
+                }
+            }
+        }
+    }
+
+    /// Writes a link to the file that was chosen, at the cursor of the note it was asked for.
+    fn add_file(&mut self) {
+        let Some(chosen) = self.file.take() else { return };
+        let (Some((id, by)), Some(links)) = (self.file_for.take(), &mut self.given.links) else { return };
+        let Some(note) = self.book.notes.iter_mut().find(|note| note.id == id) else { return };
+        let text = chosen.and_then(|path| links.to_file(&id, &path).ok_or_else(|| format!("{} was not added", path.display())));
+        match text {
+            Ok(text) => {
+                let at = note.pane.caret();
+                note.pane.replace(at..at, "", &text, by);
+            }
+            Err(why) => self.shown.borrow_mut().messages.push(format!("The file was not added: {why}.")),
         }
     }
 
@@ -261,7 +304,10 @@ impl NotesPart {
 
     fn under(&self, at: Point) -> Focus {
         let beside = self.book.front().and_then(|note| note.beside.as_ref());
-        if self.head.contains(at) {
+        // Its menu lies over the rest.
+        if self.tools.contains(at) {
+            Focus::Tools
+        } else if self.head.contains(at) {
             Focus::Head
         } else if self.shows_footnotes && self.footnotes.contains(at) {
             Focus::Footnotes
@@ -276,7 +322,7 @@ impl NotesPart {
         match focus {
             Focus::Head => Some(&mut self.head),
             Focus::Footnotes => Some(&mut self.footnotes),
-            Focus::Text | Focus::Beside => None,
+            Focus::Text | Focus::Beside | Focus::Tools => None,
         }
     }
 }
@@ -315,6 +361,7 @@ impl Part for NotesPart {
     fn woken(&mut self, context: &mut PartContext<'_>) {
         // The workspace is opened after the sign-in.
         self.follow(context);
+        self.add_file();
         for note in &self.book.notes {
             note.pane.document().take_incoming();
         }
@@ -345,7 +392,14 @@ impl Part for NotesPart {
             top = drawn;
         }
         let (focus, shows_footnotes) = (self.focus, self.shows_footnotes);
-        let Some(note) = self.book.front_mut() else { return };
+        let Some(note) = self.book.front_mut() else { return self.tools.hide() };
+        if note.pane.view() == View::Reading {
+            self.tools.hide();
+        } else {
+            let rect = Rect::new(0.0, top, area.x1, top + handshake_note_tools::HEIGHT);
+            self.tools.draw(rect, note.pane.tools_on(), focused && focus == Focus::Tools, frame);
+            top = rect.y1;
+        }
         let right = if shows_footnotes { (area.x1 - WIDE).max(area.x1 / 2.0) } else { area.x1 };
         let split = if note.beside.is_some() { (right / 2.0).round() } else { right };
         let edge = frame.design.color(ColorToken::EdgeControl);
@@ -362,11 +416,17 @@ impl Part for NotesPart {
             let rect = Rect::new(right + 1.0, top, area.x1, area.y1);
             self.footnotes.draw(rect, focused && focus == Focus::Footnotes, frame);
         }
+        self.tools.draw_menu(Rect::new(0.0, 0.0, area.x1, area.y1), frame);
     }
 
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {
         if let PartInput::Files { at, paths } = input {
             return self.drop_files(*at, paths, handshake_text_pane::actor(context.origin));
+        }
+        // A menu that is open gets everything first, and the name of a button goes when the pointer leaves it.
+        let is_pointer = matches!(input, PartInput::PointerMoved { .. } | PartInput::PointerLeft);
+        if self.held.is_none() && (self.tools.is_open() || is_pointer) && self.tools.input(input, context) {
+            return if is_pointer { () } else { self.use_tool(context) };
         }
         let to = match input {
             PartInput::PointerDown { at, .. } => {
@@ -395,11 +455,24 @@ impl Part for NotesPart {
             }
             _ => self.focus,
         };
-        if let Some(page) = self.page(to) {
+        if to == Focus::Tools {
+            let used = self.tools.input(input, context);
+            // The arrows go along the buttons; everything else ends in the text.
+            let goes_on = used && matches!(input, PartInput::Key { key: Some(Key::Left | Key::Right), .. });
+            if !goes_on && !matches!(input, PartInput::PointerMoved { .. } | PartInput::Wheel { .. } | PartInput::Text(_)) {
+                self.use_tool(context);
+            }
+        } else if let Some(page) = self.page(to) {
             let used = page.input(input, context);
-            // Tab beyond the last button, and Escape, go back to the text.
-            if !used && matches!(input, PartInput::Key { .. }) {
-                self.focus = Focus::Text;
+            // Tab beyond the last button of the head goes to the tools; Escape, and Tab elsewhere, to the text.
+            if let PartInput::Key { key, mods, .. } = input {
+                let writes = self.book.front().is_some_and(|note| note.pane.view() != View::Reading);
+                let to_tools = to == Focus::Head && writes && *key == Some(Key::Tab) && !mods.shift;
+                match used {
+                    true => {}
+                    false if to_tools => self.focus = Focus::Tools,
+                    false => self.focus = Focus::Text,
+                }
             }
             self.decide(context);
         } else if let Some(pane) = self.book.front_mut().and_then(|note| pane_of(note, to == Focus::Beside)) {
@@ -417,6 +490,7 @@ impl Part for NotesPart {
         match self.focus {
             Focus::Head => self.head.text_focus(),
             Focus::Footnotes => self.footnotes.text_focus(),
+            Focus::Tools => None,
             Focus::Text | Focus::Beside => self.front()?.text_focus(),
         }
     }
@@ -424,6 +498,9 @@ impl Part for NotesPart {
     fn accessibility(&self, tree: &mut PartTree) {
         self.head.accessibility(tree);
         let Some(note) = self.book.front() else { return };
+        if note.pane.view() != View::Reading {
+            self.tools.accessibility(tree);
+        }
         note.pane.accessibility(tree);
         if let Some(beside) = &note.beside {
             beside.accessibility(tree);
@@ -436,6 +513,9 @@ impl Part for NotesPart {
     fn action(&mut self, action: &PartAction<'_>, context: &mut PartContext<'_>) {
         if self.head.action(action, context) || self.shows_footnotes && self.footnotes.action(action, context) {
             return self.decide(context);
+        }
+        if self.tools.action(action) {
+            return self.use_tool(context);
         }
         let Some(note) = self.book.front_mut() else { return };
         if note.pane.action(action, context) {
@@ -454,6 +534,7 @@ impl Part for NotesPart {
         match self.focus {
             Focus::Head => self.head.key_context(),
             Focus::Footnotes => self.footnotes.key_context(),
+            Focus::Tools => Context::default(),
             Focus::Text | Focus::Beside => self.front().map_or_else(Context::default, NotePane::key_context),
         }
     }
