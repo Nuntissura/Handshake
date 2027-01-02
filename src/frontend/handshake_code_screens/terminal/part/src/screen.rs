@@ -16,10 +16,12 @@ use kumihimo_ui::icons;
 use kumihimo_ui::tokens::ColorToken;
 use kumihimo_ui::tree::PanelInputs;
 
-use crate::bar::{self, Chrome, OFFER_ROW, OFFER_WIDTH, Offer, Pane, Strip, Tab};
+use crate::bar::{self, Chrome, EMPTY_PAD, Lines, OFFER_ROW, OFFER_WIDTH, Offer, Pane, STRIP_PAD, Strip, Tab};
 use crate::terminal::{Shown, TerminalPart};
 
+/// The least height of a line under a terminal, and the room above and below its words.
 const STRIP: f32 = 30.0;
+const STRIP_ROOM: f32 = 12.0;
 const BLINK: Duration = Duration::from_millis(530);
 
 /// The colour that a person or a profile gave a terminal: a name as in VS Code, or `#rrggbb`.
@@ -81,6 +83,11 @@ fn kind_name(kind: Kind) -> &'static str {
     }
 }
 
+fn empty_lines(words: String, frame: &mut PartFrame<'_>) -> Lines {
+    let width = frame.area().w() - 2.0 * EMPTY_PAD;
+    Lines::new(words, width, ColorToken::TextSecondary, frame.text, frame.design)
+}
+
 impl TerminalPart {
     pub(crate) fn draw_all(&mut self, frame: &mut PartFrame<'_>) {
         self.take_orders();
@@ -91,7 +98,10 @@ impl TerminalPart {
         let bar = Rect::xywh(0.0, 0.0, area.w(), frame.design.metric(M::SizeFrameTabStripH));
         let mut below = Rect::new(0.0, bar.y1, area.x1, area.y1.max(bar.y1 + 1.0));
         let said = self.said.clone().map(|said| {
-            let strip = Rect::new(0.0, (below.y1 - STRIP).max(below.y0), below.x1, below.y1);
+            let width = below.w() - 2.0 * STRIP_PAD;
+            let said = Lines::new(said, width, ColorToken::TextPrimary, frame.text, frame.design);
+            let height = STRIP.max(said.height + STRIP_ROOM);
+            let strip = Rect::new(0.0, (below.y1 - height).max(below.y0), below.x1, below.y1);
             below.y1 = strip.y0;
             (strip, said)
         });
@@ -107,11 +117,12 @@ impl TerminalPart {
             sheet: self.sheet.as_ref().filter(|sheet| sheet.is_private()).map(|sheet| sheet.title.clone()),
         };
         if self.terminals.tabs().is_empty() {
-            chrome.empty = Some(match (self.signed_in(), &self.project) {
-                (false, _) => ("Sign in to use the terminal.".to_owned(), false),
-                (true, None) => ("Open a project to use the terminal in its folder.".to_owned(), false),
-                (true, Some(_)) => ("No terminal is open.".to_owned(), true),
-            });
+            let (words, opens) = match (self.signed_in(), &self.project) {
+                (false, _) => ("Sign in to use the terminal.", false),
+                (true, None) => ("Open a project to use the terminal in its folder.", false),
+                (true, Some(_)) => ("No terminal is open.", true),
+            };
+            chrome.empty = Some((empty_lines(words.to_owned(), frame), opens));
         }
         self.scroll_while_selecting(frame);
         self.shown.clear();
@@ -135,9 +146,13 @@ impl TerminalPart {
                 };
                 let mut lines = place;
                 if let Some((text, bad, button)) = strip_of(&status) {
-                    lines.y1 = (lines.y1 - STRIP).max(lines.y0 + 1.0);
+                    let beside = button.map_or(0.0, |(_, name)| bar::button_width(name, frame.text, frame.design) + 8.0);
+                    let width = place.w() - 2.0 * STRIP_PAD - beside;
+                    let color = if bad { ColorToken::StatusError } else { ColorToken::TextSecondary };
+                    let text = Lines::new(text, width, color, frame.text, frame.design);
+                    lines.y1 = (lines.y1 - STRIP.max(text.height + STRIP_ROOM)).max(lines.y0 + 1.0);
                     let area = Rect::new(place.x0, lines.y1, place.x1, place.y1);
-                    chrome.strips.push(Strip { area, terminal, text, bad, button });
+                    chrome.strips.push(Strip { area, terminal, text, button });
                 }
                 let grid = Grid::new(lines, *cell, frame.scale);
                 self.terminals.resize(terminal, grid.rows, grid.columns, grid.cell_pixels());
@@ -170,7 +185,8 @@ impl TerminalPart {
             }
         }
         if let Err(problem) = cell {
-            chrome.empty = Some((format!("The font of the terminal cannot be used: {problem:?}"), false));
+            let words = format!("The font of the terminal cannot be used: {problem:?}");
+            chrome.empty = Some((empty_lines(words, frame), false));
         }
         chrome.offer = self.offer(area);
         self.revision += 1;

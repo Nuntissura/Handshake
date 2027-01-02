@@ -4,11 +4,13 @@
 use std::sync::Arc;
 
 use handshake_terminal_panel::TerminalId;
-use kumihimo_ui::design::MetricToken as M;
+use kumihimo_ui::design::{Design, MetricToken as M};
 use kumihimo_ui::display::{DisplayList, Prim, Side};
-use kumihimo_ui::geom::{Rect, Rgba8};
+use kumihimo_ui::geom::{Point, Rect, Rgba8};
 use kumihimo_ui::icons;
 use kumihimo_ui::display::IconId;
+use kumihimo_ui::paragraph::{ParagraphRequest, RunStyle};
+use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::{ColorToken, StyleKind, TextToken};
 use kumihimo_ui::tree::{Action, Align, Axis, Builder, LayoutSpec, Node, Paint, Role, Size};
 use kumihimo_ui::widgets::{button, ghost_icon_button};
@@ -24,6 +26,10 @@ const BUTTONS: [(&str, &str, &str); 6] = [
     ("terminal.list", "All terminals", "menu"),
     ("terminal.menu", "More", "more"),
 ];
+/// Around the words that stand there instead of a terminal.
+pub(crate) const EMPTY_PAD: f32 = 24.0;
+/// Left and right in a line under a terminal.
+pub(crate) const STRIP_PAD: f32 = 12.0;
 pub(crate) const OFFER_ROW: f32 = 22.0;
 pub(crate) const OFFER_WIDTH: f32 = 420.0;
 
@@ -45,8 +51,7 @@ pub(crate) struct Tab {
 pub(crate) struct Strip {
     pub area: Rect,
     pub terminal: TerminalId,
-    pub text: String,
-    pub bad: bool,
+    pub text: Lines,
     /// Id without its number, and label.
     pub button: Option<(&'static str, &'static str)>,
 }
@@ -65,6 +70,41 @@ pub(crate) struct Offer {
     pub at: usize,
 }
 
+/// Words on as many lines as they need.
+pub(crate) struct Lines {
+    pub text: String,
+    drawn: Arc<DisplayList>,
+    width: f32,
+    pub height: f32,
+}
+
+impl Lines {
+    pub fn new(words: String, width: f32, color: ColorToken, text: &mut Text, design: &Design) -> Self {
+        let found = text.style_of(TextToken::Body, 0);
+        let style = RunStyle { size: found.size, weight: found.weight, mono: found.mono, tnum: found.tnum };
+        let width = width.max(1.0);
+        let request = ParagraphRequest { wrap_width: Some(width), ..ParagraphRequest::new(&words, style, found.line) };
+        let mut list = DisplayList::default();
+        // `Text` keeps the reason when it refuses; a screen reader still gets the words.
+        let height = text.paragraph(&request).map_or(found.line, |paragraph| {
+            paragraph.draw(&mut list, Point::new(0.0, 0.0), 0..paragraph.lines.len(), design.color(color), &[]);
+            paragraph.height
+        });
+        Self { text: words, drawn: Arc::new(list), width, height }
+    }
+
+    fn node(&self) -> Node {
+        let size = (Size::Fixed(self.width), Size::Fixed(self.height));
+        Node::deco().paint(Paint::Drawn(self.drawn.clone())).size(size.0, size.1)
+    }
+}
+
+/// How wide a button with this name is.
+pub(crate) fn button_width(name: &str, text: &mut Text, design: &Design) -> f32 {
+    let width = text.measure(name, TextToken::Body, 0).ceil() + 2.0 * design.metric(M::SizeTabPadX);
+    width.max(design.metric(M::SizeButtonMinW))
+}
+
 /// Everything that is drawn around the terminals at one moment.
 pub(crate) struct Chrome {
     pub bar: Rect,
@@ -73,8 +113,8 @@ pub(crate) struct Chrome {
     pub strips: Vec<Strip>,
     pub offer: Option<Offer>,
     /// Instead of a terminal: the words, and whether there is a button to open one.
-    pub empty: Option<(String, bool)>,
-    pub said: Option<(Rect, String)>,
+    pub empty: Option<(Lines, bool)>,
+    pub said: Option<(Rect, Lines)>,
     /// The title of a sheet that does not describe itself.
     pub sheet: Option<String>,
 }
@@ -173,28 +213,29 @@ pub(crate) fn build(b: &mut Builder<'_>, chrome: &Chrome) {
     }
     for strip in &chrome.strips {
         let TerminalId(number) = strip.terminal;
-        let node = Node::new(format!("terminal.state-{number}"), Role::Status).label(strip.text.as_str());
-        b.begin(placed(node.paint(Paint::Fill(ColorToken::SurfaceStrip)), strip.area, 12.0));
-        let color = if strip.bad { ColorToken::StatusError } else { ColorToken::TextSecondary };
-        b.leaf(label(&strip.text, TextToken::Body, Some(color), Size::Fill));
+        let node = Node::new(format!("terminal.state-{number}"), Role::Status).label(strip.text.text.as_str());
+        b.begin(placed(node.paint(Paint::Fill(ColorToken::SurfaceStrip)), strip.area, STRIP_PAD));
+        b.leaf(strip.text.node());
         if let Some((id, name)) = strip.button {
             button(b, &format!("terminal.{id}-{number}"), name, true);
         }
         b.end();
     }
     if let Some((words, opens)) = &chrome.empty {
-        let area = Rect::xywh(24.0, chrome.bar.y1 + 24.0, (chrome.bar.w() - 48.0).max(1.0), 28.0);
-        b.begin(placed(Node::new("terminal.empty", Role::Status).label(words.as_str()), area, 0.0));
-        b.leaf(label(words, TextToken::Body, Some(ColorToken::TextSecondary), Size::Hug));
-        if *opens {
-            button(b, "terminal.first", "New terminal", true);
-        }
+        let area = Rect::xywh(EMPTY_PAD, chrome.bar.y1 + EMPTY_PAD, words.width, words.height);
+        b.begin(placed(Node::new("terminal.empty", Role::Status).label(words.text.as_str()), area, 0.0));
+        b.leaf(words.node());
         b.end();
+        if *opens {
+            b.begin(placed(Node::deco(), Rect::xywh(area.x0, area.y1 + 8.0, area.w(), 28.0), 0.0));
+            button(b, "terminal.first", "New terminal", true);
+            b.end();
+        }
     }
     if let Some((area, words)) = &chrome.said {
-        let node = Node::new("terminal.message", Role::Status).label(words.as_str());
-        b.begin(placed(node.paint(Paint::Fill(ColorToken::StatusErrorBg)), *area, 12.0));
-        b.leaf(label(words, TextToken::Body, Some(ColorToken::TextPrimary), Size::Fill));
+        let node = Node::new("terminal.message", Role::Status).label(words.text.as_str());
+        b.begin(placed(node.paint(Paint::Fill(ColorToken::StatusErrorBg)), *area, STRIP_PAD));
+        b.leaf(words.node());
         b.end();
     }
     if let Some(offer) = &chrome.offer {
