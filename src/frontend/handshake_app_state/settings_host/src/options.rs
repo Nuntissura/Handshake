@@ -40,6 +40,8 @@ pub struct Options {
     /// How a newly opened note is shown.
     pub note_view: View,
     pub callout_types: Vec<CalloutType>,
+    /// What search, graph and suggestions leave out, for `Excluded::read`.
+    pub excluded_notes: Vec<String>,
     /// None when spelling is not checked.
     pub spelling: Vec<Language>,
     pub own_words: spelling::Words,
@@ -71,6 +73,7 @@ impl Options {
             emmet: emmet::emmet(settings)?,
             note_view,
             callout_types,
+            excluded_notes: notes::excluded(settings)?,
             spelling: spelling::languages(settings)?,
             own_words: spelling::words(settings)?,
             todo: todo::tags(settings)?,

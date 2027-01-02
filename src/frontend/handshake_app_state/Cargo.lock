@@ -1738,6 +1738,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_loom_search_query"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex 0.22.0",
+ "handshake_note_parse",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_lsp_wire"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=61d2481b1a01d7f1d400633e983e3244662db436#61d2481b1a01d7f1d400633e983e3244662db436"
@@ -1855,6 +1866,7 @@ dependencies = [
  "handshake_command_list",
  "handshake_dependencies",
  "handshake_git",
+ "handshake_loom_search_query",
  "handshake_menus",
  "handshake_messages",
  "handshake_note_presentation",

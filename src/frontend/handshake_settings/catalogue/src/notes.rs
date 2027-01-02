@@ -1,15 +1,17 @@
-//! For `handshake_note_pane`, with the types of `handshake_note_presentation`.
+//! For `handshake_note_pane`, with the types of `handshake_note_presentation`, and for the search in notes.
 
 use std::collections::BTreeMap;
 
+use handshake_loom_search_query::Excluded;
 use handshake_note_presentation::{CalloutType, Rgb, View};
-use handshake_settings_registry::{Field, Kind, Place, Setting};
+use handshake_settings_registry::{Field, Kind, Level, Place, Setting};
 use handshake_settings_values::Settings;
 use serde::Deserialize;
 use serde_json::json;
 
 const VIEWS: [(&str, &str); 3] =
     [("livePreview", "Layout while typing"), ("source", "Source"), ("reading", "Reading view")];
+const EXCLUDED: &str = "handshake.notes.excluded";
 const ICON: &str = "\u{270E}";
 
 pub fn settings() -> Vec<Setting> {
@@ -40,6 +42,18 @@ pub fn settings() -> Vec<Setting> {
             "handshake_note_pane: NotePane::set_callout_types",
         )
         .other_words("admonition box colour icon"),
+        Setting::new(
+            EXCLUDED,
+            Place::FilesAndLinks,
+            Kind::list(Kind::TextThat(is_excluded)),
+            json!([]),
+            "Excluded notes",
+            "Search, graph and suggestions leave these out. Each is a folder or note, such as Archive or Work/Old.md, or a \
+             pattern between slashes, such as /draft/.",
+            "handshake_loom_search_query: Excluded::read",
+        )
+        .up_to(Level::Workspace)
+        .other_words("excluded files ignore filters hide folder"),
     ]
 }
 
@@ -49,6 +63,18 @@ fn is_callout(name: &str) -> Result<(), String> {
         return Err(format!("\"{name}\" has to be of small letters, digits, - and _."));
     }
     Ok(())
+}
+
+fn is_excluded(excluded: &str) -> Result<(), String> {
+    if excluded.trim().is_empty() {
+        return Err("Name a folder, a note or a pattern.".to_owned());
+    }
+    Excluded::read([excluded]).map(drop)
+}
+
+/// The list for `Excluded::read`.
+pub fn excluded(settings: &Settings) -> Result<Vec<String>, String> {
+    settings.get(EXCLUDED, None)
 }
 
 fn is_icon(icon: &str) -> Result<(), String> {
