@@ -1,0 +1,23 @@
+[package]
+name = "handshake_app_pages"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The pages for shortcuts and health, the page at the start, and the message about missing programs, connected to the settings of the person."
+
+[dependencies]
+handshake_app_state_debug_export = { path = "../../handshake_app_state/debug_export" }
+handshake_app_state_health = { path = "../../handshake_app_state/health" }
+handshake_app_state_start_page = { path = "../../handshake_app_state/start_page" }
+handshake_app_state_settings_host = { path = "../../handshake_app_state/settings_host" }
+handshake_health_host = { path = "../health_host" }
+handshake_health_page = { path = "../health" }
+handshake_page_view = { path = "../../handshake_page_view" }
+handshake_settings_catalogue = { path = "../../handshake_settings/catalogue" }
+handshake_settings_registry = { path = "../../handshake_settings/registry" }
+handshake_settings_values = { path = "../../handshake_settings/values" }
+handshake_shell_part = { path = "../../handshake_shell/part" }
+handshake_shortcuts = { path = "../../handshake_shortcuts" }
+handshake_shortcuts_page = { path = "../shortcuts" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt"] }

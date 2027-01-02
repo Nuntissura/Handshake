@@ -2,7 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use handshake_app_state_debug_export::{DebugFile, LEFT_OUT};
 use handshake_app_state_health::{Level, Page as Health, Program, State};
-use handshake_page_view::{Act, Actor, Block, Button, Card, Look, OpenTarget, Page, Wish, Words};
+use handshake_page_view::{Act, Actor, Block, Button, Card, Look, OpenTarget, Page, PartWaker, Wish, Words};
 
 use crate::Host;
 
@@ -28,10 +28,9 @@ pub struct HealthPage {
 }
 
 impl HealthPage {
-    pub fn new(mut host: Box<dyn Host>) -> Self {
-        host.look();
+    pub fn new(host: Box<dyn Host>) -> Self {
         let left_out = LEFT_OUT.iter().map(|text| (*text).to_owned()).collect();
-        Self { host, health: None, looking: true, saving: false, saved: None, left_out, program: None }
+        Self { host, health: None, looking: false, saving: false, saved: None, left_out, program: None }
     }
 
     fn save(&mut self) -> Result<(), String> {
@@ -46,6 +45,12 @@ impl HealthPage {
 }
 
 impl Page for HealthPage {
+    fn started(&mut self, waker: PartWaker) {
+        self.host.started(waker);
+        self.looking = true;
+        self.host.look();
+    }
+
     fn blocks(&self) -> Vec<Block> {
         let mut blocks = vec![heading("Health")];
         if let Some(health) = &self.health {

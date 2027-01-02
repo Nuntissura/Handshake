@@ -9,11 +9,16 @@ use std::path::PathBuf;
 use handshake_app_state_debug_export::{App, DebugFile, Setting};
 use handshake_app_state_health::Page as Health;
 
+use handshake_page_view::PartWaker;
+
 pub use health::HealthPage;
 pub use missing::MissingPrograms;
 
 /// What the app does for these pages. No call waits: answers are taken with the methods that give an `Option`.
 pub trait Host {
+    /// Wake the window when something was found or saved.
+    fn started(&mut self, waker: PartWaker);
+
     /// Look at everything again.
     fn look(&mut self);
 
