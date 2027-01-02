@@ -253,6 +253,11 @@
         "made_at_utc": "2027-01-02T06:28:46Z"
       }
     ],
-    "branches_removed": []
+    "branches_removed": [],
+    "released_20270102": {
+      "library_entry": "CABINET-ASSET-001, version 0.2.0, entry revision 5, source 6b79063c1eca1dc91e8e409172e96a1a883f92bf, released and read back (report of agent aba1ee2455e7eaf65)",
+      "product": "pin in 438b41a1d, file tree in 864b40101 and 78070dbb0; on GitHub in feat/WP-KERNEL-012 at 78070dbb0",
+      "removal": "done 2 January 2027 by the lead: local branches codex/asset-48bcb2f4945e498bbded45d32704252d (was 32bfa1ac, same Cabinet source as released) and codex/stage-eba40784-141b-41be-b6f5-0dd534fd17ef (was 6b79063c) in work copy 0c708e6a, and codex/asset-d09da96238fd4f4398f757ca709877be (was 6b79063c) in work copy 1f8a37a0. None was ever on the server. The two work copies themselves are still there and need the Operator's approval to delete. Work copy 444c6a8a-6460-4066-861b-5d38dffc3b87 (KG-09) untouched."
+    }
   }
 }
