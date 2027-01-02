@@ -33,6 +33,7 @@ pub(crate) const RUNS: &[&str] = &[
     "explorer_reveal",
     "explorer_terminal",
     "explorer_find_in_folder",
+    "explorer_open_to_side",
     "explorer_select_to_compare",
     "explorer_compare_with_selected",
     "explorer_compare_selected",
@@ -96,6 +97,7 @@ impl ExplorerPart {
                 }),
                 _ => return false,
             },
+            "explorer_open_to_side" => return self.open_to_side(context),
             "explorer_select_to_compare" => match self.file_to_compare() {
                 Some(file) => self.to_compare = Some(file),
                 None => return false,
@@ -113,6 +115,22 @@ impl ExplorerPart {
             "explorer_select_all" => self.explorer.pick_all(),
             _ => return false,
         }
+        true
+    }
+
+    /// The chosen files, each in the side next to the text that the person works in. A note has no such side yet.
+    fn open_to_side(&mut self, context: &mut PartContext<'_>) -> bool {
+        let mut files = self.explorer.meant(None);
+        files.retain(|path| !self.explorer.is_in_place(path));
+        let rows = self.explorer.rows();
+        files.retain(|path| rows.iter().any(|row| matches!(row.kind, Kind::File { .. }) && row.path == *path));
+        if files.is_empty() {
+            return false;
+        }
+        for file in &files {
+            self.files.open_beside(file);
+        }
+        context.show("text");
         true
     }
 
@@ -328,15 +346,9 @@ impl ExplorerPart {
             return self.start(Work::Copy { from, into }, origin);
         }
         let from: Vec<_> = from.into_iter().filter(|path| path.parent() != Some(&into) && self.explorer.may_move(path, &into)).collect();
-        if from.is_empty() {
-            return;
+        if !from.is_empty() {
+            self.start(Work::Move { from, into }, origin);
         }
-        if actor(origin) != Actor::Person {
-            self.error = Some(PERSON_ONLY.to_owned());
-            return;
-        }
-        let text = format!("Move {} into “{}”?", what(&from), name_of(&into));
-        self.question = Some(Question { text, yes: "Move", asked: Asked::Work(Work::Move { from, into }) });
     }
 
     pub(crate) fn answer(&mut self, yes: bool, origin: Origin) {
