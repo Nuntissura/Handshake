@@ -64,6 +64,14 @@ pub enum Place {
     /// Above the others, centred near the top, in at most this many logical pixels: a list to choose from, a question.
     /// It is shown with [`PartContext::show`] and goes with Escape or [`PartContext::hide`].
     Above { width: f32, height: f32 },
+    /// In the corner at the bottom right, above everything, while [`Part::height`] is not 0. It never gets the keyboard.
+    Corner { width: f32 },
+}
+
+impl Place {
+    pub fn is_corner(self) -> bool {
+        matches!(self, Self::Corner { .. })
+    }
 }
 
 /// Whether a part lets the window close.
@@ -124,6 +132,11 @@ pub trait Part {
 
     fn place(&self) -> Place {
         Place::Beside
+    }
+
+    /// How high it is now, for [`Place::Corner`]; 0 while it has nothing to show. Asked before and after every frame.
+    fn height(&self) -> f32 {
+        0.0
     }
 
     /// Called once, before the first frame. The waker asks for a frame from any thread.

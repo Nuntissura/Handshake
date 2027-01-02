@@ -312,6 +312,9 @@ commands! {
     "show_extensions", "workbench.view.extensions", "Show Extensions";
     "show_problems", "workbench.actions.view.problems", "Show Problems";
     "show_output", "workbench.action.output.toggleOutput", "Show Output";
+    "show_messages", "notifications.showList", "Show Messages";
+    "close_messages", "notifications.clearAll", "Close All Messages";
+    "toggle_do_not_disturb", "notifications.toggleDoNotDisturbMode", "Toggle Do Not Disturb";
     "next_search_result", "search.action.focusNextSearchResult", "Go to Next Search Result";
     "previous_search_result", "search.action.focusPreviousSearchResult", "Go to Previous Search Result";
     "toggle_search_case", "toggleSearchCaseSensitive", "Toggle Search Match Case";

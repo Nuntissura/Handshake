@@ -5,7 +5,10 @@ use std::rc::Rc;
 
 use handshake_app_state_settings_host::Shared;
 use handshake_messages::{Channel, Output};
-use handshake_page_view::{Act, Actor, Block, Button, Choice, List, Look, Page, Row, Words};
+use handshake_page_view::{Act, Actor, Block, Button, Choice, Command, List, Look, Page, Row, Wish, Words};
+use serde_json::Value;
+
+use crate::OUTPUT;
 
 const PROGRAM: &str = "output.program";
 const LINES: &str = "output.lines";
@@ -17,15 +20,15 @@ pub struct OutputPage {
     program: String,
     /// The line where the person is. `None`: at the end, and new lines come into view.
     line: Option<usize>,
+    wishes: Vec<Wish>,
 }
 
 impl OutputPage {
     pub fn new(output: Rc<RefCell<Output>>, settings: Shared) -> Self {
-        Self { output, settings, program: String::new(), line: None }
+        Self { output, settings, program: String::new(), line: None, wishes: Vec::new() }
     }
 
-    /// Shows the output of this program, as the button of a message does.
-    pub fn show(&mut self, program: &str) {
+    fn choose(&mut self, program: &str) {
         (self.program, self.line) = (program.to_owned(), None);
     }
 
@@ -88,7 +91,7 @@ impl Page for OutputPage {
             (channel.name.clone(), channel.len())
         };
         match act {
-            Act::Choose(id, _) if id == PROGRAM => self.show(&name),
+            Act::Choose(id, _) if id == PROGRAM => self.choose(&name),
             Act::Move(id, line) if id == LINES => self.line = (line + 1 < lines).then_some(line),
             Act::Press(id) if id == CLEAR => {
                 self.output.borrow_mut().clear(&name);
@@ -97,5 +100,18 @@ impl Page for OutputPage {
             _ => {}
         }
         Ok(())
+    }
+
+    fn runs(&self) -> &[&'static str] {
+        &["show_output"]
+    }
+
+    fn run(&mut self, _command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
+        self.wishes.push(Wish::Show(OUTPUT));
+        true
+    }
+
+    fn wishes(&mut self) -> Vec<Wish> {
+        std::mem::take(&mut self.wishes)
     }
 }

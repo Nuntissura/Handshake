@@ -1310,6 +1310,7 @@ dependencies = [
  "handshake_code_editor_typing",
  "handshake_command_list",
  "handshake_git",
+ "handshake_menus",
  "handshake_messages",
  "handshake_settings_backend",
  "handshake_settings_catalogue",
@@ -1746,6 +1747,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_menus"
+version = "0.1.0"
+dependencies = [
+ "handshake_shortcuts",
+]
+
+[[package]]
 name = "handshake_messages"
 version = "0.1.0"
 
@@ -1821,6 +1829,7 @@ dependencies = [
  "handshake_command_list",
  "handshake_dependencies",
  "handshake_git",
+ "handshake_menus",
  "handshake_messages",
  "handshake_settings_registry",
  "handshake_settings_values",

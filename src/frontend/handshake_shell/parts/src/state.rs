@@ -10,7 +10,7 @@ use handshake_shell_backend::Backend;
 use handshake_shell_input::{CaretPlace, LogicalRect, TextFocus, TextTarget};
 use handshake_shell_part::{Closing, CursorShape, Layout, OpenTarget, Part, PartContext, PartInput, Place, WindowClipboard, WindowKeeper, Wishes};
 use handshake_shell_window::{CommandSource, Control, EventTime, InputStamp, Origin};
-use handshake_shortcuts::Shortcuts;
+use handshake_shortcuts::{Shortcuts, COMMANDS};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::icons::IconSet;
@@ -19,6 +19,7 @@ use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::Theme;
 
 use crate::keys::Keys;
+use crate::menus::Menus;
 use crate::route::Pointer;
 
 /// The line above the part that has the keyboard, in logical pixels.
@@ -73,6 +74,7 @@ pub(crate) struct State {
     pub(crate) share: f32,
     pub(crate) pointer: Pointer,
     pub(crate) keys_of: Keys,
+    pub(crate) menus: Menus,
     pub(crate) text: Text,
     pub(crate) icons: IconSet,
     pub(crate) design: &'static Design,
@@ -116,6 +118,7 @@ impl State {
             share: 0.28,
             pointer: Pointer::default(),
             keys_of,
+            menus: Menus::default(),
             text,
             icons: IconSet::default(),
             design: Design::builtin(Theme::Dark),
@@ -137,7 +140,9 @@ impl State {
 
     /// The shown parts, in the order they are drawn.
     pub(crate) fn shown(&self) -> Vec<usize> {
-        self.beside.iter().copied().chain(self.above).collect()
+        let corner = (0..self.slots.len())
+            .filter(|part| self.slots[*part].place.is_corner() && !self.slots[*part].area.is_empty());
+        self.beside.iter().copied().chain(self.above).chain(corner).collect()
     }
 
     fn layout(&self) -> Layout {
@@ -191,20 +196,31 @@ impl State {
 
     pub(crate) fn lay_out(&mut self, size: (f32, f32)) {
         self.size = size;
+        self.lay_out_bar();
+        let top = self.top();
         let (width, height) = (size.0, (size.1 - FOOT).max(0.0));
         match (self.divider(), self.beside.as_slice()) {
             (Some(x), &[left, right]) => {
-                self.slots[left].area = Rect::new(0.0, MARK, x.min(width), height.max(MARK));
-                self.slots[right].area = Rect::new((x + 1.0).min(width), MARK, width, height.max(MARK));
+                self.slots[left].area = Rect::new(0.0, top + MARK, x.min(width), height.max(top + MARK));
+                self.slots[right].area = Rect::new((x + 1.0).min(width), top + MARK, width, height.max(top + MARK));
             }
-            (_, &[only]) => self.slots[only].area = Rect::new(0.0, 0.0, width, height),
+            (_, &[only]) => self.slots[only].area = Rect::new(0.0, top, width, height.max(top)),
             _ => {}
+        }
+        // In the corner, one part above the other.
+        let mut end = height - 16.0;
+        for slot in &mut self.slots {
+            if let Place::Corner { width: w } = slot.place {
+                let (w, h) = (w.min(width - 32.0).max(0.0), slot.part.height().min(end - top - 16.0).max(0.0));
+                slot.area = if h > 0.0 { Rect::xywh(width - w - 16.0, end - h, w, h) } else { Rect::default() };
+                end -= if h > 0.0 { h + 8.0 } else { 0.0 };
+            }
         }
         if let Some(above) = self.above {
             let slot = &mut self.slots[above];
             if let Place::Above { width: w, height: h } = slot.place {
                 let (w, h) = (w.min(width - 32.0).max(0.0), h.min(height - 64.0).max(0.0));
-                slot.area = Rect::xywh(((width - w) / 2.0).round(), 48.0_f32.min((height - h) / 2.0).max(0.0), w, h);
+                slot.area = Rect::xywh(((width - w) / 2.0).round(), 48.0_f32.min((height - h) / 2.0).max(top), w, h);
             }
         }
     }
@@ -255,6 +271,13 @@ impl State {
         if let Some(target) = wishes.open {
             self.open(control, by, &target);
         }
+        if let Some((spot, at, without)) = wishes.menu {
+            let area = self.slots[part].area;
+            self.open_spot(spot, Point::new(area.x0 + at.x, area.y0 + at.y), &without);
+        }
+        if let Some(command) = wishes.run.and_then(|name| COMMANDS.iter().find(|command| command.name == name)) {
+            self.ask_command(control, by, command);
+        }
     }
 
     fn open(&mut self, control: &Control, by: By<'_>, target: &OpenTarget) {
@@ -280,7 +303,13 @@ impl State {
     }
 
     pub(crate) fn show(&mut self, control: &Control, by: By<'_>, part: usize) {
+        if self.slots[part].place.is_corner() {
+            return;
+        }
         if matches!(self.slots[part].place, Place::Above { .. }) {
+            if self.slots[self.focus].place == Place::Beside {
+                self.note_place();
+            }
             self.above = Some(part);
         } else {
             self.above = None;
@@ -308,7 +337,8 @@ impl State {
     }
 
     pub(crate) fn move_focus(&mut self, control: &Control, by: By<'_>, part: usize) {
-        if self.focus == part {
+        // What is in the corner never takes the keyboard.
+        if self.focus == part || self.slots[part].place.is_corner() {
             return;
         }
         self.keys_of.forget();

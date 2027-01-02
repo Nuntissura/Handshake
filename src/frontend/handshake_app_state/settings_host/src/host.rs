@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use handshake_app_state_language_host::{By, TrustedFolders, Wake};
 use handshake_app_state_session::AuthenticatedContext;
-use handshake_code_editor_files::{Baseline, DiskText};
+use handshake_code_editor_files::DiskText;
 use handshake_code_editor_language_server::FolderTrust;
 use handshake_settings_backend::SettingsBackend;
 use handshake_settings_registry::Level;
@@ -22,7 +22,9 @@ enum Answer {
     Proposals { sign_in: u64, result: Result<Vec<Proposal>, Failure> },
     TakenAway { sign_in: u64, proposal: Proposal, result: Result<(), Failure> },
     Read { folder: PathBuf, result: Result<DiskText, String>, trusted: bool, decisions: u64 },
-    Written { folder: PathBuf, result: Result<Baseline, String> },
+    Written { folder: PathBuf, result: Result<(), String> },
+    /// By [`SettingsHost::store_now`].
+    Stored { saving: Saving, account: Account },
 }
 
 /// Work away from the thread of the window.
@@ -68,8 +70,9 @@ pub struct SettingsHost {
     sign_in: u64,
     tasks: Tasks,
     answers: mpsc::Receiver<Answer>,
-    trust: Arc<TrustedFolders>,
-    decided: BTreeMap<PathBuf, bool>,
+    trust: Option<Arc<TrustedFolders>>,
+    /// The decisions that the folders were looked up with.
+    decided: Option<BTreeMap<PathBuf, bool>>,
     /// Goes up when a decision about a folder changed.
     decisions: u64,
     folder: Option<PathBuf>,
@@ -99,9 +102,8 @@ fn reason(failure: Failure) -> String {
 }
 
 impl SettingsHost {
-    /// `trust` is the one of [`LanguageHost::trust`](handshake_app_state_language_host::LanguageHost::trust). The error
-    /// is a mistake in the code of Handshake.
-    pub fn new(trust: Arc<TrustedFolders>, runtime: Handle, wake: Wake) -> Result<Self, String> {
+    /// The error is a mistake in the code of Handshake.
+    pub fn new(runtime: Handle, wake: Wake) -> Result<Self, String> {
         let (sender, answers) = mpsc::channel();
         let settings = Settings::new(Arc::new(handshake_settings_catalogue::registry()?), Account::default());
         let options = Arc::new(Options::read(&settings)?);
@@ -113,8 +115,8 @@ impl SettingsHost {
             sign_in: 0,
             tasks: Tasks { runtime, answers: sender, wake },
             answers,
-            decided: trust.all(),
-            trust,
+            trust: None,
+            decided: None,
             decisions: 0,
             folder: None,
             files: BTreeMap::new(),
@@ -192,10 +194,37 @@ impl SettingsHost {
         self.saving.try_again(now);
     }
 
-    /// Without waiting for more changes, for when the app closes or the person signs out. Call
-    /// [`update`](Self::update) until nothing is unsaved.
-    pub fn save_now(&mut self, now: Instant) {
-        self.saving.save_now(now);
+    /// Keeps every change without waiting for more, for when the person signs out or the window closes. It sends when
+    /// that is done or failed, also when nobody calls [`update`](Self::update) any more.
+    pub fn store_now(&mut self) -> mpsc::Receiver<()> {
+        let (done, stored) = mpsc::channel();
+        let busy = self.files.iter().filter(|(_, file)| file.is_busy());
+        let files: Vec<_> = busy.map(|(folder, file)| (folder.clone(), Arc::clone(&file.disk))).collect();
+        let saving = self.backend.clone().and_then(|backend| Some((backend, self.saving.finish()?)));
+        let (tasks, mut settings) = (self.tasks.clone(), self.settings.clone());
+        self.tasks.runtime.spawn(async move {
+            for (folder, disk) in files {
+                let here = tasks.clone();
+                let write = move || here.say(Answer::Written { result: disk.write(&folder), folder });
+                // It ends with an error only when the runtime ends.
+                let _ = tasks.runtime.spawn_blocking(write).await;
+            }
+            if let Some((backend, mut saving)) = saving {
+                let (mut answers, mut asked_nothing) = (Vec::new(), 0);
+                // After loading, one round only makes the next one send.
+                while saving.has_unsaved() && saving.problem().is_none() && asked_nothing < 2 {
+                    saving.save_now(Instant::now());
+                    let asked = saving.update(Instant::now(), std::mem::take(&mut answers), &mut settings);
+                    asked_nothing = if asked.requests.is_empty() { asked_nothing + 1 } else { 0 };
+                    for request in asked.requests {
+                        answers.push(backend.run(request).await);
+                    }
+                }
+                tasks.say(Answer::Stored { saving, account: settings.account().clone() });
+            }
+            let _ = done.send(());
+        });
+        stored
     }
 
     // Changes.
@@ -214,7 +243,7 @@ impl SettingsHost {
     pub fn change_in_folder(&mut self, key: &str, language: Option<&str>, value: Option<&Value>, by: By) -> Result<(), String> {
         only_a_person(by)?;
         let folder = self.folder.clone().ok_or("No folder is open.")?;
-        let file = self.files.get(&folder).filter(|file| file.form.is_some());
+        let file = self.files.get(&folder).filter(|file| file.is_read);
         if file.is_none() {
             return Err("The settings of this folder are not read yet.".to_owned());
         }
@@ -226,7 +255,7 @@ impl SettingsHost {
     /// The text of the settings of the folder, and whether the person trusts the folder. `None` without a folder, and
     /// until it is read.
     pub fn folder_text(&self) -> Option<(&str, bool)> {
-        let file = self.files.get(self.folder.as_ref()?).filter(|file| file.form.is_some())?;
+        let file = self.files.get(self.folder.as_ref()?).filter(|file| file.is_read)?;
         Some((&file.text, file.trusted))
     }
 
@@ -245,14 +274,29 @@ impl SettingsHost {
 
     fn put_in_folder(&mut self, folder: PathBuf, text: String) {
         if let Some(file) = self.files.get_mut(&folder) {
-            file.changed |= file.text != text;
-            file.text = text;
+            if file.text != text {
+                file.disk.give(text.clone());
+                file.text = text;
+            }
         }
         self.show_folder();
         self.write(&folder);
     }
 
     // The folder on disk.
+
+    /// The folders that the signed-in person trusts; without them none is trusted.
+    pub fn set_trust(&mut self, trust: Option<Arc<TrustedFolders>>) {
+        let same = match (&self.trust, &trust) {
+            (Some(before), Some(now)) => Arc::ptr_eq(before, now),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.trust = trust;
+            self.decided = None;
+        }
+    }
 
     /// The folder that the person works in.
     pub fn set_folder(&mut self, folder: Option<PathBuf>) {
@@ -280,24 +324,23 @@ impl SettingsHost {
     }
 
     fn show_folder(&mut self) {
-        let file = self.folder.as_ref().and_then(|folder| self.files.get(folder)).filter(|file| file.form.is_some());
+        let file = self.folder.as_ref().and_then(|folder| self.files.get(folder)).filter(|file| file.is_read);
         self.settings.set_folder(file.map(|file| Folder { text: file.text.clone(), trusted: file.trusted }));
     }
 
     fn read(&self, folder: PathBuf) {
-        let (trust, decisions) = (Arc::clone(&self.trust), self.decisions);
+        let (trust, decisions) = (self.trust.clone(), self.decisions);
         self.tasks.blocking(move || {
-            let trusted = trust.is_trusted(&folder);
+            let trusted = trust.is_some_and(|trust| trust.is_trusted(&folder));
             Answer::Read { result: folder::read(&folder), folder, trusted, decisions }
         });
     }
 
     fn write(&mut self, folder: &Path) {
-        let Some(file) = self.files.get_mut(folder).filter(|file| file.changed && !file.writing) else { return };
-        let Some(form) = file.form else { return };
-        (file.writing, file.changed) = (true, false);
-        let (folder, text) = (folder.to_owned(), file.text.clone());
-        self.tasks.blocking(move || Answer::Written { result: folder::write(&folder, &text, form), folder });
+        let Some(file) = self.files.get_mut(folder).filter(|file| file.is_busy() && !file.writing) else { return };
+        file.writing = true;
+        let (folder, disk) = (folder.to_owned(), Arc::clone(&file.disk));
+        self.tasks.blocking(move || Answer::Written { result: disk.write(&folder), folder });
     }
 
     fn has_read(&mut self, folder: &Path, result: Result<DiskText, String>, trusted: bool, decisions: u64) {
@@ -307,10 +350,12 @@ impl SettingsHost {
         }
         // What is being written is newer. When the file changed as well, the writing says so.
         if !file.is_busy() {
+            file.is_read = result.is_ok();
+            file.disk.was_read(result.as_ref().ok().map(|read| read.form));
             match result {
-                Ok(read) => (file.text, file.form) = (read.text, Some(read.form)),
+                Ok(read) => file.text = read.text,
                 Err(why) => {
-                    (file.text, file.form) = (String::new(), None);
+                    file.text.clear();
                     self.told.push(format!("The settings in {} are not used: {why}", folder.display()));
                 }
             }
@@ -318,16 +363,12 @@ impl SettingsHost {
         self.show_folder();
     }
 
-    fn has_written(&mut self, folder: &Path, result: Result<Baseline, String>) {
+    fn has_written(&mut self, folder: &Path, result: Result<(), String>) {
         let Some(file) = self.files.get_mut(folder) else { return };
         file.writing = false;
         match result {
-            Ok(form) => {
-                file.form = Some(form);
-                self.write(folder);
-            }
+            Ok(()) => self.write(folder),
             Err(why) => {
-                file.changed = false;
                 self.told.push(format!("The settings in {} were not changed: {why}", folder.display()));
                 self.read(folder.to_owned());
             }
@@ -338,7 +379,7 @@ impl SettingsHost {
 
     /// Trust that was taken away ends at once; given trust counts after the folder was looked up.
     fn look_at_trust(&mut self) {
-        let decided = self.trust.all();
+        let decided = Some(self.trust.as_ref().map(|trust| trust.all()).unwrap_or_default());
         if self.decided == decided {
             return;
         }
@@ -419,6 +460,7 @@ impl SettingsHost {
                 Answer::Proposals { .. } | Answer::TakenAway { .. } => {}
                 Answer::Read { folder, result, trusted, decisions } => self.has_read(&folder, result, trusted, decisions),
                 Answer::Written { folder, result } => self.has_written(&folder, result),
+                Answer::Stored { saving, account } => self.saving.finished(saving, account, &mut self.settings, now),
             }
         }
         let asked = self.saving.update(now, kept, &mut self.settings);

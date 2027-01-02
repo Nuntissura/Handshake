@@ -5,12 +5,14 @@ use std::rc::Rc;
 
 use handshake_shell_input::KeyInput;
 use handshake_shell_window::{Control, Modifiers};
-use handshake_shortcuts::{Context, Keyboard, Outcome, Shortcuts};
+use handshake_shortcuts::{Command, Context, Keyboard, Outcome, Shortcuts};
+
+use serde_json::Value as Json;
 
 use crate::state::{By, State};
 
 pub(crate) struct Keys {
-    shortcuts: Rc<RefCell<Shortcuts>>,
+    pub(crate) shortcuts: Rc<RefCell<Shortcuts>>,
     keyboard: Keyboard,
     /// The first key of a longer shortcut was pressed.
     waiting: bool,
@@ -72,22 +74,35 @@ impl State {
         match outcome {
             Outcome::Waiting(text) | Outcome::Unknown(text) => self.keys_of.said = Some(text),
             Outcome::Run { command, args } => {
-                let others = (0..self.slots.len()).filter(|part| *part != self.focus);
-                let parts: Vec<usize> = std::iter::once(self.focus).chain(others).collect();
-                self.keys_of.taken = parts.into_iter().any(|part| {
-                    if !self.slots[part].part.runs().contains(&command.name) {
-                        return false;
-                    }
-                    let (ran, wishes) =
-                        self.call(control, by, part, |part, context| part.run(command, args.as_ref(), context));
-                    self.carry_out(control, by, part, wishes);
-                    ran
-                });
+                let ran = self.run_command(control, by, command, args.as_ref());
+                self.keys_of.taken = ran;
             }
             Outcome::Pass => {}
         }
         self.todo.redraw |= self.keys_of.taken || said != self.keys_of.said;
         self.keys_of.taken
+    }
+
+    /// Has the part with the keyboard, or else another one, carry out a command. False: none does it now.
+    fn run_command(&mut self, control: &Control, by: By<'_>, command: &'static Command, args: Option<&Json>) -> bool {
+        let others = (0..self.slots.len()).filter(|part| *part != self.focus);
+        let parts: Vec<usize> = std::iter::once(self.focus).chain(others).collect();
+        parts.into_iter().any(|part| {
+            if !self.slots[part].part.runs().contains(&command.name) {
+                return false;
+            }
+            let (ran, wishes) = self.call(control, by, part, |part, context| part.run(command, args, context));
+            self.carry_out(control, by, part, wishes);
+            ran
+        })
+    }
+
+    /// Carries out a command that was chosen from a menu or a list. When none does it now, the window says so.
+    pub(crate) fn ask_command(&mut self, control: &Control, by: By<'_>, command: &'static Command) {
+        self.todo.redraw = true;
+        if !self.run_command(control, by, command, None) {
+            self.keys_of.said = Some(format!("{} cannot be done here now.", command.title));
+        }
     }
 
     /// Whether a typed text belongs to a key that was a shortcut.

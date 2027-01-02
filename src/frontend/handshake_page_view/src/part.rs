@@ -35,6 +35,10 @@ impl Part for PagePart {
         self.place
     }
 
+    fn height(&self) -> f32 {
+        self.view.height()
+    }
+
     fn started(&mut self, waker: PartWaker) {
         self.view.started(waker);
     }

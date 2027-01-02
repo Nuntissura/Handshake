@@ -52,28 +52,22 @@ pub struct Quiet {
     pub from: BTreeSet<String>,
 }
 
+impl Quiet {
+    fn lets(&self, message: &Message) -> bool {
+        !self.from.contains(&message.from) && (!self.all || message.weight == Weight::Error)
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Messages {
     /// The newest last.
     all: VecDeque<Message>,
     /// In view, with the moment when they go. `None`: when the person closes them.
     in_view: Vec<(Id, Option<Instant>)>,
-    quiet: Quiet,
     last: u64,
 }
 
 impl Messages {
-    pub fn set_quiet(&mut self, quiet: Quiet) {
-        self.in_view.retain(|(id, _)| {
-            self.all.iter().any(|message| message.id == *id && comes_up(&quiet, message.weight, &message.from))
-        });
-        self.quiet = quiet;
-    }
-
-    pub fn quiet(&self) -> &Quiet {
-        &self.quiet
-    }
-
     pub fn say(&mut self, weight: Weight, from: &str, text: impl Into<String>, buttons: Vec<Button>, now: Instant) -> Id {
         let text = text.into();
         let same = self.all.back_mut().filter(|last| {
@@ -132,10 +126,6 @@ impl Messages {
     }
 
     fn bring_up(&mut self, id: Id, until: Option<Instant>) {
-        let comes = self.get(id).is_some_and(|message| comes_up(&self.quiet, message.weight, &message.from));
-        if !comes {
-            return;
-        }
         self.in_view.retain(|(shown, _)| *shown != id);
         self.in_view.push((id, until));
     }
@@ -145,21 +135,15 @@ impl Messages {
     }
 
     /// What is in view now, the newest first.
-    pub fn in_view(&self) -> impl Iterator<Item = &Message> {
-        self.in_view.iter().rev().filter_map(|(id, _)| self.get(*id)).take(IN_VIEW)
+    pub fn in_view<'a>(&'a self, quiet: &'a Quiet) -> impl Iterator<Item = &'a Message> + 'a {
+        let all = self.in_view.iter().rev().filter_map(|(id, _)| self.get(*id));
+        all.filter(|message| quiet.lets(message)).take(IN_VIEW)
     }
 
     /// Takes away what was in view long enough. The answer is when to ask again.
     pub fn update(&mut self, now: Instant) -> Option<Instant> {
         self.in_view.retain(|(_, until)| until.is_none_or(|until| until > now));
         self.in_view.iter().filter_map(|(_, until)| *until).min()
-    }
-
-    /// The pointer or the keyboard is on it: it does not go away by itself any more.
-    pub fn hold(&mut self, id: Id) {
-        if let Some(shown) = self.in_view.iter_mut().find(|(shown, _)| *shown == id) {
-            shown.1 = None;
-        }
     }
 
     /// The person closed it. It stays in the list.
@@ -202,8 +186,4 @@ impl Messages {
         self.all.retain(|message| message.part.is_some());
         self.in_view.retain(|(shown, _)| self.all.iter().any(|message| message.id == *shown));
     }
-}
-
-fn comes_up(quiet: &Quiet, weight: Weight, from: &str) -> bool {
-    !quiet.from.contains(from) && (!quiet.all || weight == Weight::Error)
 }

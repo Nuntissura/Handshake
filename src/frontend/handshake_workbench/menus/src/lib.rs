@@ -35,6 +35,8 @@ pub enum Spot {
     Tab,
     /// The three dots beside the tabs.
     TabsMore,
+    /// A row of the tree of files.
+    FileTree,
     Terminal,
 }
 
@@ -49,9 +51,10 @@ pub fn bar(shortcuts: &Shortcuts, context: &Context) -> Vec<Menu> {
     menus.filter(|menu| !menu.items.is_empty()).collect()
 }
 
-/// What can be done at this place.
-pub fn at(spot: Spot, shortcuts: &Shortcuts, context: &Context) -> Vec<Item> {
-    items(contents::spot(spot), &runs(shortcuts), shortcuts, context)
+/// What can be done at this place. `without`: commands that do not fit what is there now.
+pub fn at(spot: Spot, without: &[&str], shortcuts: &Shortcuts, context: &Context) -> Vec<Item> {
+    let runs = runs(shortcuts).into_iter().filter(|name| !without.contains(name)).collect();
+    items(contents::spot(spot), &runs, shortcuts, context)
 }
 
 fn runs(shortcuts: &Shortcuts) -> HashSet<&'static str> {
@@ -80,4 +83,30 @@ fn items(entries: &[Entry], runs: &HashSet<&str>, shortcuts: &Shortcuts, context
         items.pop();
     }
     items
+}
+
+/// When the menu bar is there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shown {
+    #[default]
+    Always,
+    /// After Alt was pressed and let go, until a menu was used.
+    WithAlt,
+    Never,
+}
+
+/// How the person wants the menu bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bar {
+    pub shown: Shown,
+    /// Alt with its letter opens a menu, unless that is a shortcut.
+    pub letters: bool,
+    /// Alt alone gives the keyboard to the bar.
+    pub alt: bool,
+}
+
+impl Default for Bar {
+    fn default() -> Self {
+        Self { shown: Shown::Always, letters: true, alt: true }
+    }
 }

@@ -10,6 +10,16 @@ pub(crate) enum Entry {
 
 use Entry::{Command as C, Line, Menu};
 
+const COLOURS: &[Entry] = &[
+    C("highlight_red"), C("highlight_orange"), C("highlight_yellow"), C("highlight_green"), C("highlight_blue"),
+    C("highlight_purple"),
+];
+
+const INSERT: &[Entry] = &[
+    C("insert_link"), C("insert_table"), C("set_code_block"), C("insert_horizontal_rule"), C("insert_callout"),
+    C("insert_footnote"), C("insert_inline_footnote"), C("add_property"),
+];
+
 pub(crate) const BAR: &[(&str, char, &[Entry])] = &[
     ("File", 'F', FILE),
     ("Edit", 'E', EDIT),
@@ -23,7 +33,7 @@ pub(crate) const BAR: &[(&str, char, &[Entry])] = &[
 
 const FILE: &[Entry] = &[
     C("new_file"), C("new_note"), C("new_window"), Line,
-    C("open_file"), C("open_folder"), C("open_recent"), C("open_daily_note"), Line,
+    C("open_file"), C("open_folder"), C("add_folder"), C("open_recent"), C("open_daily_note"), Line,
     C("save"), C("save_as"), C("save_all"), C("save_without_formatting"), Line,
     Menu("Preferences", &[C("open_settings"), C("open_shortcuts"), C("select_theme")]), Line,
     C("compare_with_saved"), C("reveal_in_explorer"), C("copy_path"), Line,
@@ -34,7 +44,7 @@ const EDIT: &[Entry] = &[
     C("undo"), C("redo"), C("undo_across_panes"), Line,
     C("cut"), C("copy"), C("paste"), C("paste_plain"), Line,
     C("open_find"), C("open_replace"), C("show_search"), C("replace_in_files"), Line,
-    C("toggle_comment"), C("toggle_block_comment"), C("toggle_note_comment"), C("format_document"), C("format_selection"),
+    C("toggle_comment"), C("toggle_block_comment"), C("format_document"), C("format_selection"),
     Menu("Lines", &[
         C("join_lines"), C("sort_lines_ascending"), C("sort_lines_descending"), C("trim_trailing_whitespace"), C("delete_line"),
     ]),
@@ -44,11 +54,12 @@ const EDIT: &[Entry] = &[
     ]),
     Menu("Note", &[
         C("toggle_bold"), C("toggle_italic"), C("toggle_underline"), C("toggle_strike"), C("toggle_code"), C("toggle_highlight"),
-        C("insert_link"), Line,
+        Menu("Highlight Colour", COLOURS), C("toggle_note_comment"), Line,
         C("set_paragraph"), C("set_heading_1"), C("set_heading_2"), C("set_heading_3"), C("set_heading_4"), C("set_heading_5"),
         C("set_heading_6"), C("set_blockquote"), C("set_code_block"), Line,
-        C("toggle_bullet_list"), C("toggle_ordered_list"), C("toggle_task_list"), C("insert_horizontal_rule"), C("insert_table"),
-        C("add_property"),
+        C("toggle_bullet_list"), C("toggle_ordered_list"), C("toggle_task_list"), Line,
+        Menu("Insert", INSERT), C("change_callout_type"), C("toggle_callout_fold"), Line,
+        C("show_footnotes"), C("renumber_footnotes"),
     ]),
 ];
 
@@ -74,8 +85,8 @@ const VIEW: &[Entry] = &[
     ]),
     Line,
     C("show_explorer"), C("show_search"), C("show_source_control"), C("show_debug"), C("open_graph"), C("open_models"), Line,
-    C("show_problems"), C("show_output"), C("toggle_terminal"), Line,
-    C("toggle_reading_view"), C("toggle_word_wrap"),
+    C("show_problems"), C("show_output"), C("show_messages"), C("toggle_terminal"), Line,
+    C("toggle_reading_view"), C("toggle_source_view"), C("split_reading_view"), C("toggle_word_wrap"),
     Menu("Folding", &[
         C("toggle_fold"), C("fold_recursively"), C("unfold_recursively"), C("fold_all"), C("unfold_all"),
         C("fold_all_block_comments"), C("fold_all_marker_regions"), C("unfold_all_marker_regions"),
@@ -123,15 +134,16 @@ pub(crate) fn spot(spot: Spot) -> &'static [Entry] {
             C("cut"), C("copy"), C("paste"), C("paste_plain"), Line,
             Menu("Letters", &[
                 C("toggle_bold"), C("toggle_italic"), C("toggle_underline"), C("toggle_strike"), C("toggle_code"),
-                C("toggle_highlight"),
+                C("toggle_highlight"), Menu("Highlight Colour", COLOURS), C("toggle_note_comment"),
             ]),
             Menu("Paragraph", &[
                 C("set_paragraph"), C("set_heading_1"), C("set_heading_2"), C("set_heading_3"), C("set_heading_4"),
                 C("set_heading_5"), C("set_heading_6"), C("set_blockquote"), C("toggle_bullet_list"), C("toggle_ordered_list"),
                 C("toggle_task_list"),
             ]),
-            Menu("Insert", &[C("insert_table"), C("set_code_block"), C("insert_horizontal_rule"), C("add_property")]), Line,
-            C("toggle_reading_view"), C("open_command_palette"),
+            Menu("Insert", INSERT), C("change_callout_type"), C("toggle_callout_fold"), Line,
+            C("show_footnotes"), C("renumber_footnotes"), Line,
+            C("toggle_reading_view"), C("toggle_source_view"), C("split_reading_view"), C("open_command_palette"),
         ],
         Spot::NoteTable => &[
             C("add_row_before"), C("add_row_after"), C("delete_row"), Line,
@@ -149,6 +161,16 @@ pub(crate) fn spot(spot: Spot) -> &'static [Entry] {
             C("split"), C("split_down"), Line,
             C("close_saved_tabs"), C("close_group_tabs"), C("reopen_closed_tab"), Line,
             C("toggle_word_wrap"), C("toggle_reading_view"), C("change_language"), C("format_document"),
+        ],
+        Spot::FileTree => &[
+            C("explorer_new_file"), C("explorer_new_folder"), C("explorer_open_to_side"), C("explorer_reveal"),
+            C("explorer_terminal"), Line,
+            C("add_folder"), C("remove_folder"), Line,
+            C("explorer_find_in_folder"), Line,
+            C("explorer_select_to_compare"), C("explorer_compare_with_selected"), C("explorer_compare_selected"), Line,
+            C("explorer_cut"), C("explorer_copy"), C("explorer_paste"), Line,
+            C("explorer_copy_path"), C("explorer_copy_relative_path"), Line,
+            C("explorer_rename"), C("explorer_delete"),
         ],
         Spot::Terminal => &[
             C("copy_in_terminal"), C("paste_in_terminal"), C("find_in_terminal"), Line,

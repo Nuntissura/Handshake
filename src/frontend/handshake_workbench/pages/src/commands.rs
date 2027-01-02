@@ -7,11 +7,11 @@ use std::rc::Rc;
 use handshake_app_state_settings_host::Shared;
 use handshake_code_editor_files::{atomic_save, read_text_file};
 use handshake_command_list::{entries, Choices, Entry, Group, Recent};
-use handshake_page_view::{Act, Actor, Block, Button, Field, List, Look, Page, Row, Wish, Words};
+use handshake_page_view::{Act, Actor, Block, Button, Command, Field, List, Look, Page, Row, Wish, Words};
 use handshake_shortcuts::{Context, Shortcuts};
-use serde_json::json;
+use serde_json::{json, Value};
 
-use crate::setting;
+use crate::{setting, COMMANDS};
 
 const TYPED: &str = "commands.search";
 const LIST: &str = "commands.list";
@@ -161,6 +161,15 @@ impl Page for CommandsPage {
         self.entries = Rc::new(entries(&self.shortcuts.borrow(), context, typed, choices, &self.recent));
         self.selected = self.selected.min(self.entries.len().saturating_sub(1));
         self.made_from = Some(wanted);
+    }
+
+    fn runs(&self) -> &[&'static str] {
+        &["open_command_palette"]
+    }
+
+    fn run(&mut self, _command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
+        self.wishes.push(Wish::Show(COMMANDS));
+        true
     }
 
     fn wishes(&mut self) -> Vec<Wish> {

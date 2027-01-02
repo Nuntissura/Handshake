@@ -1,0 +1,16 @@
+[package]
+name = "handshake_help_page"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The help of Handshake: the pages of the user manual, which can be searched."
+
+[dependencies]
+handshake_backend_connection = { path = "../../handshake_backend/connection" }
+handshake_page_view = { path = "../../handshake_page_view" }
+handshake_shell_part = { path = "../../handshake_shell/part" }
+handshake_shortcuts = { path = "../../handshake_shortcuts" }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt"] }

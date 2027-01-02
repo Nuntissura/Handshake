@@ -1,15 +1,17 @@
-//! For `handshake_command_list` and `handshake_messages`.
+//! For `handshake_command_list`, `handshake_menus` and `handshake_messages`.
 
 use handshake_command_list::{named, Choices};
+use handshake_menus::{Bar, Shown};
 use handshake_messages::Quiet;
 use handshake_settings_registry::{Kind, Level, Place, Setting};
 use handshake_settings_values::Settings;
 use serde_json::json;
 
 const MOST: i64 = 1000;
+const BARS: [(&str, &str); 3] = [("visible", "Always"), ("toggle", "After pressing Alt"), ("hidden", "Never")];
 
 pub fn settings() -> Vec<Setting> {
-    let start = Choices::default();
+    let (start, start_bar) = (Choices::default(), Bar::default());
     vec![
         Setting::new(
             "workbench.commandPalette.history",
@@ -67,6 +69,39 @@ pub fn settings() -> Vec<Setting> {
         .up_to(Level::Person)
         .other_words("notifications messages mute"),
         Setting::new(
+            "window.menuBarVisibility",
+            Place::Appearance,
+            Kind::Choice(&BARS),
+            json!("visible"),
+            "Menu bar",
+            "When the menu bar stands at the top of the window.",
+            "handshake_shell_parts: menus",
+        )
+        .up_to(Level::Workspace)
+        .other_words("menu bar hide"),
+        Setting::new(
+            "window.enableMenuBarMnemonics",
+            Place::Appearance,
+            Kind::OnOff,
+            json!(start_bar.letters),
+            "Open menus with Alt and a letter",
+            "Alt with the first letter of a menu opens it, unless these keys are a shortcut.",
+            "handshake_shell_parts: menus",
+        )
+        .up_to(Level::Person)
+        .other_words("menu bar mnemonics keyboard"),
+        Setting::new(
+            "window.customMenuBarAltFocus",
+            Place::Appearance,
+            Kind::OnOff,
+            json!(start_bar.alt),
+            "Go to the menu bar with Alt",
+            "Pressing Alt alone gives the keyboard to the menu bar.",
+            "handshake_shell_parts: menus",
+        )
+        .up_to(Level::Person)
+        .other_words("menu bar focus keyboard"),
+        Setting::new(
             "output.smartScroll.enabled",
             Place::DebuggingAndTasks,
             Kind::OnOff,
@@ -90,6 +125,16 @@ pub fn commands(settings: &Settings) -> Result<Choices, String> {
         history: settings.get("workbench.commandPalette.history", None)?,
         keep_typed: settings.get("workbench.commandPalette.preserveInput", None)?,
     })
+}
+
+pub fn menu_bar(settings: &Settings) -> Result<Bar, String> {
+    let shown = match settings.get::<String>("window.menuBarVisibility", None)?.as_str() {
+        "toggle" => Shown::WithAlt,
+        "hidden" => Shown::Never,
+        _ => Shown::Always,
+    };
+    let letters = settings.get("window.enableMenuBarMnemonics", None)?;
+    Ok(Bar { shown, letters, alt: settings.get("window.customMenuBarAltFocus", None)? })
 }
 
 pub fn quiet(settings: &Settings) -> Result<Quiet, String> {

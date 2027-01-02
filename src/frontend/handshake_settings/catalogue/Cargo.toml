@@ -26,6 +26,7 @@ handshake_command_list = { path = "../../handshake_workbench/command_list" }
 handshake_dependencies = { path = "../../handshake_dependencies" }
 # Only its types, not the part that starts Git.
 handshake_git = { path = "../../../backend/handshake_git", default-features = false }
+handshake_menus = { path = "../../handshake_workbench/menus" }
 handshake_messages = { path = "../../handshake_workbench/messages" }
 handshake_settings_registry = { path = "../registry" }
 handshake_settings_values = { path = "../values" }

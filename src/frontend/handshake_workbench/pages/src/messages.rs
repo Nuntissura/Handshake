@@ -2,14 +2,14 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::SystemTime;
 
 use handshake_app_state_settings_host::Shared;
-use handshake_messages::{Id, Message, Messages, Weight};
-use handshake_page_view::{Act, Actor, Ask, Bar, Block, Button, Card, Look, Page, Wish, Words};
-use serde_json::json;
+use handshake_messages::Messages;
+use handshake_page_view::{Act, Actor, Ask, Block, Command, Look, Page, Wish, Words};
+use serde_json::{json, Value};
 
-use crate::setting;
+use crate::card::{button, card, pressed, Pressed};
+use crate::{setting, MESSAGES};
 
 const QUIET: &str = "messages.quiet";
 const FORGET_ALL: &str = "messages.forget-all";
@@ -48,61 +48,6 @@ impl MessagesPage {
         }
         setting::set(&self.settings, "handshake.messages.quietFrom", json!(quiet), actor)
     }
-
-    fn press(&mut self, id: &str) {
-        let Some((number, what)) = id.strip_prefix(ONE).and_then(|rest| rest.split_once('.')) else { return };
-        let Ok(id) = number.parse().map(Id) else { return };
-        if what == "forget" {
-            self.messages.borrow_mut().forget(id);
-            return;
-        }
-        let messages = self.messages.borrow();
-        let button = what.strip_prefix("do-").and_then(|at| messages.get(id)?.buttons.get(at.parse::<usize>().ok()?));
-        self.wishes.extend(button.map(|button| Wish::Run(button.command)));
-    }
-}
-
-fn ago(at: SystemTime) -> String {
-    let minutes = at.elapsed().map_or(0, |time| time.as_secs() / 60);
-    match (minutes, minutes / 60) {
-        (0, _) => "just now".to_owned(),
-        (1, _) => "a minute ago".to_owned(),
-        (minutes, 0) => format!("{minutes} minutes ago"),
-        (_, 1) => "an hour ago".to_owned(),
-        (_, hours) => format!("{hours} hours ago"),
-    }
-}
-
-fn button(id: String, label: &str, name: String, ask: Option<Ask>) -> Button {
-    Button { id, label: label.to_owned(), name, ask, disabled: None, on: None }
-}
-
-fn card(message: &Message) -> Block {
-    let id = format!("{ONE}{}", message.id.0);
-    let (look, weight) = match message.weight {
-        Weight::Info => (Look::Strong, ""),
-        Weight::Warning => (Look::Busy, "Warning. "),
-        Weight::Error => (Look::Bad, "Error. "),
-    };
-    let times = if message.times > 1 { format!(", {} times", message.times) } else { String::new() };
-    let when = format!("{}{times}", ago(message.at));
-    let mut blocks = vec![
-        Block::Line(vec![Words::new(&message.from, look)], Some(Words::new(when, Look::Small))),
-        Block::Text(Words::new(format!("{weight}{}", message.text), Look::Normal)),
-    ];
-    if let Some(part) = message.part {
-        let text = format!("{:.0} %", part * 100.0);
-        blocks.push(Block::Bar(Bar { id: format!("{id}.part"), name: message.text.clone(), text, part }));
-    }
-    let numbered = message.buttons.iter().enumerate();
-    let mut buttons: Vec<Button> =
-        numbered.map(|(at, known)| button(format!("{id}.do-{at}"), &known.label, known.label.clone(), None)).collect();
-    if message.part.is_none() {
-        buttons.push(button(format!("{id}.forget"), "Take away", format!("Take away: {}", message.text), None));
-    }
-    blocks.push(Block::Buttons(buttons));
-    let value = format!("{weight}{}", message.text);
-    Block::Card(Card { id, name: message.from.clone(), value, blocks })
 }
 
 impl Page for MessagesPage {
@@ -119,7 +64,7 @@ impl Page for MessagesPage {
             let ask = Ask::Yes("Take away all messages?".to_owned());
             let all = button(FORGET_ALL.to_owned(), "Take all away", "Take away all messages".to_owned(), Some(ask));
             blocks.push(Block::Buttons(vec![all]));
-            blocks.extend(messages.all().map(card));
+            blocks.extend(messages.all().map(|message| card(message, ONE, "Take away")));
         }
         let parts = self.parts();
         if !parts.is_empty() {
@@ -144,11 +89,33 @@ impl Page for MessagesPage {
                 Ok(())
             }
             Act::Press(id) => {
-                self.press(&id);
+                let mut messages = self.messages.borrow_mut();
+                match pressed(&messages, ONE, &id) {
+                    Some(Pressed::Away(id)) => messages.forget(id),
+                    Some(Pressed::Command(_, command)) => self.wishes.push(Wish::Run(command)),
+                    None => {}
+                }
                 Ok(())
             }
             _ => Ok(()),
         }
+    }
+
+    fn runs(&self) -> &[&'static str] {
+        &["show_messages", "close_messages", "toggle_do_not_disturb"]
+    }
+
+    fn run(&mut self, command: &'static Command, _args: Option<&Value>, by: Actor) -> bool {
+        match command.name {
+            "show_messages" => self.wishes.push(Wish::Show(MESSAGES)),
+            "close_messages" => self.messages.borrow_mut().close_all(),
+            "toggle_do_not_disturb" => {
+                let quiet = self.settings.borrow().options().quiet.all;
+                return setting::set(&self.settings, "handshake.messages.quiet", json!(!quiet), by).is_ok();
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn wishes(&mut self) -> Vec<Wish> {

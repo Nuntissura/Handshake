@@ -44,19 +44,29 @@ impl State {
         }
         let by = By { at: event.at(), origin: event.origin(), stamp: event.stamp() };
         let held = mods(self.pointer.mods);
+        if let Input::Key(key) = event.input() {
+            if self.alt_alone(key, held.command) {
+                return;
+            }
+        }
         match event.input() {
             Input::Modifiers(now) => self.pointer.mods = *now,
             Input::Key(key) if key.phase != KeyPhase::Release && !key.focus_sync => {
                 let repeat = key.phase == KeyPhase::Repeat;
                 let now = self.pointer.mods;
+                if self.menu_key(control, by, &key.logical) {
+                    return;
+                }
                 if self.records()
-                    || !self.own_key(control, by, &key.logical) && !self.shortcut(control, by, key, now, repeat)
+                    || !self.own_key(control, by, &key.logical)
+                        && !self.shortcut(control, by, key, now, repeat)
+                        && !self.menu_letter(&key.logical, now.alt, now.control)
                 {
                     let input = PartInput::Key { key: key_of(key), mods: held, repeat, exact: key };
                     self.give(control, by, self.focus, &input);
                 }
             }
-            Input::Text(_) if self.typed_by_shortcut() => {}
+            Input::Text(_) if self.menus_open() || self.typed_by_shortcut() => {}
             Input::Text(text) => self.give(control, by, self.focus, &PartInput::Text(text.as_str())),
             Input::Ime(ime) => {
                 let known = self.targets.iter().rev().find(|known| known.0 == ime.target).copied();
@@ -92,6 +102,10 @@ impl State {
             }
             Input::Wheel(wheel) => {
                 let at = wheel.position.map_or(self.pointer.at, |at| self.place(at));
+                let lines = control.wheel_settings().lines.unwrap_or(3) as f32;
+                if self.menu_wheel(at, wheel.y as f32 / WHEEL_DETENT as f32 * lines * WHEEL_LINE) {
+                    return;
+                }
                 if let Some(part) = self.part_at(at) {
                     let settings = control.wheel_settings();
                     let page = self.slots[part].area.h();
@@ -175,6 +189,11 @@ impl State {
             }
             return;
         }
+        if self.pointer.held == 0 && self.menu_moved(at) {
+            self.todo.cursor = Some(CursorShape::Arrow);
+            self.over(control, by, None);
+            return;
+        }
         if self.pointer.held == 0 {
             let divider = self.at_divider(at);
             self.todo.cursor = Some(if divider { CursorShape::ResizeColumns } else { CursorShape::Arrow });
@@ -189,6 +208,11 @@ impl State {
 
     fn pressed(&mut self, control: &Control, by: By<'_>, at: Point, button: PointerButton) {
         self.pointer.at = at;
+        if self.pointer.held == 0 && self.menu_pressed(control, by, at) {
+            self.over(control, by, None);
+            self.pointer.held = 1;
+            return;
+        }
         if self.pointer.held == 0 {
             if self.at_divider(at) {
                 self.pointer.divider = button == PointerButton::Primary;

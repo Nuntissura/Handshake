@@ -9,6 +9,7 @@ use handshake_code_editor_todo_comments::Tags;
 use handshake_code_editor_typing::TypingSettings;
 use handshake_command_list::Choices;
 use handshake_git::PullHow;
+use handshake_menus::Bar;
 use handshake_messages::Quiet;
 use handshake_settings_catalogue::{app, emmet, files, git, history, spelling, tasks, todo, typing, workbench};
 use handshake_settings_values::Settings;
@@ -19,7 +20,8 @@ use handshake_settings_values::Settings;
 pub struct Options {
     pub start_page: StartPage,
     pub commands: Choices,
-    /// For `Messages::set_quiet`.
+    pub menu_bar: Bar,
+    /// For `Messages::in_view`.
     pub quiet: Quiet,
     /// The output stays where the person is, and follows at its end.
     pub output_stays: bool,
@@ -51,6 +53,7 @@ impl Options {
         Ok(Self {
             start_page: app::start_page(settings)?,
             commands: workbench::commands(settings)?,
+            menu_bar: workbench::menu_bar(settings)?,
             quiet: workbench::quiet(settings)?,
             output_stays: workbench::smart_scroll(settings)?,
             shortcuts: app::shortcuts(settings)?,

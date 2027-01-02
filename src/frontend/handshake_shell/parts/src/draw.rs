@@ -1,5 +1,7 @@
 //! All shown parts as one frame, within the memory that the window has.
 
+use std::time::Duration;
+
 use handshake_shell_part::PartFrame;
 use handshake_vulkan_renderer::RecordAborted;
 use handshake_window_painter::PreparedFrame;
@@ -60,6 +62,11 @@ impl State {
         let mut lists = Vec::new();
         for part in self.shown() {
             lists.push(self.part_list(part, scale));
+            let slot = &self.slots[part];
+            if slot.place.is_corner() && (slot.part.height() - slot.area.h()).abs() > 0.5 {
+                // It knows its height once it was drawn.
+                self.todo.again = Some(Duration::ZERO);
+            }
         }
         let around = self.around();
         let caps = allowance(reserved, extent);
@@ -110,7 +117,7 @@ impl State {
             self.todo.again = Some(self.todo.again.map_or(after, |before| before.min(after)));
         }
         let mut list = DisplayList::default();
-        if self.above == Some(part) {
+        if self.above == Some(part) || self.slots[part].place.is_corner() {
             let color = self.design.color(ColorToken::SurfaceRaised);
             let mut shade = self.design.color(ColorToken::SurfaceFrame);
             shade.a = 160;
@@ -144,10 +151,10 @@ impl State {
         let mut list = DisplayList::default();
         if let (Some(x), None) = (self.divider(), self.above) {
             let seam = self.design.color(ColorToken::EdgeSeam);
-            list.push(Prim::Rect { rect: Rect::new(x, 0.0, x + 1.0, self.size.1 - FOOT), color: seam });
+            list.push(Prim::Rect { rect: Rect::new(x, self.top(), x + 1.0, self.size.1 - FOOT), color: seam });
             let area = self.slots[self.focus].area;
             let color = self.design.color(ColorToken::AccentBase);
-            list.push(Prim::Rect { rect: Rect::new(area.x0, 0.0, area.x1, area.y0), color });
+            list.push(Prim::Rect { rect: Rect::new(area.x0, self.top(), area.x1, area.y0), color });
         }
         let foot = Rect::new(0.0, (self.size.1 - FOOT).max(0.0), self.size.0, self.size.1);
         list.push(Prim::Rect { rect: foot, color: self.design.color(ColorToken::SurfaceFrame) });
@@ -163,6 +170,7 @@ impl State {
             let (origin, color) = (Point::new(rect.x0 + 12.0, rect.y0 + 21.0), self.design.color(ColorToken::TextPrimary));
             list.push(Prim::Glyphs { origin, token: TextToken::Body, glyphs: line.glyphs, color });
         }
+        self.draw_menus(&mut list);
         list
     }
 

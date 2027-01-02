@@ -1,6 +1,7 @@
 //! The `.vscode/settings.json` of a folder.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use document_state::file_meta::Eol;
 use handshake_code_editor_files::{atomic_save, disk_hash, read_text_file, save_as, Baseline, DiskText};
@@ -11,15 +12,53 @@ pub(crate) struct FolderFile {
     pub text: String,
     pub trusted: bool,
     /// Until the file was read nothing can be written over it.
-    pub form: Option<Baseline>,
+    pub is_read: bool,
     pub writing: bool,
-    /// `text` is newer than what was last given to be written.
-    pub changed: bool,
+    pub disk: Arc<Disk>,
+}
+
+/// What the threads that write the file share.
+#[derive(Default)]
+pub(crate) struct Disk {
+    /// As the file was read or written last. Locked while it is being written.
+    form: Mutex<Option<Baseline>>,
+    /// The text to write.
+    next: Mutex<Option<String>>,
+}
+
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Disk {
+    pub fn was_read(&self, form: Option<Baseline>) {
+        *lock(&self.form) = form;
+    }
+
+    pub fn give(&self, text: String) {
+        *lock(&self.next) = Some(text);
+    }
+
+    /// Writes until nothing more was given, after another thread that does the same. After an error the rest is dropped.
+    pub fn write(&self, folder: &Path) -> Result<(), String> {
+        let mut form = lock(&self.form);
+        loop {
+            let next = lock(&self.next).take();
+            let (Some(text), Some(before)) = (next, *form) else { return Ok(()) };
+            match write(folder, &text, before) {
+                Ok(after) => *form = Some(after),
+                Err(why) => {
+                    lock(&self.next).take();
+                    return Err(why);
+                }
+            }
+        }
+    }
 }
 
 impl FolderFile {
     pub fn is_busy(&self) -> bool {
-        self.writing || self.changed
+        self.writing || lock(&self.disk.next).is_some()
     }
 }
 
@@ -37,7 +76,7 @@ pub(crate) fn read(folder: &Path) -> Result<DiskText, String> {
 }
 
 /// Only when the file is still as it was read.
-pub(crate) fn write(folder: &Path, text: &str, form: Baseline) -> Result<Baseline, String> {
+fn write(folder: &Path, text: &str, form: Baseline) -> Result<Baseline, String> {
     let file = file(folder);
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;

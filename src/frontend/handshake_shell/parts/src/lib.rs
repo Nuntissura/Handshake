@@ -12,6 +12,7 @@ mod access;
 mod draw;
 mod fonts;
 mod keys;
+mod menus;
 mod route;
 mod state;
 
@@ -22,7 +23,7 @@ use std::time::Duration;
 use handshake_shell_accessibility::{AccessRequest, SemanticFrame};
 use handshake_shell_backend::Backend;
 use handshake_shell_input::{FocusBy, InputEvent, InputTracker};
-use handshake_shell_part::{Part, PartWaker, WindowKeeper};
+use handshake_shell_part::{Part, PartFrame, PartWaker, WindowKeeper};
 use handshake_shell_surface::{ContentRefusal, Shell};
 use handshake_shell_window::{
     CommandSource, DispatchedWake, Event, WakeLane, WindowCommand, WindowEvent, WindowKey,
@@ -31,10 +32,26 @@ use handshake_shortcuts::Shortcuts;
 use handshake_vulkan_renderer::RecordAborted;
 use handshake_window_painter::painter;
 
+pub use menus::MenuSource;
 use state::State;
 
 /// Command numbers of this crate begin here; the program counts its own from 1.
 const FIRST_COMMAND: u64 = 1 << 32;
+
+/// Stands in for a part that went, for the events until the window is closed.
+struct Gone;
+
+impl Part for Gone {
+    fn id(&self) -> &'static str {
+        "gone"
+    }
+
+    fn title(&self) -> String {
+        String::new()
+    }
+
+    fn draw(&mut self, _: &mut PartFrame<'_>) {}
+}
 
 /// The parts of one window.
 pub struct PartHost {
@@ -58,11 +75,13 @@ impl PartHost {
         parts: Vec<Box<dyn Part>>,
         keeper: Box<dyn WindowKeeper>,
         shortcuts: Rc<RefCell<Shortcuts>>,
+        menus: MenuSource,
         backend: Rc<Backend>,
         [lane, timer, calls]: [WakeLane; 3],
     ) -> Result<Self, &'static str> {
         let scale = shell.control().window_state(window).map_or(1.0, |state| state.scale.factor());
         let mut state = State::new(scale, parts, keeper, shortcuts, backend, fonts::text()?);
+        state.set_menus(menus);
         let call = calls.waker();
         state.backend.woken_with(move || {
             let _ = call.wake(0);
@@ -117,9 +136,12 @@ impl PartHost {
         self.settle(shell, tracker, FocusBy::Host)
     }
 
-    /// The window closes now.
+    /// The window closes now. The parts go while the session still holds, because some end work of their own then.
     pub fn ending(&self) {
         let mut state = self.state.borrow_mut();
+        for slot in &mut state.slots {
+            slot.part = Box::new(Gone);
+        }
         state.backend.end();
         state.keeper.ending();
     }

@@ -55,7 +55,7 @@ enum State {
     Stopped,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Saving {
     state: State,
     person: Option<String>,
@@ -70,6 +70,10 @@ pub struct Saving {
     retry: Duration,
     problem: Option<String>,
     lost: Vec<String>,
+    /// A copy keeps the changes; so many of them went along.
+    finishing: Option<usize>,
+    /// Goes up with every copy.
+    copies: u64,
 }
 
 impl Default for Saving {
@@ -85,6 +89,8 @@ impl Default for Saving {
             retry: FIRST_RETRY,
             problem: None,
             lost: Vec::new(),
+            finishing: None,
+            copies: 0,
         }
     }
 }
@@ -151,7 +157,36 @@ impl Saving {
         self.retry = FIRST_RETRY;
     }
 
+    /// A copy that keeps all changes on its own, for when the window does not call [`Saving::update`] any more. This one
+    /// sends nothing until it gets the copy back by [`Saving::finished`]. `None` when everything is kept.
+    pub fn finish(&mut self) -> Option<Self> {
+        if !self.has_unsaved() {
+            return None;
+        }
+        self.copies += 1;
+        self.finishing = Some(self.changes.len());
+        // The answer to a save on its way does not reach the copy, so it asks what the backend has.
+        Some(Self { state: State::ToLoad, due: None, problem: None, lost: Vec::new(), finishing: None, ..self.clone() })
+    }
+
+    /// `account` is the state that the copy ended with.
+    pub fn finished(&mut self, copy: Self, account: Account, settings: &mut Settings, now: Instant) {
+        let Some(count) = self.finishing.filter(|_| copy.session == self.session && copy.copies == self.copies) else {
+            return;
+        };
+        let later = self.changes.split_off(count);
+        let lost = std::mem::replace(self, copy).lost;
+        self.lost.splice(0..0, lost);
+        if !later.is_empty() && self.problem.is_none() {
+            self.due = Some(now + QUIET);
+        }
+        self.make_again(later, account, settings);
+    }
+
     pub fn update(&mut self, now: Instant, answers: Vec<Answer>, settings: &mut Settings) -> Update {
+        if self.finishing.is_some() {
+            return Update::default();
+        }
         for answer in answers {
             match (self.state, answer) {
                 (State::Loading, Answer::Loaded { session, result }) if session == self.session => match result {
@@ -201,16 +236,20 @@ impl Saving {
         if let Some((count, _)) = self.sent.take().filter(|(_, account)| *account == kept) {
             self.changes.drain(..count);
         }
-        let mut account = kept.clone();
-        for change in std::mem::take(&mut self.changes) {
+        let changes = std::mem::take(&mut self.changes);
+        self.make_again(changes, kept.clone(), settings);
+        self.kept = Some((kept, revision));
+        self.is_well(now);
+    }
+
+    fn make_again(&mut self, changes: Vec<Change>, mut account: Account, settings: &mut Settings) {
+        for change in changes {
             match account.apply(&change) {
                 Ok(()) => self.changes.push(change),
                 Err(why) => self.lost.push(why),
             }
         }
         settings.set_account(account);
-        self.kept = Some((kept, revision));
-        self.is_well(now);
     }
 
     fn saved(&mut self, revision: u64, now: Instant) {

@@ -66,6 +66,7 @@ impl State {
             frame.top.push(key);
             frame.nodes.push(SemanticNode::new(key, node));
         }
+        self.menu_nodes(&mut frame);
         Some(frame)
     }
 
@@ -73,10 +74,13 @@ impl State {
         let AccessTarget::Node(key) = request.target() else {
             return;
         };
+        let by = By { at: request.at(), origin: request.origin(), stamp: None };
+        if self.menu_request(control, by, key, request.action()) {
+            return;
+        }
         let Some(part) = self.keys.get(&key).copied() else {
             return;
         };
-        let by = By { at: request.at(), origin: request.origin(), stamp: None };
         let salt = self.slots[part].salt;
         self.todo.redraw = true;
         if request.action() == Action::Focus {

@@ -88,7 +88,7 @@ use handshake_shell_accessibility::{AccessReport, Accessibility, SemanticFrame};
 use handshake_shell_input::{InputEvent, InputReport, InputTracker};
 use handshake_shell_part::{NoKeeper, Part, WindowKeeper};
 use handshake_shell_backend::Backend;
-use handshake_shell_parts::PartHost;
+use handshake_shell_parts::{MenuSource, PartHost};
 use handshake_shell_surface::{
     ContentRefusal, DeviceEvent, PresentConfig, PresentError, PresentHost, PresentReport, Shell, ShellApp,
 };
@@ -169,6 +169,8 @@ pub struct ProgramConfig {
     pub keeper: Box<dyn WindowKeeper>,
     /// Every key of the root window goes through them; the parts that show or change them have the same.
     pub shortcuts: Rc<RefCell<Shortcuts>>,
+    /// How the menu bar is, and where the person works, for the list of commands.
+    pub menus: MenuSource,
     /// The person's backend. The parts need one, also when it does not answer.
     pub backend: Option<Rc<Backend>>,
 }
@@ -190,6 +192,7 @@ impl ProgramConfig {
             parts: Vec::new(),
             keeper: Box::new(NoKeeper),
             shortcuts: Rc::new(RefCell::new(Shortcuts::new([]))),
+            menus: MenuSource::default(),
             backend: None,
         }
     }
@@ -431,6 +434,7 @@ struct ProgramApp {
     parts: RefCell<Vec<Box<dyn Part>>>,
     keeper: RefCell<Option<Box<dyn WindowKeeper>>>,
     shortcuts: Rc<RefCell<Shortcuts>>,
+    menus: MenuSource,
     backend: Option<Rc<Backend>>,
     host: RefCell<Option<PartHost>>,
     host_title: RefCell<String>,
@@ -493,6 +497,7 @@ impl ProgramApp {
             parts,
             keeper,
             shortcuts,
+            menus,
             backend,
         } = config;
         let origin = Instant::now();
@@ -521,6 +526,7 @@ impl ProgramApp {
             parts: RefCell::new(parts),
             keeper: RefCell::new(Some(keeper)),
             shortcuts,
+            menus,
             backend,
             host: RefCell::new(None),
             host_title: RefCell::default(),
@@ -610,7 +616,7 @@ impl ProgramApp {
         let backend = self.backend.clone().ok_or("parts.no_backend")?;
         let lane = || shell.control().open_wake_lane().map_err(WakeRefused::code);
         let lanes = [lane()?, lane()?, lane()?];
-        *self.host.borrow_mut() = Some(PartHost::open(shell, window, parts, keeper, self.shortcuts.clone(), backend, lanes)?);
+        *self.host.borrow_mut() = Some(PartHost::open(shell, window, parts, keeper, self.shortcuts.clone(), self.menus.clone(), backend, lanes)?);
         title.clone_into(&mut self.host_title.borrow_mut());
         Ok(())
     }

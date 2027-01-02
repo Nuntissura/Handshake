@@ -53,7 +53,7 @@ pub struct Wishes {
     pub hide: bool,
     pub open: Option<OpenTarget>,
     pub run: Option<&'static str>,
-    pub menu: Option<(Spot, Point)>,
+    pub menu: Option<(Spot, Point, Vec<&'static str>)>,
     pub close_window: bool,
 }
 
@@ -117,9 +117,10 @@ impl<'a> PartContext<'a> {
         self.wishes.run = Some(command);
     }
 
-    /// Open the menu of this spot at a point of the part, for the right mouse button or the three dots.
-    pub fn menu(&mut self, spot: Spot, at: Point) {
-        self.wishes.menu = Some((spot, at));
+    /// Open the menu of this spot at a point of the part, for the right mouse button or the three dots. `without`: commands
+    /// that do not fit what is there now.
+    pub fn menu(&mut self, spot: Spot, at: Point, without: &[&'static str]) {
+        self.wishes.menu = Some((spot, at, without.to_vec()));
     }
 
     /// Ask to close the window: every part is asked again with [`crate::Part::closing`].
