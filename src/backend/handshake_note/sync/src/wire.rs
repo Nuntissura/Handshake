@@ -6,7 +6,7 @@
 //! - `.../windows/:window/close`.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use handshake_note_interface::{By, Left, NoteId};
+use handshake_note_interface::{Actor, By, Left, NoteId};
 use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
 
 /// Bytes, in Base64.
@@ -64,8 +64,13 @@ pub enum What {
         /// Belongs to the undo step of the change before it.
         continues: bool,
     },
-    Undo,
-    Redo,
+    /// The last step of this person or model.
+    Undo {
+        who: Actor,
+    },
+    Redo {
+        who: Actor,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -97,6 +102,17 @@ pub struct Remote {
     pub number: u64,
     pub update: Bytes,
     pub by: By,
+}
+
+/// Whether a login may make a change with these names. A model that works in the window of a person is named as what it
+/// is, and only that person can accept its text. A model with a login of its own only acts as itself.
+pub fn may_say(login: &Actor, by: &By) -> bool {
+    match (login, &by.author, &by.accepted_by) {
+        (Actor::Person(me), Actor::Model(_), Some(person)) => me == person,
+        (Actor::Person(_), Actor::Model(_), None) => true,
+        (login, author, None) => login == author,
+        _ => false,
+    }
 }
 
 /// `POST /workspaces/:workspace/notes` with [`Make`] gives [`Made`].

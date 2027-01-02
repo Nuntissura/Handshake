@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::sync::mpsc;
 
-use handshake_note_interface::By;
+use handshake_note_interface::{Actor, By};
 use handshake_note_sync::place::{both, Piece};
 use handshake_note_sync::wire::{Bytes, What};
 use handshake_note_sync::{Document, SharedText};
@@ -23,8 +23,8 @@ pub(crate) struct Local {
 
 pub(crate) enum ToKeeper {
     Local(Local),
-    Undo(u64),
-    Redo(u64),
+    Undo(u64, Actor),
+    Redo(u64, Actor),
     /// Of others, or everything after the connection was broken.
     Remote {
         update: Vec<u8>,
@@ -84,13 +84,13 @@ pub(crate) fn run(
                         }
                     }
                 }
-                ToKeeper::Undo(made) => {
+                ToKeeper::Undo(made, who) => {
                     send_typed(&mut document, &mut typed, &out);
-                    let _ = out.send(Outgoing { what: What::Undo, made });
+                    let _ = out.send(Outgoing { what: What::Undo { who }, made });
                 }
-                ToKeeper::Redo(made) => {
+                ToKeeper::Redo(made, who) => {
                     send_typed(&mut document, &mut typed, &out);
-                    let _ = out.send(Outgoing { what: What::Redo, made });
+                    let _ = out.send(Outgoing { what: What::Redo { who }, made });
                 }
                 ToKeeper::Remote { update, by } => {
                     send_typed(&mut document, &mut typed, &out);

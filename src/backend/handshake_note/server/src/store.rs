@@ -1,11 +1,13 @@
 //! The notes in the database. The host opens it and runs the statements as the system.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use handshake_note_interface::{Actor, NoteError, NoteId, NoteInfo};
+use handshake_note_interface::{NoteError, NoteId, NoteInfo};
 use handshake_note_parse::Derived;
-use handshake_note_sync::{Document, SharedText};
+use handshake_note_sync::place;
+use handshake_note_sync::{Document, SharedText, Splice};
 use surrealdb_types::{Array, Bytes, Object, RecordId, SurrealValue, Value};
 
 use crate::index::{self, Difference, Row, Rows, TABLES};
@@ -24,7 +26,11 @@ pub trait Database: Send + Sync + 'static {
 }
 
 #[derive(Clone)]
-pub(crate) struct Store(pub Arc<dyn Database>);
+pub(crate) struct Store {
+    database: Arc<dyn Database>,
+    /// Goes up after every commit that changes a text, a title or which notes there are.
+    revision: Arc<AtomicU64>,
+}
 
 pub(crate) fn bind(name: &str, value: impl SurrealValue) -> (String, Value) {
     (name.to_owned(), value.into_value())
@@ -245,17 +251,54 @@ impl Batch {
     }
 }
 
+/// A note and where its log ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoteState {
+    pub id: NoteId,
+    pub folder: String,
+    pub title: String,
+    pub number: u64,
+}
+
+/// The text of a note as the database has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoteNow {
+    pub id: NoteId,
+    /// The entry of the log that the text belongs to, and when it was made, in milliseconds since 1970.
+    pub number: u64,
+    pub changed_at: i64,
+    pub text: String,
+}
+
 impl Store {
+    pub fn new(database: Arc<dyn Database>) -> Self {
+        Store { database, revision: Arc::new(AtomicU64::new(1)) }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+
     async fn read<R: SurrealValue>(&self, statement: &str, binds: Binds) -> Result<Vec<R>, NoteError> {
-        let rows = self.0.rows(statement.to_owned(), binds).await.map_err(unavailable)?;
+        let rows = self.database.rows(statement.to_owned(), binds).await.map_err(unavailable)?;
         rows.into_iter().map(|row| R::from_value(row).map_err(unavailable)).collect()
     }
 
     /// Tries again when another transaction touched the same rows at the same moment.
     pub async fn commit(&self, batch: Batch) -> Result<(), NotDone> {
+        let counts = !batch.heads.is_empty() || !batch.moves.is_empty() || batch.retitle.is_some();
+        let done = self.commit_batch(batch).await;
+        // Also when it failed: the answer may have been lost after the transaction was done.
+        if counts {
+            self.revision.fetch_add(1, Ordering::AcqRel);
+        }
+        done
+    }
+
+    async fn commit_batch(&self, batch: Batch) -> Result<(), NotDone> {
         let (statements, binds) = batch.statements();
         for round in 1.. {
-            let Err(why) = self.0.run(statements.clone(), binds.clone()).await else { break };
+            let Err(why) = self.database.run(statements.clone(), binds.clone()).await else { break };
             if why.contains("note_moved") {
                 return Err(NotDone::Moved);
             }
@@ -294,6 +337,59 @@ impl Store {
         Ok(notes)
     }
 
+    /// The texts of several notes, read at once. A note that is gone or in another workspace is left out.
+    pub async fn texts(&self, workspace: &str, notes: &[NoteId]) -> Result<Vec<NoteNow>, NoteError> {
+        #[derive(SurrealValue)]
+        #[surreal(crate = "surrealdb_types")]
+        struct Text {
+            note: String,
+            number: i64,
+            text: String,
+        }
+        #[derive(SurrealValue)]
+        #[surreal(crate = "surrealdb_types")]
+        struct Later {
+            number: i64,
+            at: i64,
+            changes: String,
+        }
+        let names: Vec<String> = notes.iter().map(|note| note.0.clone()).collect();
+        let heads = self.heads(&names).await?;
+        let (mut wanted, mut binds) = (Vec::new(), Binds::new());
+        for (index, head) in heads.into_iter().filter(|head| head.workspace == workspace).enumerate() {
+            wanted.push(format!(
+                "(SELECT note, number, text FROM note_snapshots:[$n{index}, 1]..[$n{index}, 9007199254740991] \
+                 ORDER BY id DESC LIMIT 1)[0]"
+            ));
+            binds.push(bind(&format!("n{index}"), head.note));
+        }
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let texts: Vec<Option<Text>> = self.read(&format!("RETURN [{}];", wanted.join(", ")), binds).await?;
+        let texts: Vec<Text> = texts.into_iter().flatten().collect();
+        let (mut wanted, mut binds) = (Vec::new(), Binds::new());
+        for (index, Text { note, number, .. }) in texts.iter().enumerate() {
+            wanted.push(format!(
+                "(SELECT number, at, changes FROM note_log:[$n{index}, $f{index}]..[$n{index}, 9007199254740991])"
+            ));
+            binds.push(bind(&format!("n{index}"), note.clone()));
+            binds.push(bind(&format!("f{index}"), *number));
+        }
+        let later: Vec<Vec<Later>> = self.read(&format!("RETURN [{}];", wanted.join(", ")), binds).await?;
+        let mut out = Vec::new();
+        for (Text { note, number, mut text }, later) in texts.into_iter().zip(later) {
+            let Some(last) = later.last() else { continue };
+            let (newest, changed_at) = (last.number as u64, last.at);
+            for entry in later.iter().filter(|entry| entry.number > number) {
+                let changes: Vec<Splice> = serde_json::from_str(&entry.changes).map_err(unavailable)?;
+                place::apply(&mut text, &place::of_splices(&changes));
+            }
+            out.push(NoteNow { id: NoteId(note), number: newest, changed_at, text });
+        }
+        Ok(out)
+    }
+
     /// The entries from one number on, in order.
     pub async fn records(&self, note: &str, from: i64) -> Result<Vec<Record>, NoteError> {
         let binds = vec![bind("note", note.to_owned()), bind("from", from)];
@@ -328,29 +424,18 @@ impl Store {
     }
 
     /// The last request of each window that is in the log, and the login that it had.
-    pub async fn requests(&self, note: &str) -> Result<Vec<(u64, u64, Actor)>, NoteError> {
+    pub async fn requests(&self, note: &str) -> Result<Vec<(u64, u64, String)>, NoteError> {
         #[derive(SurrealValue)]
         #[surreal(crate = "surrealdb_types")]
         struct Last {
             window: i64,
             request: i64,
-            author_kind: String,
-            author: String,
-            accepted_by: Option<String>,
+            login: String,
         }
-        let statement = "SELECT window, math::max(request) AS request, author_kind, author, accepted_by \
-                         FROM note_log:[$note, 1]..[$note, 9007199254740991] \
-                         GROUP BY window, author_kind, author, accepted_by;";
+        let statement = "SELECT window, login, math::max(request) AS request \
+                         FROM note_log:[$note, 1]..[$note, 9007199254740991] GROUP BY window, login;";
         let last: Vec<Last> = self.read(statement, vec![bind("note", note.to_owned())]).await?;
-        let login = |one: Last| {
-            let login = match one.accepted_by {
-                Some(person) => Actor::Person(person),
-                None if one.author_kind == "person" => Actor::Person(one.author),
-                None => Actor::Model(one.author),
-            };
-            (one.window as u64, one.request as u64, login)
-        };
-        Ok(last.into_iter().map(login).collect())
+        Ok(last.into_iter().map(|one| (one.window as u64, one.request as u64, one.login)).collect())
     }
 
     /// The newest snapshot that is not after an entry.

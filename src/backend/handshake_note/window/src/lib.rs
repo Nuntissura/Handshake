@@ -11,7 +11,7 @@ use std::sync::{mpsc, Arc, Mutex, PoisonError};
 
 use handshake_note_interface::{Actor, By, Edit, Incoming, NoteId, NoteText, Refused, Saved};
 use handshake_note_sync::place::{self, Piece};
-use handshake_note_sync::wire::{News, Open, Opened, Send as Requests, Sent, Wait};
+use handshake_note_sync::wire::{self, News, Open, Opened, Send as Requests, Sent, Wait};
 use handshake_note_sync::{Document, SharedText};
 
 use keeper::{Local, ToKeeper};
@@ -110,15 +110,6 @@ pub fn open(link: Arc<dyn Link>, id: &NoteId, who: &Actor) -> Result<NoteWindow,
 }
 
 impl NoteWindow {
-    /// A person acts as that person, or accepts the text of a model; a model only acts as itself.
-    fn may_say(&self, by: &By) -> bool {
-        match (&self.who, &by.author, &by.accepted_by) {
-            (Actor::Person(me), Actor::Model(_), Some(person)) => me == person,
-            (who, author, None) => who == author,
-            _ => false,
-        }
-    }
-
     fn read_news(&mut self) {
         while let Ok(news) = self.news.try_recv() {
             match news {
@@ -143,10 +134,10 @@ impl NoteWindow {
         }
     }
 
-    fn step(&mut self, step: fn(u64) -> ToKeeper) {
-        if self.may_write {
+    fn step(&mut self, who: &Actor, step: fn(u64, Actor) -> ToKeeper) {
+        if self.may_write && wire::may_say(&self.who, &By { author: who.clone(), accepted_by: None }) {
             self.made += 1;
-            let _ = self.keeper.send(step(self.made));
+            let _ = self.keeper.send(step(self.made, who.clone()));
         }
     }
 }
@@ -168,7 +159,7 @@ impl NoteText for NoteWindow {
         if !self.may_write {
             return Err(Refused::ReadOnly);
         }
-        if !self.may_say(&edit.by) {
+        if !wire::may_say(&self.who, &edit.by) {
             return Err(Refused::Actor);
         }
         let mut done = Vec::new();
@@ -194,11 +185,19 @@ impl NoteText for NoteWindow {
     }
 
     fn undo(&mut self) {
-        self.step(ToKeeper::Undo);
+        self.undo_as(&self.who.clone());
     }
 
     fn redo(&mut self) {
-        self.step(ToKeeper::Redo);
+        self.redo_as(&self.who.clone());
+    }
+
+    fn undo_as(&mut self, who: &Actor) {
+        self.step(who, ToKeeper::Undo);
+    }
+
+    fn redo_as(&mut self, who: &Actor) {
+        self.step(who, ToKeeper::Redo);
     }
 
     fn take_incoming(&mut self) -> Vec<Incoming> {

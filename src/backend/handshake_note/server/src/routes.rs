@@ -14,12 +14,12 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use handshake_note_interface::{Actor, NoteError};
-use handshake_note_sync::wire::{Made, Make, Open, Page, Rename, Send as Requests, Sent, Wait};
+use handshake_note_sync::wire::{may_say, Made, Make, Open, Page, Rename, Send as Requests, Sent, Wait};
 use serde::Serialize;
 use serde_json::json;
 
 use crate::house::House;
-use crate::note::{may_say, No};
+use crate::note::No;
 
 /// Text comes in groups of this size at most.
 const LARGEST_BODY: usize = 64 << 20;

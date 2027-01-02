@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use handshake_note_interface::{Actor, By};
 use handshake_note_parse::Derived;
 use handshake_note_sync::place::{self, Piece};
-use handshake_note_sync::wire::{Bytes, News, Opened, Remote, Request, What};
+use handshake_note_sync::wire::{may_say, Bytes, News, Opened, Remote, Request, What};
 use handshake_note_sync::{document, Document, SharedText, Splice};
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 
@@ -21,6 +21,7 @@ use crate::store::{Batch, Head, Loaded, Move, NotDone, Snapshot};
 
 /// A window that was not heard of for so long is gone; it opens again when it comes back.
 const SILENCE: Duration = Duration::from_secs(90);
+const NOT_THAT_NAME: &str = "This login cannot write under that name.";
 const LOOK_AROUND: Duration = Duration::from_secs(30);
 /// How long a window waits for news in one request.
 const LISTEN: Duration = Duration::from_secs(25);
@@ -191,7 +192,7 @@ pub(crate) struct Note {
     windows: HashMap<u64, Arc<Window>>,
     /// The last request of every window that has its place in the log.
     requests: HashMap<u64, u64>,
-    owners: HashMap<u64, Actor>,
+    owners: HashMap<u64, String>,
     /// Whether the two lists above also hold the windows of before this note was opened.
     knows_earlier: bool,
     /// The log from number `past_from` on, as undo needs it. What is before it is read when an undo needs it.
@@ -282,9 +283,9 @@ impl Note {
                     self.learn_earlier().await?;
                 }
                 // Its own id again, unless another login had it.
-                let id = again.filter(|id| self.owners.get(id).is_none_or(|owner| *owner == login));
+                let id = again.filter(|id| self.owners.get(id).is_none_or(|owner| *owner == log::login_name(&login)));
                 let id = id.unwrap_or_else(document::fresh_window);
-                self.owners.insert(id, login.clone());
+                self.owners.insert(id, log::login_name(&login));
                 let window = Window::new(&self.head.workspace, &self.head.note, login);
                 if let Some(old) = self.windows.insert(id, window.clone()) {
                     old.leave();
@@ -354,7 +355,7 @@ impl Note {
             match what {
                 What::Change { update, by, what, continues } => {
                     if !may_say(&login, &by) {
-                        return Ok(Err(No::Wrong("This login cannot write under that name.")));
+                        return Ok(Err(No::Wrong(NOT_THAT_NAME)));
                     }
                     match Document::is_only_of(&update.0, id) {
                         Ok(true) => {}
@@ -367,6 +368,7 @@ impl Note {
                         what,
                         continues,
                         action: None,
+                        login: login.clone(),
                         window: id,
                         request: number,
                     };
@@ -375,8 +377,13 @@ impl Note {
                     }
                     self.accept(made, update.0, None, id, true)?;
                 }
-                What::Undo => self.take_back(&login, false, id, number).await?,
-                What::Redo => self.take_back(&login, true, id, number).await?,
+                What::Undo { ref who } | What::Redo { ref who } => {
+                    if !may_say(&login, &By { author: who.clone(), accepted_by: None }) {
+                        return Ok(Err(No::Wrong(NOT_THAT_NAME)));
+                    }
+                    let redo = matches!(what, What::Redo { .. });
+                    self.take_back(who, redo, (&login, id, number)).await?
+                }
             }
         }
         let (done, journal) = oneshot::channel();
@@ -387,7 +394,12 @@ impl Note {
         Ok(Ok(Safe { request, journal, entry: large.map(|number| (number, self.saved.subscribe())) }))
     }
 
-    async fn take_back(&mut self, who: &Actor, redo: bool, window: u64, request: u64) -> Result<(), String> {
+    async fn take_back(
+        &mut self,
+        who: &Actor,
+        redo: bool,
+        (login, window, request): (&Actor, u64, u64),
+    ) -> Result<(), String> {
         self.requests.insert(window, request);
         if self.past_from > 2 {
             // The first entry is the text that the note began with; it cannot be taken back.
@@ -410,6 +422,7 @@ impl Note {
             what: what.to_owned(),
             continues: false,
             action: None,
+            login: login.clone(),
             window,
             request,
         };
@@ -474,15 +487,6 @@ impl Note {
         }
         let _ = self.index.send(ToIndex::Change { number, splices, state });
         Ok(())
-    }
-}
-
-/// A person acts as that person, or accepts the text of a model; a model only acts as itself.
-pub(crate) fn may_say(login: &Actor, by: &By) -> bool {
-    match (login, &by.author, &by.accepted_by) {
-        (Actor::Person(me), Actor::Model(_), Some(person)) => me == person,
-        (login, author, None) => login == author,
-        _ => false,
     }
 }
 

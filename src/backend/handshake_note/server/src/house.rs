@@ -16,7 +16,7 @@ use crate::index::{self, Difference, Rows};
 use crate::journal::{self, Journal, Kept};
 use crate::log::{self, Made, Record};
 use crate::note::{said, Message, No, Note, Safe, Sender, Window};
-use crate::store::{unavailable, Batch, Database, Head, Snapshot, Store};
+use crate::store::{unavailable, Batch, Database, Head, NoteNow, NoteState, Snapshot, Store};
 
 #[derive(Clone)]
 pub struct House(Arc<Shared>);
@@ -48,7 +48,7 @@ impl House {
     pub async fn open(database: Arc<dyn Database>, folder: &Path) -> Result<Self, NoteError> {
         std::fs::create_dir_all(folder).map_err(unavailable)?;
         let house = House(Arc::new(Shared {
-            store: Store(database),
+            store: Store::new(database),
             anchors: Anchors::open(&folder.join("newest-hashes.txt")).map_err(unavailable)?,
             journal: std::sync::OnceLock::new(),
             open: Mutex::default(),
@@ -79,6 +79,28 @@ impl House {
             }
         });
         Ok(house)
+    }
+
+    /// Goes up with every saved change of a text, a title or which notes there are, in any workspace. Only for as long
+    /// as the backend runs.
+    pub fn revision(&self) -> u64 {
+        self.store.revision()
+    }
+
+    /// Every note of a workspace and where its log ends.
+    pub async fn states(&self, workspace: &str) -> Result<Vec<NoteState>, NoteError> {
+        let state = |head: Head| NoteState {
+            id: NoteId(head.note),
+            folder: head.folder,
+            title: head.title,
+            number: head.number as u64,
+        };
+        Ok(self.store.all(workspace).await?.into_iter().map(state).collect())
+    }
+
+    /// The saved texts of several notes, read at once. A note that is gone or in another workspace is left out.
+    pub async fn texts(&self, workspace: &str, notes: &[NoteId]) -> Result<Vec<NoteNow>, NoteError> {
+        self.store.texts(workspace, notes).await
     }
 
     pub(crate) fn journal(&self) -> &Journal {
@@ -326,6 +348,7 @@ fn add_new(batch: &mut Batch, workspace: &str, new: NewNote, by: &By, what: &str
         what: what.to_owned(),
         continues: false,
         action: None,
+        login: log::login(by),
         window: 0,
         request: 0,
     };

@@ -59,7 +59,8 @@ pub struct Edit {
 pub enum Refused {
     /// A range lies outside the text or cuts a character.
     Place,
-    /// Model text must name the model; only a person can accept it.
+    /// Nobody writes as somebody else. In the window of a person a model may write, and is named; only that person
+    /// can accept its text.
     Actor,
     /// The passage that the edit was made for has changed since.
     Outdated,
@@ -100,6 +101,9 @@ pub trait NoteText: Send {
     /// through [`NoteText::take_incoming`].
     fn undo(&mut self);
     fn redo(&mut self);
+    /// The same for a model that works in the window of a person: it takes back what it made there itself.
+    fn undo_as(&mut self, who: &Actor);
+    fn redo_as(&mut self, who: &Actor);
     /// Takes over what came in since the last call. Call it once per frame.
     fn take_incoming(&mut self) -> Vec<Incoming>;
     fn saved(&self) -> Saved;

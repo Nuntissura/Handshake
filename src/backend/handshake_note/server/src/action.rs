@@ -69,6 +69,7 @@ fn prepare(
         what: plan.row.what.clone(),
         continues: false,
         action: Some(plan.id.clone()),
+        login: log::login(&plan.by),
         window: 0,
         request: 0,
     };

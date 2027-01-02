@@ -24,6 +24,8 @@ DEFINE FIELD OVERWRITE kind ON TABLE note_log TYPE 'start' | 'change' | 'undo' |
 DEFINE FIELD OVERWRITE what ON TABLE note_log TYPE string READONLY;
 DEFINE FIELD OVERWRITE continues ON TABLE note_log TYPE bool READONLY;
 DEFINE FIELD OVERWRITE action ON TABLE note_log TYPE option<string> READONLY;
+-- "person:" or "model:" and the id.
+DEFINE FIELD OVERWRITE login ON TABLE note_log TYPE string READONLY;
 DEFINE FIELD OVERWRITE window ON TABLE note_log TYPE int READONLY;
 DEFINE FIELD OVERWRITE request ON TABLE note_log TYPE int READONLY;
 DEFINE FIELD OVERWRITE update ON TABLE note_log TYPE bytes READONLY;

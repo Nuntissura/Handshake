@@ -26,6 +26,8 @@ pub(crate) struct Record {
     pub what: String,
     pub continues: bool,
     pub action: Option<String>,
+    /// The login that it came through: a model that works in the window of a person has that of the person.
+    pub login: String,
     /// The window that asked for it, and the number of its request.
     pub window: i64,
     pub request: i64,
@@ -45,6 +47,7 @@ pub(crate) struct Made {
     pub what: String,
     pub continues: bool,
     pub action: Option<String>,
+    pub login: Actor,
     pub window: u64,
     pub request: u64,
 }
@@ -58,7 +61,14 @@ pub(crate) fn now() -> i64 {
     since.map_or(0, |since| since.as_millis() as i64)
 }
 
-/// The login that made or accepted it. Its undo takes the change back.
+pub(crate) fn login_name(login: &Actor) -> String {
+    match login {
+        Actor::Person(id) => format!("person:{id}"),
+        Actor::Model(id) => format!("model:{id}"),
+    }
+}
+
+/// The person or model that made or accepted it. Its undo takes the change back.
 pub(crate) fn login(by: &By) -> Actor {
     match &by.accepted_by {
         Some(person) => Actor::Person(person.clone()),
@@ -83,6 +93,7 @@ impl Record {
             what: made.what,
             continues: made.continues,
             action: made.action,
+            login: login_name(&made.login),
             window: made.window as i64,
             request: made.request as i64,
             update: update.into(),
@@ -107,6 +118,7 @@ impl Record {
             self.what,
             self.continues,
             self.action,
+            self.login,
             self.window,
             self.request,
             sha(&*self.update),

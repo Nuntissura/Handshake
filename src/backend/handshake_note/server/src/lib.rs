@@ -15,7 +15,7 @@ mod store;
 
 pub use house::House;
 pub use routes::{routes, Host};
-pub use store::{Binds, Database};
+pub use store::{Binds, Database, NoteNow, NoteState};
 
 /// The tables. They belong to the system: no login has a right to them.
 pub const SCHEMA: &str = include_str!("schema.surql");
