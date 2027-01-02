@@ -1,10 +1,12 @@
 use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc;
 
 use handshake_app_state_health::Program;
 use handshake_app_state_settings_host::Shared;
-use handshake_health_host::{programs, required};
+use handshake_health_host::{programs, required, Opened};
 use handshake_health_page::MissingPrograms;
 use handshake_shell_part::shortcuts::Context;
 use handshake_shell_part::{OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker, Place};
@@ -15,12 +17,19 @@ use crate::AppPages;
 
 const ID: &str = "missing-programs";
 
-/// The message about missing programs, shown once after each start when there are any.
+/// The message about missing programs, shown after each start when there are any, and again when more are missing
+/// because a folder was opened that holds a program.
 struct Notices {
     message: Box<dyn Part>,
     missing: Rc<RefCell<Vec<Program>>>,
     looked: Option<mpsc::Receiver<Vec<Program>>>,
-    look: Option<(Handle, Vec<std::path::PathBuf>)>,
+    runtime: Handle,
+    opened: Opened,
+    /// The folders that were open at the last look.
+    looked_with: Option<Vec<PathBuf>>,
+    /// The programs that the person was told of.
+    told: BTreeSet<String>,
+    waker: Option<PartWaker>,
     settings: Shared,
     /// The state of the settings that the shortcuts were taken from.
     revision: Option<u64>,
@@ -36,7 +45,11 @@ pub fn part(pages: &AppPages) -> Box<dyn Part> {
         message: handshake_page_view::part(ID, "Programs are missing", place, page),
         missing,
         looked: None,
-        look: Some((pages.runtime.clone(), pages.opened.clone())),
+        runtime: pages.runtime.clone(),
+        opened: pages.opened.clone(),
+        looked_with: None,
+        told: BTreeSet::new(),
+        waker: None,
         settings: pages.settings.clone(),
         revision: None,
         shortcuts: pages.shortcuts.clone(),
@@ -45,6 +58,23 @@ pub fn part(pages: &AppPages) -> Box<dyn Part> {
 }
 
 impl Notices {
+    /// Looks for missing programs, away from the window, at the start and whenever the open folders changed.
+    fn look(&mut self) {
+        let Some(waker) = self.waker.clone() else { return };
+        let opened = (self.opened)();
+        if self.looked_with.as_ref() == Some(&opened) {
+            return;
+        }
+        self.looked_with = Some(opened.clone());
+        let (sender, looked) = mpsc::channel();
+        // An answer to an earlier look finds nobody any more.
+        self.looked = Some(looked);
+        self.runtime.spawn_blocking(move || {
+            let _ = sender.send(required(programs(opened)));
+            waker.wake();
+        });
+    }
+
     /// The shortcuts of the person, after signing in and after a change in the JSON editor or on another device.
     fn follow_shortcuts(&mut self) {
         let host = self.settings.borrow();
@@ -76,15 +106,8 @@ impl Part for Notices {
 
     fn started(&mut self, waker: PartWaker) {
         self.follow_shortcuts();
-        if let Some((runtime, opened)) = self.look.take() {
-            let (sender, looked) = mpsc::channel();
-            self.looked = Some(looked);
-            let waker = waker.clone();
-            runtime.spawn_blocking(move || {
-                let _ = sender.send(required(programs(opened)));
-                waker.wake();
-            });
-        }
+        self.waker = Some(waker.clone());
+        self.look();
         self.message.started(waker);
     }
 
@@ -93,10 +116,15 @@ impl Part for Notices {
         if let Some(id) = self.start_note.borrow_mut().take() {
             context.open(OpenTarget::Record { kind: "note".to_owned(), id });
         }
+        self.look();
         if let Some(found) = self.looked.as_ref().and_then(|looked| looked.try_recv().ok()) {
             self.looked = None;
+            let before = self.told.len();
+            self.told.extend(found.iter().map(|program| program.id.to_string()));
             if !found.is_empty() {
                 *self.missing.borrow_mut() = found;
+            }
+            if self.told.len() > before {
                 context.show(ID);
             }
         }

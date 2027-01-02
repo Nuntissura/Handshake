@@ -5,12 +5,11 @@ mod notices;
 mod start;
 
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use handshake_app_state_debug_export::App;
 use handshake_app_state_settings_host::{By, Shared};
-use handshake_health_host::{Events, Given, HealthHost};
+use handshake_health_host::{Events, Given, HealthHost, Opened};
 use handshake_health_page::HealthPage;
 use handshake_page_view::Page;
 use handshake_shell_part::{Part, WindowKeeper};
@@ -29,8 +28,8 @@ pub struct AppPages {
     pub runtime: Handle,
     /// The address of the backend.
     pub backend: String,
-    /// The folders that are open.
-    pub opened: Vec<PathBuf>,
+    /// The folders that are open now.
+    pub opened: Opened,
     /// Who is signed in, with the open workspace. The program keeps it up to date.
     pub events: Rc<RefCell<Option<Events>>>,
     pub app: App,

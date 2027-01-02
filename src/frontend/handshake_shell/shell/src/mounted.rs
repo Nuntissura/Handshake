@@ -78,7 +78,10 @@ pub(crate) fn parts(
         shortcuts: Rc::new(RefCell::new(Shortcuts::new([]))),
         runtime: runtime.clone(),
         backend: backend.address().to_owned(),
-        opened: files.folders(),
+        opened: {
+            let files = files.clone();
+            Rc::new(move || files.folders())
+        },
         events: Rc::default(),
         app: Program::new(env!("CARGO_PKG_VERSION"), if cfg!(debug_assertions) { "debug" } else { "release" }),
         start_note: Rc::default(),

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
@@ -21,20 +22,24 @@ const LIMIT: Duration = Duration::from_secs(10);
 /// The workspace whose events may be read, with the sign-in of the person.
 pub type Events = (Arc<LoomBackend>, String);
 
+/// Asked at every look, because folders open and close.
+pub type Opened = Rc<dyn Fn() -> Vec<PathBuf>>;
+
 /// What the app gives for the page.
 pub struct Given {
     pub app: App,
     /// The address of the backend.
     pub backend: String,
-    /// The folders that are open; a program in one of them is never used.
-    pub opened: Vec<PathBuf>,
+    /// The folders that are open now; a program in one of them is never used.
+    pub opened: Opened,
     /// `None` while nobody is signed in or no workspace is open.
     pub events: Box<dyn Fn() -> Option<Events>>,
     pub settings: Box<dyn Fn() -> BTreeMap<&'static str, Setting>>,
 }
 
 enum Answer {
-    Found(Page),
+    /// With the folders that were open at that look.
+    Found(Page, Vec<PathBuf>),
     Saved(Result<Option<PathBuf>, String>),
 }
 
@@ -44,6 +49,8 @@ pub struct HealthHost {
     waker: Option<PartWaker>,
     sender: mpsc::Sender<Answer>,
     answers: mpsc::Receiver<Answer>,
+    /// The folders that were open at the last look.
+    looked_with: Option<Vec<PathBuf>>,
     found: Option<Page>,
     saved: Option<Result<Option<PathBuf>, String>>,
 }
@@ -51,13 +58,14 @@ pub struct HealthHost {
 impl HealthHost {
     pub fn new(given: Given, runtime: Handle) -> Self {
         let (sender, answers) = mpsc::channel();
-        Self { given, runtime, waker: None, sender, answers, found: None, saved: None }
+        Self { given, runtime, waker: None, sender, answers, looked_with: None, found: None, saved: None }
     }
 
     fn take_answers(&mut self) {
         for answer in self.answers.try_iter() {
             match answer {
-                Answer::Found(page) => self.found = Some(page),
+                // An answer to an earlier look may count a program in a folder that was opened since.
+                Answer::Found(page, opened) => self.found = (self.looked_with.as_ref() == Some(&opened)).then_some(page),
                 Answer::Saved(saved) => self.saved = Some(saved),
             }
         }
@@ -71,16 +79,20 @@ impl Host for HealthHost {
 
     fn look(&mut self) {
         let (sender, waker) = (self.sender.clone(), self.waker.clone());
-        let (backend, opened, events) = (self.given.backend.clone(), self.given.opened.clone(), (self.given.events)());
+        let (backend, opened, events) = (self.given.backend.clone(), (self.given.opened)(), (self.given.events)());
+        self.looked_with = Some(opened.clone());
         self.runtime.spawn(async move {
-            let on_disk = tokio::task::spawn_blocking(move || (programs(opened), log()));
+            let on_disk = tokio::task::spawn_blocking({
+                let opened = opened.clone();
+                move || (programs(opened), log())
+            });
             let health = handshake_backend_health::ask(&backend).await.map_or_else(Health::Failed, Health::Answers);
             let recent = match events {
                 Some(events) => recent(events).await,
                 None => None,
             };
             let (programs, log) = on_disk.await.map_or((None, None), |(programs, log)| (Some(programs), log));
-            let _ = sender.send(Answer::Found(Page::new(Input { health: &health, programs, recent, log })));
+            let _ = sender.send(Answer::Found(Page::new(Input { health: &health, programs, recent, log }), opened));
             if let Some(waker) = waker {
                 waker.wake();
             }
@@ -88,6 +100,9 @@ impl Host for HealthHost {
     }
 
     fn found(&mut self) -> Option<Page> {
+        if self.looked_with.as_ref().is_some_and(|folders| *folders != (self.given.opened)()) {
+            self.look();
+        }
         self.take_answers();
         self.found.take()
     }
