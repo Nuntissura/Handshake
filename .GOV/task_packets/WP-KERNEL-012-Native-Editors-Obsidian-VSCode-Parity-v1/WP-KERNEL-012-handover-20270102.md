@@ -8,7 +8,7 @@ updated_at: 2027-01-02T02:45:00+01:00
 
 # Handover for the next development lead (any model)
 
-The Operator has no technical knowledge. Talk plain language, conclusion first, product and repo governance apart. They want microtasks finished and passed on their own criteria, fast: no extra tests, proofs or checks, no pictures, little paperwork. The MT files and packet.json win over this text. Agents of the old session do not exist for you: their unfinished work is in the worktree and in `Handshake_Artifacts/WP-KERNEL-012/handover/` (one short file per MT).
+The Operator has no technical knowledge. Talk plain language, conclusion first, product and repo governance apart. They want microtasks finished and passed on their own criteria, fast: no extra tests, proofs or checks, no pictures, little paperwork. Adding features, accessibility and connections between parts is welcome. The MT files and packet.json win over this text. Agents of the old session do not exist for you: their unfinished work is in the worktree and in `Handshake_Artifacts/WP-KERNEL-012/handover/` (one short file per MT).
 
 Places, all under `Handshake Worktrees/`:
 - Kernel (governance): `wt-gov-kernel`, branch `gov_kernel`.

@@ -19505,6 +19505,7 @@
   "operator_direction_only_criteria_20270102": {
     "recorded_at_utc": "2027-01-02T01:45:42Z",
     "operator_words": "everything finished asap under its criteria and the mt validated pass. no extra tests or proofs or checks, only fix what is broken, only satisfy the mt or pt criteria",
-    "rule": "A check, proof, measurement or hardening step is done only when a criterion of the microtask names it. No pictures or demonstrations for the Operator are needed. One independent check per microtask stays."
+    "rule": "A test, proof, check or measurement is done only when a criterion of the microtask names it. Features, accessibility and connections between parts may be added. No pictures or demonstrations for the Operator are needed. One independent check per microtask stays.",
+    "operator_words_2": "if you want to add features that is ok, if you want to add accessability that is ok, if you want to add interconnectivity that is ok. but adding tests, proofs, checks is not."
   }
 }
