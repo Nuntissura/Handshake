@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use document_state::Actor;
 
 use crate::document::{Change, TextDocument};
@@ -22,25 +20,20 @@ pub struct List {
     pub chosen: usize,
 }
 
-/// What takes part in the typing from outside: snippets, completion, spelling, the rules of `.editorconfig`, the marks
-/// of a note. The pane of a view calls it on the thread of the window, so nothing here may wait. Each function does
+/// What takes part in the typing from outside: snippets, completion, spelling, the marks of a note. The pane of a view calls it on the thread of the window, so nothing here may wait. Each function does
 /// nothing unless it is written.
 #[allow(unused_variables)]
 pub trait Assist {
-    /// The name of an encoding, such as `utf-8-bom`, for a file that does not exist yet.
-    fn charset(&mut self, path: &Path) -> Option<String> {
-        None
-    }
-
     /// A document was opened and is not shown yet: the moment for [`TextDocument::set_indent`] and
     /// [`TextDocument::set_eol`].
     fn opened(&mut self, document: &TextDocument) {}
 
-    /// The person, or a model, saves. What is changed here with [`TextDocument::change`] is saved too.
-    fn saving(&mut self, document: &TextDocument, actor: Actor) {}
-
     /// Before each frame: the moment to take what a thread of yours made, such as new marks.
     fn frame(&mut self, view: &mut TextView) {}
+
+    /// Reads the clipboard of Windows while `read` is there: for a snippet that puts it in. Called right before
+    /// [`Self::run`], [`Self::press`], [`Self::pick`], [`Self::menu_pick`], [`Self::typed`] and [`Self::moved`].
+    fn clipboard(&mut self, read: &dyn Fn() -> Option<String>) {}
 
     /// What holds now for the conditions of shortcuts, by the names of `handshake_shortcuts`: `suggestWidgetVisible`
     /// while there is a list, `inSnippetMode` in a snippet. With these the keys come as the commands for it.
