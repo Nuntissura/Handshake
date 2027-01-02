@@ -121,6 +121,8 @@ pub(crate) struct WindowTree {
     scale: ScaleFactor,
     client: Option<LogicalSize>,
     name: Option<String>,
+    /// Said in place of the name for a while.
+    notice: Option<String>,
     top: Vec<NodeId>,
 }
 
@@ -137,6 +139,7 @@ impl WindowTree {
             scale,
             client: None,
             name: None,
+            notice: None,
             top: Vec::new(),
         };
         tree.nodes.insert(ROOT, tree.root());
@@ -147,7 +150,7 @@ impl WindowTree {
     /// logical bounds become the physical pixels UI Automation reports.
     fn root(&self) -> Node {
         let mut root = Node::new(Role::Window);
-        if let Some(name) = &self.name {
+        if let Some(name) = self.notice.as_ref().or(self.name.as_ref()) {
             root.set_label(name.as_str());
         }
         root.set_children(self.top.clone());
@@ -250,6 +253,15 @@ impl WindowTree {
             return None;
         }
         self.client = Some(client);
+        Some(self.root_changed())
+    }
+
+    /// The window is called `notice` until that is `None` again; the frames in between keep its own name.
+    pub(crate) fn set_notice(&mut self, notice: Option<&str>) -> Option<TreeUpdate> {
+        if self.notice.as_deref() == notice {
+            return None;
+        }
+        self.notice = notice.map(str::to_owned);
         Some(self.root_changed())
     }
 

@@ -51,11 +51,22 @@ fn a_revoked_permission_stops_new_graphics_work() {
 /// AC214-9; PROT-047: one lost device is replaced in every window. Devices that are all lost end the program, bounded.
 #[test]
 fn lost_and_missing_devices_recover_or_end_readably() {
-    let once = Host::start("lose", &[("HSK_LOSE_AT", "20"), ("HSK_LOSSES", "1")]).finish(330);
+    let once = Host::start("lose", &[("HSK_LOSE_AT", "20"), ("HSK_LOSSES", "1"), ("HSK_SLOW_DEVICE", "1500")]).finish(330);
     let mut wrong = once.problems(0);
-    for fact in ["device_losses: 1,", "device_rebinds: 1,", "windows_rebound: 2,", "windows_unrecovered: 0,", "settled: true"] {
+    // Two windows are moved. The third one was opened meanwhile and waited. What was typed meanwhile arrived afterwards.
+    let facts = [
+        "device_losses: 1,", "device_rebinds: 1,", "windows_rebound: 2,", "windows_unrecovered: 0,", "claims_settled: 3,",
+        "plan_refused: 0,", "plan_done: true,", "settled: true",
+        "SAYS Handshake, graphics are restarting | Handshake, graphics are restarting", "SAYS hsk check root | hsk check root",
+    ];
+    for fact in facts {
         if !once.output.contains(fact) {
             wrong.push(format!("one loss: no {fact} in {}", once.output));
+        }
+    }
+    for none in ["inputs_kept: 0,", "inputs_typed: 0,"] {
+        if once.output.contains(none) {
+            wrong.push(format!("one loss: {none}"));
         }
     }
     // The calls that can take long are not the window thread's, so the window answers meanwhile.
@@ -65,6 +76,11 @@ fn lost_and_missing_devices_recover_or_end_readably() {
         if first.is_none_or(|line| line.contains("thread=ThreadId(1) ")) {
             wrong.push(format!("recovery: {call} on the window's thread, or not at all: {first:?}"));
         }
+    }
+    // The first swapchain of the program as well.
+    let first = once.output.lines().find(|line| line.contains("vkCreateSwapchainKHR"));
+    if first.is_none_or(|line| line.contains("thread=ThreadId(1) ")) {
+        wrong.push(format!("start: the first swapchain on the window's thread, or not at all: {first:?}"));
     }
     let always = Host::start("lose", &[("HSK_LOSE_AT", "1"), ("HSK_LOSSES", "1000")]).finish(330);
     wrong.extend(always.problems(4));

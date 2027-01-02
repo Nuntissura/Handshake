@@ -261,6 +261,12 @@ impl Accessibility {
         }
     }
 
+    /// Call a window `notice` instead of its own name, for a state that it cannot show; `None` gives it its name back.
+    /// Assistive tools are told of both.
+    pub fn notice(&mut self, window: WindowKey, notice: Option<&str>) {
+        self.change(window, |tree| tree.set_notice(notice));
+    }
+
     /// The window's semantic tree now. What changed reaches an active adapter; ids stay with their keys.
     ///
     /// # Errors

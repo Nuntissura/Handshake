@@ -48,6 +48,10 @@ pub(crate) struct Slot {
     pub(crate) content: Option<Box<dyn WindowContent>>,
     pub(crate) content_pending: bool,
     surface: Option<OwnerSurface>,
+    /// The surface is at a call on another thread ([`Self::take_surface`]) and comes back.
+    pub(crate) lent: bool,
+    /// The application was told that the window can draw, or that it gets no surface.
+    pub(crate) told: bool,
     pub(crate) swap: Swap,
     info: Option<SwapchainInfo>,
     /// The current swapchain was presented: replacing it leaves the owner a swapchain to end.
@@ -55,7 +59,7 @@ pub(crate) struct Slot {
     pub(crate) watch: PresentWatch,
     pub(crate) closing: bool,
     /// The device was lost: the surface is released and the claim waits to be moved onto the device that replaces it
-    /// (AC214-9).
+    /// (AC214-9). A window opened meanwhile has no claim yet and waits for the same device.
     pub(crate) lost: bool,
     pub(crate) destroy_asked: bool,
     pub(crate) error: Option<PresentError>,
@@ -85,36 +89,27 @@ pub(crate) fn swapchain_request(inner: PhysicalSize, config: &PresentConfig) -> 
 }
 
 impl Slot {
-    /// A client handle, a Display claim and a surface for the window `target` names.
-    pub(crate) fn open(
-        owner: &GpuOwner,
-        config: &PresentConfig,
-        key: WindowKey,
-        target: Box<dyn SurfaceTarget>,
-    ) -> Result<Self, PresentError> {
+    /// A client handle for a window, which has no claim and no surface yet.
+    pub(crate) fn open(owner: &GpuOwner, config: &PresentConfig, key: WindowKey) -> Result<Self, PresentError> {
         let client = owner
             .attach_client(
                 config.module,
                 ClientId(config.client_base.saturating_add(key.number())),
             )
             .map_err(PresentError::Attach)?;
-        let claim = admit(&client, key, config.reserve_per_window, config.provenance)?;
-        let surface = client
-            .create_surface(&claim, target)
-            .map_err(PresentError::Surface)?;
-        let watch = PresentWatch::new();
-        watch.set_probe(Some(surface.probe()));
         Ok(Self {
             key,
             client,
-            claim: Some(claim),
+            claim: None,
             content: None,
             content_pending: false,
-            surface: Some(surface),
+            surface: None,
+            lent: false,
+            told: false,
             swap: Swap::None,
             info: None,
             presented_on_current: false,
-            watch,
+            watch: PresentWatch::new(),
             closing: false,
             lost: false,
             destroy_asked: false,
@@ -129,17 +124,26 @@ impl Slot {
         })
     }
 
+    /// The window's Display claim, on the device that is there now.
+    pub(crate) fn admit(&mut self, config: &PresentConfig) -> Result<(), PresentError> {
+        self.claim = Some(admit(&self.client, self.key, config.reserve_per_window, config.provenance)?);
+        Ok(())
+    }
+
     pub(crate) fn swapchain(&self) -> Option<SwapchainInfo> {
         self.surface.as_ref().and_then(OwnerSurface::swapchain)
     }
 
     /// Lend the surface to a call on another thread; until [`Self::give_surface`] the window has none.
     pub(crate) fn take_surface(&mut self) -> Option<OwnerSurface> {
-        self.surface.take()
+        let surface = self.surface.take();
+        self.lent = surface.is_some();
+        surface
     }
 
     pub(crate) fn give_surface(&mut self, surface: OwnerSurface) {
         self.surface = Some(surface);
+        self.lent = false;
     }
 
     pub(crate) fn has_surface(&self) -> bool {
@@ -363,7 +367,7 @@ impl Slot {
         self.surface.take().is_some()
     }
 
-    /// Make the surface again on the window `target` names, after the old one was lost.
+    /// Make the surface on the window `target` names: the first one, or a new one after the old one was lost.
     pub(crate) fn remake_surface(
         &mut self,
         target: Box<dyn SurfaceTarget>,
@@ -375,7 +379,7 @@ impl Slot {
             .create_surface(claim, target)
             .map_err(PresentError::Surface)?;
         self.watch.set_probe(Some(surface.probe()));
-        self.surface = Some(surface);
+        self.give_surface(surface);
         self.swap = Swap::Stale;
         self.lost = false;
         Ok(())

@@ -28,7 +28,7 @@ pub fn configure(config: &mut ProgramConfig, revoker: Revoker) -> std::thread::J
             // The Vulkan layer reads these at each submission: the next one loses the device.
             std::env::set_var("HSK_LOSE_AT", "1");
             std::env::set_var("HSK_LOSSES", "1");
-            keep_drawing(|| window(ROOT).is_null());
+            keep_drawing(|| false);
         }
     })
 }

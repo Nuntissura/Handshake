@@ -80,6 +80,12 @@ impl Reader {
         }
     }
 
+    /// What the tool calls the window itself.
+    pub fn name(&self, window: windows_sys::Win32::Foundation::HWND) -> windows::core::Result<String> {
+        // SAFETY: as above.
+        unsafe { Ok(self.0.ElementFromHandle(HWND(window))?.CurrentName()?.to_string()) }
+    }
+
     pub fn read(&self, window: windows_sys::Win32::Foundation::HWND) -> windows::core::Result<Seen> {
         let (button, field) = (self.find(window, BUTTON)?, self.find(window, FIELD)?);
         // SAFETY: as above.

@@ -144,7 +144,8 @@ pub struct PresentReport {
     pub device_rebinds: u64,
     /// Window claims moved onto the replacing device, with a surface made on it: each window draws again.
     pub windows_rebound: u64,
-    /// Windows that stayed without a surface because their claim could not be moved or a surface not made.
+    /// Windows that stayed without a surface because their claim could not be moved or a surface not made; the
+    /// application is told of each ([`ShellApp::on_ready`]).
     pub windows_unrecovered: u64,
     /// Captures that ended with a typed outcome because the device was lost under them.
     pub captures_lost: u64,
@@ -234,6 +235,13 @@ pub trait ShellApp {
         let _ = (shell, wake);
     }
 
+    /// A window of [`Shell::open_window`] has its surface and can be shown, or it gets none: with the reason, and also
+    /// when a lost device came back without it. Called after the event or wake that decided it; never for a window that
+    /// is closing. The default does nothing.
+    fn on_ready(&self, shell: &Shell<'_>, window: WindowKey, ready: Result<(), PresentError>) {
+        let _ = (shell, window, ready);
+    }
+
     /// The device was lost, replaced or given up on (AC214-9). Called after the event or wake that caused it, with the
     /// windows' surfaces already released or made again. The default does nothing.
     fn on_device(&self, shell: &Shell<'_>, event: DeviceEvent) {
@@ -258,8 +266,9 @@ impl<'a> Shell<'a> {
         self.core.owner()
     }
 
-    /// Ask for a window that presents. It is created hidden; before [`handshake_shell_window::WindowEvent::Created`]
-    /// reaches the application it has a client handle, a Display claim, a surface and a swapchain, so it can be shown.
+    /// Ask for a window that presents. It is created hidden. [`ShellApp::on_ready`] says when it can draw, and so be
+    /// shown: after [`handshake_shell_window::WindowEvent::Created`], and later than that while the first swapchain of
+    /// the device is made or a lost device is replaced.
     ///
     /// # Errors
     ///

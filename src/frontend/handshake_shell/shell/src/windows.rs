@@ -82,6 +82,8 @@ pub enum Action {
     CloseDetached(usize),
     /// Wait until the presenter has created this many windows in all, each with its surface.
     AwaitCreated(usize),
+    /// Wait until the device was lost once.
+    AwaitDeviceLoss,
     /// Wait until this many frames were presented in all.
     AwaitPresented(u64),
     /// Wait until every window that was open when the last [`Action::CloseDetached`] ran has presented a frame since,

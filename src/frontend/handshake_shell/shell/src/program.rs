@@ -20,9 +20,9 @@
 //!
 //! - `LoopStarted`: the heartbeat opens on the ring (if the caller gave one) and starts, a wake lane takes the
 //!   accessibility notices, and the root window is asked for, hidden.
-//! - `Created`: a window without a presenter slot stays hidden. A refused root ends the run. A refused detached
-//!   window closes alone. A window with a slot can retry configuration on its first frame. Its accessibility tree
-//!   is attached before the first show.
+//! - `Created`: the window's accessibility tree and content are attached while it is hidden. It is shown when the
+//!   presenter says that it can draw ([`ShellApp::on_ready`]). A refused root ends the run. A refused detached window
+//!   closes alone. A window with a slot can retry configuration on its first frame.
 //! - Every event: the input tracker and the accessibility hub follow it, the heartbeat takes a turn. Input has no
 //!   consumer yet (no pane); the tracker's requests to the window (input method on or off, candidate area) are carried
 //!   out.
@@ -54,9 +54,10 @@
 //! # Device loss and the unavailable state (AC214-9)
 //!
 //! The presenter recovers a lost device (the surface crate's module documentation): every window's surface is released,
-//! the owner replaces the device, each claim moves onto it and each window draws again. This program only counts what it
-//! is told ([`ProgramReport::present`]). When no device comes back it ends with [`ExitKind::DeviceUnavailable`] and an
-//! [`UnavailableState`], as it does when no device opened at the start. The state is typed and readable; the drawn
+//! the owner replaces the device, each claim moves onto it and each window draws again. Meanwhile this program keeps what
+//! the person types and, when it lasts, says so in the title and to assistive tools (`restarting.rs`). When no device
+//! comes back it ends with [`ExitKind::DeviceUnavailable`] and an [`UnavailableState`], as it does when no device
+//! opened at the start. The state is typed and readable; the drawn
 //! presentation waits for the UI layer, and no other renderer is tried.
 //!
 //! # Window content
@@ -86,7 +87,7 @@ use handshake_kernel_authority::Denial;
 use handshake_shell_accessibility::{AccessReport, Accessibility, SemanticFrame};
 use handshake_shell_input::{InputReport, InputTracker};
 use handshake_shell_surface::{
-    ContentRefusal, DeviceEvent, PresentConfig, PresentHost, PresentReport, Shell, ShellApp,
+    ContentRefusal, DeviceEvent, PresentConfig, PresentError, PresentHost, PresentReport, Shell, ShellApp,
 };
 use handshake_shell_window::{
     CommandSource, Control, DispatchedWake, Event, LogicalSize, LoopConfig, LoopError, Placement,
@@ -102,6 +103,10 @@ use crate::outcome::{conclude, may_acknowledge, shutdown_settled, ExitKind};
 use crate::shutdown::{ShutdownWatcher, WatcherAck};
 use crate::unavailable::{unavailable_after, UnavailableState};
 use crate::windows::{survivors_presented, Action, DetachedSpec, KindCounts, WindowBook, WindowKind};
+
+#[path = "restarting.rs"]
+mod restarting;
+use restarting::Restarting;
 
 /// The module number the shell's claims carry. Attribution only; no canonical number is verified here.
 const MODULE: ModuleId = ModuleId(214);
@@ -199,6 +204,8 @@ pub struct ProgramReport {
     pub access: AccessReport,
     /// Typed inputs the tracker made. No pane takes them yet.
     pub inputs_typed: u64,
+    /// Events of the person's input kept while the graphics restarted, and given on in order after it.
+    pub inputs_kept: u64,
     /// Requests of assistive tools taken from the hub.
     pub access_requests: u64,
     /// Argus observations lost to a full diagnostic queue.
@@ -367,6 +374,7 @@ struct Ended {
 #[derive(Clone, Copy, Default)]
 struct Counts {
     inputs_typed: u64,
+    inputs_kept: u64,
     access_requests: u64,
     argus_observations_dropped: u64,
     attach_refused: u64,
@@ -380,6 +388,7 @@ struct DeferredWakes {
     notice: bool,
     tick: bool,
     argus: bool,
+    restarting: bool,
 }
 
 struct ProgramApp {
@@ -400,6 +409,7 @@ struct ProgramApp {
     deferred: Cell<DeferredWakes>,
     access_ready: Arc<AtomicBool>,
     input: RefCell<InputTracker>,
+    restarting: RefCell<Restarting>,
     notice: RefCell<Option<WakeLane>>,
     tick: RefCell<Option<WakeLane>>,
     started: Cell<Option<Instant>>,
@@ -473,6 +483,7 @@ impl ProgramApp {
             deferred: Cell::default(),
             access_ready: Arc::new(AtomicBool::new(false)),
             input: RefCell::new(InputTracker::new()),
+            restarting: RefCell::default(),
             notice: RefCell::new(None),
             tick: RefCell::new(None),
             started: Cell::new(None),
@@ -729,6 +740,7 @@ impl ProgramApp {
                 true
             }
             Action::AwaitCreated(windows) => self.created.borrow().len() >= *windows,
+            Action::AwaitDeviceLoss => shell.report().device_losses > 0,
             Action::AwaitPresented(frames) => shell.report().frames_presented >= *frames,
             Action::AwaitSurvivors => {
                 let Some(before) = self.baseline.borrow().clone() else {
@@ -768,22 +780,23 @@ impl ProgramApp {
         }
     }
 
-    /// A window exists, hidden: its tree reaches the platform before it is first shown, then it is shown without
-    /// activation.
+    /// The presenter refused the window, or could not give it back after a lost device.
+    fn refused(&self, shell: &Shell<'_>, window: WindowKey, error: PresentError) {
+        if self.root.get() == Some(window) {
+            return self.fail(shell, ExitKind::NoWindow, error.code());
+        }
+        self.count(|counts| counts.plan_refused += 1);
+        // Without a slot the presenter requests destruction directly. Only Destroyed confirms it.
+        if let Err(refusal) = self.close_detached(shell, window) {
+            self.pending.borrow_mut().remove(&window);
+            self.fail(shell, ExitKind::NoWindow, refusal.code());
+        }
+    }
+
+    /// A window exists, hidden: its tree reaches the platform before it is first shown.
     fn created(&self, shell: &Shell<'_>, window: WindowKey) {
-        // The presenter just attempted attachment. A slot survives a retryable configure refusal.
+        // Refused already: [`ShellApp::on_ready`] says so next.
         if shell.presentation(window).is_none() {
-            if self.root.get() == Some(window) {
-                let detail = shell.report().last_error.map_or("surface.attach", |error| error.code());
-                self.fail(shell, ExitKind::NoWindow, detail);
-            } else {
-                self.count(|counts| counts.plan_refused += 1);
-                // Without a slot the presenter requests destruction directly. Only Destroyed confirms it.
-                if let Err(refusal) = self.close_detached(shell, window) {
-                    self.pending.borrow_mut().remove(&window);
-                    self.fail(shell, ExitKind::NoWindow, refusal.code());
-                }
-            }
             return;
         }
         let title = self.pending.borrow_mut().remove(&window);
@@ -802,6 +815,7 @@ impl ProgramApp {
             Some(kind) if kind != WindowKind::Root => format!("{SHELL_FRAME_NAME} {}", kind.name()),
             _ => SHELL_FRAME_NAME.to_owned(),
         };
+        self.restarting.borrow_mut().opened(window, &title);
         let frame = self
             .argus
             .borrow_mut()
@@ -823,9 +837,13 @@ impl ProgramApp {
                     ContentRefusal::Window(refusal) => refusal.code(),
                 };
                 self.fail(shell, ExitKind::NoWindow, detail);
-                return;
             }
         }
+    }
+
+    /// Show a window that can draw, without activation.
+    fn show(&self, shell: &Shell<'_>, window: WindowKey) {
+        let control = shell.control();
         // The root of an Operator-launched product takes the focus once, with the launch authority; every other show
         // is quiet. `take_launch_source` gives the launch once, so no second window can be activated by it.
         let launch = (self.config.launched_by_operator && self.root.get() == Some(window))
@@ -859,7 +877,12 @@ impl ProgramApp {
         }
     }
 
+    /// Nothing an assistive tool asked for is carried out while no window can show what it did: the requests stay in the
+    /// hub, in order.
     fn take_access_requests(&self, shell: &Shell<'_>) {
+        if self.restarting.borrow().under_way() || !self.access_ready.swap(false, Ordering::AcqRel) {
+            return;
+        }
         let taken = self.access.borrow_mut().take_requests(shell.control().now());
         if let Some(adapter) = self.argus.borrow_mut().as_mut() {
             for request in &taken {
@@ -960,6 +983,7 @@ impl ProgramApp {
             input,
             access,
             inputs_typed: counts.inputs_typed,
+            inputs_kept: counts.inputs_kept,
             access_requests: counts.access_requests,
             argus_observations_dropped: counts.argus_observations_dropped,
             attach_refused: counts.attach_refused,
@@ -1006,6 +1030,126 @@ impl ShellApp for ProgramApp {
     }
 
     fn on_event(&self, shell: &Shell<'_>, event: &Event) {
+        if self.restarting.borrow_mut().keep(event) {
+            self.count(|counts| counts.inputs_kept += 1);
+            return self.beat(shell, event);
+        }
+        self.handle(shell, event);
+        self.restarted(shell);
+    }
+
+    fn on_ready(&self, shell: &Shell<'_>, window: WindowKey, ready: Result<(), PresentError>) {
+        if self.ending.get() {
+            return;
+        }
+        match ready {
+            Ok(()) => self.show(shell, window),
+            Err(error) => self.refused(shell, window, error),
+        }
+    }
+
+    fn on_device(&self, shell: &Shell<'_>, event: DeviceEvent) {
+        if matches!(event, DeviceEvent::Lost { .. }) {
+            self.restarting.borrow_mut().began(shell.control());
+        }
+        self.restarted(shell);
+        // The presenter recovered or gave up; what it did to the windows is in its report. When no device is left the
+        // program ends with the typed, readable state and nothing else draws.
+        if let Some(state) = unavailable_after(event) {
+            if self.unavailable.get().is_none() {
+                self.unavailable.set(Some(state));
+            }
+            self.fail(shell, state.end(), state.code());
+        }
+    }
+
+    fn on_wake(&self, shell: &Shell<'_>, wake: &DispatchedWake<'_>) {
+        if let Some(heartbeat) = self.heartbeat.borrow().as_ref() {
+            if heartbeat.on_wake(wake).is_some() {
+                self.request_gpu_notice();
+                return;
+            }
+        }
+        let on_lane = |lane: &RefCell<Option<WakeLane>>| {
+            lane.borrow()
+                .as_ref()
+                .is_some_and(|lane| lane.id() == wake.lane())
+        };
+        let notice = on_lane(&self.notice) && wake.value() == NOTICE;
+        let tick = on_lane(&self.tick) && wake.value() == TICK;
+        let restarting = self.restarting.borrow().owns(wake);
+        if wake.inside_host_call() {
+            let mut pending = self.deferred.get();
+            pending.notice |= notice;
+            pending.tick |= tick;
+            pending.restarting |= restarting;
+            pending.argus |= !notice && !tick && !restarting;
+            self.deferred.set(pending);
+            return;
+        }
+        if notice {
+            self.gpu_notice_requested.set(false);
+            if self.argus.borrow().is_some() {
+                if self.access_ready.load(Ordering::Acquire) {
+                    // Owner callbacks run in the serialized event handler, never inside a wake.
+                    for key in self.book.borrow().live_keys() {
+                        let _ = shell.damage(key);
+                    }
+                }
+            } else {
+                self.take_access_requests(shell);
+            }
+            self.record_gpu(false);
+        } else if tick {
+            self.tick(shell);
+        } else if restarting {
+            self.tell_restarting(shell);
+        } else if let Some(adapter) = self.argus.borrow_mut().as_mut() {
+            if adapter.owns(wake) {
+                adapter.turn(shell, &mut self.access.borrow_mut());
+                adapter.record(&self.recorder, self.observation_ring.borrow().as_ref(), self.origin);
+            }
+        }
+    }
+}
+
+impl ProgramApp {
+    /// What the windows that draw again were waiting with: their own names, and the input that was kept.
+    fn restarted(&self, shell: &Shell<'_>) {
+        if !self.restarting.borrow().under_way() {
+            return;
+        }
+        let named = self.restarting.borrow_mut().drawn(shell);
+        for (window, title) in named {
+            self.name(shell, window, title, None);
+        }
+        loop {
+            let next = self.restarting.borrow_mut().next();
+            let Some(event) = next else {
+                break;
+            };
+            self.handle(shell, &event);
+        }
+        if !self.restarting.borrow().under_way() && self.access_ready.load(Ordering::Acquire) {
+            if let Some(lane) = self.notice.borrow().as_ref() {
+                let _ = lane.request(NOTICE, Duration::ZERO);
+            }
+        }
+    }
+
+    fn tell_restarting(&self, shell: &Shell<'_>) {
+        let windows = self.restarting.borrow_mut().told();
+        for window in windows {
+            self.name(shell, window, restarting::NOTICE.to_owned(), Some(restarting::NOTICE));
+        }
+    }
+
+    fn name(&self, shell: &Shell<'_>, window: WindowKey, title: String, notice: Option<&str>) {
+        let _ = shell.control().command(&self.source(), window, WindowCommand::SetTitle(title));
+        self.access.borrow_mut().notice(window, notice);
+    }
+
+    fn handle(&self, shell: &Shell<'_>, event: &Event) {
         let control = shell.control();
         self.follow_input(control, event);
         self.access.borrow_mut().feed(event);
@@ -1036,6 +1180,7 @@ impl ShellApp for ProgramApp {
                 event: WindowEvent::Destroyed,
             } => {
                 self.pending.borrow_mut().remove(window);
+                self.restarting.borrow_mut().closed(*window);
                 self.book.borrow_mut().closed(*window);
             }
             Event::ShutdownBegan => {
@@ -1055,7 +1200,7 @@ impl ShellApp for ProgramApp {
                 adapter.event(shell, &mut self.access.borrow_mut(), *window, event);
             }
             if matches!(event, WindowEvent::FrameDue { .. }) {
-                if self.argus.borrow().is_some() && self.access_ready.swap(false, Ordering::AcqRel) {
+                if self.argus.borrow().is_some() {
                     self.take_access_requests(shell);
                 }
                 // The presenter has already handled this ticket. Never query the owner on a beat.
@@ -1086,61 +1231,8 @@ impl ShellApp for ProgramApp {
                 adapter.rearm();
             }
         }
-    }
-
-    fn on_device(&self, shell: &Shell<'_>, event: DeviceEvent) {
-        // The presenter recovered or gave up; what it did to the windows is in its report. When no device is left the
-        // program ends with the typed, readable state and nothing else draws.
-        if let Some(state) = unavailable_after(event) {
-            if self.unavailable.get().is_none() {
-                self.unavailable.set(Some(state));
-            }
-            self.fail(shell, state.end(), state.code());
-        }
-    }
-
-    fn on_wake(&self, shell: &Shell<'_>, wake: &DispatchedWake<'_>) {
-        if let Some(heartbeat) = self.heartbeat.borrow().as_ref() {
-            if heartbeat.on_wake(wake).is_some() {
-                self.request_gpu_notice();
-                return;
-            }
-        }
-        let on_lane = |lane: &RefCell<Option<WakeLane>>| {
-            lane.borrow()
-                .as_ref()
-                .is_some_and(|lane| lane.id() == wake.lane())
-        };
-        let notice = on_lane(&self.notice) && wake.value() == NOTICE;
-        let tick = on_lane(&self.tick) && wake.value() == TICK;
-        if wake.inside_host_call() {
-            let mut pending = self.deferred.get();
-            pending.notice |= notice;
-            pending.tick |= tick;
-            pending.argus |= !notice && !tick;
-            self.deferred.set(pending);
-            return;
-        }
-        if notice {
-            self.gpu_notice_requested.set(false);
-            if self.argus.borrow().is_some() {
-                if self.access_ready.load(Ordering::Acquire) {
-                    // Owner callbacks run in the serialized event handler, never inside a wake.
-                    for key in self.book.borrow().live_keys() {
-                        let _ = shell.damage(key);
-                    }
-                }
-            } else if self.access_ready.swap(false, Ordering::AcqRel) {
-                self.take_access_requests(shell);
-            }
-            self.record_gpu(false);
-        } else if tick {
-            self.tick(shell);
-        } else if let Some(adapter) = self.argus.borrow_mut().as_mut() {
-            if adapter.owns(wake) {
-                adapter.turn(shell, &mut self.access.borrow_mut());
-                adapter.record(&self.recorder, self.observation_ring.borrow().as_ref(), self.origin);
-            }
+        if pending.restarting {
+            self.restarting.borrow().rearm();
         }
     }
 }

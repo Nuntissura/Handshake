@@ -1,7 +1,8 @@
 //! A lost device and its recovery (MT-214 AC214-9): every window's surface is released at once, then, on the presenter's
 //! own timer, the owner replaces the device on a thread of its own (`away.rs`), each window's claim moves onto it, a surface and swapchain are made on it
 //! and each window is asked for a frame. Nothing waits for the device, a refusal that can pass is looked at again a
-//! bounded number of times (`recovery.rs`), and when no device comes back nothing else renders: the application is told
+//! bounded number of times (`recovery.rs`). A window opened meanwhile waits, and gets its claim and surface with
+//! them. When no device comes back nothing else renders: the application is told
 //! ([`DeviceEvent::GaveUp`]) and ends with a typed outcome.
 //!
 //! The owner's rules are followed as they are written (MT-203): the surface is an owner resource of the claim, so it is
@@ -14,12 +15,11 @@ use std::time::Instant;
 
 use handshake_shell_window::{Control, PhysicalSize, WakeLane, WindowKey};
 use handshake_vulkan_renderer::{
-    AuthorizeRefusal, ChargeRefusal, DeviceFault, DeviceRebindRefusal, OwnerSurface, PresentRefusal,
-    RebindRefusal, ResourceRefusal, SwapchainStatus,
+    DeviceFault, DeviceRebindRefusal, OwnerSurface, PresentRefusal, RebindRefusal, SwapchainStatus,
 };
 
-use super::{Away, Core};
-use crate::decide::{Need, Swap};
+use super::{loss_generation, Away, Core};
+use crate::decide::{Need, Swap, Tried};
 use crate::error::PresentError;
 use crate::recovery::{DeviceEvent, DeviceState, GaveUp, Loss, Next, Recovery};
 use crate::slot::{swapchain_request, Capture, Slot};
@@ -50,14 +50,7 @@ enum Moved {
 
 impl Moved {
     fn surface_failure(error: PresentError) -> Self {
-        match error {
-            PresentError::Surface(
-                ResourceRefusal::Device(DeviceFault::Lost { generation })
-                | ResourceRefusal::NotAuthorized(AuthorizeRefusal::Lost { generation })
-                | ResourceRefusal::Charge(ChargeRefusal::NotAuthorized(AuthorizeRefusal::Lost { generation })),
-            ) => Self::Lost(generation),
-            _ => Self::Failed,
-        }
+        error.lost_generation().map_or(Self::Failed, Self::Lost)
     }
 }
 
@@ -230,6 +223,7 @@ impl Core {
         };
         self.recover(|recovery| recovery.device_replaced(generation));
         self.move_windows(control, generation);
+        self.ready_windows(control);
     }
 
     /// Make the swapchain of `slot`, the first one on a new device, away from the loop. Whether the window's frame has to
@@ -274,6 +268,7 @@ impl Core {
         *self.first_swapchain.borrow_mut() = None;
         // A window that waits for its size made none.
         self.cold.set(matches!(made, Ok(SwapchainStatus::Suspended)));
+        let lost = made.err().and_then(|refusal| loss_generation(Tried::Refused(refusal)));
         let slot = self.slot(window);
         let wanted = slot.as_ref().is_some_and(|slot| {
             let slot = slot.borrow();
@@ -290,14 +285,21 @@ impl Core {
                     slot.swap = Swap::Stale;
                 }
             }
-            _ => {
+            other => {
                 drop(surface);
+                if let Some(slot) = other {
+                    slot.borrow_mut().lent = false;
+                }
                 self.count(|report| report.surfaces_released += 1);
                 self.want_looks();
             }
         }
         if self.tear_down_waits.get() {
             return self.tear_down(control);
+        }
+        if lost.is_some() {
+            // A hidden window is asked for no frame that would report it.
+            self.device_lost(lost);
         }
         if self.device_state() == DeviceState::Recovering {
             self.schedule.borrow_mut().arm(Need::Rebind, Instant::now());
@@ -307,6 +309,44 @@ impl Core {
             if slot.has_surface() && slot.swap != Swap::Suspended {
                 let _ = control.request_frame(slot.key);
             }
+        }
+        self.ready_windows(control);
+    }
+
+    /// Give every window its first swapchain that has a surface and was not shown yet, and tell the application which
+    /// windows can draw and which get no surface.
+    pub(super) fn ready_windows(&self, control: &Control) {
+        let mut lost = None;
+        for entry in self.all_slots() {
+            let mut slot = entry.borrow_mut();
+            if slot.told || slot.closing || slot.lost || slot.lent {
+                continue;
+            }
+            let mut ready = Ok(());
+            if !slot.has_surface() {
+                ready = Err(slot.error.unwrap_or(PresentError::NoToken));
+            } else if !slot.holds_swapchain() && slot.swap != Swap::Suspended {
+                // The first one of a device can take seconds: this window, and every later one, waits for it.
+                if self.cold.get()
+                    && self.begin_first_swapchain(control, &mut slot)
+                    && self.first_swapchain.borrow().is_some()
+                {
+                    continue;
+                }
+                let inner = control.window_state(slot.key).map(|state| state.inner).unwrap_or_default();
+                // Another refusal stays the window's error; its first frame configures again.
+                if let Err(refusal) = self.configure(&mut slot, inner) {
+                    lost = lost.or(loss_generation(Tried::Refused(refusal)));
+                    if lost.is_some() {
+                        continue;
+                    }
+                }
+            }
+            slot.told = true;
+            self.ready.borrow_mut().push((slot.key, ready));
+        }
+        if lost.is_some() {
+            self.device_lost(lost);
         }
     }
 
@@ -319,13 +359,15 @@ impl Core {
             if !slot.lost || slot.closing {
                 continue;
             }
+            let opened_meanwhile = !slot.holds_claim();
             match self.move_window(control, &mut slot) {
+                Moved::Drawing if opened_meanwhile => {}
                 Moved::Drawing => self.count(|report| report.windows_rebound += 1),
                 Moved::Lost(reported) => lost_again = lost_again.max(Some(reported)),
                 Moved::Waiting(refusal) => waiting.push((entry, refusal)),
                 Moved::Failed => {
-                    // Not tried again: the window stays without frames, the others go on.
-                    slot.lost = false;
+                    // Not tried again: the application is told, the others go on.
+                    (slot.lost, slot.told) = (false, false);
                     self.count(|report| report.windows_unrecovered += 1);
                 }
             }
@@ -363,7 +405,7 @@ impl Core {
             Ok(event) => {
                 for (entry, refusal) in waiting {
                     let mut slot = entry.borrow_mut();
-                    slot.lost = false;
+                    (slot.lost, slot.told) = (false, false);
                     self.error(&mut slot, PresentError::Rebind(refusal));
                     self.count(|report| report.windows_unrecovered += 1);
                 }
@@ -373,8 +415,20 @@ impl Core {
         }
     }
 
-    /// Move one window's claim onto the new device, make its surface there and ask for a frame.
+    /// Move one window's claim onto the new device, or get it its first one there, make its surface and ask for a frame.
     fn move_window(&self, control: &Control, slot: &mut Slot) -> Moved {
+        if !slot.holds_claim() {
+            return match self.first_surface(control, slot) {
+                Ok(()) => {
+                    let _ = control.request_frame(slot.key);
+                    Moved::Drawing
+                }
+                Err(error) => {
+                    self.error(slot, error);
+                    Moved::surface_failure(error)
+                }
+            };
+        }
         if let Err(refusal) = slot.rebind() {
             return match refusal {
                 RebindRefusal::Lost { generation } => Moved::Lost(generation),

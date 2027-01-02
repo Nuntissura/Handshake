@@ -1,7 +1,8 @@
 //! Why a window shows no frame. Closed codes carrying the owner's own refusals; no driver text, title or content.
 
 use handshake_vulkan_renderer::{
-    AdmissionDenial, AttachRefusal, PresentRefusal, RebindRefusal, ResourceRefusal, SettleRefusal,
+    AdmissionDenial, AttachRefusal, AuthorizeRefusal, ChargeRefusal, DeviceFault, PresentRefusal, RebindRefusal,
+    ResourceRefusal, SettleRefusal,
 };
 
 use crate::readback::ReadbackError;
@@ -36,11 +37,25 @@ pub enum PresentError {
     /// A capture of a presented frame failed.
     Capture(ReadbackError),
     /// The window's claim could not be moved onto the device that replaced the lost one, or its surface could not be
-    /// made on it: the window stays without frames (AC214-9).
+    /// made on it: the window stays without frames, and the application is told (AC214-9).
     Rebind(RebindRefusal),
 }
 
 impl PresentError {
+    /// The generation that was lost, when a claim or a surface was refused for that.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn lost_generation(self) -> Option<u64> {
+        match self {
+            Self::Admission(AdmissionDenial::DeviceLost { generation })
+            | Self::Surface(
+                ResourceRefusal::Device(DeviceFault::Lost { generation })
+                | ResourceRefusal::NotAuthorized(AuthorizeRefusal::Lost { generation })
+                | ResourceRefusal::Charge(ChargeRefusal::NotAuthorized(AuthorizeRefusal::Lost { generation })),
+            ) => Some(generation),
+            _ => None,
+        }
+    }
+
     /// A stable name, for diagnostics.
     pub fn code(self) -> &'static str {
         match self {

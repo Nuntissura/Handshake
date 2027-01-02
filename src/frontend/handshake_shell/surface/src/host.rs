@@ -24,7 +24,7 @@ use crate::content::{ContentRefusal, WindowContent};
 use crate::decide::{self, Again, Need, Schedule, Swap, Tried};
 use crate::error::PresentError;
 use crate::readback::{FrameReadback, ReadbackError};
-use crate::recovery::{DeviceEvent, Recovery};
+use crate::recovery::{DeviceEvent, DeviceState, Recovery};
 use crate::shell::{PresentConfig, PresentReport, Shell, ShellApp, WindowPresentation};
 use crate::slot::{Capture, Slot};
 use crate::target::ShellWindowTarget;
@@ -89,7 +89,7 @@ impl ShellHost for PresentHost {
         if matches!(event, Event::ShutdownBegan) {
             self.core.tear_down(control);
         }
-        self.tell_device(control);
+        self.tell(control);
         self.core.rearm(control);
     }
 
@@ -103,20 +103,30 @@ impl ShellHost for PresentHost {
             };
             self.app.on_wake(&shell, wake);
         }
-        self.tell_device(control);
+        // Inside a call of the application's own it is told after that call, by the handler that made it.
+        if !wake.inside_host_call() {
+            self.tell(control);
+        }
         self.core.rearm(control);
     }
 }
 
 impl PresentHost {
-    /// Tell the application what happened to the device since it was last told (AC214-9).
-    fn tell_device(&self, control: &Control) {
+    /// Tell the application what happened to the device since it was last told (AC214-9), and which windows can draw.
+    fn tell(&self, control: &Control) {
         for event in self.core.take_device_events() {
             let shell = Shell {
                 control,
                 core: &self.core,
             };
             self.app.on_device(&shell, event);
+        }
+        for (window, ready) in self.core.ready.take() {
+            let shell = Shell {
+                control,
+                core: &self.core,
+            };
+            self.app.on_ready(&shell, window, ready);
         }
     }
 }
@@ -126,7 +136,8 @@ pub(crate) struct Core {
     replacement: RefCell<Option<Away<Replaced>>>,
     /// The first swapchain on a replaced device being made, with the surface taken out of its window's slot.
     first_swapchain: RefCell<Option<Away<FirstSwapchain>>>,
-    /// The device was replaced and has made no swapchain yet.
+    /// The device has made no swapchain yet: the first one, at the start and after a replacement, is made away from the
+    /// loop.
     cold: Cell<bool>,
     /// Wakes the loop when one of them is over; the other lane's timer is withdrawn and moved.
     away_lane: RefCell<Option<WakeLane>>,
@@ -162,6 +173,7 @@ pub(crate) struct Core {
     recovery: Cell<Recovery>,
     /// What the application has not been told yet.
     device_events: RefCell<Vec<DeviceEvent>>,
+    ready: RefCell<Vec<(WindowKey, Result<(), PresentError>)>>,
 }
 
 impl Core {
@@ -173,7 +185,7 @@ impl Core {
         Self {
             replacement: RefCell::new(None),
             first_swapchain: RefCell::new(None),
-            cold: Cell::new(false),
+            cold: Cell::new(true),
             away_lane: RefCell::new(None),
             tear_down_waits: Cell::new(false),
             owner: Arc::new(owner),
@@ -200,6 +212,7 @@ impl Core {
             commands: Cell::new(0),
             recovery: Cell::new(Recovery::new()),
             device_events: RefCell::new(Vec::new()),
+            ready: RefCell::new(Vec::new()),
         }
     }
 
@@ -267,9 +280,9 @@ impl Core {
 
     fn window_event(&self, control: &Control, key: WindowKey, event: &WindowEvent) {
         match event {
-            WindowEvent::Created { state, .. } => {
+            WindowEvent::Created { .. } => {
                 if self.expected.borrow_mut().remove(&key) {
-                    self.attach(control, key, state.inner);
+                    self.attach(control, key);
                 }
             }
             WindowEvent::CreateFailed { .. } => {
@@ -294,27 +307,29 @@ impl Core {
         self.publish(control, key);
     }
 
-    /// Before the application hears of the window: a client, a claim, a surface and a swapchain.
-    fn attach(&self, control: &Control, key: WindowKey, inner: PhysicalSize) {
-        let Some(token) = control.native_window(key) else {
-            self.unpresented.borrow_mut().insert(key);
-            self.count(|report| {
-                report.errors += 1;
-                report.last_error = Some(PresentError::NoToken);
-            });
-            return;
-        };
-        let target = ShellWindowTarget::counted(token, Arc::clone(&self.released));
+    /// Before the application hears of the window: a client, a claim and a surface. While a lost device is replaced the
+    /// window waits for the new one, which gives it both with the other windows (`loss.rs`).
+    fn attach(&self, control: &Control, key: WindowKey) {
+        let mut lost = None;
         let opened = self
             .app
             .may_claim()
             .map_err(PresentError::Denied)
-            .and_then(|()| Slot::open(&self.owner, &self.config, key, Box::new(target)));
+            .and_then(|()| Slot::open(&self.owner, &self.config, key))
+            .and_then(|mut slot| {
+                if self.device_state() == DeviceState::Recovering {
+                    slot.lost = true;
+                } else if let Err(error) = self.first_surface(control, &mut slot) {
+                    lost = error.lost_generation();
+                    if lost.is_none() {
+                        return Err(error);
+                    }
+                    slot.lost = true;
+                }
+                Ok(slot)
+            });
         match opened {
-            Ok(mut slot) => {
-                self.count(|report| report.surfaces_made += 1);
-                // A refusal stays the window's error; its first frame configures again.
-                let _ = self.configure(&mut slot, inner);
+            Ok(slot) => {
                 self.slots
                     .borrow_mut()
                     .insert(key, Rc::new(RefCell::new(slot)));
@@ -325,8 +340,22 @@ impl Core {
                     report.errors += 1;
                     report.last_error = Some(error);
                 });
+                self.ready.borrow_mut().push((key, Err(error)));
             }
         }
+        if lost.is_some() {
+            self.device_lost(lost);
+        }
+        self.ready_windows(control);
+    }
+
+    /// The claim of a window that has none, and its first surface.
+    fn first_surface(&self, control: &Control, slot: &mut Slot) -> Result<(), PresentError> {
+        let token = control.native_window(slot.key).ok_or(PresentError::NoToken)?;
+        slot.admit(&self.config)?;
+        slot.remake_surface(Box::new(ShellWindowTarget::counted(token, Arc::clone(&self.released))))?;
+        self.count(|report| report.surfaces_made += 1);
+        Ok(())
     }
 
     fn configure(&self, slot: &mut Slot, inner: PhysicalSize) -> Result<(), PresentRefusal> {
@@ -601,7 +630,7 @@ impl Core {
         let unavailable = ContentRefusal::Window(Refusal::UnknownWindow);
         let slot = self.slot(key).ok_or(unavailable)?;
         let mut slot = slot.borrow_mut();
-        if slot.closing || !slot.has_surface() {
+        if slot.closing || !(slot.has_surface() || slot.lent || slot.lost) {
             return Err(unavailable);
         }
         if slot.content.is_some() {
@@ -615,7 +644,7 @@ impl Core {
     pub(crate) fn want_capture(&self, control: &Control, key: WindowKey) -> Result<(), Refusal> {
         let slot = self.slot(key).ok_or(Refusal::UnknownWindow)?;
         let mut slot = slot.borrow_mut();
-        if slot.closing || !slot.has_surface() {
+        if slot.closing || !(slot.has_surface() || slot.lent) {
             return Err(Refusal::UnknownWindow);
         }
         if !matches!(slot.capture, Capture::None) {

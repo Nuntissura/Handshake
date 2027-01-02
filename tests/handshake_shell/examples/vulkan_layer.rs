@@ -3,7 +3,8 @@
 //! real driver is never reset.
 //!
 //! `HSK_LOSE_AT`: the submission of a device that loses it. `HSK_LOSSES`: how many devices are still to be lost; kept
-//! in the environment, because this library is loaded anew for each new device.
+//! in the environment, because this library is loaded anew for each new device. `HSK_SLOW_DEVICE`: how many
+//! milliseconds a new device takes at least.
 //!
 //! It prints how long the calls took that open, end and show things, with the clock and the thread (`STEP`); calls of a
 //! frame only when they were slow. Between `vkDestroyInstance` and the next `vkCreateInstance` lies the loading of the
@@ -149,7 +150,10 @@ unsafe extern "system" fn create_device(
     (*chain).link = (*(*chain).link).next;
     let instance = INSTANCES.lock().unwrap()[&key(physical.as_raw())].0;
     let create: vk::PFN_vkCreateDevice = transmute(instance_proc(instance, c"vkCreateDevice".as_ptr()));
-    let result = timed("vkCreateDevice", Duration::ZERO, || create(physical, info, allocator, out));
+    let result = timed("vkCreateDevice", Duration::ZERO, || {
+        std::thread::sleep(Duration::from_millis(setting("HSK_SLOW_DEVICE")));
+        create(physical, info, allocator, out)
+    });
     if result == vk::Result::SUCCESS {
         let made = Device {
             proc: transmute::<*const c_void, vk::PFN_vkGetDeviceProcAddr>(device_proc),

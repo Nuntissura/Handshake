@@ -21,7 +21,7 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GetClassNameW, GetGUIThreadInfo, GetWindowRect, GetWindowThreadProcessId, IsIconic, PostMessageW, SendMessageTimeoutW,
+    EnumWindows, FindWindowW, GetClassNameW, GetGUIThreadInfo, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, PostMessageW, SendMessageTimeoutW,
     SetWindowPos, ShowWindowAsync, GUITHREADINFO, SMTO_NORMAL, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWMINNOACTIVE,
     SW_SHOWNOACTIVATE, WM_CLOSE, WM_DPICHANGED, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_NCACTIVATE, WM_NULL, WM_SETFOCUS,
 };
@@ -32,6 +32,7 @@ use crate::{check, model, revoked, wide};
 pub const ROOT: &str = "hsk check root";
 const CLOSED: &str = "hsk check closed pane";
 pub const PANE: &str = "hsk check pane";
+const LATE: &str = "hsk check late pane";
 const SETTINGS: &str = "hsk check settings";
 const FROZEN: &str = "hsk check frozen pane";
 /// More frames than the steps before the idle time draw.
@@ -83,12 +84,60 @@ fn resize(window: HWND, width: i32, height: i32) {
     unsafe { SetWindowPos(window, std::ptr::null_mut(), 0, 0, width, height, flags) };
 }
 
+fn gone(window: HWND) -> bool {
+    // SAFETY: any value may be asked about.
+    unsafe { IsWindow(window) == 0 }
+}
+
+fn title(window: HWND) -> String {
+    let mut text = [0u16; 128];
+    // SAFETY: a buffer that outlives the call.
+    let length = unsafe { GetWindowTextW(window, text.as_mut_ptr(), text.len() as i32) };
+    String::from_utf16_lossy(&text[..length.max(0) as usize])
+}
+
+/// Give the window the keyboard and type the secret into it.
+fn type_into(window: HWND) {
+    // SAFETY: plain messages to a window of this process.
+    unsafe {
+        PostMessageW(window, WM_NCACTIVATE, 1, 0);
+        PostMessageW(window, WM_SETFOCUS, 0, 0);
+        for key in setting("HSK_TYPED").to_uppercase().bytes() {
+            for (message, flags) in [(WM_KEYDOWN, 1), (WM_KEYUP, 0xC000_0001u32 as i32 as isize)] {
+                PostMessageW(window, message, usize::from(key), flags | 0x1E_0000);
+            }
+        }
+        PostMessageW(window, WM_KILLFOCUS, 0, 0);
+    }
+}
+
+/// The run that loses devices, as the person at the root window sees it: what the title and an assistive tool say, in
+/// the order it changed. Typed into when they say that the graphics restart.
+fn watch_restarts() {
+    if !wait("a window", Duration::from_secs(120), || !window(ROOT).is_null()) {
+        return;
+    }
+    let (root, reader) = (window(ROOT), Reader::new().expect("UI Automation"));
+    let said = std::cell::RefCell::new(vec![ROOT.to_owned()]);
+    keep_drawing(|| {
+        let now = title(root);
+        if !now.is_empty() && said.borrow().last() != Some(&now) {
+            println!("SAYS {now} | {}", reader.name(root).unwrap_or_default());
+            if now != ROOT {
+                type_into(root);
+            }
+            said.borrow_mut().push(now);
+        }
+        false
+    });
+}
+
 /// Draw: each new size needs a frame.
 pub fn keep_drawing(until: impl Fn() -> bool) {
     let root = window(ROOT);
     let start = Instant::now();
     for turn in 0.. {
-        if until() || window(ROOT).is_null() || start.elapsed() > Duration::from_secs(300) {
+        if until() || gone(root) || start.elapsed() > Duration::from_secs(300) {
             return;
         }
         resize(root, 400 + turn % 2 * 20, 300);
@@ -182,14 +231,7 @@ fn drive(requests: &Requests, blocked: &AtomicBool, release: &AtomicBool) {
             format!("the button does not follow the scale: {before:?} {after:?}")
         });
         // Typing.
-        PostMessageW(root, WM_NCACTIVATE, 1, 0);
-        PostMessageW(root, WM_SETFOCUS, 0, 0);
-        for key in setting("HSK_TYPED").to_uppercase().bytes() {
-            for (message, flags) in [(WM_KEYDOWN, 1), (WM_KEYUP, 0xC000_0001u32 as i32 as isize)] {
-                PostMessageW(root, message, usize::from(key), flags | 0x1E_0000);
-            }
-        }
-        PostMessageW(root, WM_KILLFOCUS, 0, 0);
+        type_into(root);
         pause(1500);
     }
 
@@ -311,14 +353,11 @@ fn configure(run: &str, config: &mut ProgramConfig, revoker: Revoker) -> Option<
         "revoked" => return Some(revoked::configure(config, revoker)),
         "model" => return Some(model::configure(config)),
         _ => {
-            config.plan = two;
+            // The last one is opened while the device is replaced.
+            config.plan = [two, vec![Action::AwaitDeviceLoss, open(WindowKind::DetachedPane, LATE)]].concat();
             // What happened ends these runs; the time only ends one that hangs.
             config.end_after = EndAfter { time: Some(Duration::from_secs(300)), frames_presented: Some(120) };
-            return Some(std::thread::spawn(|| {
-                if wait("a window", Duration::from_secs(120), || !window(ROOT).is_null()) {
-                    keep_drawing(|| window(ROOT).is_null());
-                }
-            }));
+            return Some(std::thread::spawn(watch_restarts));
         }
     }
     None
@@ -382,6 +421,7 @@ pub fn run(run: &str) -> i32 {
     match run {
         "full" => full(&outcome),
         "refused" | "revoked" => revoked::judge(run, &outcome),
+        "lose" => check(freeze_records() == 0, || "a program that replaced its device was recorded as frozen".into()),
         _ => {}
     }
     if let Some(state) = &outcome.unavailable {
