@@ -46,6 +46,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "cabinet"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+dependencies = [
+ "cabinet-peak",
+]
+
+[[package]]
+name = "cabinet-peak"
+version = "0.1.0"
+source = "git+https://github.com/Nuntissura/assets.git?rev=c56cc9500243d9ad027e20cc291c71352c936a3a#c56cc9500243d9ad027e20cc291c71352c936a3a"
+
+[[package]]
+name = "cabinet_host"
+version = "0.1.0"
+dependencies = [
+ "cabinet",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -244,6 +264,8 @@ version = "0.1.0"
 name = "handshake_code_editor_explorer"
 version = "0.1.0"
 dependencies = [
+ "cabinet",
+ "cabinet_host",
  "handshake_app_state_code_folder",
  "handshake_app_state_document_lifecycle",
  "handshake_app_state_problems",
