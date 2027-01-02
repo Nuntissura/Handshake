@@ -34,6 +34,9 @@ use handshake_code_editor_highlight::Language;
 use handshake_settings_registry::{Item, Place, Registry};
 
 /// All settings that work now, with the helper programs on the page Dependencies.
+///
+/// Not among them, because nothing in the window reads them yet: [`emmet::settings`] until abbreviations expand in the
+/// editor, and [`tasks::settings`] until tasks run from the window.
 pub fn registry() -> Result<Registry, String> {
     let mut registry = Registry::default();
     for settings in [
@@ -44,14 +47,12 @@ pub fn registry() -> Result<Registry, String> {
         files::settings(),
         tree::settings(),
         history::settings(),
-        emmet::settings(),
         snippets::settings(),
         suggestions::settings(),
         spelling::settings(),
         search::settings(),
         todo::settings(),
         terminal::settings(),
-        tasks::settings(),
         tabs::settings(),
         git::settings(),
         notes::settings(),

@@ -1,10 +1,8 @@
 use std::path::PathBuf;
 
 use handshake_app_state_start_page::StartPage;
-use handshake_code_editor_emmet::Settings as Emmet;
 use handshake_code_editor_explorer_rules::{Hidden, Nesting};
 use handshake_code_editor_file_history::Rules;
-use handshake_code_editor_run_tasks::Shell;
 use handshake_code_editor_spelling::Language;
 use handshake_code_editor_text_encoding::Encoding;
 use handshake_code_editor_todo_comments::Tags;
@@ -15,12 +13,12 @@ use handshake_menus::Bar;
 use handshake_messages::Quiet;
 use handshake_note_links::Style;
 use handshake_note_presentation::{CalloutType, NoteOptions, View};
-use handshake_settings_catalogue::{app, compare, emmet, files, git, history, media, notes, remarks, search, spelling, tasks, todo, tree, typing, workbench};
+use handshake_settings_catalogue::{app, compare, files, git, history, media, notes, remarks, search, spelling, todo, tree, typing, workbench};
 use handshake_settings_values::Settings;
 
 /// The settings as the options of each part. What also depends on a document or on the colours is asked with
-/// [`SettingsHost::settings`](crate::SettingsHost::settings): `files::on_save`, `typing::format`, `emmet::syntax` and
-/// `terminal::terminal` of `handshake_settings_catalogue`.
+/// [`SettingsHost::settings`](crate::SettingsHost::settings): `files::on_save` and `terminal::terminal` of
+/// `handshake_settings_catalogue`.
 pub struct Options {
     pub start_page: StartPage,
     pub commands: Choices,
@@ -50,7 +48,6 @@ pub struct Options {
     pub history: Option<Rules>,
     /// How the compare view begins.
     pub compare: compare::Start,
-    pub emmet: Emmet,
     /// How a newly opened note is shown.
     pub note_view: View,
     pub callout_types: Vec<CalloutType>,
@@ -69,8 +66,6 @@ pub struct Options {
     /// `None` when Git does not fetch by itself.
     pub fetch_every: Option<i64>,
     pub sync_how: PullHow,
-    /// The error is for the person who starts a task: the chosen shell is not on this computer.
-    pub task_shell: Result<Option<Shell>, String>,
 }
 
 impl Options {
@@ -96,7 +91,6 @@ impl Options {
             hide_ignored: files::hide_ignored(settings)?,
             history: history::rules(settings)?,
             compare: compare::start(settings)?,
-            emmet: emmet::emmet(settings)?,
             note_view,
             callout_types,
             note_options: notes::options(settings)?,
@@ -109,7 +103,6 @@ impl Options {
             todo: todo::tags(settings)?,
             fetch_every: git::fetch_every(settings)?,
             sync_how: git::sync_how(settings)?,
-            task_shell: tasks::shell(settings),
         })
     }
 }

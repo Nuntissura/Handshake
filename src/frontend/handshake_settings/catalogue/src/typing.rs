@@ -1,15 +1,13 @@
-//! For `handshake_code_editor_typing` and the formatting of `handshake_code_editor_builtin_languages`.
+//! For `handshake_code_editor_typing`.
 
 use std::collections::BTreeMap;
 
-use handshake_code_editor_builtin_languages::FormatOptions;
-use handshake_code_editor_highlight::Language;
 use handshake_code_editor_typing::{AutoClose, AutoIndent, AutoSurround, Chosen, TypingSettings};
 use handshake_settings_registry::{Field, Kind, Place, Setting};
 use handshake_settings_values::Settings;
 use serde_json::{json, Map, Value};
 
-use crate::{is_language, language_name, language_named};
+use crate::{is_language, language_named};
 
 const CLOSE: &[(&str, &str)] = &[
     ("always", "Always"),
@@ -112,16 +110,6 @@ pub fn settings() -> Vec<Setting> {
             "Patterns of file names, such as *.inc, each with the language that those files have.",
             "handshake_code_editor_typing: TypingSettings::language_for",
         ),
-        Setting::new(
-            "handshake.format.lineWidth",
-            Place::Languages,
-            Kind::Whole { least: 20, most: 1000 },
-            json!(FormatOptions::default().line_width),
-            "Line width of formatting",
-            "Formatting breaks longer lines where the language allows it.",
-            "handshake_code_editor_builtin_languages: FormatOptions",
-        )
-        .per_language(),
     ]);
     all
 }
@@ -185,19 +173,4 @@ pub fn typing(settings: &Settings) -> Result<TypingSettings, String> {
         files: files.collect::<Result<_, _>>()?,
         associations: associations.collect(),
     })
-}
-
-/// How a document is formatted. The indent is that of the document itself, `line_width` what its `.editorconfig` asks.
-pub fn format(
-    settings: &Settings,
-    language: &Language,
-    tab_size: usize,
-    insert_spaces: bool,
-    line_width: Option<usize>,
-) -> Result<FormatOptions, String> {
-    let line_width = match line_width {
-        Some(line_width) => line_width,
-        None => settings.get("handshake.format.lineWidth", Some(language_name(language)))?,
-    };
-    Ok(FormatOptions { tab_size, insert_spaces, line_width })
 }
