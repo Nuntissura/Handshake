@@ -19501,5 +19501,10 @@
       "The same windows later show surfaces of other modules, such as 3D.",
       "Rust throughout, with helper programs only where rewriting makes no sense, such as some programming languages."
     ]
+  },
+  "operator_direction_only_criteria_20270102": {
+    "recorded_at_utc": "2027-01-02T01:45:42Z",
+    "operator_words": "everything finished asap under its criteria and the mt validated pass. no extra tests or proofs or checks, only fix what is broken, only satisfy the mt or pt criteria",
+    "rule": "A check, proof, measurement or hardening step is done only when a criterion of the microtask names it. No pictures or demonstrations for the Operator are needed. One independent check per microtask stays."
   }
 }

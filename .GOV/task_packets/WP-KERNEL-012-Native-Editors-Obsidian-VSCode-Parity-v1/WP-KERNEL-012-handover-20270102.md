@@ -8,7 +8,7 @@ updated_at: 2027-01-02T02:45:00+01:00
 
 # Handover for the next development lead (any model)
 
-The Operator has no technical knowledge. Talk plain language, conclusion first, product and repo governance apart. They want speed, few checks, little paperwork and something to look at. The MT files and packet.json win over this text. Agents of the old session do not exist for you: their unfinished work is in the worktree and in `Handshake_Artifacts/WP-KERNEL-012/handover/` (one short file per MT).
+The Operator has no technical knowledge. Talk plain language, conclusion first, product and repo governance apart. They want microtasks finished and passed on their own criteria, fast: no extra tests, proofs or checks, no pictures, little paperwork. The MT files and packet.json win over this text. Agents of the old session do not exist for you: their unfinished work is in the worktree and in `Handshake_Artifacts/WP-KERNEL-012/handover/` (one short file per MT).
 
 Places, all under `Handshake Worktrees/`:
 - Kernel (governance): `wt-gov-kernel`, branch `gov_kernel`.
@@ -22,7 +22,7 @@ Places, all under `Handshake Worktrees/`:
 
 # Order of work
 
-1. Now: one build of the current app, tried in the real app. SurrealDB 3.3.5 with schema revision 182, then the joint backend check (MT-279, MT-120).
+1. Now: SurrealDB 3.3.5 with schema revision 182, then one joint backend check (MT-279, MT-120), one build, one live run of only the criteria that need the running app.
 2. Independent checks by a model that did not write the work: MT-120, 225, 229, 221, 216, 217, 218, then record them.
 3. MT-231 (after MT-225 and MT-229), MT-232, then connect MT-278; only then does the new window open.
 4. HSKernel MT-233 to 255, MT-256, Loom MT-257 to 265, CastKit MT-266 to 274, last MT-275, 276, 277. Notes MT-281 to 320 as in `WP-KERNEL-012-microtask-rewrite-20270101.json`.
