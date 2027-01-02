@@ -219,7 +219,8 @@
       "MT-315",
       "MT-316",
       "MT-318",
-      "MT-319"
+      "MT-319",
+      "MT-320"
     ],
     "start_precondition": [
       "all other microtasks of the packet"
@@ -403,7 +404,8 @@
       "MT-315",
       "MT-316",
       "MT-318",
-      "MT-319"
+      "MT-319",
+      "MT-320"
     ],
     "blocks": [],
     "active": false,

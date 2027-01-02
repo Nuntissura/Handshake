@@ -188,10 +188,11 @@
         "MT-316",
         "MT-317",
         "MT-318",
-        "MT-319"
+        "MT-319",
+        "MT-320"
       ],
       "note_20270101": "MT-278 added by the Operator on 2027-01-01. It starts after MT-232. MT-279 and MT-280 opened by the lead for functions of the old app (MT-221); they start after MT-214. MT-281 to MT-283 opened by the lead for stock parity (packet.json#/operator_direction_stock_parity_20270101); their logic starts now, their screens after MT-214. MT-284 to MT-318 cover every missing function of stock Obsidian and VS Code (WP-KERNEL-012-stock-parity-20270101.json).",
-      "note_20270102": "MT-319 (dependencies in a fresh install) opened on the words of the Operator of 2027-01-02."
+      "note_20270102": "MT-319 (dependencies in a fresh install) opened on the words of the Operator of 2027-01-02. MT-320 (notes and code are one) opened after the Operator confirmed the concept."
     },
     {
       "step": 6,

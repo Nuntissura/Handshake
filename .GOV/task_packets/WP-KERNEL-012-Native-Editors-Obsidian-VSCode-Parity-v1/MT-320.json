@@ -1,0 +1,178 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-320",
+  "created_at_utc": "2027-01-02T00:08:48Z",
+  "updated_at_utc": "2027-01-02T00:08:48Z",
+  "identity": {
+    "mt_id": "MT-320",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Notes and code are one",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_confirmed_concept_notes_20270102"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_confirmed_concept_notes_20270102",
+      "WP-KERNEL-012-note-design-20270101.md",
+      "Existing beginnings at 0268f4c50: handshake_native/src/code_editor/note_refs_panel.rs, interop/cross_ref.rs, rich_editor/slash_commands/code_symbol_search.rs, handshake_rich_editor/links"
+    ],
+    "module_maintenance_refs": [
+      "MT-320.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Notes and code know each other: a person goes from a thought to the code and back.",
+    "acceptance_refs": [
+      "AC320-1",
+      "AC320-2",
+      "AC320-3",
+      "AC320-4",
+      "AC320-5",
+      "AC320-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC320-1",
+        "text": "A note links to a file, a symbol or an exact range of code, by typing or by dragging; a click opens it at that place, beside the note if wanted."
+      },
+      {
+        "id": "AC320-2",
+        "text": "The link follows when lines move, the symbol or the file gets another name, or Git changes branch. When the place is gone, the note says so and shows what was there; it never points silently to other code."
+      },
+      {
+        "id": "AC320-3",
+        "text": "The code shows at its lines which notes, tasks and project records are about it; a click opens them. A note, task or comment can be made from a place in code."
+      },
+      {
+        "id": "AC320-4",
+        "text": "Backlinks, graph, tags and one search show notes, code, tasks and project records together, each with a filter, and only what the person may see."
+      },
+      {
+        "id": "AC320-5",
+        "text": "One list opens notes, files, symbols and commands. Notes and code open in the same windows and tabs, and behave the same in selecting, searching, history and shortcuts."
+      },
+      {
+        "id": "AC320-6",
+        "text": "A model can read and propose these links; only accepted work changes a note, with the name of who accepted it."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-284",
+      "MT-286",
+      "MT-257"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/frontend/handshake_note_code_links",
+      "src/backend/handshake_note_code_links"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "large",
+    "can_run_beside": []
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT320-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC320-1",
+          "AC320-2",
+          "AC320-3",
+          "AC320-4",
+          "AC320-5",
+          "AC320-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-320.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-284",
+      "MT-286",
+      "MT-257"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "Notes and code know each other: a person goes from a thought to the code and back.",
+    "allowed_paths": [
+      "src/frontend/handshake_note_code_links",
+      "src/backend/handshake_note_code_links"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC320-1: A note links to a file, a symbol or an exact range of code, by typing or by dragging; a click opens it at that place, beside the note if wanted.",
+      "AC320-2: The link follows when lines move, the symbol or the file gets another name, or Git changes branch. When the place is gone, the note says so and shows what was there; it never points silently to other code.",
+      "AC320-3: The code shows at its lines which notes, tasks and project records are about it; a click opens them. A note, task or comment can be made from a place in code.",
+      "AC320-4: Backlinks, graph, tags and one search show notes, code, tasks and project records together, each with a filter, and only what the person may see.",
+      "AC320-5: One list opens notes, files, symbols and commands. Notes and code open in the same windows and tabs, and behave the same in selecting, searching, history and shortcuts.",
+      "AC320-6: A model can read and propose these links; only accepted work changes a note, with the name of who accepted it."
+    ],
+    "non_goals": [
+      "Putting code files in the database"
+    ]
+  }
+}
