@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use handshake_code_editor_helper_process::Program;
+use handshake_dependencies::{locate, Located, Places};
 use serde::Deserialize;
 
 /// The shell that runs the command lines of tasks.
@@ -46,11 +47,13 @@ impl Shell {
 
     /// PowerShell on Windows, as in VS Code; elsewhere the shell of the person.
     pub fn of_this_system(project: &Path) -> Option<Self> {
+        let places = places(project);
+        let find = |name: &str| find_program(name, &places).map(|found| found.file);
         if cfg!(windows) {
-            return ["pwsh", "powershell", "cmd"].iter().find_map(|name| find_program(name, project)).map(Self::new);
+            return ["pwsh", "powershell", "cmd"].into_iter().find_map(find).map(Self::new);
         }
         let own = std::env::var_os("SHELL").map(PathBuf::from).filter(|path| path.is_absolute() && path.is_file());
-        own.or_else(|| find_program("sh", project)).map(Self::new)
+        own.or_else(|| find("sh")).map(Self::new)
     }
 
     fn kind(&self) -> Kind {
@@ -130,12 +133,14 @@ fn quote(kind: Kind, word: &Word) -> String {
     }
 }
 
-/// A program on the PATH of the person. One inside the project does not count: a project must not choose what starts
-/// under the name of a well-known program. One of the Microsoft Store does not count either: what it starts does not
-/// belong to its job in Windows, so it would go on after a stop.
-pub fn find_program(name: &str, project: &Path) -> Option<PathBuf> {
-    let from_store = |path: &Path| path.components().any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"));
-    which::which_in_global(name, std::env::var_os("PATH"))
-        .ok()?
-        .find(|path| path.is_absolute() && !path.starts_with(project) && !(cfg!(windows) && from_store(path)))
+/// Where a program is, by its name. One inside the project does not count: a project must not choose what starts under
+/// the name of a well-known program.
+pub(crate) fn find_program(name: &str, places: &Places) -> Option<Located> {
+    // Programs of npm, such as pnpm, are such files on Windows.
+    let script = || locate(&format!("{name}.cmd"), places).filter(|_| cfg!(windows) && !name.contains('.'));
+    locate(name, places).or_else(script)
+}
+
+pub(crate) fn places(project: &Path) -> Places {
+    Places::of_this_computer(vec![project.to_path_buf()])
 }

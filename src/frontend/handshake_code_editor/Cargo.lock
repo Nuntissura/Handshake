@@ -822,13 +822,15 @@ version = "0.1.0"
 name = "handshake_code_editor_debug_adapter"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "handshake_code_editor_helper_process",
+ "handshake_dependencies",
  "handshake_lsp_wire",
  "serde",
  "serde_json",
  "similar",
  "tokio",
- "which",
+ "uuid",
 ]
 
 [[package]]
@@ -1021,13 +1023,13 @@ dependencies = [
  "fancy-regex",
  "glob",
  "handshake_code_editor_helper_process",
+ "handshake_dependencies",
  "jsonc-parser",
  "serde",
  "serde_json",
  "strip-ansi-escapes",
  "tokio",
  "toml",
- "which",
 ]
 
 [[package]]
@@ -3469,15 +3471,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
-]
-
-[[package]]
-name = "which"
-version = "8.0.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02dcfab1bfc27ac683a5d3575510a6790986484b7ff56ccfc0aece0ec490f7db"
-dependencies = [
- "libc",
 ]
 
 [[package]]

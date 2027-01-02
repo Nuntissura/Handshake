@@ -9,6 +9,10 @@ use tokio::runtime::Handle;
 struct Host;
 
 impl DebugHost for Host {
+    fn has_terminal(&self) -> bool {
+        false
+    }
+
     fn run_in_terminal(&self, _request: RunInTerminal, answer: TerminalAnswer) {
         answer.failed("there is no terminal");
     }

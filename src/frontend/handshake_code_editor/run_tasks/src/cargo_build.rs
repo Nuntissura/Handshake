@@ -72,6 +72,11 @@ impl CargoBuild {
         })?;
         configuration.fields.remove("cargo");
         configuration.fields.insert("program".to_owned(), program.to_string_lossy().into());
+        // With this CodeLLDB shows a `String` as a text and a `Vec` as a list, and knows a panic.
+        let languages = configuration.fields.entry("sourceLanguages").or_insert_with(|| json!([]));
+        if let Some(languages) = languages.as_array_mut().filter(|languages| !languages.iter().any(|known| known == "rust")) {
+            languages.push("rust".into());
+        }
         Ok(())
     }
 }

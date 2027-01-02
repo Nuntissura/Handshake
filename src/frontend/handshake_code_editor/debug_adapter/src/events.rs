@@ -9,7 +9,7 @@ use tokio::sync::oneshot;
 use crate::breakpoints::from_wire;
 use crate::connection::Connection;
 use crate::host::{RunInTerminal, StartDebugging, TerminalAnswer};
-use crate::protocol::{WireBreakpoint, WireOutput, WireStopped, WireValue};
+use crate::protocol::{Module, WireBreakpoint, WireOutput, WireStopped, WireValue};
 use crate::session::{typed, Session, StartRequest};
 use crate::state::{EntryKind, Process, Progress, Stop};
 use crate::Endpoint;
@@ -69,6 +69,14 @@ impl Session {
                     }
                 });
             }
+            "module" => {
+                let Ok(module) = typed::<Module>(Ok(body["module"].clone())) else { return };
+                self.change(|state| match body["reason"].as_str() {
+                    Some("removed") => state.modules.retain(|known| known.id != module.id),
+                    _ => state.add_module(module),
+                });
+            }
+            "memory" => self.change(|state| state.memory_version += 1),
             "capabilities" => {
                 // Only what changed is sent, so it is laid over what was known.
                 let Some(changes) = body["capabilities"].as_object() else { return };
@@ -90,7 +98,21 @@ impl Session {
                     on("supportsSetVariable", &mut can.supports_set_variable);
                     on("supportsCompletionsRequest", &mut can.supports_completions_request);
                     on("supportsTerminateRequest", &mut can.supports_terminate_request);
+                    on("supportsGotoTargetsRequest", &mut can.supports_goto_targets_request);
+                    on("supportsStepInTargetsRequest", &mut can.supports_step_in_targets_request);
+                    on("supportsSteppingGranularity", &mut can.supports_stepping_granularity);
+                    on("supportsModulesRequest", &mut can.supports_modules_request);
+                    on("supportsReadMemoryRequest", &mut can.supports_read_memory_request);
+                    on("supportsWriteMemoryRequest", &mut can.supports_write_memory_request);
+                    on("supportsDisassembleRequest", &mut can.supports_disassemble_request);
+                    on("supportsInstructionBreakpoints", &mut can.supports_instruction_breakpoints);
                 });
+                // CodeLLDB tells the filters of a language only when it knows that language.
+                let filters = changes.get("exceptionBreakpointFilters").cloned().map(serde_json::from_value);
+                if let Some(Ok(filters)) = filters {
+                    self.change(|state| state.can.exception_breakpoint_filters = filters);
+                    self.exceptions_offered();
+                }
             }
             "invalidated" => {
                 let areas = body["areas"].as_array().into_iter().flatten();
@@ -122,6 +144,7 @@ impl Session {
         let mut stops = 0;
         self.change(|state| {
             state.stops += 1;
+            state.memory_version += 1;
             stops = state.stops;
             let stop = Stop { reason: stopped.reason, description: stopped.description, text: stopped.text };
             if let Some(id) = thread {

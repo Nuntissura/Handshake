@@ -26,6 +26,8 @@ pub struct Node {
     pub read_only: bool,
     /// An expression for the same value, for a new watch.
     pub expression: Option<String>,
+    /// Where it is in memory, for [`Session::read_memory`](crate::Session::read_memory).
+    pub memory: Option<String>,
     pub(crate) reference: i64,
     /// What holds it: needed to change it.
     pub(crate) container: i64,
@@ -221,6 +223,7 @@ impl Node {
             lazy: value.presentation_hint.lazy,
             read_only,
             expression: value.evaluate_name,
+            memory: value.memory_reference,
             reference: value.variables_reference,
             container,
             named: value.named_variables.unwrap_or(0),

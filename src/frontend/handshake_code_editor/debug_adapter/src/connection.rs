@@ -4,11 +4,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use handshake_code_editor_helper_process::{FolderTrust, Framing, Helper, Limits, Program, SendError};
+use handshake_code_editor_helper_process::{FolderTrust, Framing, Helper, Limits, Messages, Program, SendError, Stream as Written};
 use handshake_lsp_wire::framing::{read_one_frame, write_message};
 use serde_json::{json, Value};
-use tokio::io::BufReader;
-use tokio::net::TcpStream;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::lock;
@@ -17,8 +17,11 @@ use crate::protocol::error_text;
 /// How long a debugger that is a server may take to say where it listens.
 const SERVER_START: Duration = Duration::from_secs(30);
 const CONNECT: Duration = Duration::from_secs(10);
+/// How long the last output of a program may take after its debugger has gone.
+const LAST_OUTPUT: Duration = Duration::from_secs(1);
 /// An answer may wait for a slow program, but not for ever.
 const ANSWER: Duration = Duration::from_secs(60);
+const DEAF: &str = "the debugger does not listen any more";
 
 /// Where the debugger is.
 #[derive(Debug, Clone)]
@@ -27,6 +30,10 @@ pub enum Endpoint {
     Program(Program),
     /// A program that listens on a port of this computer and prints that port. Its child sessions use it too.
     Server(Program),
+    /// A program that connects to us: it is started with `--connect=<port>` and `--auth-token=<key>`, as CodeLLDB
+    /// takes them. What it writes to its own streams is the output of the program that is debugged, which gets the
+    /// streams of its debugger. Over [`Program`](Self::Program) that output would stand between the messages.
+    CallsBack(Program),
     /// Something that listens already.
     Address(String, u16),
     /// The running server of the parent session. Only for a child session.
@@ -68,6 +75,8 @@ pub(crate) enum Incoming {
 enum Stream {
     Program(Helper),
     Socket { messages: mpsc::Sender<Value>, server: Option<Arc<Server>> },
+    /// `None` after the goodbye.
+    CalledBack { messages: Mutex<Option<mpsc::Sender<Value>>>, helper: Helper },
 }
 
 type Answers = HashMap<i64, oneshot::Sender<Result<Value, String>>>;
@@ -110,6 +119,14 @@ impl Connection {
                 });
                 return Ok((Self { stream: Stream::Program(helper), last_seq: Mutex::new(0), waiting }, incoming));
             }
+            Endpoint::CallsBack(program) => {
+                let (helper, output, socket) = called_back(program, trust).await?;
+                let (gone, debugger_gone) = oneshot::channel();
+                tokio::spawn(pass_output(output, events.clone(), debugger_gone));
+                let messages = talk(socket, Arc::clone(&waiting), events, Some(gone));
+                let stream = Stream::CalledBack { messages: Mutex::new(Some(messages)), helper };
+                return Ok((Self { stream, last_seq: Mutex::new(0), waiting }, incoming));
+            }
             Endpoint::Server(program) => ("127.0.0.1", Some(Arc::new(Server::start(program, trust).await?))),
             Endpoint::ParentServer => {
                 ("127.0.0.1", Some(parent.ok_or("the debugger of the parent session has ended")?))
@@ -122,38 +139,21 @@ impl Connection {
             (_, None) => return Err("the debugger has no address".to_owned()),
         };
         let socket = connect(host, port).await.map_err(|error| format!("no debugger at {host}:{port}: {error}"))?;
-        let (read, mut write) = socket.into_split();
-        let (messages, mut outgoing) = mpsc::channel::<Value>(256);
-        let answers = Arc::clone(&waiting);
-        // Dropping `messages` ends the writer, which closes the connection; the debugger then closes its side.
-        tokio::spawn(async move {
-            while let Some(message) = outgoing.recv().await {
-                if write_message(&mut write, &message).await.is_err() {
-                    return;
-                }
-            }
-        });
-        tokio::spawn(async move {
-            let mut read = BufReader::new(read);
-            while let Some(message) = read_one_frame(&mut read).await {
-                route(message, &answers, &events).await;
-            }
-            lock(&answers).take();
-        });
+        let messages = talk(BufReader::new(socket), Arc::clone(&waiting), events, None);
         Ok((Self { stream: Stream::Socket { messages, server }, last_seq: Mutex::new(0), waiting }, incoming))
     }
 
     pub(crate) fn server(&self) -> Option<Arc<Server>> {
         match &self.stream {
             Stream::Socket { server, .. } => server.clone(),
-            Stream::Program(_) => None,
+            Stream::Program(_) | Stream::CalledBack { .. } => None,
         }
     }
 
     /// What is known about the trouble of the debugger: its exit code, and the last text it wrote.
     pub(crate) fn last_words(&self) -> String {
         let helper = match &self.stream {
-            Stream::Program(helper) => helper,
+            Stream::Program(helper) | Stream::CalledBack { helper, .. } => helper,
             Stream::Socket { server: Some(server), .. } => &server.helper,
             Stream::Socket { server: None, .. } => return String::new(),
         };
@@ -225,8 +225,10 @@ impl Connection {
                 let bytes = serde_json::to_vec(&message).map_err(|error| error.to_string())?;
                 helper.send(bytes).map_err(|error: SendError| error.to_string())
             }
-            Stream::Socket { messages, .. } => {
-                messages.try_send(message).map_err(|_| "the debugger does not listen any more".to_owned())
+            Stream::Socket { messages, .. } => messages.try_send(message).map_err(|_| DEAF.to_owned()),
+            Stream::CalledBack { messages, .. } => {
+                let messages = lock(messages);
+                messages.as_ref().and_then(|messages| messages.try_send(message).ok()).ok_or_else(|| DEAF.to_owned())
             }
         };
         if sent.is_err() {
@@ -237,9 +239,15 @@ impl Connection {
 
     /// Ends the debugger and what it started. A server stays for its other sessions.
     pub(crate) async fn close(self: Arc<Self>, grace: Duration) {
-        if let Stream::Program(helper) = &self.stream {
-            helper.stop(grace).await;
-        }
+        match &self.stream {
+            Stream::Program(helper) => helper.stop(grace).await,
+            Stream::CalledBack { messages, helper } => {
+                // This closes the connection, and the debugger ends with it.
+                lock(messages).take();
+                helper.stop(grace).await
+            }
+            Stream::Socket { .. } => return,
+        };
     }
 }
 
@@ -247,6 +255,89 @@ async fn connect(host: &str, port: u16) -> io::Result<TcpStream> {
     let socket = tokio::time::timeout(CONNECT, TcpStream::connect((host, port))).await??;
     socket.set_nodelay(true)?;
     Ok(socket)
+}
+
+/// Starts the debugger and waits until it has connected and shown the key, so that no other program can take its place.
+async fn called_back(program: &Program, trust: &dyn FolderTrust) -> Result<(Helper, Messages, BufReader<TcpStream>), String> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|error| error.to_string())?;
+    let port = listener.local_addr().map_err(|error| error.to_string())?.port();
+    let key = uuid::Uuid::new_v4().simple().to_string();
+    let program = program.clone().args([format!("--connect={port}"), format!("--auth-token={key}")]);
+    let limits = Limits { framing: Framing::Lines, live_stderr: true, ..Limits::default() };
+    let (helper, output) = Helper::start(&program, &limits, trust).map_err(|error| error.to_string())?;
+    let header = format!("Auth-Token: {key}");
+    let connected = async {
+        loop {
+            let Ok((socket, _)) = listener.accept().await else { continue };
+            let mut socket = BufReader::new(socket);
+            let mut line = String::new();
+            // Another program that connects and says nothing must not hold up the debugger for long.
+            let read = tokio::time::timeout(Duration::from_secs(2), (&mut socket).take(256).read_line(&mut line)).await;
+            if matches!(read, Ok(Ok(_))) && line.trim_end() == header && socket.get_ref().set_nodelay(true).is_ok() {
+                return socket;
+            }
+        }
+    };
+    let result = tokio::select! {
+        socket = tokio::time::timeout(SERVER_START, connected) => socket.map_err(|_| "the debugger did not start in time".to_owned()),
+        end = helper.ended() => Err(format!("the debugger did not start: {}", end.stderr.trim())),
+    };
+    result.map(|socket| (helper, output, socket))
+}
+
+/// Carries messages both ways. Dropping the sender ends the writer, which closes the connection; the debugger then
+/// closes its side. `gone` is dropped when it has.
+fn talk(
+    socket: BufReader<TcpStream>,
+    answers: Arc<Mutex<Option<Answers>>>,
+    events: mpsc::Sender<Incoming>,
+    gone: Option<oneshot::Sender<()>>,
+) -> mpsc::Sender<Value> {
+    let (mut read, mut write) = tokio::io::split(socket);
+    let (messages, mut outgoing) = mpsc::channel::<Value>(256);
+    tokio::spawn(async move {
+        while let Some(message) = outgoing.recv().await {
+            if write_message(&mut write, &message).await.is_err() {
+                return;
+            }
+        }
+        // It may be closed already.
+        let _ = write.shutdown().await;
+    });
+    tokio::spawn(async move {
+        while let Some(message) = read_one_frame(&mut read).await {
+            route(message, &answers, &events).await;
+        }
+        lock(&answers).take();
+        drop(gone);
+    });
+    messages
+}
+
+/// Shows what the program writes as if the debugger had told it.
+async fn pass_output(mut output: Messages, events: mpsc::Sender<Incoming>, debugger_gone: oneshot::Receiver<()>) {
+    let pass = async {
+        while let Some((stream, line)) = output.next_marked().await {
+            let category = match stream {
+                Written::Stdout => "stdout",
+                Written::Stderr => "stderr",
+            };
+            let text = String::from_utf8_lossy(&line) + "\n";
+            let event = Incoming::Event { name: "output".to_owned(), body: json!({ "category": category, "output": text }) };
+            if events.send(event).await.is_err() {
+                return;
+            }
+        }
+    };
+    let end = async {
+        // It is dropped, never sent.
+        let _ = debugger_gone.await;
+        tokio::time::sleep(LAST_OUTPUT).await;
+    };
+    tokio::select! {
+        () = pass => {}
+        () = end => {}
+    }
 }
 
 async fn route(mut message: Value, answers: &Mutex<Option<Answers>>, events: &mpsc::Sender<Incoming>) {

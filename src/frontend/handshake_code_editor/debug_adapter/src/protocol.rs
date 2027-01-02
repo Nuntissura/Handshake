@@ -27,6 +27,15 @@ pub struct Capabilities {
     pub support_terminate_debuggee: bool,
     pub supports_delayed_stack_trace_loading: bool,
     pub supports_loaded_sources_request: bool,
+    pub supports_goto_targets_request: bool,
+    pub supports_step_in_targets_request: bool,
+    /// Steps of one machine instruction.
+    pub supports_stepping_granularity: bool,
+    pub supports_modules_request: bool,
+    pub supports_read_memory_request: bool,
+    pub supports_write_memory_request: bool,
+    pub supports_disassemble_request: bool,
+    pub supports_instruction_breakpoints: bool,
     #[serde(deserialize_with = "or_default")]
     pub exception_breakpoint_filters: Vec<ExceptionFilterInfo>,
 }
@@ -106,6 +115,7 @@ pub(crate) struct WireFrame {
     pub end_line: Option<i64>,
     pub end_column: Option<i64>,
     pub can_restart: Option<bool>,
+    pub instruction_pointer_reference: Option<String>,
     pub presentation_hint: Option<String>,
 }
 
@@ -154,6 +164,7 @@ pub(crate) struct WireValue {
     #[serde(deserialize_with = "or_default")]
     pub presentation_hint: WireHint,
     pub evaluate_name: Option<String>,
+    pub memory_reference: Option<String>,
     #[serde(deserialize_with = "or_default")]
     pub variables_reference: i64,
     pub named_variables: Option<i64>,
@@ -220,6 +231,67 @@ pub struct ExceptionDetails {
     pub stack_trace: Option<String>,
 }
 
+/// A place to go to: a line to jump to, or a call to step into.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Target {
+    pub(crate) id: i64,
+    /// What a person chooses by.
+    pub label: String,
+}
+
+/// A program file or a library that the program loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Module {
+    /// Stays the same as long as it is loaded.
+    #[serde(deserialize_with = "number_or_text")]
+    pub id: String,
+    pub name: String,
+    pub path: Option<String>,
+    pub version: Option<String>,
+    /// Whether there are symbols, in the words of the debugger.
+    pub symbol_status: Option<String>,
+    pub symbol_file_path: Option<String>,
+    pub address_range: Option<String>,
+    pub is_optimized: Option<bool>,
+    pub is_user_code: Option<bool>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct WireModules {
+    pub modules: Vec<Module>,
+    pub total_modules: Option<i64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct WireMemory {
+    pub address: String,
+    #[serde(deserialize_with = "or_default")]
+    pub unreadable_bytes: usize,
+    #[serde(deserialize_with = "or_default")]
+    pub data: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireInstruction {
+    pub address: String,
+    pub instruction_bytes: Option<String>,
+    pub instruction: String,
+    pub symbol: Option<String>,
+    pub location: Option<Source>,
+    pub line: Option<i64>,
+    pub presentation_hint: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct WireInstructions {
+    pub instructions: Vec<WireInstruction>,
+}
+
 /// A suggestion for the debug console.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -236,6 +308,19 @@ pub struct Completion {
 /// Adapters send `null` where they mean nothing.
 fn or_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(value: D) -> Result<T, D::Error> {
     Ok(Option::deserialize(value)?.unwrap_or_default())
+}
+
+fn number_or_text<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
+    let value = Value::deserialize(value)?;
+    Ok(value.as_str().map_or_else(|| value.to_string(), str::to_owned))
+}
+
+/// An address of the protocol: hexadecimal with `0x`, or else decimal.
+pub(crate) fn address(text: &str) -> Option<u64> {
+    match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        Some(digits) => u64::from_str_radix(digits, 16).ok(),
+        None => text.parse().ok(),
+    }
 }
 
 /// The message in a refused answer: `{placeholders}` in `body.error.format`, or the short `message`.

@@ -7,6 +7,10 @@ use crate::{Endpoint, SessionId};
 
 /// What a debugger asks of the editor.
 pub trait DebugHost: Send + Sync {
+    /// Whether [`run_in_terminal`](Self::run_in_terminal) works. Without a terminal the output of a program goes to the
+    /// console, and it gets no input.
+    fn has_terminal(&self) -> bool;
+
     /// Start the program that will be debugged in a terminal. Hand the request over to the terminal and return at
     /// once; give the answer when the program runs.
     fn run_in_terminal(&self, request: RunInTerminal, answer: TerminalAnswer);

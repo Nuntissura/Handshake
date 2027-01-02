@@ -8,6 +8,10 @@ use crate::line_map::LineMap;
 use crate::protocol::{Capabilities, WireBreakpoint};
 use crate::SessionId;
 
+/// The filter of CodeLLDB for a panic. On Windows CodeLLDB 1.12.3 sets its breakpoint for it where a panic does not come
+/// by, so there [`Breakpoints::request_for_functions`] adds the function that every `panic!` goes through.
+const RUST_PANIC: &str = "rust_panic";
+
 /// Stays the same for the life of the breakpoint, also after a restart of Handshake.
 pub type BreakpointId = u64;
 
@@ -59,6 +63,15 @@ pub struct DataBreakpoint {
     pub access: Option<String>,
 }
 
+/// Stops at one machine instruction. It lives as long as its session, like its address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstructionBreakpoint {
+    pub id: BreakpointId,
+    pub session: SessionId,
+    pub address: u64,
+    pub enabled: bool,
+}
+
 /// A kind of exception on which the debugger can stop.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExceptionFilter {
@@ -105,6 +118,8 @@ pub struct Breakpoints {
     last_id: BreakpointId,
     #[serde(skip)]
     data: Vec<DataBreakpoint>,
+    #[serde(skip)]
+    instructions: Vec<InstructionBreakpoint>,
     /// One-time breakpoints of "run to this line", with the session they are for.
     #[serde(skip)]
     once: HashMap<BreakpointId, SessionId>,
@@ -123,6 +138,7 @@ pub(crate) struct Changes {
     pub files: BTreeSet<PathBuf>,
     pub functions: bool,
     pub data: bool,
+    pub instructions: bool,
     pub exceptions: bool,
 }
 
@@ -131,11 +147,12 @@ impl Changes {
         self.files.extend(other.files);
         self.functions |= other.functions;
         self.data |= other.data;
+        self.instructions |= other.instructions;
         self.exceptions |= other.exceptions;
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.files.is_empty() && !self.functions && !self.data && !self.exceptions
+        self.files.is_empty() && !self.functions && !self.data && !self.instructions && !self.exceptions
     }
 }
 
@@ -148,6 +165,7 @@ impl Default for Breakpoints {
             active: true,
             last_id: 0,
             data: Vec::new(),
+            instructions: Vec::new(),
             once: HashMap::new(),
             bound: HashMap::new(),
             hit: HashSet::new(),
@@ -172,6 +190,10 @@ impl Breakpoints {
 
     pub fn data(&self) -> &[DataBreakpoint] {
         &self.data
+    }
+
+    pub fn instructions(&self) -> &[InstructionBreakpoint] {
+        &self.instructions
     }
 
     /// The kinds of exceptions of a debugger. Empty until that debugger ran once.
@@ -276,6 +298,20 @@ impl Breakpoints {
         self.changes.data = true;
     }
 
+    /// Sets or clears the breakpoint of a line of the disassembly.
+    pub fn set_instruction(&mut self, session: SessionId, address: u64, on: bool) {
+        let found = self.instructions.iter().find(|point| (point.session, point.address) == (session, address)).map(|point| point.id);
+        match (found, on) {
+            (Some(id), false) => self.remove(id),
+            (None, true) => {
+                let id = self.next_id();
+                self.instructions.push(InstructionBreakpoint { id, session, address, enabled: true });
+                self.changes.instructions = true;
+            }
+            _ => {}
+        }
+    }
+
     /// Removes a breakpoint of any kind.
     pub fn remove(&mut self, id: BreakpointId) {
         if let Some(index) = self.lines.iter().position(|point| point.id == id) {
@@ -287,11 +323,13 @@ impl Breakpoints {
                 }
             }
         }
-        let (functions, data) = (self.functions.len(), self.data.len());
+        let (functions, data, instructions) = (self.functions.len(), self.data.len(), self.instructions.len());
         self.functions.retain(|point| point.id != id);
         self.data.retain(|point| point.id != id);
+        self.instructions.retain(|point| point.id != id);
         self.changes.functions |= functions != self.functions.len();
         self.changes.data |= data != self.data.len();
+        self.changes.instructions |= instructions != self.instructions.len();
         self.once.remove(&id);
         self.bound.retain(|(_, point), _| *point != id);
         self.hit.retain(|(_, point)| *point != id);
@@ -300,7 +338,7 @@ impl Breakpoints {
     pub fn remove_all(&mut self) {
         let lines = self.lines().map(|point| point.id);
         let others = self.functions.iter().map(|point| point.id).chain(self.data.iter().map(|point| point.id));
-        let all: Vec<_> = lines.chain(others).collect();
+        let all: Vec<_> = lines.chain(others).chain(self.instructions.iter().map(|point| point.id)).collect();
         all.into_iter().for_each(|id| self.remove(id));
     }
 
@@ -317,6 +355,10 @@ impl Breakpoints {
         for point in self.data.iter_mut().filter(|point| point.id == id) {
             point.enabled = enabled;
             self.changes.data = true;
+        }
+        for point in self.instructions.iter_mut().filter(|point| point.id == id) {
+            point.enabled = enabled;
+            self.changes.instructions = true;
         }
     }
 
@@ -388,6 +430,7 @@ impl Breakpoints {
             files: self.lines.iter().map(|point| point.file.clone()).collect(),
             functions: !self.functions.is_empty(),
             data: !self.data.is_empty(),
+            instructions: !self.instructions.is_empty(),
             exceptions: true,
         }
     }
@@ -406,7 +449,12 @@ impl Breakpoints {
                 condition: chosen.and_then(|known| known.condition.clone()),
             }
         });
-        self.exceptions.insert(adapter.to_owned(), filters.collect());
+        let mut filters: Vec<_> = filters.collect();
+        // A debugger of several languages offers only those of the running program. The choice for the others stays.
+        filters.extend(before.into_iter().filter(|known| {
+            !can.exception_breakpoint_filters.iter().any(|info| info.filter == known.filter)
+        }));
+        self.exceptions.insert(adapter.to_owned(), filters);
     }
 
     /// The breakpoints of a file as the debugger gets them, and which ones they are.
@@ -443,8 +491,9 @@ impl Breakpoints {
         (ids, wire)
     }
 
-    pub(crate) fn request_for_functions(&self, can: &Capabilities) -> (Vec<BreakpointId>, Vec<Value>) {
-        self.functions
+    /// There can be more in the request than ids: what Handshake adds itself stands at the end.
+    pub(crate) fn request_for_functions(&self, adapter: &str, can: &Capabilities) -> (Vec<BreakpointId>, Vec<Value>) {
+        let (ids, mut wire): (Vec<_>, Vec<_>) = self.functions
             .iter()
             .filter(|point| self.active && point.enabled)
             .filter(|point| {
@@ -459,7 +508,13 @@ impl Breakpoints {
                 let wire = json!({ "name": point.name, "condition": point.condition, "hitCondition": point.hit_count });
                 (point.id, without_nulls(wire))
             })
-            .unzip()
+            .unzip();
+        let offered = can.exception_breakpoint_filters.iter().any(|info| info.filter == RUST_PANIC);
+        let panic = self.exceptions(adapter).iter().find(|known| known.filter == RUST_PANIC && known.enabled);
+        if let Some(panic) = panic.filter(|_| cfg!(windows) && self.active && offered) {
+            wire.push(without_nulls(json!({ "name": "core::panicking::panic_fmt", "condition": panic.condition })));
+        }
+        (ids, wire)
     }
 
     pub(crate) fn request_for_data(&self, session: SessionId) -> (Vec<BreakpointId>, Vec<Value>) {
@@ -467,6 +522,14 @@ impl Breakpoints {
             .iter()
             .filter(|point| self.active && point.enabled && point.session == session)
             .map(|point| (point.id, without_nulls(json!({ "dataId": point.data_id, "accessType": point.access }))))
+            .unzip()
+    }
+
+    pub(crate) fn request_for_instructions(&self, session: SessionId) -> (Vec<BreakpointId>, Vec<Value>) {
+        self.instructions
+            .iter()
+            .filter(|point| self.active && point.enabled && point.session == session)
+            .map(|point| (point.id, json!({ "instructionReference": format!("{:#x}", point.address) })))
             .unzip()
     }
 
@@ -541,6 +604,7 @@ impl Breakpoints {
     pub(crate) fn session_ended(&mut self, session: SessionId) {
         self.remove_once(session);
         self.data.retain(|point| point.session != session);
+        self.instructions.retain(|point| point.session != session);
         self.bound.retain(|(owner, _), _| *owner != session);
         self.hit.retain(|(owner, _)| *owner != session);
     }

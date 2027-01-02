@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use handshake_code_editor_helper_process::Program;
+use handshake_dependencies::{shell_path, Places};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use crate::settings_file::{entries, for_this_system, inputs, merge, read};
-use crate::shell::{find_program, Quoting, Shell, Word};
+use crate::shell::{find_program, places, Quoting, Shell, Word};
 use crate::{fill, questions, Answers, Input, Matcher, Place, Question};
 
 /// The content of `.vscode/tasks.json`.
@@ -88,6 +90,8 @@ pub(crate) struct Command {
     folder: Option<PathBuf>,
     env: BTreeMap<String, Option<String>>,
     shell: Option<Shell>,
+    /// A tool that a project usually has in `node_modules` itself; that one comes first.
+    from_project: bool,
 }
 
 impl TasksFile {
@@ -144,11 +148,14 @@ impl Task {
             other => task_name(other).into_iter().collect(),
         };
         let tool = tool_command(fields);
-        let command = Command::read(tool.as_ref().map_or(fields, |(command, _)| command))?;
+        let mut command = Command::read(tool.as_ref().map_or(fields, |tool| &tool.command))?;
+        if let (Some(command), Some(tool)) = (&mut command, &tool) {
+            command.from_project = tool.from_project;
+        }
         if command.is_none() && Vec::is_empty(&depends_on) {
             return Err("there is no command".to_owned());
         }
-        let usual_matcher = tool.map_or(Value::Null, |(_, matcher)| matcher.into());
+        let usual_matcher = tool.map_or(Value::Null, |tool| tool.matcher.into());
         let matchers = Matcher::read(fields.get("problemMatcher").unwrap_or(&usual_matcher))?;
         let show = match field("presentation") {
             Value::Null => Show::default(),
@@ -175,6 +182,11 @@ impl Task {
     /// For a [`ProblemReader`](crate::ProblemReader), when the task runs somewhere else, such as in a terminal.
     pub fn matchers(&self) -> &[Matcher] {
         &self.matchers
+    }
+
+    /// The command line, for a person who wants to run it in a terminal with this shell. Its variables must be filled in.
+    pub fn command_line(&self, shell: &Shell) -> Option<String> {
+        self.command.as_ref().map(|command| command.line(shell))
     }
 
     pub(crate) fn questions(&self, inputs: &[Input]) -> Result<Vec<Question>, String> {
@@ -215,6 +227,7 @@ impl Command {
             folder: options["cwd"].as_str().map(PathBuf::from),
             env: env.map(|(name, value)| (name.clone(), plain(value))).collect(),
             shell,
+            from_project: false,
         }))
     }
 
@@ -230,27 +243,50 @@ impl Command {
         }
     }
 
+    /// The line that does the same in this shell.
+    fn line(&self, shell: &Shell) -> String {
+        if self.in_shell || !self.args.is_empty() {
+            return shell.line(&self.program, &self.args);
+        }
+        // Without arguments the line would be taken as it is, and a path may have a space.
+        let quoting = self.program.text.contains([' ', '\t']).then_some(Quoting::Strong);
+        shell.line(&Word { text: self.program.text.clone(), quoting }, &[])
+    }
+
     pub(crate) fn program(&self, project: &Path, usual_shell: Option<&Shell>) -> Result<Program, String> {
         let folder = self.folder(project);
-        let mut program = if self.in_shell {
+        let places = places(project);
+        let (mut program, search) = if self.in_shell {
             let mut shell = self.shell.as_ref().or(usual_shell).ok_or("there is no shell")?.clone();
-            shell.path = self.find(&shell.path.to_string_lossy(), &folder, project)?;
-            shell.program(&shell.line(&self.program, &self.args), project)
+            shell.path = self.find(&shell.path.to_string_lossy(), &folder, &places)?.0;
+            // The line is as if the person typed it, so their own programs come first.
+            (shell.program(&shell.line(&self.program, &self.args), project), shell_path(&places))
         } else {
-            let path = self.find(&self.program.text, &folder, project)?;
-            Program::for_project(path, project).args(self.args.iter().map(|word| &word.text))
+            let (path, search) = self.find(&self.program.text, &folder, &places)?;
+            (Program::for_project(path, project).args(self.args.iter().map(|word| &word.text)), search)
         };
         program.folder = folder;
+        program = program.env("PATH", search);
         program.env.extend(self.env.iter().map(|(name, value)| (name.into(), value.as_ref().map(Into::into))));
         Ok(program)
     }
 
-    /// A path counts from the folder of the task; a name is looked up on the PATH.
-    fn find(&self, program: &str, folder: &Path, project: &Path) -> Result<PathBuf, String> {
+    /// The program and the PATH to start it with. A path counts from the folder of the task; a name is looked up.
+    fn find(&self, program: &str, folder: &Path, places: &Places) -> Result<(PathBuf, OsString), String> {
+        let in_project = |path: PathBuf| {
+            let path = std::path::absolute(path).map_err(|error| format!("{program}: {error}"))?;
+            Ok((path, shell_path(places)))
+        };
         if Path::new(program).components().count() > 1 {
-            return std::path::absolute(folder.join(program)).map_err(|error| format!("{program}: {error}"));
+            return in_project(folder.join(program));
         }
-        find_program(program, project).ok_or_else(|| format!("{program} was not found on the PATH"))
+        let own = folder.join("node_modules/.bin").join(if cfg!(windows) { format!("{program}.cmd") } else { program.to_owned() });
+        if self.from_project && own.is_file() {
+            return in_project(own);
+        }
+        let found = find_program(program, places).ok_or_else(|| format!("{program} was not found on this computer"))?;
+        let search = found.path(places);
+        Ok((found.file, search))
     }
 }
 
@@ -269,6 +305,7 @@ pub(crate) fn label_of(fields: &Map<String, Value>) -> Option<String> {
             let args = fields.get("args").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
             Some(std::iter::once("cargo:").chain([text("command")?]).chain(args).collect::<Vec<_>>().join(" "))
         }
+        kind @ ("gulp" | "grunt" | "jake") => Some(format!("{kind}: {}", text("task")?)),
         "typescript" => {
             let action = if text("option") == Some("watch") { "watch" } else { "build" };
             Some(format!("tsc: {action} - {}", text("tsconfig")?))
@@ -277,25 +314,36 @@ pub(crate) fn label_of(fields: &Map<String, Value>) -> Option<String> {
     }
 }
 
-/// The command behind a task of a tool, and its usual problem matcher.
-fn tool_command(fields: &Map<String, Value>) -> Option<(Map<String, Value>, Vec<&'static str>)> {
+struct ToolCommand {
+    command: Map<String, Value>,
+    /// The usual one.
+    matcher: Vec<&'static str>,
+    from_project: bool,
+}
+
+/// The command behind a task of a tool.
+fn tool_command(fields: &Map<String, Value>) -> Option<ToolCommand> {
     let text = |name: &str| fields.get(name).and_then(Value::as_str);
-    let (command, args, folder, matcher) = match text("type")? {
+    let more = || fields.get("args").and_then(Value::as_array).into_iter().flatten().cloned();
+    let (program, args, folder, matcher) = match text("type")? {
         "npm" => {
             let manager = text("packageManager").unwrap_or("npm");
             (manager, json!(["run", text("script")?]), text("path"), vec![])
         }
         "cargo" => {
             let mut args = vec![Value::from(text("command")?)];
-            args.extend(fields.get("args").and_then(Value::as_array).into_iter().flatten().cloned());
+            args.extend(more());
             ("cargo", args.into(), None, vec!["$rustc", "$rust-panic"])
         }
         "typescript" => {
             let watch = text("option") == Some("watch");
             let mut args = vec!["-p", text("tsconfig")?];
             args.extend(watch.then_some("--watch"));
-            let program = if cfg!(windows) { "node_modules/.bin/tsc.cmd" } else { "node_modules/.bin/tsc" };
-            (program, json!(args), None, vec![if watch { "$tsc-watch" } else { "$tsc" }])
+            ("tsc", json!(args), None, vec![if watch { "$tsc-watch" } else { "$tsc" }])
+        }
+        tool @ ("gulp" | "grunt" | "jake") => {
+            let args: Vec<_> = std::iter::once(text("task")?.into()).chain(more()).collect();
+            (tool, args.into(), None, vec![])
         }
         _ => return None,
     };
@@ -303,10 +351,10 @@ fn tool_command(fields: &Map<String, Value>) -> Option<(Map<String, Value>, Vec<
     if let Some(folder) = folder {
         options.entry("cwd").or_insert(folder.into());
     }
-    let Value::Object(command) = json!({ "type": "process", "command": command, "args": args, "options": options }) else {
+    let Value::Object(command) = json!({ "type": "process", "command": program, "args": args, "options": options }) else {
         return None;
     };
-    Some((command, matcher))
+    Some(ToolCommand { command, matcher, from_project: !matches!(program, "cargo" | "npm" | "pnpm" | "yarn" | "bun") })
 }
 
 fn task_name(value: &Value) -> Option<String> {

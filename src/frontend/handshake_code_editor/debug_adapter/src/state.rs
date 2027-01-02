@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::breakpoints::from_wire;
-use crate::protocol::{Capabilities, ExceptionInfo, Source, WireFrame};
+use crate::inspect::Disassembly;
+use crate::protocol::{Capabilities, ExceptionInfo, Module, Source, WireFrame};
 use crate::values::{NodeId, Values};
 
 const CONSOLE_ENTRIES: usize = 10_000;
@@ -40,6 +41,12 @@ pub struct SessionState {
     pub console: Console,
     /// The scripts the program loaded, when the debugger reports them.
     pub sources: Vec<Source>,
+    /// What the program loaded. Complete after [`Session::load_modules`](crate::Session::load_modules).
+    pub modules: Vec<Module>,
+    /// The machine code on the screen, while it is open.
+    pub disassembly: Option<Disassembly>,
+    /// Goes up when memory may have changed: read again what is on the screen.
+    pub memory_version: u64,
     /// Work of the debugger that takes long, such as reading symbols.
     pub progress: BTreeMap<String, Progress>,
     /// Goes up at every stop and every start, so that an answer about an earlier stop is not shown.
@@ -98,6 +105,8 @@ pub struct Frame {
     pub can_restart: bool,
     /// Not of interest to most people: a label or the inside of a library.
     pub subtle: bool,
+    /// The machine instruction it is at, for [`Session::show_disassembly`](crate::Session::show_disassembly).
+    pub instruction: Option<String>,
     pub(crate) id: i64,
 }
 
@@ -112,6 +121,7 @@ impl From<WireFrame> for Frame {
             can_restart: frame.can_restart.unwrap_or(true),
             subtle: matches!(frame.presentation_hint.as_deref(), Some("label" | "subtle"))
                 || frame.source.as_ref().is_some_and(|source| source.presentation_hint.as_deref() == Some("deemphasize")),
+            instruction: frame.instruction_pointer_reference,
             source: frame.source,
             id: frame.id,
         }
@@ -132,6 +142,12 @@ impl SessionState {
 
     pub fn thread(&self, id: i64) -> Option<&Thread> {
         self.threads.iter().find(|thread| thread.id == id)
+    }
+
+    /// The shown thread when it stands still, or else another one that does.
+    pub(crate) fn stopped_thread(&self) -> Option<i64> {
+        let focused = self.focus.and_then(|focus| self.thread(focus.thread));
+        focused.into_iter().chain(&self.threads).find(|thread| thread.stop.is_some()).map(|thread| thread.id)
     }
 
     pub fn focused_frame(&self) -> Option<&Frame> {

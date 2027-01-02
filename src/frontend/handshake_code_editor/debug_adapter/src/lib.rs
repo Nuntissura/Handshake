@@ -6,6 +6,9 @@
 //!   `changes()` when to draw again. `saved()` is what to keep for the next run of Handshake.
 //! - [`Session`]: one program. `read(|state| ..)` gives the [`SessionState`] to draw: threads, call stack, values,
 //!   console. Its other functions are the buttons: `resume`, `step`, `pause`, `stop`, `restart`, `focus`, `open`.
+//!   `jump_targets` and `jump` move the program to another line, `step_targets` and `step_into` choose the call to step
+//!   into. `load_modules`, `show_disassembly` and `read_memory` are for the views with these names;
+//!   [`Capabilities`] says what the debugger has of this.
 //! - [`Breakpoints`]: all breakpoints of the person, with and without a running debugger.
 //! - [`adapters_for`], [`find`], [`prepare`]: which debugger takes a launch configuration, where it is on this computer,
 //!   and the configuration in its words. Together they fill a [`StartRequest`].
@@ -27,22 +30,26 @@ mod debugger;
 mod events;
 mod expression;
 mod host;
+mod inspect;
 mod line_map;
 mod protocol;
 mod session;
 mod state;
 mod values;
 
-pub use adapters::{adapters_for, find, prepare, Adapter, Found, Places, ADAPTERS};
+pub use adapters::{adapters_for, find, prepare, Adapter, Found, ADAPTERS};
 pub use breakpoints::{
-    same_file, Bound, BreakpointId, Breakpoints, DataBreakpoint, ExceptionFilter, FunctionBreakpoint, LineBreakpoint, Mark, Rule,
+    same_file, Bound, BreakpointId, Breakpoints, DataBreakpoint, ExceptionFilter, FunctionBreakpoint,
+    InstructionBreakpoint, LineBreakpoint, Mark, Rule,
 };
 pub use connection::Endpoint;
 pub use debugger::{Debugger, SavedDebug, Watch};
 pub use expression::expression_at;
 pub use handshake_code_editor_helper_process::FolderTrust;
+pub use handshake_dependencies::Places;
 pub use host::{DebugHost, RunInTerminal, StartDebugging, TerminalAnswer};
-pub use protocol::{Capabilities, Completion, ExceptionDetails, ExceptionFilterInfo, ExceptionInfo, Source};
+pub use inspect::{Disassembly, Instruction, Memory};
+pub use protocol::{Capabilities, Completion, ExceptionDetails, ExceptionFilterInfo, ExceptionInfo, Module, Source, Target};
 pub use session::{Session, SessionId, StartRequest, Step};
 pub use state::{Console, Entry, EntryKind, Focus, Frame, Phase, Process, Progress, SessionState, Stop, Thread};
 pub use values::{Children, Node, NodeId, Values};

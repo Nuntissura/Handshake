@@ -2,11 +2,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use handshake_code_editor_helper_process::Program;
+use handshake_dependencies::{locate, shell_path, Places};
 use serde_json::{json, Map, Value};
 
 use crate::Endpoint;
 
-/// A debugger that Handshake knows. It is never part of Handshake: the person installs it.
+/// A debugger that Handshake knows. `handshake_dependencies` installs it and says where it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Adapter {
     pub id: &'static str,
@@ -63,18 +64,6 @@ pub const ADAPTERS: [Adapter; 4] = [
     },
 ];
 
-/// Where to look for a debugger.
-#[derive(Debug, Clone, Default)]
-pub struct Places {
-    /// The PATH of the person.
-    pub path: std::ffi::OsString,
-    /// Folders with unpacked debuggers, each in a folder with its `id`: `<folder>/js-debug/src/dapDebugServer.js`.
-    pub helpers: Vec<PathBuf>,
-    pub project: PathBuf,
-    /// The Python of the project, for example in its `.venv`. Used for the program, and for debugpy when it is there.
-    pub python: Option<PathBuf>,
-}
-
 /// A debugger on this computer.
 #[derive(Debug, Clone)]
 pub struct Found {
@@ -88,40 +77,37 @@ pub fn adapters_for(kind: &str) -> impl Iterator<Item = &'static Adapter> + '_ {
     ADAPTERS.iter().filter(move |adapter| adapter.types.contains(&kind))
 }
 
-/// Looks for a debugger, without starting anything. Programs inside the project do not count, except its Python.
-pub fn find(adapter: &'static Adapter, places: &Places) -> Option<Found> {
+/// Looks for a debugger, without starting anything. `python` is the one of the project, for example in its `.venv`. It is
+/// used for the program, and for debugpy when that is there. Other programs inside a project do not count.
+pub fn find(adapter: &'static Adapter, places: &Places, project: &Path, python: Option<&Path>) -> Option<Found> {
     let found = |endpoint, python| Some(Found { adapter, endpoint, python });
-    let unpacked = |parts: &[&str]| {
-        let inside = places.helpers.iter().flat_map(|folder| parts.iter().map(move |part| folder.join(adapter.id).join(part)));
-        inside.into_iter().find(|path| path.is_file())
-    };
-    let project = &places.project;
     match adapter.id {
         "codelldb" => {
-            let program = exe("codelldb");
-            let path = unpacked(&[&format!("extension/adapter/{program}"), &format!("adapter/{program}")])
-                .or_else(|| on_path("codelldb", places))?;
-            found(Endpoint::Program(Program::for_project(path, project)), None)
+            let program = Program::for_project(locate("codelldb", places)?.file, project);
+            // It asks `rustc` how to show the values of Rust, and the program gets its environment.
+            found(Endpoint::CallsBack(program.env("PATH", shell_path(places))), None)
         }
         "lldb-dap" => {
-            let path = unpacked(&[&format!("bin/{}", exe("lldb-dap"))]).or_else(|| on_path("lldb-dap", places))?;
-            found(Endpoint::Program(Program::for_project(path, project)), None)
+            let program = Program::for_project(locate("lldb-dap", places)?.file, project);
+            found(Endpoint::Program(program.env("PATH", shell_path(places))), None)
         }
         "debugpy" => {
-            let own = unpacked(&["debugpy/adapter/__main__.py"]);
-            let pythons = places.python.iter().cloned().chain(all_on_path("python", places)).chain(all_on_path("python3", places));
-            let (python, module) = pythons.into_iter().find_map(|python| {
-                let module = own.clone().or_else(|| installed_debugpy(&python))?;
+            let names = if cfg!(windows) { ["python", "python3"] } else { ["python3", "python"] };
+            let others = names.iter().filter_map(|name| Some(locate(name, places)?.file));
+            let ours = locate("debugpy", places).map(|found| found.file);
+            let (python, module) = python.map(Path::to_path_buf).into_iter().chain(others).find_map(|python| {
+                let module = ours.clone().or_else(|| installed_debugpy(&python))?;
                 Some((python, module))
             })?;
             let program = Program::for_project(&python, project).args([module.parent()?]);
-            found(Endpoint::Program(program), Some(python))
+            found(Endpoint::Program(program.env("PATH", shell_path(places))), Some(python))
         }
         "js-debug" => {
-            let node = on_path("node", places)?;
-            let server = unpacked(&["src/dapDebugServer.js"])?;
+            let node = locate("node", places)?;
+            let server = locate("js-debug", places)?.file;
             // Port 0: the system chooses a free one, and the server prints it.
-            let program = Program::for_project(node, project).args([server.as_os_str(), "0".as_ref(), "127.0.0.1".as_ref()]);
+            let args = [server.as_os_str(), "0".as_ref(), "127.0.0.1".as_ref()];
+            let program = Program::for_project(&node.file, project).args(args).env("PATH", node.path(places));
             found(Endpoint::Server(program), None)
         }
         _ => None,
@@ -221,24 +207,6 @@ fn read_env_file(configuration: &mut Map<String, Value>) -> Result<(), String> {
         env.entry(name.trim()).or_insert(value.into());
     }
     Ok(())
-}
-
-fn exe(name: &str) -> String {
-    format!("{name}{}", std::env::consts::EXE_SUFFIX)
-}
-
-fn on_path(name: &str, places: &Places) -> Option<PathBuf> {
-    all_on_path(name, places).next()
-}
-
-/// A folder on the PATH may be relative or in the project: a project must not choose the program that Handshake starts.
-/// What a program of the Microsoft Store starts does not belong to its job in Windows and would go on after a stop.
-fn all_on_path<'a>(name: &str, places: &'a Places) -> impl Iterator<Item = PathBuf> + use<'a> {
-    let from_store = |path: &Path| path.components().any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"));
-    let found = which::which_in_global(exe(name), Some(&places.path)).into_iter().flatten();
-    found.filter(move |path| {
-        path.is_absolute() && !path.starts_with(&places.project) && !(cfg!(windows) && from_store(path))
-    })
 }
 
 /// debugpy among the modules of this Python, without starting it.

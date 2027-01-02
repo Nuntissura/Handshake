@@ -51,6 +51,17 @@ pub enum Step {
     Back,
 }
 
+impl Step {
+    pub(crate) fn command(self) -> &'static str {
+        match self {
+            Self::Over => "next",
+            Self::Into => "stepIn",
+            Self::Out => "stepOut",
+            Self::Back => "stepBack",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ask {
     Stop,
@@ -124,17 +135,11 @@ impl Session {
 
     /// Lets the program go on.
     pub fn resume(self: &Arc<Self>) {
-        self.control("continue", None);
+        self.control("continue", |thread| json!({ "threadId": thread }));
     }
 
     pub fn step(self: &Arc<Self>, step: Step) {
-        let command = match step {
-            Step::Over => "next",
-            Step::Into => "stepIn",
-            Step::Out => "stepOut",
-            Step::Back => "stepBack",
-        };
-        self.control(command, None);
+        self.control(step.command(), |thread| json!({ "threadId": thread }));
     }
 
     pub fn pause(self: &Arc<Self>) {
@@ -158,7 +163,9 @@ impl Session {
     /// Begins the shown function again.
     pub fn restart_frame(self: &Arc<Self>) {
         let frame = self.read(|state| state.focused_frame().map(|frame| frame.id));
-        self.control("restartFrame", frame.map(|frame| json!({ "frameId": frame })));
+        if let Some(frame) = frame {
+            self.control("restartFrame", |_| json!({ "frameId": frame }));
+        }
     }
 
     /// Ends the program; of a program it was attached to, only the debugging. A second call does not wait any more.
@@ -195,6 +202,7 @@ impl Session {
                     session.load_frames(focus.thread).await;
                 }
                 session.load_values().await;
+                session.follow_disassembly().await;
             });
         }
     }
@@ -398,8 +406,15 @@ impl Session {
             // The console stays readable over a restart.
             self.update(|state| {
                 let console = std::mem::take(&mut state.console);
-                let stops = (state.stops + 1, state.view + 1);
-                *state = SessionState { console, stops: stops.0, view: stops.1, ..SessionState::default() };
+                *state = SessionState {
+                    console,
+                    // Stays open, and is filled at the next stop.
+                    disassembly: state.disassembly.take().map(|_| Default::default()),
+                    memory_version: state.memory_version + 1,
+                    stops: state.stops + 1,
+                    view: state.view + 1,
+                    ..SessionState::default()
+                };
             });
         };
         if let Some(failure) = &failure {
@@ -475,17 +490,19 @@ impl Session {
                     "columnsStartAt1": true,
                     "supportsVariableType": true,
                     "supportsVariablePaging": true,
-                    "supportsRunInTerminalRequest": true,
+                    "supportsRunInTerminalRequest": self.shared.host.has_terminal(),
                     "supportsStartDebuggingRequest": true,
                     "supportsProgressReporting": true,
                     "supportsInvalidatedEvent": true,
+                    "supportsMemoryReferences": true,
+                    "supportsMemoryEvent": true,
                     "supportsANSIStyling": true,
                 }),
             )
             .await?;
         let can = if can.is_null() { Default::default() } else { typed(Ok(can))? };
-        self.shared.offer_exceptions(&self.request.adapter, &can);
         self.update(|state| state.can = can);
+        self.exceptions_offered();
 
         let mut configuration = self.request.configuration.clone();
         if self.request.without_debugging {
@@ -588,12 +605,12 @@ impl Session {
         self.signals.send_modify(|signals| signals.ask = Some(Ask::Force));
     }
 
-    fn connection(&self) -> Option<Current> {
+    pub(crate) fn connection(&self) -> Option<Current> {
         lock(&self.connection).clone()
     }
 
     /// Changes the state and tells the screen.
-    fn update<R>(&self, change: impl FnOnce(&mut SessionState) -> R) -> R {
+    pub(crate) fn update<R>(&self, change: impl FnOnce(&mut SessionState) -> R) -> R {
         let result = change(&mut lock(&self.state));
         self.shared.changed();
         result
@@ -608,7 +625,7 @@ impl Session {
     }
 
     /// A refusal of something the person asked for goes to the console.
-    fn report(self: &Arc<Self>, answer: impl std::future::Future<Output = Result<Value, String>> + Send + 'static) {
+    pub(crate) fn report(self: &Arc<Self>, answer: impl std::future::Future<Output = Result<Value, String>> + Send + 'static) {
         let session = Arc::clone(self);
         self.shared.runtime.spawn(async move {
             if let Err(error) = answer.await {
@@ -617,16 +634,12 @@ impl Session {
         });
     }
 
-    /// A command that lets the shown thread go on.
-    fn control(self: &Arc<Self>, command: &'static str, arguments: Option<Value>) {
+    /// A command that lets the shown thread go on. `arguments` gets its id.
+    pub(crate) fn control(self: &Arc<Self>, command: &'static str, arguments: impl FnOnce(i64) -> Value) {
         let Some(connection) = self.connection() else { return };
-        let (thread, stops) = self.read(|state| {
-            let focused = state.focus.and_then(|focus| state.thread(focus.thread));
-            let stopped = focused.into_iter().chain(&state.threads).find(|thread| thread.stop.is_some());
-            (stopped.map(|thread| thread.id), state.stops)
-        });
+        let (thread, stops) = self.read(|state| (state.stopped_thread(), state.stops));
         let Some(thread) = thread else { return };
-        let answer = connection.request(command, arguments.unwrap_or(json!({ "threadId": thread })));
+        let answer = connection.request(command, arguments(thread));
         let session = Arc::clone(self);
         self.shared.runtime.spawn(async move {
             match answer.await {
@@ -650,6 +663,16 @@ impl Session {
         }
     }
 
+    /// Call it after the capabilities have the filters. Before the start of the program the debugger gets them with all
+    /// other breakpoints.
+    pub(crate) fn exceptions_offered(self: &Arc<Self>) {
+        let can = self.read(|state| state.can.clone());
+        self.shared.offer_exceptions(&self.request.adapter, &can);
+        self.breakpoints_changed(Changes { exceptions: true, ..Changes::default() });
+        let session = Arc::clone(self);
+        self.shared.runtime.spawn(async move { session.send_breakpoints().await });
+    }
+
     pub(crate) async fn send_breakpoints(&self) {
         let _one_at_a_time = self.sending.lock().await;
         let Some(connection) = self.connection() else { return };
@@ -664,13 +687,17 @@ impl Session {
             let arguments = json!({ "source": file_source(file), "breakpoints": points, "lines": lines });
             self.send_points(&connection, "setBreakpoints", ids, arguments).await;
         }
-        if changes.functions && can.supports_function_breakpoints {
-            let (ids, points) = self.shared.breakpoints(|all| all.request_for_functions(&can));
+        if (changes.functions || changes.exceptions) && can.supports_function_breakpoints {
+            let (ids, points) = self.shared.breakpoints(|all| all.request_for_functions(&self.request.adapter, &can));
             self.send_points(&connection, "setFunctionBreakpoints", ids, json!({ "breakpoints": points })).await;
         }
         if changes.data && can.supports_data_breakpoints {
             let (ids, points) = self.shared.breakpoints(|all| all.request_for_data(self.id));
             self.send_points(&connection, "setDataBreakpoints", ids, json!({ "breakpoints": points })).await;
+        }
+        if changes.instructions && can.supports_instruction_breakpoints {
+            let (ids, points) = self.shared.breakpoints(|all| all.request_for_instructions(self.id));
+            self.send_points(&connection, "setInstructionBreakpoints", ids, json!({ "breakpoints": points })).await;
         }
         if changes.exceptions && !can.exception_breakpoint_filters.is_empty() {
             let arguments = self.shared.breakpoints(|all| all.request_for_exceptions(&self.request.adapter, &can));
@@ -743,6 +770,7 @@ impl Session {
             });
         }
         self.load_values().await;
+        self.follow_disassembly().await;
     }
 
     async fn load_frames(&self, thread: i64) {
@@ -828,9 +856,10 @@ impl Session {
     }
 
     /// Values may have changed although the program did not run.
-    async fn show_again(self: &Arc<Self>) {
+    pub(crate) async fn show_again(self: &Arc<Self>) {
         let stopped = self.update(|state| {
             state.view += 1;
+            state.memory_version += 1;
             state.is_stopped()
         });
         if stopped {
@@ -918,7 +947,7 @@ fn with_name(value: WireValue, expression: &str) -> Node {
     node
 }
 
-fn file_source(file: &Path) -> Value {
+pub(crate) fn file_source(file: &Path) -> Value {
     json!({ "name": file.file_name().map(|name| name.to_string_lossy()), "path": file.to_string_lossy() })
 }
 

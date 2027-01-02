@@ -9,10 +9,10 @@ description = "Toolkit-free tasks and launch configurations of the Handshake cod
 fancy-regex = "0.22"
 glob = "0.3"
 handshake_code_editor_helper_process = { path = "../helper_process" }
+handshake_dependencies = { path = "../../handshake_dependencies" }
 jsonc-parser = { version = "0.35", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "=1.0.151"
 strip-ansi-escapes = "0.2"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
-which = "8"
