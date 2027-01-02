@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use handshake_note_pane::{NotePane, View};
 use handshake_note_part::{Keeping, QuickNotes, FOLDER};
-use handshake_note_tools::{Tools, Wish};
+use handshake_note_tools::{FileChoice, Tools, Wish};
 use handshake_page_view::PageView;
 use handshake_search_bar::{Note, SearchBar, BESIDE};
 use handshake_search_source::Goal;
@@ -78,6 +78,9 @@ pub(crate) struct SearchCard {
     /// Keeps the quick notes in the database.
     quick: QuickNotes,
     copy: FileCopy,
+    /// The file that the person chooses, for this note, and who asked for it.
+    file: FileChoice,
+    file_for: Option<(Note, Actor)>,
     /// What was done last with a note, for the line under it.
     done: Option<(Note, String)>,
     runs: Vec<&'static str>,
@@ -116,18 +119,20 @@ impl SearchCard {
         runs.sort_unstable();
         runs.dedup();
         let shared = Rc::new(RefCell::new(Shared::new(bar)));
-        let shortcuts = Rc::clone(&given.shortcuts);
+        let (shortcuts, has_links) = (Rc::clone(&given.shortcuts), given.links.is_some());
         Self {
             given,
             quick: QuickNotes::default(),
             copy: FileCopy::default(),
+            file: FileChoice::default(),
+            file_for: None,
             done: None,
             page: PageView::new("search-bar.view", "Search", Box::new(Face(Rc::clone(&shared)))).beside_another().with_wide_fields(),
             shared,
             runs,
             waker: None,
             around: Around::default(),
-            tools: Tools::new("search-bar.tools", shortcuts, false),
+            tools: Tools::new("search-bar.tools", shortcuts, has_links),
             notes: BTreeMap::new(),
             focus: Focus::Bar,
             is_focused: false,
@@ -231,6 +236,22 @@ impl SearchCard {
             }
             Some(Err(why)) => shared.problem = Some(format!("The file was not made: {why}")),
             None => {}
+        }
+    }
+
+    /// Writes a link to the file that was chosen, at the cursor of the note it was asked for.
+    fn add_chosen(&mut self) {
+        let Some(chosen) = self.file.take() else { return };
+        let Some((note, by)) = self.file_for.take() else { return };
+        let (Some(pane), Some(links)) = (self.notes.get_mut(&note), &mut self.given.links) else { return };
+        let id = self.quick.id(note.number()).ok_or_else(|| "the note is not kept yet".to_owned());
+        let text = chosen.and_then(|path| links.to_file(id?, &path).ok_or_else(|| format!("no link to {} could be made", path.display())));
+        match text {
+            Ok(text) => {
+                let at = pane.caret();
+                pane.replace(at..at, "", &text, by);
+            }
+            Err(why) => self.shared.borrow_mut().problem = Some(format!("The file was not added: {why}.")),
         }
     }
 
@@ -490,8 +511,13 @@ impl SearchCard {
         match wish {
             Wish::Run(command) => _ = pane.run(command, context),
             Wish::Tag => pane.begin_tag(context),
-            // There is no button for it.
-            Wish::AddFile => {}
+            Wish::AddFile => {
+                let note = self.shared.borrow().bar.note();
+                if let (Some(note), Some(waker)) = (note, self.waker.clone()) {
+                    self.file_for = Some((note, actor(context.origin)));
+                    self.file.ask(waker);
+                }
+            }
         }
     }
 
@@ -592,6 +618,7 @@ impl Part for SearchCard {
 
     fn woken(&mut self, context: &mut PartContext<'_>) {
         self.follow();
+        self.add_chosen();
         let asked = self.shared.borrow().asks;
         if asked.is_some() {
             let lost = self.not_kept().len();
@@ -617,7 +644,7 @@ impl Part for SearchCard {
         drop(shared);
         self.page.person_left();
         self.quick.person_left();
-        self.done = None;
+        (self.done, self.file_for) = (None, None);
         self.notes.clear();
         self.last.clear();
         self.tools.hide();
