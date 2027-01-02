@@ -86,9 +86,9 @@ pub struct Link {
     pub shown: Option<String>,
     /// Path and spot in the text. `None`: they stand in a definition elsewhere in the note.
     pub address: Option<Range<usize>>,
-    has_ending: bool,
+    pub(crate) has_ending: bool,
     /// Blanks are written as `%20`.
-    is_encoded: bool,
+    pub(crate) is_encoded: bool,
 }
 
 impl Link {
@@ -186,7 +186,7 @@ fn has_scheme(target: &str) -> bool {
 }
 
 /// Where the `]` is that closes the text that begins at `from`.
-fn text_end(own: &str, from: usize) -> Option<usize> {
+pub(crate) fn text_end(own: &str, from: usize) -> Option<usize> {
     let (mut depth, mut escaped) = (0, false);
     for (at, character) in own.char_indices().skip_while(|(at, _)| *at < from) {
         match character {
@@ -202,7 +202,7 @@ fn text_end(own: &str, from: usize) -> Option<usize> {
 }
 
 /// The address in the round brackets that begin at `open`, without `<` and `>`.
-fn address_in(own: &str, open: usize) -> Option<Range<usize>> {
+pub(crate) fn address_in(own: &str, open: usize) -> Option<Range<usize>> {
     let inside = own.get(open..)?.strip_prefix('(')?;
     let start = own.len() - inside.trim_start().len();
     if own[start..].starts_with('<') {
@@ -221,7 +221,7 @@ fn address_in(own: &str, open: usize) -> Option<Range<usize>> {
     None
 }
 
-fn decoded(target: &str) -> String {
+pub(crate) fn decoded(target: &str) -> String {
     let bytes = target.as_bytes();
     let (mut out, mut at) = (Vec::with_capacity(bytes.len()), 0);
     while at < bytes.len() {
@@ -240,7 +240,7 @@ fn decoded(target: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| target.to_owned())
 }
 
-fn encoded(address: &str) -> String {
+pub(crate) fn encoded(address: &str) -> String {
     let mut out = String::with_capacity(address.len());
     for letter in address.chars() {
         if letter.is_ascii_control() || " ()<>%\"\\".contains(letter) {

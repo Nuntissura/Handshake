@@ -199,6 +199,10 @@ pub enum Arrange {
     Merge { into: NoteId, notes: Vec<NoteId> },
     /// Makes a note of a passage. `text` is the passage as the person sees it, at byte `at`.
     TakeOut { note: NoteId, at: usize, text: String, folder: String, title: String, leave: Leave },
+    /// Files got another name or place; the links to them follow. Each pair is how links named the file and how they
+    /// name it now: its name in the media folder of the notes, or a `file:///` address as it stands in a link, with
+    /// `%20` for a blank. The address of a folder moves everything in it.
+    FilesMoved { moved: Vec<(String, String)> },
 }
 
 /// What stands where a passage was taken out.

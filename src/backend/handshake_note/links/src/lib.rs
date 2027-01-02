@@ -3,6 +3,7 @@
 //! link. Names are compared as Obsidian does it: without regard to capitals, and a title alone is enough.
 
 mod asked;
+mod files;
 mod link;
 mod mentions;
 mod names;
@@ -12,6 +13,7 @@ mod spots;
 pub use asked::{
     FromNote, LinkMentions, LinkedNotes, Mention, Place, RenameBlock, RenameHeading, SpotFound, SpotKind, Spots, Tag,
 };
+pub use files::{is_address, FilesMoved};
 pub use link::{links, write, Form, Link, Paths, Spot, Style};
 pub use mentions::{linked, mentions};
 pub use names::{title_key, Found, Named, Names};

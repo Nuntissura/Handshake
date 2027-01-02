@@ -80,7 +80,7 @@ impl Store {
     }
 
     /// Notes with a part, or a heading, that has all of these words, or with `any` one of them. In small letters.
-    async fn with_words(
+    pub(crate) async fn with_words(
         &self,
         workspace: &str,
         kind: SpotKind,

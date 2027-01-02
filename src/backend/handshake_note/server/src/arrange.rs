@@ -5,7 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use handshake_note_interface::{Acted, Actor, Arrange, By, Leave, Left, NoteError, NoteId};
-use handshake_note_links::{blocks, headings, title_key, write, Edit, Move, Relink, SpotMove, Style};
+use handshake_note_links::{
+    blocks, headings, is_address, title_key, write, Edit, FilesMoved, Move, Relink, SpotKind, SpotMove, Style,
+};
 use handshake_note_parse::{front_len, Derived, I};
 use handshake_note_sync::place::{self, both, Piece};
 use handshake_note_sync::wire::NewNote;
@@ -332,7 +334,56 @@ impl House {
             Arrange::TakeOut { note, at, text, folder, title, leave } => {
                 self.take_out(draft, &note.0, (at, &text), (&folder, &title), leave, login).await
             }
+            Arrange::FilesMoved { moved } => self.files_moved(draft, moved, login).await,
         }
+    }
+
+    /// The links in all notes follow files that were moved or renamed.
+    async fn files_moved(
+        &self,
+        draft: Draft,
+        moved: Vec<(String, String)>,
+        login: &Actor,
+    ) -> Result<Acted, NoteError> {
+        let (addresses, names): (Vec<_>, Vec<_>) = moved.iter().map(|(from, _)| from).partition(|from| is_address(from));
+        let key = |name: &&String| {
+            let name = title_key(name);
+            name.strip_suffix(".md").map(str::to_owned).unwrap_or(name)
+        };
+        let names: Vec<String> = names.iter().map(key).collect();
+        let mut notes = Vec::new();
+        if !names.is_empty() {
+            notes = self.store.linking(&draft.workspace, &names).await?;
+        }
+        if !addresses.is_empty() {
+            // The index of links knows only the last part of an address, and a folder can have moved.
+            let words = ["file:///".to_owned()];
+            notes.extend(self.store.with_words(&draft.workspace, SpotKind::Block, &words, false).await?);
+        }
+        notes.retain(|note| draft.before.head(note).is_some());
+        if notes.is_empty() {
+            return Ok(Acted { action: String::new(), notes: 0, places: 0, left: Vec::new(), made: Vec::new() });
+        }
+        let what = match &moved[..] {
+            [_] => "The links follow a file that was moved or renamed".to_owned(),
+            many => format!("The links follow {} files that were moved or renamed", many.len()),
+        };
+        let plan = Plan::new(&draft.workspace, login, what, Order::default(), None);
+        let links = FilesMoved { names: draft.before.names(), moved };
+        let worker = move |its: &Head, text: &str, derived: &Derived, _: &[Record]| {
+            let Relink { edits, left: elsewhere } = links.relink(&its.note, text, derived);
+            let mut work = work(its, edits, 0);
+            if elsewhere > 0 {
+                work.left.push(left(&its.title, "A link to a file that was moved could not be changed in this note."));
+            }
+            Ok(work)
+        };
+        let mut acted = act(self, notes, plan, Arc::new(worker)).await?;
+        if acted.notes == 0 {
+            // There is nothing to take back.
+            acted.action.clear();
+        }
+        Ok(acted)
     }
 
     async fn copy(
