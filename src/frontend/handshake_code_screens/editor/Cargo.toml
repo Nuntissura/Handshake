@@ -1,0 +1,8 @@
+# The code editor of the new window. `documents` holds the open files and has no screen; the drawing comes beside it.
+[workspace]
+members = ["documents"]
+resolver = "2"
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

@@ -374,6 +374,40 @@ impl LspClient {
         !self.offers("textDocument/rangeFormatting").is_empty()
     }
 
+    /// Whether a server formats whole documents. Otherwise Handshake does it itself, for the languages that it knows.
+    pub fn is_formatted_by_server(&self) -> bool {
+        !self.offers("textDocument/formatting").is_empty()
+    }
+
+    /// Whether a server wants to format after this character.
+    pub fn formats_after(&self, typed: char) -> bool {
+        self.offers("textDocument/onTypeFormatting").iter().any(|options| {
+            let first = options["firstTriggerCharacter"].as_str();
+            let more = options["moreTriggerCharacter"].as_array().into_iter().flatten().filter_map(Value::as_str);
+            first.into_iter().chain(more).any(|trigger| trigger.chars().eq([typed]))
+        })
+    }
+
+    /// The edits after `typed`, which stands right before `position`, when the servers have exactly `text`.
+    pub async fn format_typed(
+        &self,
+        uri: &str,
+        text: &str,
+        position: Position,
+        typed: char,
+        options: FormattingOptions,
+    ) -> Result<Vec<LspTextEdit>, LspError> {
+        if self.document(uri).is_none_or(|document| *document.text != *text) {
+            return Err(LspError::Stale);
+        }
+        let mut params = at(uri, position);
+        params["ch"] = json!(typed);
+        params["options"] = json!(options.to_lsp());
+        let answer = self.ask_first::<Vec<TextEdit>>(uri, "textDocument/onTypeFormatting", params).await;
+        let edits = answer.transpose()?.flatten().unwrap_or_default();
+        Ok(edits.into_iter().map(LspTextEdit::from_lsp).collect())
+    }
+
     /// The edits for the text that was given last for this document. Use [`format_text`](Self::format_text) when that
     /// may not be the text on the screen.
     pub async fn format_document(&self, uri: &str, options: FormattingOptions) -> Result<Vec<LspTextEdit>, LspError> {

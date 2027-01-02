@@ -1,0 +1,12 @@
+[package]
+name = "handshake_code_documents"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The files that are open in the code editor, without a screen: their form on disk, their view and their order."
+
+[dependencies]
+document_state = { path = "../../../handshake_code_editor/document_state" }
+handshake_code_editor_files = { path = "../../../handshake_code_editor/files" }
+handshake_code_editor_text_encoding = { path = "../../../handshake_code_editor/text_encoding" }
+sha2 = "0.10"

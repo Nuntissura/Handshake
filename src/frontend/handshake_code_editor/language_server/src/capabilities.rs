@@ -68,6 +68,7 @@ pub(crate) fn of_this_editor(changes_files: bool) -> Value {
             },
             "formatting": {},
             "rangeFormatting": {},
+            "onTypeFormatting": {},
             "rename": { "prepareSupport": true },
             "codeAction": {
                 "isPreferredSupport": true,
@@ -132,6 +133,7 @@ fn provider_of(method: &str) -> Option<&'static str> {
         "textDocument/documentSymbol" => "documentSymbolProvider",
         "textDocument/formatting" => "documentFormattingProvider",
         "textDocument/rangeFormatting" => "documentRangeFormattingProvider",
+        "textDocument/onTypeFormatting" => "documentOnTypeFormattingProvider",
         "textDocument/rename" => "renameProvider",
         "textDocument/codeAction" => "codeActionProvider",
         "textDocument/diagnostic" => "diagnosticProvider",
