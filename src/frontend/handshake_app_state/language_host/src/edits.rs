@@ -1,11 +1,14 @@
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use handshake_code_editor_language_server::EditProposal;
 use handshake_code_editor_panels_model::{normalized_path_key, path_from_lsp_uri};
-use handshake_code_editor_workspace_edit::{plan, Applied, Failure, OpenDocument, Plan, Step};
-use lsp_types::{FileChangeType, FileEvent, Url, WorkspaceEdit};
+use handshake_code_editor_workspace_edit::{plan as plan_edit, Applied, Failure, OpenDocument, Plan, Step};
+use lsp_types::{
+    DocumentChangeOperation, DocumentChanges, FileChangeType, FileEvent, OneOf, Url, WorkspaceEdit,
+};
 
 use crate::host::{Answer, Editor, Tasks};
 use crate::{By, TrustedFolders};
@@ -155,7 +158,7 @@ impl Edits {
         let (edit, folder, trust, open) =
             (wanted.edit.clone(), wanted.folder.clone(), Arc::clone(trust), open_now(editor));
         self.phase = Phase::Planning(wanted);
-        tasks.blocking(move || Answer::Planned(plan(&edit, &folder, &*trust, &for_plan(&open))));
+        tasks.blocking(move || Answer::Planned(plan_edit(&edit, &folder, &*trust, &for_plan(&open))));
     }
 
     pub(crate) fn planned(&mut self, plan: Result<Plan, String>, editor: &dyn Editor) -> Option<String> {
@@ -191,9 +194,11 @@ impl Edits {
         }
     }
 
+    /// `without`: the places of [`Shown`] that stay as they are, as the number of the step and of the place in it.
     pub(crate) fn answer(
         &mut self,
         yes: bool,
+        without: &[(usize, usize)],
         by: By,
         editor: &dyn Editor,
         trust: &Arc<TrustedFolders>,
@@ -208,15 +213,26 @@ impl Edits {
             self.phase = Phase::Asking(wanted, plan, shown);
             return Err("This edit deletes files, so a person has to say yes.".to_owned());
         }
+        let left = left_out(&shown, plan.steps(), without);
+        let edit = (!left.is_empty()).then(|| without_lines(wanted.edit.clone(), &left));
         let mut open = open_now(editor);
         let moves = |open: &Open| plan.place_of(&open.path).is_none_or(|to| to != open.path);
         let moved = open.iter().filter(|open| moves(open)).map(|open| (open.path.clone(), plan.place_of(&open.path)));
         let moved: Vec<_> = moved.collect();
         // The new text of a file with another place goes into the file: its tab opens it again there.
         open.retain(|open| open.unsaved || !moves(open));
+        let (wanted_folder, wanted_edit) = (wanted.folder.clone(), wanted.edit.clone());
         self.phase = Phase::Applying(wanted, changes(plan.steps()), moved);
-        let trust = Arc::clone(trust);
-        tasks.blocking(move || Answer::Applied(plan.apply(&*trust, &for_plan(&open))));
+        let (folder, trust) = (wanted_folder, Arc::clone(trust));
+        tasks.blocking(move || Answer::Applied((|| {
+            let open = for_plan(&open);
+            let Some(edit) = edit else { return plan.apply(&*trust, &open) };
+            // What the person saw must still be what happens.
+            if plan_edit(&wanted_edit, &folder, &*trust, &open)?.steps() != plan.steps() {
+                return Err("The files have changed since. Look at the edit again.".to_owned().into());
+            }
+            plan_edit(&edit, &folder, &*trust, &open)?.apply(&*trust, &open)
+        })()));
         Ok(())
     }
 
@@ -319,6 +335,62 @@ impl Edits {
             }
         }
     }
+}
+
+/// A file, and the lines of it that stay as they are, from 0. `None`: all of them.
+type LeftOut = (PathBuf, Option<Vec<Range<u32>>>);
+
+fn left_out(shown: &Shown, steps: &[Step], without: &[(usize, usize)]) -> Vec<LeftOut> {
+    let of_step = |(at, (shown, step)): (usize, (&ShownStep, &Step))| {
+        let Step::Text { path, .. } = step else { return None };
+        let places = without.iter().filter(|(step, _)| *step == at);
+        let lines: Vec<_> = places
+            .filter_map(|(_, place)| shown.places.get(*place))
+            .map(|place| place.line as u32 - 1..(place.line - 1 + place.before.len()) as u32)
+            .collect();
+        if lines.is_empty() {
+            return None;
+        }
+        let all = lines.len() == shown.places.len();
+        Some((path.clone(), (!all).then_some(lines)))
+    };
+    shown.steps.iter().zip(steps).enumerate().filter_map(of_step).collect()
+}
+
+fn without_lines(mut edit: WorkspaceEdit, left: &[LeftOut]) -> WorkspaceEdit {
+    let stays = |uri: &Url, range: &lsp_types::Range| {
+        let path = path_from_lsp_uri(uri);
+        let lines = path.and_then(|path| left.iter().find(|(own, _)| same(own, &path))).map(|(_, lines)| lines);
+        lines.is_some_and(|lines| {
+            let touches = |lines: &Range<u32>| range.start.line < lines.end && range.end.line >= lines.start;
+            lines.as_ref().is_none_or(|lines| lines.iter().any(touches))
+        })
+    };
+    let of_document = |edit: &mut lsp_types::TextDocumentEdit| {
+        let uri = edit.text_document.uri.clone();
+        edit.edits.retain(|edit| {
+            let range = match edit {
+                OneOf::Left(edit) => &edit.range,
+                OneOf::Right(edit) => &edit.text_edit.range,
+            };
+            !stays(&uri, range)
+        });
+    };
+    for (uri, edits) in edit.changes.iter_mut().flatten() {
+        edits.retain(|edit| !stays(uri, &edit.range));
+    }
+    match &mut edit.document_changes {
+        Some(DocumentChanges::Edits(edits)) => edits.iter_mut().for_each(of_document),
+        Some(DocumentChanges::Operations(operations)) => {
+            for operation in operations {
+                if let DocumentChangeOperation::Edit(edit) = operation {
+                    of_document(edit);
+                }
+            }
+        }
+        None => {}
+    }
+    edit
 }
 
 /// All texts or none. The error is the document that no longer has the text it should have.

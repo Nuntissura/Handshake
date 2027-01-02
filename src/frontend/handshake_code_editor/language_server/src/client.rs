@@ -272,6 +272,11 @@ impl LspClient {
         self.close_document_generation(self.reserve_document_sync_generation(), uri).await;
     }
 
+    /// Whether the last text given for this document had this version: then answers are about it.
+    pub fn has_version(&self, uri: &str, version: i64) -> bool {
+        self.document(uri).is_some_and(|document| document.version == version)
+    }
+
     /// Tell this after a save: some servers, such as rust-analyzer, check the project only then.
     pub fn document_saved(&self, uri: &str) {
         let Some(document) = self.shared.documents.get(uri) else { return };

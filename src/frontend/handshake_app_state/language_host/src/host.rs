@@ -409,13 +409,28 @@ impl LanguageHost {
         (self.tasks.wake)();
     }
 
+    /// The same for an edit that did not begin in an open document, such as after a file moved in `folder`.
+    pub fn want_edit_for(&mut self, folder: &Path, label: String, edit: WorkspaceEdit) {
+        let Some(folder) = self.trusted_above(folder) else {
+            self.told.push(format!("{label}: this folder is not trusted, so nothing in it is changed."));
+            return;
+        };
+        self.edits.want(Wanted { label, edit, folder, proposal: None });
+        (self.tasks.wake)();
+    }
+
     /// The edit that waits for a yes.
     pub fn shown(&self) -> Option<&Shown> {
         self.edits.shown()
     }
 
     pub fn answer(&mut self, yes: bool, by: By, editor: &dyn Editor) -> Result<(), String> {
-        self.edits.answer(yes, by, editor, &self.trust, &self.tasks)
+        self.edits.answer(yes, &[], by, editor, &self.trust, &self.tasks)
+    }
+
+    /// A yes, but these places of [`shown`](Self::shown) stay as they are: the number of the step and of the place in it.
+    pub fn answer_without(&mut self, without: &[(usize, usize)], by: By, editor: &dyn Editor) -> Result<(), String> {
+        self.edits.answer(true, without, by, editor, &self.trust, &self.tasks)
     }
 
     /// The name of the edit that [`undo`](Self::undo) takes back.
