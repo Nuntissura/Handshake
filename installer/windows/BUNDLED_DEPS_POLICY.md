@@ -69,8 +69,8 @@ upgrade/uninstall. It is not yet code-signed; signing remains a later concern.
 - `Inter-Regular.ttf` and `Inter-Bold.ttf` are **embedded** in `handshake-native.exe` at compile
   time via `include_bytes!` (`src/frontend/handshake_native/src/app.rs`, `install_fonts`).
 - No external font installation is required on the user's machine.
-- Inter is the canonical Handshake UI font (matches the React app's
-  `app/src/App.css` `font-family: 'Inter', system-ui`).
+- Inter is the canonical Handshake UI font. `build_font_definitions` in the same file puts it first
+  in the default text family.
 - License: Inter is OFL-licensed. `assets/fonts/OFL.txt` ships the SIL Open Font License and is
   included in the install payload requirements (RISK-3 / CONTROL-3).
 

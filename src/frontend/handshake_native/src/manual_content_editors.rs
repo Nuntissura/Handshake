@@ -309,8 +309,7 @@ fn mt108_hardening_body() -> String {
 }
 
 fn purpose_body() -> String {
-    "The native editors are Handshake's Notes pillar. They REPLACE the legacy React/Monaco/Excalidraw/\
-graph surfaces (kept read-only under app/src as the parity reference) with native egui + AccessKit panes \
+    "The native editors are Handshake's Notes pillar: native egui + AccessKit panes \
 that share ONE selection, ONE clipboard, ONE command bus, and ONE undo scope — the WP-012 melt-together \
 substrate built on command_registry.rs + event_bus.rs. The default work surface opens the CODE editor, the \
 RICH-TEXT Notes editor, and Runtime Chat side by side; secondary panes include the Loom GRAPH view, the \
@@ -469,8 +468,7 @@ status-bar-render-whitespace."
 }
 
 fn safety_constraints_body() -> String {
-    "The editors NEVER write to .GOV/** (it is a live governance junction). They NEVER touch the legacy \
-app/src/** React surface except as a read-only parity reference. ALL persistence goes through \
+    "The editors NEVER write to .GOV/** (repo governance is not product data). ALL persistence goes through \
 handshake_core — its embedded SurrealDB/EventLedger authority only; there are no direct database writes \
 from the editors, and there is no external database server, connection string, or operator-launched database \
 process anywhere in this contract. \

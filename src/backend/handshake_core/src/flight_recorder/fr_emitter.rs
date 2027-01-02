@@ -18,16 +18,13 @@
 //!    matching FR-EVT-SPAN-* via the registry.
 //!  - [`NullFrRecorder`] — fail-open no-op; used in unit tests and as the
 //!    default emitter in untouched call sites.
-//!  - [`InMemoryStubFrRecorder`] — async-capable in-memory recorder for
-//!    integration assertions.
 //!  - [`SurrealFrRecorder`] — production sink. Adapts MT-191's batched-
 //!    channel pattern: every `record` call non-blockingly sends onto a
 //!    bounded mpsc; a background flusher drains the channel into
 //!    `kernel_event_ledger` in batched inserts. The recorder's [`Drop`]
 //!    signals the flusher to drain and shut down.
 //!  - [`current_span_emitter`] / [`set_span_emitter_scope`] — task-local
-//!    injection point so tests can substitute `NullFrRecorder` /
-//!    `InMemoryStubFrRecorder` without touching every call site.
+//!    injection point, so a recorder can be replaced without touching every call site.
 //!
 //! Authority-files alignment: MT-199 `owned_files` names
 //! `src/backend/handshake_core/src/observability/fr_emitter.rs`; the
@@ -48,7 +45,7 @@ use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -205,70 +202,6 @@ impl FrRecorder for NullFrRecorder {
         _span_context: Option<SpanContextRef>,
     ) -> RecordFuture<'a> {
         Box::pin(async { Ok(()) })
-    }
-}
-
-// ---------------- InMemoryStubFrRecorder ----------------
-
-/// Captured event for assertions.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CapturedFrEvent {
-    pub event_id: FrEventId,
-    pub payload: JsonValue,
-    pub span_context: Option<SpanContextRef>,
-    pub captured_at_utc: DateTime<Utc>,
-}
-
-/// In-memory recorder used by integration tests. Captures the
-/// (event_id, payload, span_context) triple verbatim so assertions
-/// can introspect parent_span_id correlation, sampling effects,
-/// and Drop-on-panic emission.
-#[derive(Debug, Default)]
-pub struct InMemoryStubFrRecorder {
-    events: Mutex<Vec<CapturedFrEvent>>,
-}
-
-impl InMemoryStubFrRecorder {
-    pub fn new() -> Self {
-        Self {
-            events: Mutex::new(Vec::new()),
-        }
-    }
-
-    pub fn snapshot(&self) -> Vec<CapturedFrEvent> {
-        self.events.lock().unwrap().clone()
-    }
-
-    pub fn count_of(&self, event_id: FrEventId) -> usize {
-        self.events
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|e| e.event_id == event_id)
-            .count()
-    }
-
-    pub fn clear(&self) {
-        self.events.lock().unwrap().clear();
-    }
-}
-
-impl FrRecorder for InMemoryStubFrRecorder {
-    fn record<'a>(
-        &'a self,
-        event_id: FrEventId,
-        payload: JsonValue,
-        span_context: Option<SpanContextRef>,
-    ) -> RecordFuture<'a> {
-        Box::pin(async move {
-            self.events.lock().unwrap().push(CapturedFrEvent {
-                event_id,
-                payload,
-                span_context,
-                captured_at_utc: Utc::now(),
-            });
-            Ok(())
-        })
     }
 }
 

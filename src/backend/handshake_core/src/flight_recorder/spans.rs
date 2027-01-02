@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use surrealdb::types::{RecordId, SurrealValue};
 use thiserror::Error;
 use uuid::Uuid;
@@ -181,30 +181,6 @@ impl ActivitySpan {
 
 pub trait FrSpanRecorder: Send + Sync {
     fn record(&self, event_id: FrEventId, payload: serde_json::Value);
-}
-
-pub struct StubFrRecorder {
-    pub events: Arc<Mutex<Vec<(FrEventId, serde_json::Value)>>>,
-}
-
-impl StubFrRecorder {
-    pub fn new() -> Self {
-        Self {
-            events: Arc::new(Mutex::new(Vec::new())),
-        }
-    }
-}
-
-impl Default for StubFrRecorder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl FrSpanRecorder for StubFrRecorder {
-    fn record(&self, event_id: FrEventId, payload: serde_json::Value) {
-        self.events.lock().unwrap().push((event_id, payload));
-    }
 }
 
 /// SpanGuard: RAII wrapper. On Drop emits the appropriate SpanEnded/SpanFailed
@@ -429,16 +405,6 @@ impl Offset {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AggregateQueryFixture {
-    pub sessions: Vec<SessionSummary>,
-    pub activities: Vec<ActivityRow>,
-    pub timeline_entries: Vec<(Uuid, SessionTimelineEntry)>,
-    pub active_leases: u32,
-    pub in_flight_micro_tasks: u32,
-    pub pending_mailbox_messages: u32,
-}
-
 #[derive(Debug, Error)]
 pub enum AggregateQueryError {
     #[error("query time range is invalid: from_utc is after to_utc")]
@@ -451,26 +417,12 @@ pub enum AggregateQueryError {
 
 #[derive(Clone)]
 pub struct SessionAggregateQueries {
-    backend: AggregateQueryBackend,
-}
-
-#[derive(Clone)]
-enum AggregateQueryBackend {
-    Fixture(AggregateQueryFixture),
-    Surreal(SurrealStorage),
+    storage: SurrealStorage,
 }
 
 impl SessionAggregateQueries {
     pub fn new(storage: SurrealStorage) -> Self {
-        Self {
-            backend: AggregateQueryBackend::Surreal(storage),
-        }
-    }
-
-    pub fn from_fixture(fixture: AggregateQueryFixture) -> Self {
-        Self {
-            backend: AggregateQueryBackend::Fixture(fixture),
-        }
+        Self { storage }
     }
 
     pub async fn activity_for_model_session(
@@ -499,67 +451,47 @@ impl SessionAggregateQueries {
         limit: Limit,
     ) -> Result<Vec<ActivityRow>, AggregateQueryError> {
         validate_range(from_utc, to_utc)?;
-        match &self.backend {
-            AggregateQueryBackend::Fixture(fixture) => {
-                let mut rows: Vec<_> = fixture
-                    .activities
-                    .iter()
-                    .filter(|row| row.model_session_id == model_session_id)
-                    .filter(|row| in_range(row.started_at_utc, from_utc, to_utc))
-                    .cloned()
-                    .collect();
-                rows.sort_by_key(|row| (row.started_at_utc, row.span_id));
-                rows = rows
-                    .into_iter()
-                    .skip(offset.as_usize())
-                    .take(limit.as_usize())
-                    .collect();
-                Ok(rows)
-            }
-            AggregateQueryBackend::Surreal(storage) => {
-                #[derive(SurrealValue)]
-                struct Bindings {
-                    model_session_id: Uuid,
-                    from_utc: DateTime<Utc>,
-                    to_utc: DateTime<Utc>,
-                    limit: i64,
-                    offset: i64,
-                }
-
-                let bindings = Bindings {
-                    model_session_id,
-                    from_utc,
-                    to_utc,
-                    limit: limit.as_usize() as i64,
-                    offset: offset.as_usize() as i64,
-                };
-                // The previous SQL join is expressed as record-link traversal
-                // through `parent_span_id`.
-                storage
-                    .with_data_operation(move |database| {
-                        Box::pin(async move {
-                            database
-                                .query_values(
-                                    "SELECT span_id, \
-                                     record::id(parent_span_id) AS parent_span_id, \
-                                     parent_span_id.model_session_id AS model_session_id, \
-                                     parent_span_id.session_id AS session_id, \
-                                     activity_kind, started_at_utc, ended_at_utc, status \
-                                     FROM kernel_activity_span \
-                                     WHERE parent_span_id.model_session_id = $model_session_id \
-                                       AND started_at_utc >= $from_utc \
-                                       AND started_at_utc <= $to_utc \
-                                     ORDER BY started_at_utc ASC, span_id ASC \
-                                     LIMIT $limit START $offset;",
-                                    bindings,
-                                )
-                                .await
-                        })
-                    })
-                    .await
-                    .map_err(AggregateQueryError::from)
-            }
+        #[derive(SurrealValue)]
+        struct Bindings {
+            model_session_id: Uuid,
+            from_utc: DateTime<Utc>,
+            to_utc: DateTime<Utc>,
+            limit: i64,
+            offset: i64,
         }
+
+        let bindings = Bindings {
+            model_session_id,
+            from_utc,
+            to_utc,
+            limit: limit.as_usize() as i64,
+            offset: offset.as_usize() as i64,
+        };
+        // The previous SQL join is expressed as record-link traversal
+        // through `parent_span_id`.
+        self.storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values(
+                            "SELECT span_id, \
+                             record::id(parent_span_id) AS parent_span_id, \
+                             parent_span_id.model_session_id AS model_session_id, \
+                             parent_span_id.session_id AS session_id, \
+                             activity_kind, started_at_utc, ended_at_utc, status \
+                             FROM kernel_activity_span \
+                             WHERE parent_span_id.model_session_id = $model_session_id \
+                               AND started_at_utc >= $from_utc \
+                               AND started_at_utc <= $to_utc \
+                             ORDER BY started_at_utc ASC, span_id ASC \
+                             LIMIT $limit START $offset;",
+                            bindings,
+                        )
+                        .await
+                })
+            })
+            .await
+            .map_err(AggregateQueryError::from)
     }
 
     pub async fn sessions_touching_wp(
@@ -582,102 +514,83 @@ impl SessionAggregateQueries {
         limit: Limit,
     ) -> Result<Vec<SessionSummary>, AggregateQueryError> {
         validate_range(from_utc, to_utc)?;
-        match &self.backend {
-            AggregateQueryBackend::Fixture(fixture) => {
-                let mut rows: Vec<_> = fixture
-                    .sessions
-                    .iter()
-                    .filter(|row| row.wp_id.as_deref() == Some(wp_id))
-                    .filter(|row| session_overlaps(row, from_utc, to_utc))
-                    .cloned()
-                    .collect();
-                rows.sort_by_key(|row| (row.started_at_utc, row.session_id));
-                rows = rows
-                    .into_iter()
-                    .skip(offset.as_usize())
-                    .take(limit.as_usize())
-                    .collect();
-                Ok(rows)
-            }
-            AggregateQueryBackend::Surreal(storage) => {
-                #[derive(SurrealValue)]
-                struct SpanBindings {
-                    wp_id: String,
-                    from_utc: DateTime<Utc>,
-                    to_utc: DateTime<Utc>,
-                }
+        #[derive(SurrealValue)]
+        struct SpanBindings {
+            wp_id: String,
+            from_utc: DateTime<Utc>,
+            to_utc: DateTime<Utc>,
+        }
 
-                #[derive(SurrealValue)]
-                struct SpanRow {
-                    session_id: Uuid,
-                    model_session_id: Uuid,
-                    started_at_utc: DateTime<Utc>,
-                    ended_at_utc: Option<DateTime<Utc>>,
-                }
+        #[derive(SurrealValue)]
+        struct SpanRow {
+            session_id: Uuid,
+            model_session_id: Uuid,
+            started_at_utc: DateTime<Utc>,
+            ended_at_utc: Option<DateTime<Utc>>,
+        }
 
-                // The previous single SQL statement joined jobs to spans and
-                // grouped server-side. The subquery keeps the wp filter
-                // server-side; MIN/MAX grouping with PostgreSQL's
-                // NULL-ignoring MAX semantics is reproduced client-side.
-                // `COALESCE(ended, $to) >= $from` reduces to
-                // `ended = NONE OR ended >= $from` because the validated
-                // range guarantees `$to >= $from`.
-                let bindings = SpanBindings {
-                    wp_id: wp_id.to_string(),
-                    from_utc,
-                    to_utc,
-                };
-                let rows: Vec<SpanRow> = storage
-                    .with_data_operation(move |database| {
-                        Box::pin(async move {
-                            database
-                                .query_values(
-                                    "SELECT session_id, model_session_id, started_at_utc, \
-                                     ended_at_utc FROM kernel_model_session_span \
-                                     WHERE session_id IN \
-                                       (SELECT VALUE claimed_by_session \
-                                        FROM kernel_micro_task_job \
-                                        WHERE wp_id = $wp_id \
-                                          AND claimed_by_session != NONE) \
-                                       AND started_at_utc <= $to_utc \
-                                       AND (ended_at_utc = NONE OR ended_at_utc >= $from_utc);",
-                                    bindings,
-                                )
-                                .await
-                        })
-                    })
-                    .await?;
+        // The previous single SQL statement joined jobs to spans and
+        // grouped server-side. The subquery keeps the wp filter
+        // server-side; MIN/MAX grouping with PostgreSQL's
+        // NULL-ignoring MAX semantics is reproduced client-side.
+        // `COALESCE(ended, $to) >= $from` reduces to
+        // `ended = NONE OR ended >= $from` because the validated
+        // range guarantees `$to >= $from`.
+        let bindings = SpanBindings {
+            wp_id: wp_id.to_string(),
+            from_utc,
+            to_utc,
+        };
+        let rows: Vec<SpanRow> = self
+            .storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values(
+                            "SELECT session_id, model_session_id, started_at_utc, \
+                             ended_at_utc FROM kernel_model_session_span \
+                             WHERE session_id IN \
+                               (SELECT VALUE claimed_by_session \
+                                FROM kernel_micro_task_job \
+                                WHERE wp_id = $wp_id \
+                                  AND claimed_by_session != NONE) \
+                               AND started_at_utc <= $to_utc \
+                               AND (ended_at_utc = NONE OR ended_at_utc >= $from_utc);",
+                            bindings,
+                        )
+                        .await
+                })
+            })
+            .await?;
 
-                let mut grouped: BTreeMap<(Uuid, Uuid), SessionSummary> = BTreeMap::new();
-                for row in rows {
-                    let entry = grouped
-                        .entry((row.session_id, row.model_session_id))
-                        .or_insert_with(|| SessionSummary {
-                            session_id: row.session_id,
-                            model_session_id: row.model_session_id,
-                            wp_id: Some(wp_id.to_string()),
-                            started_at_utc: row.started_at_utc,
-                            ended_at_utc: None,
-                        });
-                    entry.started_at_utc = entry.started_at_utc.min(row.started_at_utc);
-                    // SQL MAX ignores NULLs: an open span does not clear an
-                    // already-observed end time.
-                    if let Some(ended) = row.ended_at_utc {
-                        entry.ended_at_utc = Some(match entry.ended_at_utc {
-                            Some(existing) => existing.max(ended),
-                            None => ended,
-                        });
-                    }
-                }
-                let mut summaries: Vec<SessionSummary> = grouped.into_values().collect();
-                summaries.sort_by_key(|row| (row.started_at_utc, row.session_id));
-                Ok(summaries
-                    .into_iter()
-                    .skip(offset.as_usize())
-                    .take(limit.as_usize())
-                    .collect())
+        let mut grouped: BTreeMap<(Uuid, Uuid), SessionSummary> = BTreeMap::new();
+        for row in rows {
+            let entry = grouped
+                .entry((row.session_id, row.model_session_id))
+                .or_insert_with(|| SessionSummary {
+                    session_id: row.session_id,
+                    model_session_id: row.model_session_id,
+                    wp_id: Some(wp_id.to_string()),
+                    started_at_utc: row.started_at_utc,
+                    ended_at_utc: None,
+                });
+            entry.started_at_utc = entry.started_at_utc.min(row.started_at_utc);
+            // SQL MAX ignores NULLs: an open span does not clear an
+            // already-observed end time.
+            if let Some(ended) = row.ended_at_utc {
+                entry.ended_at_utc = Some(match entry.ended_at_utc {
+                    Some(existing) => existing.max(ended),
+                    None => ended,
+                });
             }
         }
+        let mut summaries: Vec<SessionSummary> = grouped.into_values().collect();
+        summaries.sort_by_key(|row| (row.started_at_utc, row.session_id));
+        Ok(summaries
+            .into_iter()
+            .skip(offset.as_usize())
+            .take(limit.as_usize())
+            .collect())
     }
 
     pub async fn slowest_spans_by_activity_kind(
@@ -695,71 +608,40 @@ impl SessionAggregateQueries {
         offset: Offset,
         limit: Limit,
     ) -> Result<Vec<SpanLatencyRow>, AggregateQueryError> {
-        match &self.backend {
-            AggregateQueryBackend::Fixture(fixture) => {
-                let mut rows: Vec<_> = fixture
-                    .activities
-                    .iter()
-                    .filter(|row| row.activity_kind == activity_kind)
-                    .filter_map(|row| {
-                        let ended_at_utc = row.ended_at_utc?;
-                        Some(SpanLatencyRow {
-                            span_id: row.span_id,
-                            session_id: row.session_id,
-                            activity_kind: row.activity_kind.clone(),
-                            duration_ms: (ended_at_utc - row.started_at_utc).num_milliseconds(),
-                        })
-                    })
-                    .collect();
-                rows.sort_by(|a, b| {
-                    b.duration_ms
-                        .cmp(&a.duration_ms)
-                        .then_with(|| a.span_id.cmp(&b.span_id))
-                });
-                rows = rows
-                    .into_iter()
-                    .skip(offset.as_usize())
-                    .take(limit.as_usize())
-                    .collect();
-                Ok(rows)
-            }
-            AggregateQueryBackend::Surreal(storage) => {
-                #[derive(SurrealValue)]
-                struct Bindings {
-                    activity_kind: String,
-                    limit: i64,
-                    offset: i64,
-                }
-
-                let bindings = Bindings {
-                    activity_kind: activity_kind.to_string(),
-                    limit: limit.as_usize() as i64,
-                    offset: offset.as_usize() as i64,
-                };
-                storage
-                    .with_data_operation(move |database| {
-                        Box::pin(async move {
-                            database
-                                .query_values(
-                                    "SELECT span_id, \
-                                     parent_span_id.session_id AS session_id, \
-                                     activity_kind, \
-                                     duration::millis(ended_at_utc - started_at_utc) \
-                                         AS duration_ms \
-                                     FROM kernel_activity_span \
-                                     WHERE activity_kind = $activity_kind \
-                                       AND ended_at_utc != NONE \
-                                     ORDER BY duration_ms DESC, span_id ASC \
-                                     LIMIT $limit START $offset;",
-                                    bindings,
-                                )
-                                .await
-                        })
-                    })
-                    .await
-                    .map_err(AggregateQueryError::from)
-            }
+        #[derive(SurrealValue)]
+        struct Bindings {
+            activity_kind: String,
+            limit: i64,
+            offset: i64,
         }
+
+        let bindings = Bindings {
+            activity_kind: activity_kind.to_string(),
+            limit: limit.as_usize() as i64,
+            offset: offset.as_usize() as i64,
+        };
+        self.storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_values(
+                            "SELECT span_id, \
+                             parent_span_id.session_id AS session_id, \
+                             activity_kind, \
+                             duration::millis(ended_at_utc - started_at_utc) \
+                                 AS duration_ms \
+                             FROM kernel_activity_span \
+                             WHERE activity_kind = $activity_kind \
+                               AND ended_at_utc != NONE \
+                             ORDER BY duration_ms DESC, span_id ASC \
+                             LIMIT $limit START $offset;",
+                            bindings,
+                        )
+                        .await
+                })
+            })
+            .await
+            .map_err(AggregateQueryError::from)
     }
 
     pub async fn session_timeline(
@@ -782,206 +664,161 @@ impl SessionAggregateQueries {
         limit: Limit,
     ) -> Result<SessionTimeline, AggregateQueryError> {
         validate_range(from_utc, to_utc)?;
-        match &self.backend {
-            AggregateQueryBackend::Fixture(fixture) => {
-                let mut entries: Vec<_> = fixture
-                    .timeline_entries
-                    .iter()
-                    .filter(|(entry_session_id, _)| *entry_session_id == session_id)
-                    .map(|(_, entry)| entry)
-                    .filter(|entry| in_range(entry.at_utc, from_utc, to_utc))
-                    .cloned()
-                    .collect();
-                entries.sort_by_key(|entry| entry.at_utc);
-                entries = entries
-                    .into_iter()
-                    .skip(offset.as_usize())
-                    .take(limit.as_usize())
-                    .collect();
-                Ok(SessionTimeline {
-                    session_id,
-                    entries,
-                })
-            }
-            AggregateQueryBackend::Surreal(storage) => {
-                // SurrealQL has no UNION, so one explicit transaction reads
-                // all five bounded sources from the same database snapshot.
-                // The client then merges and pages that snapshot exactly as
-                // the historical SQL outer query did. A row past
-                // `offset + limit` in any one source cannot reach the final
-                // requested page.
-                #[derive(SurrealValue)]
-                struct SourceBindings {
-                    session_id: Uuid,
-                    session_run_id: String,
-                    from_utc: DateTime<Utc>,
-                    to_utc: DateTime<Utc>,
-                    cap: i64,
-                }
-
-                let bindings = SourceBindings {
-                    session_id,
-                    session_run_id: session_id.to_string(),
-                    from_utc,
-                    to_utc,
-                    cap: (offset.as_usize() + limit.as_usize()) as i64,
-                };
-
-                const TIMELINE_SNAPSHOT: &str = "BEGIN TRANSACTION; \
-                    SELECT 'event' AS kind, created_at AS at_utc, event_type AS summary \
-                     FROM kernel_event_ledger WHERE session_run_id = $session_run_id \
-                       AND created_at >= $from_utc AND created_at <= $to_utc \
-                     ORDER BY at_utc ASC, summary ASC LIMIT $cap; \
-                    SELECT 'span' AS kind, started_at_utc AS at_utc, activity_kind AS summary \
-                     FROM kernel_activity_span \
-                     WHERE parent_span_id.session_id = $session_id \
-                       AND started_at_utc >= $from_utc AND started_at_utc <= $to_utc \
-                     ORDER BY at_utc ASC, summary ASC LIMIT $cap; \
-                    SELECT 'checkpoint' AS kind, created_at_utc AS at_utc, \
-                     string::concat(state_kind, ':', <string>last_event_ledger_seq) AS summary \
-                     FROM kernel_session_checkpoint WHERE session_id = $session_id \
-                       AND created_at_utc >= $from_utc AND created_at_utc <= $to_utc \
-                     ORDER BY at_utc ASC, summary ASC LIMIT $cap; \
-                    SELECT 'mailbox_message' AS kind, created_at_utc AS at_utc, \
-                     message_type AS summary FROM role_mailbox_message \
-                     WHERE record::id(thread_id) IN \
-                       (SELECT VALUE mailbox_thread_id FROM kernel_micro_task_job \
-                        WHERE claimed_by_session = $session_id \
-                          AND mailbox_thread_id != NONE) \
-                       AND created_at_utc >= $from_utc AND created_at_utc <= $to_utc \
-                     ORDER BY at_utc ASC, summary ASC LIMIT $cap; \
-                    SELECT 'mt_outcome' AS kind, recorded_at_utc AS at_utc, \
-                     outcome_kind AS summary FROM kernel_mt_outcome \
-                     WHERE job_id.claimed_by_session = $session_id \
-                       AND recorded_at_utc >= $from_utc AND recorded_at_utc <= $to_utc \
-                     ORDER BY at_utc ASC, summary ASC LIMIT $cap; \
-                    COMMIT TRANSACTION;";
-
-                let [events, spans, checkpoints, mailbox_messages, mt_outcomes]: [Vec<
-                    SessionTimelineEntry,
-                >;
-                    5] = storage
-                    .with_data_operation(move |database| {
-                        Box::pin(async move {
-                            database
-                                .query_five_values_at(TIMELINE_SNAPSHOT, bindings, [1, 2, 3, 4, 5])
-                                .await
-                        })
-                    })
-                    .await?;
-                let mut entries = events;
-                entries.extend(spans);
-                entries.extend(checkpoints);
-                entries.extend(mailbox_messages);
-                entries.extend(mt_outcomes);
-                entries.sort_by(|a, b| {
-                    a.at_utc
-                        .cmp(&b.at_utc)
-                        .then_with(|| a.kind.cmp(&b.kind))
-                        .then_with(|| a.summary.cmp(&b.summary))
-                });
-                let entries = entries
-                    .into_iter()
-                    .skip(offset.as_usize())
-                    .take(limit.as_usize())
-                    .collect();
-
-                Ok(SessionTimeline {
-                    session_id,
-                    entries,
-                })
-            }
+        // SurrealQL has no UNION, so one explicit transaction reads
+        // all five bounded sources from the same database snapshot.
+        // The client then merges and pages that snapshot exactly as
+        // the historical SQL outer query did. A row past
+        // `offset + limit` in any one source cannot reach the final
+        // requested page.
+        #[derive(SurrealValue)]
+        struct SourceBindings {
+            session_id: Uuid,
+            session_run_id: String,
+            from_utc: DateTime<Utc>,
+            to_utc: DateTime<Utc>,
+            cap: i64,
         }
+
+        let bindings = SourceBindings {
+            session_id,
+            session_run_id: session_id.to_string(),
+            from_utc,
+            to_utc,
+            cap: (offset.as_usize() + limit.as_usize()) as i64,
+        };
+
+        const TIMELINE_SNAPSHOT: &str = "BEGIN TRANSACTION; \
+            SELECT 'event' AS kind, created_at AS at_utc, event_type AS summary \
+             FROM kernel_event_ledger WHERE session_run_id = $session_run_id \
+               AND created_at >= $from_utc AND created_at <= $to_utc \
+             ORDER BY at_utc ASC, summary ASC LIMIT $cap; \
+            SELECT 'span' AS kind, started_at_utc AS at_utc, activity_kind AS summary \
+             FROM kernel_activity_span \
+             WHERE parent_span_id.session_id = $session_id \
+               AND started_at_utc >= $from_utc AND started_at_utc <= $to_utc \
+             ORDER BY at_utc ASC, summary ASC LIMIT $cap; \
+            SELECT 'checkpoint' AS kind, created_at_utc AS at_utc, \
+             string::concat(state_kind, ':', <string>last_event_ledger_seq) AS summary \
+             FROM kernel_session_checkpoint WHERE session_id = $session_id \
+               AND created_at_utc >= $from_utc AND created_at_utc <= $to_utc \
+             ORDER BY at_utc ASC, summary ASC LIMIT $cap; \
+            SELECT 'mailbox_message' AS kind, created_at_utc AS at_utc, \
+             message_type AS summary FROM role_mailbox_message \
+             WHERE record::id(thread_id) IN \
+               (SELECT VALUE mailbox_thread_id FROM kernel_micro_task_job \
+                WHERE claimed_by_session = $session_id \
+                  AND mailbox_thread_id != NONE) \
+               AND created_at_utc >= $from_utc AND created_at_utc <= $to_utc \
+             ORDER BY at_utc ASC, summary ASC LIMIT $cap; \
+            SELECT 'mt_outcome' AS kind, recorded_at_utc AS at_utc, \
+             outcome_kind AS summary FROM kernel_mt_outcome \
+             WHERE job_id.claimed_by_session = $session_id \
+               AND recorded_at_utc >= $from_utc AND recorded_at_utc <= $to_utc \
+             ORDER BY at_utc ASC, summary ASC LIMIT $cap; \
+            COMMIT TRANSACTION;";
+
+        let [events, spans, checkpoints, mailbox_messages, mt_outcomes]: [Vec<SessionTimelineEntry>;
+            5] = self
+            .storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_five_values_at(TIMELINE_SNAPSHOT, bindings, [1, 2, 3, 4, 5])
+                        .await
+                })
+            })
+            .await?;
+        let mut entries = events;
+        entries.extend(spans);
+        entries.extend(checkpoints);
+        entries.extend(mailbox_messages);
+        entries.extend(mt_outcomes);
+        entries.sort_by(|a, b| {
+            a.at_utc
+                .cmp(&b.at_utc)
+                .then_with(|| a.kind.cmp(&b.kind))
+                .then_with(|| a.summary.cmp(&b.summary))
+        });
+        let entries = entries
+            .into_iter()
+            .skip(offset.as_usize())
+            .take(limit.as_usize())
+            .collect();
+
+        Ok(SessionTimeline {
+            session_id,
+            entries,
+        })
     }
 
     pub async fn swarm_concurrency_snapshot(
         &self,
         now: DateTime<Utc>,
     ) -> Result<SwarmSnapshot, AggregateQueryError> {
-        match &self.backend {
-            AggregateQueryBackend::Fixture(fixture) => Ok(SwarmSnapshot {
-                active_sessions: fixture
-                    .sessions
-                    .iter()
-                    .filter(|session| {
-                        session.started_at_utc <= now
-                            && session
-                                .ended_at_utc
-                                .map(|ended| ended > now)
-                                .unwrap_or(true)
-                    })
-                    .count() as u32,
-                active_leases: fixture.active_leases,
-                in_flight_micro_tasks: fixture.in_flight_micro_tasks,
-                pending_mailbox_messages: fixture.pending_mailbox_messages,
-                captured_at_utc: now,
-            }),
-            AggregateQueryBackend::Surreal(storage) => {
-                #[derive(SurrealValue)]
-                struct NowBinding {
-                    now: DateTime<Utc>,
-                }
-
-                #[derive(SurrealValue)]
-                struct SnapshotCounts {
-                    active_sessions: i64,
-                    active_leases: i64,
-                    in_flight_micro_tasks: i64,
-                    pending_mailbox_messages: i64,
-                }
-
-                // One RETURN statement evaluates all four subqueries in a
-                // single statement (one transaction), preserving the
-                // single-snapshot property of the previous SQL statement.
-                let counts: Option<SnapshotCounts> = storage
-                    .with_data_operation(move |database| {
-                        Box::pin(async move {
-                            database
-                                .query_first(
-                                    "RETURN { \
-                                     active_sessions: array::len(array::distinct(( \
-                                         SELECT VALUE session_id FROM kernel_model_session_span \
-                                         WHERE started_at_utc <= $now \
-                                           AND (ended_at_utc = NONE OR ended_at_utc > $now)))), \
-                                     active_leases: array::len(( \
-                                         SELECT VALUE lease_id FROM role_mailbox_claim_lease \
-                                         WHERE released_at_utc = NONE \
-                                           AND expires_at_utc > $now)), \
-                                     in_flight_micro_tasks: array::len(( \
-                                         SELECT VALUE job_id FROM kernel_micro_task_job \
-                                         WHERE state IN \
-                                           ['claimed', 'running', 'in_progress', 'blocked'])), \
-                                     pending_mailbox_messages: array::len(( \
-                                         SELECT VALUE message_id FROM role_mailbox_message \
-                                         WHERE delivery_state IN \
-                                           ['pending', 'queued', 'delivered'])) \
-                                     };",
-                                    NowBinding { now },
-                                )
-                                .await
-                        })
-                    })
-                    .await?;
-                let counts = counts.ok_or(AggregateQueryError::CountOverflow {
-                    field: "snapshot",
-                    value: -1,
-                })?;
-
-                Ok(SwarmSnapshot {
-                    active_sessions: count_to_u32("active_sessions", counts.active_sessions)?,
-                    active_leases: count_to_u32("active_leases", counts.active_leases)?,
-                    in_flight_micro_tasks: count_to_u32(
-                        "in_flight_micro_tasks",
-                        counts.in_flight_micro_tasks,
-                    )?,
-                    pending_mailbox_messages: count_to_u32(
-                        "pending_mailbox_messages",
-                        counts.pending_mailbox_messages,
-                    )?,
-                    captured_at_utc: now,
-                })
-            }
+        #[derive(SurrealValue)]
+        struct NowBinding {
+            now: DateTime<Utc>,
         }
+
+        #[derive(SurrealValue)]
+        struct SnapshotCounts {
+            active_sessions: i64,
+            active_leases: i64,
+            in_flight_micro_tasks: i64,
+            pending_mailbox_messages: i64,
+        }
+
+        // One RETURN statement evaluates all four subqueries in a
+        // single statement (one transaction), preserving the
+        // single-snapshot property of the previous SQL statement.
+        let counts: Option<SnapshotCounts> = self
+            .storage
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_first(
+                            "RETURN { \
+                             active_sessions: array::len(array::distinct(( \
+                                 SELECT VALUE session_id FROM kernel_model_session_span \
+                                 WHERE started_at_utc <= $now \
+                                   AND (ended_at_utc = NONE OR ended_at_utc > $now)))), \
+                             active_leases: array::len(( \
+                                 SELECT VALUE lease_id FROM role_mailbox_claim_lease \
+                                 WHERE released_at_utc = NONE \
+                                   AND expires_at_utc > $now)), \
+                             in_flight_micro_tasks: array::len(( \
+                                 SELECT VALUE job_id FROM kernel_micro_task_job \
+                                 WHERE state IN \
+                                   ['claimed', 'running', 'in_progress', 'blocked'])), \
+                             pending_mailbox_messages: array::len(( \
+                                 SELECT VALUE message_id FROM role_mailbox_message \
+                                 WHERE delivery_state IN \
+                                   ['pending', 'queued', 'delivered'])) \
+                             };",
+                            NowBinding { now },
+                        )
+                        .await
+                })
+            })
+            .await?;
+        let counts = counts.ok_or(AggregateQueryError::CountOverflow {
+            field: "snapshot",
+            value: -1,
+        })?;
+
+        Ok(SwarmSnapshot {
+            active_sessions: count_to_u32("active_sessions", counts.active_sessions)?,
+            active_leases: count_to_u32("active_leases", counts.active_leases)?,
+            in_flight_micro_tasks: count_to_u32(
+                "in_flight_micro_tasks",
+                counts.in_flight_micro_tasks,
+            )?,
+            pending_mailbox_messages: count_to_u32(
+                "pending_mailbox_messages",
+                counts.pending_mailbox_messages,
+            )?,
+            captured_at_utc: now,
+        })
     }
 }
 
@@ -997,16 +834,4 @@ fn validate_range(
         return Err(AggregateQueryError::InvalidTimeRange);
     }
     Ok(())
-}
-
-fn in_range(at_utc: DateTime<Utc>, from_utc: DateTime<Utc>, to_utc: DateTime<Utc>) -> bool {
-    at_utc >= from_utc && at_utc <= to_utc
-}
-
-fn session_overlaps(row: &SessionSummary, from_utc: DateTime<Utc>, to_utc: DateTime<Utc>) -> bool {
-    row.started_at_utc <= to_utc
-        && row
-            .ended_at_utc
-            .map(|ended| ended >= from_utc)
-            .unwrap_or(true)
 }
