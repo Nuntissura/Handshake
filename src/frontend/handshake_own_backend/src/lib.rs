@@ -24,6 +24,8 @@ const ADDRESS: &str = "127.0.0.1:37501";
 
 /// What [`OwnBackend::start`] is told when the backend runs again.
 type Told = Arc<dyn Fn() + Send + Sync>;
+/// Writes the file that ties sessions to this app, right before its backend starts, and says where it is.
+type Channel = Arc<dyn Fn(&std::path::Path) -> io::Result<PathBuf> + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BackendState {
@@ -59,17 +61,25 @@ pub struct OwnBackend {
     /// Another one has answered since, and the app has not heard of it.
     restarted: Arc<AtomicBool>,
     told: Told,
+    channel: Channel,
 }
 
 impl OwnBackend {
-    /// `told` is called from another thread after every change of the state.
-    pub fn start(launch: BackendLaunch, told: impl Fn() + Send + Sync + 'static) -> Self {
+    /// `told` is called from another thread after every change of the state. `channel` gets the data folder and writes
+    /// the file by which the backend knows this app: it signs in nobody through another program. It is not called for a
+    /// backend that runs already, because that one belongs to the app that started it.
+    pub fn start(
+        launch: BackendLaunch,
+        channel: impl Fn(&std::path::Path) -> io::Result<PathBuf> + Send + Sync + 'static,
+        told: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let backend = Self {
             launch: Arc::new(launch),
             state: Arc::new(Mutex::new(BackendState::Stopped(String::new()))),
             used: Arc::default(),
             restarted: Arc::default(),
             told: Arc::new(told),
+            channel: Arc::new(channel),
         };
         backend.start_again();
         backend
@@ -197,12 +207,14 @@ impl OwnBackend {
         std::fs::create_dir_all(&logs)?;
         // What the backend says before its own log exists, and a panic.
         let errors = File::create(logs.join("handshake_core-start.log"))?;
+        let channel = (self.channel)(&launch.data_dir)?;
         let mut command = Command::new(&launch.program);
         command
             .arg("--stop-with-process")
             .arg(launch.owner_pid.to_string())
             .env("HANDSHAKE_BACKEND_LISTEN_ADDR", launch.address.to_string())
             .env("HANDSHAKE_DATA_DIR", &launch.data_dir)
+            .env("HANDSHAKE_STAGE_BINDING_FILE", channel)
             .env(
                 handshake_runtime_instance::HANDSHAKE_HOST_SCOPE_ID_ENV,
                 &launch.host_scope,

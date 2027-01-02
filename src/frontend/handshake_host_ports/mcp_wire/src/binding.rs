@@ -328,13 +328,19 @@ pub fn binding_path() -> PathBuf {
 /// Returns the path written on success so the caller can log/expose it.
 pub fn write_binding(binding: &McpBinding) -> Result<PathBuf, BindingError> {
     let path = binding_path();
+    write_binding_at(&path, binding)?;
+    Ok(path)
+}
+
+/// The same at a path of the caller's own, for a backend that is told of it with `HANDSHAKE_STAGE_BINDING_FILE`. Its
+/// folder is restricted to the owner as well, so it must hold nothing else.
+pub fn write_binding_at(path: &std::path::Path, binding: &McpBinding) -> Result<(), BindingError> {
     if let Some(parent) = path.parent() {
         prepare_private_binding_directory(parent)?;
     }
-    let _binding_lock = acquire_binding_lock(&path)?;
+    let _binding_lock = acquire_binding_lock(path)?;
     let json = binding.to_json_string()?;
-    atomic_replace(&path, json.as_bytes())?;
-    Ok(path)
+    atomic_replace(path, json.as_bytes())
 }
 
 fn atomic_replace(path: &std::path::Path, bytes: &[u8]) -> Result<(), BindingError> {

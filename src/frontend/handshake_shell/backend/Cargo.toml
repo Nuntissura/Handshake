@@ -14,5 +14,7 @@ handshake_backend_account = { path = "../../handshake_backend/account" }
 handshake_backend_connection = { path = "../../handshake_backend/connection" }
 handshake_backend_health = { path = "../../handshake_backend/health" }
 handshake_own_backend = { path = "../../handshake_own_backend" }
+mcp_wire = { path = "../../handshake_host_ports/mcp_wire" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }

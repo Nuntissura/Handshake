@@ -14,6 +14,7 @@
 //! }
 //! ```
 
+mod channel;
 mod running;
 
 use std::cell::{Cell, RefCell};
@@ -26,7 +27,7 @@ use std::time::{Duration, Instant};
 use handshake_app_state_background::{BackendReach, Edge, HealthInfo};
 pub use handshake_app_state_session::{self as session, Action, AuthenticatedContext, SignIn};
 pub use handshake_backend_connection::{shared_client, AuthenticatedRequest};
-use handshake_own_backend::OwnBackend;
+use handshake_own_backend::{BackendState, OwnBackend};
 pub use reqwest::{Method, RequestBuilder};
 pub use running::Running;
 use tokio::runtime::{Handle, Runtime};
@@ -101,8 +102,11 @@ impl Backend {
             }
         });
         let told = wake.clone();
+        let channel = channel()?;
+        let token = channel.clone();
+        let start = move |launch| OwnBackend::start(launch, move |data| channel::write(data, &token), move || told());
         let (own, not_started) = match launch {
-            Ok(launch) => (launch.map(|launch| OwnBackend::start(launch, move || told())), None),
+            Ok(launch) => (launch.map(start), None),
             Err(error) => (None, Some(format!("The backend was not started: {error}"))),
         };
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build();
@@ -113,7 +117,7 @@ impl Backend {
         sign_in.nothing_to_discard = true;
         Ok(Self {
             address: base(address),
-            channel: channel()?,
+            channel,
             own,
             not_started,
             handle: runtime.handle().clone(),
@@ -234,6 +238,11 @@ impl Backend {
             (true, false) => "Nobody is signed in: click here to sign in. Folders and files on this computer work.".to_owned(),
             (false, _) => "No backend: nobody can sign in now. Folders and files on this computer work. Click here for more.".to_owned(),
         }
+    }
+
+    /// The backend belongs to another program: it signs in nobody here.
+    pub fn is_of_another(&self) -> bool {
+        self.own.as_ref().is_some_and(|own| own.state() == BackendState::FoundRunning)
     }
 
     pub fn start_again(&self) {

@@ -51,7 +51,7 @@ fn button(id: &str, label: &str, disabled: Option<&str>) -> Button {
 }
 
 fn field(id: &str, name: &str, value: &str) -> Field {
-    Field { id: id.to_owned(), name: name.to_owned(), value: value.to_owned(), hint: String::new(), error: None }
+    Field { id: id.to_owned(), name: name.to_owned(), value: value.to_owned(), hint: name.to_owned(), error: None }
 }
 
 fn text(text: impl Into<String>, look: Look) -> Block {
@@ -188,6 +188,11 @@ impl Page for AccountPage {
         if down || can_start {
             blocks.push(message("account.backend", line, Look::Bad));
             blocks.push(text("Folders and files on this computer work without it.", Look::Quiet));
+        }
+        if !down && !account && self.backend.is_of_another() {
+            let text = "The backend was started by another program, and signs in people only there. Close that program, \
+                        then start this one again.";
+            blocks.push(message("account.other-program", text, Look::Busy));
         }
         if can_start {
             blocks.push(Block::Buttons(vec![button(START_BACKEND, "Start the backend again", None)]));
