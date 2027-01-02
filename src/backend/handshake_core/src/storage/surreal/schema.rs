@@ -16,7 +16,7 @@ use super::{
 };
 
 pub const SCHEMA_VERSION: &str = "wp-kernel-012-surreal-v1";
-pub const SCHEMA_REVISION: i64 = 181;
+pub const SCHEMA_REVISION: i64 = 182;
 
 // Enroll these pins only after independent BASE and FINAL engine INFO measurement.
 // DX-172-ROW8-BEFORE-AFTER-PERMS-01 re-pin: measured by
@@ -86,8 +86,9 @@ pub const SCHEMA_REVISION: i64 = 181;
 // Revision 179 (MT-225): MEASURED by the engine on a copy of a revision 178 store with the changed definitions; previous f91c8db40342b354684f6075e30b61720b803842d1b5c39a2bdef2da8c3c0ba2.
 // Revision 180 (MT-225): MEASURED by the engine on a copy of a store with the changed definitions; previous db8f3f974e43a9bd38decefbb54a33a0d7c661cce54e3551658538a16e1fa9e5.
 // Revision 181 (MT-225): MEASURED by the engine on a copy of a store with the changed definitions; previous 08334a6bed8aa05ba357b9f66ca0f1f7b41a61c96660af06ab4e5548791d7dad.
+// Revision 182 (MT-120): MEASURED by the engine on a fresh store; previous b82d8863db40b9356b1ec60b60a580f910a6206453e0278f4b31a69e9c9c7c58.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "b82d8863db40b9356b1ec60b60a580f910a6206453e0278f4b31a69e9c9c7c58",
+    "9ca19e4898682db2283ff28c033c1d11878380abe65d67dc2971f514f89ac678",
     3576,
     718,
 ));
@@ -102,8 +103,9 @@ const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
 // Revision 179 (MT-225): MEASURED by the engine on a fresh store; previous d2763f3a260d771b8a5ea6211e7c1206d63c24cdd0689b7032aed245632198f0.
 // Revision 180 (MT-225): MEASURED by the engine on a fresh store; previous 3f3efa841e96cbc729e991e3930851524883712d09dae6f9980212506e9fe77b.
 // Revision 181 (MT-225): MEASURED by the engine on a fresh store; previous 58d89e0167348c9d275f954ad95a3d0cf9c5e335aa7861d57b24721817d2df33.
+// Revision 182 (MT-120): MEASURED by the engine on a fresh store; previous 60c9f4abc4ac7e81a994ebc3f0860a37a7f1cb40d92379fe72f94e9f982fd13d.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("60c9f4abc4ac7e81a994ebc3f0860a37a7f1cb40d92379fe72f94e9f982fd13d");
+    Some("c4f8f5e109fd836724bda485b0285662bcc0ea5b032b5f6dc73d22faf7ddfa71");
 // Revision 174. Reconstruct the prior predicates before applying the older Loom deltas.
 
 // Apply the imported closure last, within the original guarded transaction.
@@ -263,8 +265,9 @@ pub const SCHEMA_LINEAGE_SHA256: &str =
 // Revision 179 (MT-225): the read right of the flight recorder is decided in a loop, two indexes; previous 4fb7cc1c65ce61192c65d760e9a834fcc2da6a2072dd25f78909573a56842d6b.
 // Revision 180 (MT-225): the receipt of the first workspace reads the rights before its closure; previous ffa219e3aec16167894dd32c3256ffd54b03009a22f77fc012bc2b01d5d31c70.
 // Revision 181 (MT-225): the open native-editor mirrors and the indexes of the recorder filters; previous a40a294f0f6db721989a1f743114b62e9326cd84dea70a0ff2cd67fc065a0e50.
+// Revision 182 (MT-120): four loops read a kept list, because FOR over a bracketed select fails on one row; previous 3481e7b0a3428430fde120b17047df99af557e8aaab14e6f1408f70b468fc4a3.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "3481e7b0a3428430fde120b17047df99af557e8aaab14e6f1408f70b468fc4a3";
+    "558b90ea7cfb4b058316a510f292ec7165d8bb83ee8696d4c42ac6e16e1e9175";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -405,7 +408,8 @@ pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
 // Revision 179 (MT-225): MEASURED by the engine on a fresh store; previous d2763f3a260d771b8a5ea6211e7c1206d63c24cdd0689b7032aed245632198f0.
 // Revision 180 (MT-225): MEASURED by the engine on a fresh store; previous 3f3efa841e96cbc729e991e3930851524883712d09dae6f9980212506e9fe77b.
 // Revision 181 (MT-225): MEASURED by the engine on a fresh store; previous 58d89e0167348c9d275f954ad95a3d0cf9c5e335aa7861d57b24721817d2df33.
-pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "60c9f4abc4ac7e81a994ebc3f0860a37a7f1cb40d92379fe72f94e9f982fd13d";
+// Revision 182 (MT-120): MEASURED by the engine on a fresh store; previous 60c9f4abc4ac7e81a994ebc3f0860a37a7f1cb40d92379fe72f94e9f982fd13d.
+pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "c4f8f5e109fd836724bda485b0285662bcc0ea5b032b5f6dc73d22faf7ddfa71";
 // MT-141 R9 re-pin: atelier_media_source_provenance_ref.asset_id definition changed (previous
 // value 25cd85bc8267363891ef9bcece05b2e41b4aa0762e8384f86f4a1563e1d43585, MT-150).
 // MT-141 re-pin (second hop): the atelier catalog gained atelier_saved_search_retrieval_projection

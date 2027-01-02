@@ -246,12 +246,10 @@ struct ClaimLeaseBindings {
 const CLAIM_LEASE_STATEMENT: &str = concat!(
     "RETURN { \
        LET $now = time::now(); \
-       LET $holders = IF $exclusive { \
-           (SELECT claim_id, actor_id, lease_expires_at_utc \
+       LET $holders = (SELECT claim_id, actor_id, lease_expires_at_utc \
             FROM atelier_model_coordination_lease \
-            WHERE thread_id = $thread_id AND lease_state = 'active' \
-              AND claim_mode IN ['exclusive_lease', 'handoff_reservation']) \
-         } ELSE { [] }; \
+            WHERE $exclusive AND thread_id = $thread_id AND lease_state = 'active' \
+              AND claim_mode IN ['exclusive_lease', 'handoff_reservation']); \
        LET $live = (SELECT * FROM $holders WHERE lease_expires_at_utc > $now); \
        LET $stale = (SELECT * FROM $holders WHERE lease_expires_at_utc <= $now); \
        LET $can_claim = array::len($live) = 0; \

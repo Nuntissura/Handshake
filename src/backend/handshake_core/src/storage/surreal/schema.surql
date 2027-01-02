@@ -5983,10 +5983,12 @@ DEFINE FUNCTION OVERWRITE fn::wp012_member_parent_metadata($r: object) {
     -- Table permissions do not hold inside this function, so it asks for the right on the administration row itself: the
     -- two grants that issue invitations, or the one that revokes them. A login without these capabilities has none.
     IF !($auth.delegated_capabilities CONTAINSANY ['*', 'account.identity.enroll', 'account.identity.enrollment.revoke']) { RETURN false; };
-    FOR $child IN (SELECT * FROM protected_resources WITH INDEX protected_resources_external_unique
+    -- FOR over a bracketed select gets a bare row when it finds one row, and fails; a LET keeps the list.
+    LET $administrations = SELECT * FROM protected_resources WITH INDEX protected_resources_external_unique
         WHERE resource_kind = 'account_administration' AND parent_resource_id = $r.id
         AND owner_account_id = $auth.account_id AND access_space_id = $auth.access_space_id
-        AND lifecycle_state = 'active') {
+        AND lifecycle_state = 'active';
+    FOR $child IN $administrations {
         IF fn::wp012_member_admin_metadata($child)
             OR fn::mt109_has_grant('account_administration', $child.external_resource_id, 'update', 'account.identity.enrollment.revoke') { RETURN true; };
     };
@@ -8893,17 +8895,20 @@ DEFINE FUNCTION OVERWRITE fn::mt120_document_delete($document: string, $workspac
     IF array::len(SELECT id FROM loom_block_search_index WHERE block_id = $block AND (workspace_id = $ws) != true) > 0
         OR array::len(SELECT id FROM knowledge_rich_document_drafts WHERE rich_document_id = $doc AND (workspace_id = $ws) != true) > 0 { RETURN false; };
     -- MT-172: an end without a document needs the write right on that block, an end with one the right on the document.
-    FOR $edge IN (SELECT * FROM loom_edges WHERE source_block_id = $block OR target_block_id = $block) {
+    LET $edges = SELECT * FROM loom_edges WHERE source_block_id = $block OR target_block_id = $block;
+    FOR $edge IN $edges {
         IF $edge.workspace_id != $ws OR $edge.source_block_id.workspace_id != $ws OR $edge.target_block_id.workspace_id != $ws
             OR !fn::mt120_loom_endpoint_access($edge.source_block_id, $workspace, 'update', 'fs.write')
             OR !fn::mt120_loom_endpoint_access($edge.target_block_id, $workspace, 'update', 'fs.write') { RETURN false; };
     };
-    FOR $backlink IN (SELECT * FROM knowledge_document_backlinks WHERE source_document_id = $doc OR target = $document OR target = $doc.title) {
+    LET $backlinks = SELECT * FROM knowledge_document_backlinks WHERE source_document_id = $doc OR target = $document OR target = $doc.title;
+    FOR $backlink IN $backlinks {
         IF $backlink.workspace_id != $ws OR $backlink.source_document_id.workspace_id != $ws
             OR !fn::mt120_document_access(record::id($backlink.source_document_id), $workspace, 'update', 'fs.write') { RETURN false; };
     };
     -- MT-172: the delete only marks the index source as stale; that needs the right that its table asks for an update.
-    FOR $source IN (SELECT * FROM knowledge_sources WITH INDEX idx_knowledge_sources_rich_document WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document AND type::is_string(provenance.rich_document_id)) {
+    LET $index_sources = SELECT * FROM knowledge_sources WITH INDEX idx_knowledge_sources_rich_document WHERE workspace_id = $ws AND source_kind = 'rich_document' AND provenance.rich_document_id = $document AND type::is_string(provenance.rich_document_id);
+    FOR $source IN $index_sources {
         IF !fn::mt109_has_grant('knowledge_source', record::id($source.id), 'update', 'memory.propose') { RETURN false; };
     };
     RETURN true;
