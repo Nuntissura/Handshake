@@ -10,7 +10,7 @@ use kumihimo_ui::paragraph::{ParagraphRequest, RunStyle, TextRunData};
 use kumihimo_ui::text::Text;
 
 use crate::laid::{LaidRow, RowLook};
-use crate::row::Row;
+use crate::row::{Row, Sign};
 
 /// How a view shows its text.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +81,8 @@ pub struct Hit {
     /// The number of the row, and its line.
     pub row: usize,
     pub line: usize,
+    /// The inlay under the pointer, by its id.
+    pub inlay: Option<usize>,
     /// It is the first row of its line.
     pub is_first: bool,
     pub caret: Caret,
@@ -120,6 +122,8 @@ pub struct Surface {
     widest: f32,
     /// The row in `placed` with the composed text.
     composing: Option<usize>,
+    /// The number of the last row of the text.
+    last_row: usize,
 }
 
 /// Between the margin and the text, and at the right of the text.
@@ -178,6 +182,7 @@ impl Surface {
         self.composing = None;
         let rows = std::mem::take(&mut shot.rows);
         let last_row = shot.heights.rows().saturating_sub(1);
+        self.last_row = last_row;
         let primary = shot.carets.last().copied().filter(|_| shot.composed.composing());
         for row in rows {
             let holds = |caret: &Caret| {
@@ -256,6 +261,36 @@ impl Surface {
         })
     }
 
+    /// The place behind the end of a line, when that is in view.
+    pub fn behind(&self, line: usize) -> Option<Rect> {
+        let last = self.placed.iter().rposition(|placed| placed.row().line == line)?;
+        let (placed, next) = (&self.placed[last], self.placed.get(last + 1));
+        // It goes on under the view.
+        if !placed.row().breaks && next.is_none() && placed.row().number < self.last_row {
+            return None;
+        }
+        let x = placed.x - self.scroll_x + placed.laid.end_x();
+        Some(Rect::new(x, placed.top, self.area.x1.max(x), placed.top + placed.height))
+    }
+
+    /// Where the first letter of a line stands that is not a blank, when that is in view.
+    pub fn indent(&self, line: usize) -> Option<Rect> {
+        let placed = self.placed.iter().find(|placed| placed.row().line == line && placed.row().first)?;
+        let text = &placed.row().text;
+        let at = text.len() - text.trim_start().len();
+        Some(self.in_part(placed, placed.laid.caret(at, false)?))
+    }
+
+    /// Where the signs of a line are pressed, when that is in view.
+    pub fn sign(&self, line: usize, sign: Sign) -> Option<Rect> {
+        let placed = self.placed.iter().find(|placed| placed.row().line == line && placed.row().first)?;
+        let (x, width) = match sign {
+            Sign::Bar(_) => (self.area.x0 + self.margin - GAP - 2.0, 7.0),
+            Sign::Dot(_) | Sign::Bulb(_) => (self.area.x0, LANE),
+        };
+        Some(Rect::xywh(x, placed.top, width, placed.height))
+    }
+
     /// What stands at a point of the part. Outside the area it is the nearest row in view. `None` without rows.
     pub fn hit(&self, point: Point) -> Option<Hit> {
         let last = self.placed.len().checked_sub(1)?;
@@ -276,7 +311,12 @@ impl Surface {
         } else {
             Zone::Margin
         };
+        let inner = Point::new(point.x - placed.x + self.scroll_x, 0.0);
+        let under = |(index, rect): (usize, Rect)| {
+            (rect.x0 <= inner.x && inner.x < rect.x1).then(|| placed.row().inlays[index].id)
+        };
         Some(Hit {
+            inlay: placed.laid.inlay_rects().find_map(under).filter(|_| in_row && point.x >= margin),
             zone,
             row: placed.row().number,
             line: placed.row().line,

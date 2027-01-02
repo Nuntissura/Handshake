@@ -3,7 +3,7 @@
 use handshake_shell_part::accessibility::accesskit::{Action, Node, Rect as Bounds, Role};
 use handshake_shell_part::accessibility::SemanticNode;
 use handshake_shell_part::{node_key, PartTree};
-use handshake_text_view_session::ListEntry;
+use handshake_text_view_session::{HighlightScope, Icon, ListEntry};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::display::{Border, DisplayList, Prim};
 use kumihimo_ui::geom::{Point, Rect, Rgba8};
@@ -11,10 +11,14 @@ use kumihimo_ui::paragraph::{ParagraphRequest, RunStyle};
 use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::{ColorToken, TextToken};
 
+use crate::colors::code_color;
+
 const ROW: f32 = 24.0;
 const PAD: f32 = 4.0;
 const SIDE: f32 = 10.0;
 const MOST: usize = 12;
+/// The room for the sign before an entry, when one has it.
+const SIGN: f32 = 20.0;
 const WIDEST: f32 = 480.0;
 
 /// A list over the text, as it was drawn last: for the pointer and for assistive tools.
@@ -54,9 +58,10 @@ impl Popup {
                 (line(&entry.text), line(&entry.detail))
             })
             .collect();
+        let sign = if self.entries.iter().any(|entry| entry.icon.is_some()) { SIGN } else { 0.0 };
         let gap = |detail: f32| if detail > 0.0 { detail + 2.0 * SIDE } else { 0.0 };
         let widest = lines.iter().map(|(words, detail)| words.width + gap(detail.width)).fold(120.0, f32::max);
-        let (width, height) = ((widest + 2.0 * SIDE).min(WIDEST).min(area.w()), many as f32 * ROW + 2.0 * PAD);
+        let (width, height) = ((widest + sign + 2.0 * SIDE).min(WIDEST).min(area.w()), many as f32 * ROW + 2.0 * PAD);
         let x = anchor.x0.min(area.x1 - width).max(area.x0);
         let below = anchor.y1 + height <= area.y1 || anchor.y0 - height < area.y0;
         let y = if below { anchor.y1.min(area.y1 - height).max(area.y0) } else { anchor.y0 - height };
@@ -74,10 +79,23 @@ impl Popup {
                 let fill = design.color(ColorToken::SurfaceRowSelected);
                 list.push(Prim::RRect { rect: row, radius: 4.0, fill, border: None });
             }
-            let color = design.color(ColorToken::TextPrimary);
-            words.draw(list, Point::new(row.x0 + SIDE - PAD, row.y0), 0..words.lines.len(), color, &[]);
+            let entry = &self.entries[self.first + index];
+            let left = row.x0 + SIDE - PAD + sign;
+            if let Some((sign, scope)) = entry.icon.map(sign_of) {
+                let style = RunStyle { mono: true, ..style };
+                let sign = text.paragraph(&ParagraphRequest::new(sign, style, ROW)).unwrap_or_default();
+                let color = scope.map_or(design.color(ColorToken::TextSecondary), |scope| code_color(design, scope));
+                let x = left - SIGN + (SIGN - 6.0 - sign.width) / 2.0;
+                sign.draw(list, Point::new(x, row.y0), 0..sign.lines.len(), color, &[]);
+            }
+            let color = design.color(if entry.old { ColorToken::TextTertiary } else { ColorToken::TextPrimary });
+            words.draw(list, Point::new(left, row.y0), 0..words.lines.len(), color, &[]);
+            if entry.old {
+                let rect = Rect::xywh(left, row.y0 + ROW / 2.0, words.width, 1.0);
+                list.push(Prim::Rect { rect, color });
+            }
             let color = design.color(ColorToken::TextTertiary);
-            let x = (row.x1 - SIDE + PAD - detail.width).max(row.x0 + SIDE + words.width + SIDE);
+            let x = (row.x1 - SIDE + PAD - detail.width).max(left + words.width + SIDE);
             detail.draw(list, Point::new(x, row.y0), 0..detail.lines.len(), color, &[]);
         }
         list.push(Prim::PopScissor);
@@ -86,6 +104,11 @@ impl Popup {
     fn row(&self, entry: usize) -> Rect {
         let top = self.rect.y0 + PAD + (entry - self.first) as f32 * ROW;
         Rect::xywh(self.rect.x0 + PAD, top, self.rect.w() - 2.0 * PAD, ROW)
+    }
+
+    /// Where it was drawn.
+    pub fn rect(&self) -> Rect {
+        self.rect
     }
 
     pub fn close(&mut self) {
@@ -134,5 +157,28 @@ impl Popup {
             node.add_action(Action::Click);
             tree.add(Some(node_key(id)), SemanticNode::new(node_key(&author), node));
         }
+    }
+}
+
+/// The sign before an entry, and the colour that it has in code.
+fn sign_of(icon: Icon) -> (&'static str, Option<HighlightScope>) {
+    match icon {
+        Icon::Text => ("a", None),
+        Icon::Function => ("\u{192}", Some(HighlightScope::Function)),
+        Icon::Field => ("\u{25ab}", Some(HighlightScope::Keyword)),
+        Icon::Variable => ("x", Some(HighlightScope::Keyword)),
+        Icon::Constant => ("\u{3c0}", Some(HighlightScope::Number)),
+        Icon::Class => ("C", Some(HighlightScope::Type)),
+        Icon::Interface => ("I", Some(HighlightScope::Type)),
+        Icon::Struct => ("S", Some(HighlightScope::Type)),
+        Icon::Enum => ("E", Some(HighlightScope::Type)),
+        Icon::Module => ("M", None),
+        Icon::Keyword => ("K", Some(HighlightScope::Keyword)),
+        Icon::Snippet => ("\u{2026}", None),
+        Icon::Colour => ("#", Some(HighlightScope::String)),
+        Icon::File => ("F", None),
+        Icon::Folder => ("/", None),
+        Icon::Fix => ("+", Some(HighlightScope::Number)),
+        Icon::Other => ("\u{b7}", None),
     }
 }

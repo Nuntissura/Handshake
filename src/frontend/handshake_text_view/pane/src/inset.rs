@@ -29,6 +29,8 @@ pub(crate) struct Between {
     pub area: Option<Rect>,
     /// It has the keyboard, and not the text.
     pub focused: bool,
+    /// The small editor of the assist, and not of the owner of the pane.
+    pub is_peek: bool,
     /// A button went down in it and is still down.
     held: bool,
     under_pointer: bool,
@@ -190,9 +192,20 @@ impl Between {
 impl TextPane {
     /// Shows this part under its line, or none. The text keeps the keyboard until [`Self::focus_inset`] or a press in it.
     pub fn set_inset(&mut self, inset: Option<Inset>) {
+        if self.between.as_ref().is_some_and(|between| between.is_peek) {
+            if inset.is_none() {
+                return;
+            }
+            self.close_peek();
+        }
+        self.put_inset(inset, false);
+    }
+
+    /// `is_peek`: it is the small editor of the assist, which has the keyboard at once.
+    pub(crate) fn put_inset(&mut self, inset: Option<Inset>, is_peek: bool) {
         self.between = inset.map(|inset| {
             let at = self.view.document().text().0.line_to_byte(inset.line).unwrap_or(0);
-            Between { inset, at, height: 0.0, area: None, focused: false, held: false, under_pointer: false }
+            Between { inset, at, height: 0.0, area: None, focused: is_peek, is_peek, held: false, under_pointer: false }
         });
         self.rooms_moved = true;
     }

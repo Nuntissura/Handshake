@@ -3,13 +3,14 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use handshake_text_drawing::{Instead, Mark, MarkLook, Row, Sign};
+use handshake_text_drawing::{recolor, Instead, Mark, MarkLook, Row, Sign};
 use handshake_text_look::{Options, Pairs};
-use handshake_text_view_session::{Row as Given, TextView};
+use handshake_text_view_session::{Assist, Row as Given, TextView};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::geom::Rgba8;
 use kumihimo_ui::tokens::ColorToken;
 
+use crate::around::Around;
 use crate::colors;
 
 /// How a line looks beside what its text asks for: in a comparison, or beside what Git has.
@@ -35,8 +36,14 @@ pub(crate) struct Added {
     pub fills: Vec<(Range<usize>, Rgba8)>,
 }
 
-/// The rows of `view` that are in sight. Also says whether more colours come soon.
-pub(crate) fn drawn(view: &mut TextView, options: &Options, added: &Added, tab: usize, design: &Design) -> (Vec<Row>, bool) {
+/// The rows of `view` that are in sight, with what `assist` shows in them. Also says whether more colours come soon.
+pub(crate) fn drawn(
+    view: &mut TextView,
+    (options, tab): (&Options, usize),
+    (added, around): (&Added, &mut Around),
+    assist: Option<&dyn Assist>,
+    design: &Design,
+) -> (Vec<Row>, bool) {
     let document = Arc::clone(view.document());
     let length = document.text().0.len_bytes();
     let mut rows: Vec<Row> = view.rows().0.into_iter().map(|row| plain(row, length)).collect();
@@ -51,6 +58,10 @@ pub(crate) fn drawn(view: &mut TextView, options: &Options, added: &Added, tab: 
         row.ground = added.lines[look].ground;
         row.signs.extend(added.lines[look].sign);
     }
+    let lines = rows.first().map_or(0, |row| row.line)..rows.last().map_or(0, |row| row.line + 1);
+    let mut extras = assist.map(|assist| assist.extras(lines)).unwrap_or_default();
+    let meanings = std::mem::take(&mut extras.colours);
+    around.give(extras, &mut rows, design);
     let pair = match options.pairs {
         Pairs::Never => None,
         Pairs::Near => view.bracket_pair(false),
@@ -82,6 +93,10 @@ pub(crate) fn drawn(view: &mut TextView, options: &Options, added: &Added, tab: 
                 }
             });
         }
+        for (place, scope) in meanings.iter().filter(|(place, _)| place.start < range.end && range.start < place.end) {
+            let color = colors::code_color(design, *scope);
+            each(rows, place, |row, own| recolor(&mut row.colors, own, color));
+        }
         if options.bracket_colors {
             for bracket in view.brackets(range.clone()) {
                 let color = colors::of_bracket(design, bracket.depth, bracket.partner.is_some());
@@ -105,24 +120,6 @@ pub(crate) fn drawn(view: &mut TextView, options: &Options, added: &Added, tab: 
         at = last + 1;
     }
     (rows, more)
-}
-
-/// Gives these bytes this colour, also where they have another one. The colours stay in order.
-fn recolor(colors: &mut Vec<(Range<usize>, Rgba8)>, range: Range<usize>, color: Rgba8) {
-    if range.is_empty() {
-        return;
-    }
-    let first = colors.partition_point(|(own, _)| own.end <= range.start);
-    let last = first + colors[first..].partition_point(|(own, _)| own.start < range.end);
-    let mut new = Vec::with_capacity(3);
-    if let Some((own, old)) = colors[first..last].first().filter(|(own, _)| own.start < range.start) {
-        new.push((own.start..range.start, *old));
-    }
-    new.push((range.clone(), color));
-    if let Some((own, old)) = colors[first..last].last().filter(|(own, _)| own.end > range.end) {
-        new.push((range.end..own.end, *old));
-    }
-    colors.splice(first..last, new);
 }
 
 fn end(row: &Row) -> usize {

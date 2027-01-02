@@ -79,7 +79,14 @@ impl Surface {
                         let rect = Rect::xywh(self.area.x0 + 2.0, placed.top + (placed.height - size) / 2.0, size, size);
                         list.push(Prim::RRect { rect, radius: size / 2.0, fill: *color, border: None });
                     }
-                    Sign::Dot(_) => {}
+                    Sign::Bulb(color) if placed.row().first => {
+                        let size = (look.line_height * 0.5).min(LANE - 6.0);
+                        let rect = Rect::xywh(self.area.x0 + 3.0, placed.top + placed.height / 2.0 - size * 0.7, size, size);
+                        list.push(Prim::RRect { rect, radius: size / 2.0, fill: *color, border: None });
+                        let foot = Rect::xywh(rect.x0 + size * 0.3, rect.y1 + 1.0, size * 0.4, size * 0.3);
+                        list.push(Prim::Rect { rect: foot, color: *color });
+                    }
+                    Sign::Dot(_) | Sign::Bulb(_) => {}
                 }
             }
             if !placed.row().first {

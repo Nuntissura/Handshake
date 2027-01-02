@@ -2,10 +2,13 @@
 //! the pointer, commands and what assistive tools ask. The part that holds it opens and saves the file.
 
 mod access;
+mod around;
 mod bars;
 mod colors;
 mod inset;
+mod markdown;
 mod pane;
+mod peek;
 mod popup;
 mod rows;
 

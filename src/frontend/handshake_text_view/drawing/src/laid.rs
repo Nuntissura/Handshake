@@ -12,7 +12,7 @@ use kumihimo_ui::paragraph::{Affinity, Caret as Between, Paragraph, ParagraphReq
 use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::ColorToken;
 
-use crate::row::{MarkLook, Row, Shown};
+use crate::row::{recolor, MarkLook, Row, Shown};
 
 /// How a row is laid out.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,7 +49,7 @@ impl LaidRow {
     pub fn lay_out(row: Row, look: &RowLook, composed: Option<(usize, &CompositionState)>, text: &mut Text) -> Self {
         let shown = Shown::of(&row);
         let composed = composed.filter(|(_, state)| state.composing());
-        let overlay = composed.and_then(|(at, state)| state.overlay(&shown.text, shown.at(at)).ok());
+        let overlay = composed.and_then(|(at, state)| state.overlay(&shown.text, shown.at(at, false)).ok());
         let mut made = Self { row, shown, overlay, paragraph: Arc::default(), indent: look.indent, blanks: look.blanks };
         let styles = made.row.styles.iter();
         let spans = styles.map(|(range, style)| Span { range: made.range(range), style: *style });
@@ -119,7 +119,11 @@ impl LaidRow {
 
     /// `start`: the start of a range, which stands behind composed text.
     fn inside(&self, at: usize, start: bool) -> usize {
-        let at = self.shown.at(at);
+        self.composed(self.shown.at(at, start), start)
+    }
+
+    /// A place in the text as shown, with what is composed in it.
+    fn composed(&self, at: usize, start: bool) -> usize {
         match &self.overlay {
             Some(over) if start && at >= over.preedit.start => at + over.preedit.len(),
             Some(over) => over.from_document(at),
@@ -194,6 +198,21 @@ impl LaidRow {
         found.map_or(((0, false), false), |found| (self.place(found.caret), found.inside))
     }
 
+    /// The inlays, as an index in [`Row::inlays`] and where it stands.
+    pub(crate) fn inlay_rects(&self) -> impl Iterator<Item = (usize, Rect)> + '_ {
+        let ranges = self.shown.inlays.iter().enumerate().filter(|(_, range)| !range.is_empty());
+        ranges.flat_map(|(index, range)| {
+            let inside = self.composed(range.start, true)..self.composed(range.end, true);
+            self.rects_of(inside).into_iter().map(move |rect| (index, rect))
+        })
+    }
+
+    /// Where the text of the last line ends.
+    pub(crate) fn end_x(&self) -> f32 {
+        let line = self.paragraph.lines.last();
+        self.indent + line.map_or(0.0, |line| line.cells.iter().map(|cell| cell.x1).fold(line.origin, f32::max))
+    }
+
     /// `lines` down, or up when negative, to the place nearest to `goal_x`, which is where the moving began and comes
     /// back for the next step. `None`: that is beyond the row.
     pub fn vertical(&self, at: usize, ends_line: bool, lines: isize, goal_x: Option<f32>) -> Option<(usize, bool, f32)> {
@@ -255,7 +274,22 @@ impl LaidRow {
             }
         }
         let colors = self.row.colors.iter().map(|(range, color)| (self.range(range), *color));
-        let colors: Vec<_> = colors.filter(|(range, _)| !range.is_empty()).collect();
+        let mut colors: Vec<_> = colors.filter(|(range, _)| !range.is_empty()).collect();
+        for (inlay, range) in self.row.inlays.iter().zip(&self.shown.inlays).filter(|(_, range)| !range.is_empty()) {
+            recolor(&mut colors, self.composed(range.start, true)..self.composed(range.end, true), inlay.color);
+        }
+        for (index, rect) in self.inlay_rects() {
+            let (rect, inlay) = (moved(rect), &self.row.inlays[index]);
+            if let Some(fill) = inlay.swatch {
+                let size = (rect.h() * 0.5).round();
+                let rect = Rect::xywh(rect.x0 + 1.0, rect.y0 + (rect.h() - size) / 2.0, size, size);
+                let border = Some(Border { width: 1.0, color: design.color(ColorToken::EdgeControl) });
+                list.push(Prim::RRect { rect, radius: 1.0, fill, border });
+            } else {
+                let rect = rect.inset(0.0, 2.0, 0.0, 2.0);
+                list.push(Prim::RRect { rect, radius: 3.0, fill: design.color(ColorToken::SurfaceRaised), border: None });
+            }
+        }
         let at = Point::new(origin.x + self.indent, origin.y);
         self.paragraph.draw(list, at, 0..self.lines(), design.color(ColorToken::TextPrimary), &colors);
         self.draw_blanks(design, at, &chosen, list);

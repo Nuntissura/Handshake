@@ -1,6 +1,6 @@
 //! The colours of code. They are those of the editor that this one replaces.
 
-use handshake_text_view_session::{HighlightScope, MarkKind};
+use handshake_text_view_session::{HighlightScope, MarkKind, Tone};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::geom::Rgba8;
 use kumihimo_ui::tokens::{ColorToken, Theme};
@@ -33,6 +33,16 @@ pub(crate) fn of_bracket(design: &Design, depth: usize, has_partner: bool) -> Rg
     }
     let (dark, light) = DEPTHS[depth % DEPTHS.len()];
     either(design, dark, light)
+}
+
+pub(crate) fn of_tone(design: &Design, tone: Tone) -> Rgba8 {
+    design.color(match tone {
+        Tone::Quiet => ColorToken::TextTertiary,
+        Tone::Error | Tone::Removed => ColorToken::StatusError,
+        Tone::Warning => ColorToken::StatusWarning,
+        Tone::Information | Tone::Changed => ColorToken::StatusInfo,
+        Tone::Added => ColorToken::StatusSuccess,
+    })
 }
 
 pub(crate) fn of_mark(design: &Design, kind: MarkKind) -> Rgba8 {

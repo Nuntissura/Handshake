@@ -14,5 +14,5 @@ mod surface;
 pub use handshake_text_heights::{Heights, Special};
 pub use handshake_text_look::{Blanks, CaretShape, CurrentLine, Numbers};
 pub use laid::{LaidRow, RowLook};
-pub use row::{Instead, Mark, MarkLook, Row, Sign};
+pub use row::{recolor, Inlay, Instead, Mark, MarkLook, Row, Sign};
 pub use surface::{Caret, Hit, Look, Shot, Surface, Zone};

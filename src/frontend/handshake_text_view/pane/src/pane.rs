@@ -1,27 +1,33 @@
 //! One view of a text on the screen.
 
+use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use handshake_shell_part::shortcuts::{self, Context};
+use handshake_shell_part::shortcuts::{self, Context, Value};
 use handshake_shell_part::{
     node_key, CaretPlace, CursorShape, LogicalRect, MotionPreference, PartContext, PartFrame, PartInput, PartText,
 };
 use handshake_shell_window::{Origin, PointerButton};
 use handshake_text_drawing::{Caret, Hit, Look, Shot, Surface, Zone};
 use handshake_text_look::{Options, Wrap, SIZES};
-use handshake_text_view_session::{Actor, Assist, Composition, Cursor, ListEntry, TextDocument, TextView, Wrap as Wrapping};
+use handshake_text_view_session::{Actor, Assist, Composition, Cursor, Extra, ListEntry, Peek, TextDocument, TextView, Wrap as Wrapping};
 use kumihimo_ui::composition::{CompositionEvent, CompositionState};
 use kumihimo_ui::controls::Key;
+use kumihimo_ui::design::Design;
 use kumihimo_ui::display::Prim;
 use kumihimo_ui::geom::{Point, Rect, Rgba8};
 use kumihimo_ui::paragraph::RunStyle;
 use kumihimo_ui::tokens::ColorToken;
 use kumihimo_ui::tree::Axis;
 
+use crate::around::Around;
 use crate::bars::Bar;
 use crate::inset::Between;
+use crate::markdown::{MarkdownBox, Side};
+use crate::peek;
 use crate::popup::Popup;
 use crate::rows::{self, Added, LineLook};
 
@@ -48,6 +54,9 @@ enum Dragged {
     /// Selected text, from where it was pressed to where it would go: `None` until the pointer moved.
     Moving { pressed: Caret, to: Option<Caret> },
 }
+
+/// How long the pointer stands still before something is explained.
+const REST: Duration = Duration::from_millis(300);
 
 /// How far the pointer moves before selected text goes along, in logical pixels.
 const PULL: f32 = 4.0;
@@ -87,6 +96,18 @@ pub struct TextPane {
     /// The rooms of `added`, or the height of a line, changed since the view knew them.
     pub(crate) rooms_moved: bool,
     pub(crate) between: Option<Between>,
+    /// The small editor that the assist asked for, and whether the person closed it.
+    peek: Option<Peek>,
+    peek_closed: Rc<Cell<bool>>,
+    pub(crate) around: Around,
+    /// The lines that have words of the assist above them.
+    below_words: Vec<usize>,
+    pub(crate) tip: MarkdownBox,
+    pub(crate) about: MarkdownBox,
+    /// Where the pointer is, since when, and whether the assist knows that it rests there.
+    pub(crate) pointer: Option<Point>,
+    rests: Instant,
+    told_rest: bool,
     drag: Option<Drag>,
     /// Since when the caret stands still.
     still: Instant,
@@ -120,6 +141,15 @@ impl TextPane {
             has_bar: true,
             rooms_moved: false,
             between: None,
+            peek: None,
+            peek_closed: Rc::default(),
+            around: Around::default(),
+            below_words: Vec::new(),
+            tip: MarkdownBox::default(),
+            about: MarkdownBox::default(),
+            pointer: None,
+            rests: Instant::now(),
+            told_rest: false,
             drag: None,
             still: Instant::now(),
             popup: Popup::default(),
@@ -155,6 +185,14 @@ impl TextPane {
         self.rooms_moved = true;
     }
 
+    pub(crate) fn line_height(&self) -> f32 {
+        self.look.line_height
+    }
+
+    pub(crate) fn style(&self) -> RunStyle {
+        self.look.style
+    }
+
     /// What some lines show beside their text, in the order of the lines. They do not move when the text changes.
     pub fn set_lines(&mut self, lines: Vec<LineLook>) {
         self.rooms_moved |= !lines.iter().map(room).eq(self.added.lines.iter().map(room));
@@ -181,8 +219,13 @@ impl TextPane {
             if let Some(room) = rooms.iter_mut().find(|(line, _)| *line == between.inset.line + 1) {
                 room.1.y0 += between.height;
             }
-            rooms.retain(|(_, place)| place.h() > 0.5);
         }
+        for (line, place) in &mut rooms {
+            if self.below_words.binary_search(line).is_ok() {
+                place.y1 -= self.look.line_height;
+            }
+        }
+        rooms.retain(|(_, place)| place.h() > 0.5);
         rooms
     }
 
@@ -273,6 +316,14 @@ impl TextPane {
         let right = if self.has_bar { LANE } else { 0.0 };
         let words = Rect::new(area.x0, area.y0, (area.x1 - right).max(area.x0), area.y1);
         let lines = document.text().0.len_lines();
+        self.tell();
+        self.with_assist(|assist, view| assist.frame(view));
+        self.tell();
+        self.follow_peek(frame.design);
+        let below_words = self.assist.as_ref().map(|assist| assist.lines_below_words()).unwrap_or_default();
+        if below_words != self.below_words {
+            (self.below_words, self.rooms_moved) = (below_words, true);
+        }
         let (glyph, width) = self.surface.measure(frame.text, &self.look, words, lines);
         let line = self.look.line_height;
         if let Some(between) = &mut self.between {
@@ -283,6 +334,7 @@ impl TextPane {
         if std::mem::take(&mut self.rooms_moved) {
             let rooms = self.added.lines.iter().map(room).filter(|(_, rows)| *rows > 0.0);
             let mut rooms: Vec<_> = rooms.map(|(at, rows)| (at, rows * line)).collect();
+            rooms.extend(self.below_words.iter().map(|at| (*at, line)));
             let mut below = self.added.room_below * line;
             match &self.between {
                 Some(between) if between.inset.line + 1 < lines => rooms.push((between.inset.line + 1, between.height)),
@@ -292,14 +344,17 @@ impl TextPane {
             self.view.set_rooms(rooms, below);
         }
         let shows = self.view.lay_out((width, area.h()), glyph, line);
-        self.tell();
-        self.with_assist(|assist, view| assist.frame(view));
-        self.tell();
         if self.drag_beside() {
             frame.again = Some(SOON);
         }
         let (scrolled, furthest) = self.view.scrolled();
-        let (rows, more) = rows::drawn(&mut self.view, &self.options, &self.added, self.look.tab, frame.design);
+        let (rows, more) = rows::drawn(
+            &mut self.view,
+            (&self.options, self.look.tab),
+            (&self.added, &mut self.around),
+            self.assist.as_deref(),
+            frame.design,
+        );
         if more || self.view.is_waiting() {
             frame.again = Some(SOON);
         }
@@ -340,6 +395,7 @@ impl TextPane {
         let shape = if self.view.overtypes() { self.options.overtype_caret } else { self.options.caret };
         let carets = self.blink(frame).then_some(shape);
         self.surface.draw(frame.design, frame.text, &shot, carets, frame.list);
+        self.draw_around(words, (frame.design, &mut *frame.text, &mut *frame.list));
         if let Some(Drag { what: Dragged::Moving { to: Some(to), .. }, .. }) = &self.drag {
             if let Some(place) = self.surface.caret(*to).filter(|place| words.contains(Point::new(place.x0, place.y0))) {
                 let rect = Rect { x1: place.x0 + 2.0, ..place };
@@ -357,7 +413,71 @@ impl TextPane {
         let lane = Rect::new((words.x1 - width).max(words.x0), (area.y1 - LANE).max(area.y0), words.x1, area.y1);
         self.across.place(lane, f64::from(widest), width, glyph * 4.0);
         self.across.draw(frame.design, f64::from(self.scroll_x), frame.list);
+        self.rest(frame);
+        let tip = self.assist.as_ref().and_then(|assist| assist.tip());
+        let place = tip.and_then(|tip| Some((self.surface.caret(Caret { at: tip.at, ends_row: false })?, tip)));
+        let tools = (frame.design, &mut *frame.text, &mut *frame.list);
+        match place {
+            Some((anchor, tip)) => self.tip.draw(&tip.text, (anchor, Side::Above), area, tools),
+            None => self.tip.close(),
+        }
         self.draw_list(frame);
+    }
+
+    /// Shows the small editor that the assist has now, or none.
+    fn follow_peek(&mut self, design: &Design) {
+        if self.peek_closed.get() {
+            self.close_peek();
+        }
+        let peek = self.assist.as_ref().and_then(|assist| assist.peek());
+        let same = match (&peek, &self.peek) {
+            (Some(now), Some(before)) => peek::is_same(now, before),
+            (now, before) => now.is_none() && before.is_none(),
+        };
+        if same {
+            return;
+        }
+        if let Some(peek) = &peek {
+            self.peek_closed.set(false);
+            let mark = design.color(ColorToken::AccentRowTint);
+            let inset = peek::inset(peek, &self.options, mark, Rc::clone(&self.peek_closed));
+            self.put_inset(Some(inset), true);
+        } else if self.between.as_ref().is_some_and(|between| between.is_peek) {
+            self.put_inset(None, false);
+        }
+        self.peek = peek;
+    }
+
+    pub(crate) fn close_peek(&mut self) {
+        self.peek_closed.set(false);
+        if self.peek.take().is_some() {
+            self.put_inset(None, false);
+            self.with_assist(|assist, view| assist.close_peek(view));
+        }
+    }
+
+    /// Tells the assist once the pointer stood still over a letter for a moment.
+    fn rest(&mut self, frame: &mut PartFrame<'_>) {
+        let Some(at) = self.pointer.filter(|_| !self.told_rest && self.drag.is_none() && self.menu.is_none()) else { return };
+        let left = REST.saturating_sub(self.rests.elapsed());
+        if !left.is_zero() {
+            frame.again = Some(frame.again.map_or(left, |again| again.min(left)));
+            return;
+        }
+        self.told_rest = true;
+        let hit = self.surface.hit(at).filter(|hit| hit.zone == Zone::Text && self.around.at(at).is_none());
+        if let Some(hit) = hit {
+            self.with_assist(|assist, view| assist.hovered(Some(hit.caret.at), view));
+            frame.again = Some(SOON);
+        }
+    }
+
+    /// The pointer moved on, or something else began: an explanation of what was under it goes.
+    fn stir(&mut self, pointer: Option<Point>) {
+        if std::mem::take(&mut self.told_rest) {
+            self.with_assist(|assist, view| assist.hovered(None, view));
+        }
+        (self.pointer, self.rests) = (pointer, Instant::now());
     }
 
     /// The menu, or else the list of the assist.
@@ -365,13 +485,21 @@ impl TextPane {
         let tools = (frame.design, &mut *frame.text, &mut *frame.list);
         if let Some(menu) = &self.menu {
             let anchor = Rect::xywh(menu.at.x, menu.at.y, 1.0, 1.0);
+            self.about.close();
             return self.popup.draw(menu.entries.clone(), menu.chosen, anchor, self.area, tools);
         }
         let list = self.assist.as_ref().filter(|_| self.focused).and_then(|assist| assist.list());
         let place = list.and_then(|list| Some((self.surface.caret(Caret { at: list.at, ends_row: false })?, list)));
         match place {
-            Some((anchor, list)) => self.popup.draw(list.entries, Some(list.chosen), anchor, self.area, tools),
-            None => self.popup.close(),
+            Some((anchor, list)) => {
+                let (design, text, shown) = tools;
+                self.popup.draw(list.entries, Some(list.chosen), anchor, self.area, (design, &mut *text, &mut *shown));
+                self.about.draw(&list.about, (self.popup.rect(), Side::Right), self.area, (design, text, shown));
+            }
+            None => {
+                self.popup.close();
+                self.about.close();
+            }
         }
     }
 
@@ -426,11 +554,16 @@ impl TextPane {
             return Context::default();
         }
         if let Some(between) = self.between.as_ref().filter(|between| between.focused) {
-            return between.key_context();
+            let mut context = between.key_context();
+            if between.is_peek {
+                context.set("referenceSearchVisible", Value::Yes);
+            }
+            return context;
         }
         let mut names = vec!["editorTextFocus", "textInputFocus", "inputFocus"];
         let cursors = self.view.selections().cursors.cursors();
         let holds = [
+            ("referenceSearchVisible", self.between.as_ref().is_some_and(|between| between.is_peek)),
             ("editorReadonly", self.view.is_read_only()),
             ("editorHasSelection", cursors.iter().any(Cursor::is_selection)),
             ("editorHasMultipleSelections", cursors.len() > 1),
@@ -442,6 +575,19 @@ impl TextPane {
 
     /// A command of `handshake_shortcuts`: whether the text changed, `None` when it is not one for a text.
     pub fn run(&mut self, command: &str, context: &mut PartContext<'_>) -> Option<bool> {
+        let is_peek = self.between.as_ref().is_some_and(|between| between.is_peek);
+        match command {
+            "close_peek" if is_peek => {
+                self.close_peek();
+                return Some(false);
+            }
+            // The assist goes to the next one, also from the small editor.
+            "next_reference" | "previous_reference" if is_peek => {
+                let by = actor(context.origin);
+                return self.assist_with(context, |assist, view| assist.run(command, view, by)).map(|_| false);
+            }
+            _ => {}
+        }
         if let Some(between) = self.between.as_mut().filter(|between| between.focused) {
             // What it does not carry out is no command for the text either.
             let command = shortcuts::COMMANDS.iter().find(|known| known.name == command)?;
@@ -493,8 +639,13 @@ impl TextPane {
         match input {
             PartInput::Text(text) => self.typed(text, context, |view| view.type_text(text, by)),
             PartInput::Compose { field, change } if *field == node_key(&self.id) => self.compose(change, context),
+            PartInput::PointerDown { at, .. } if self.tip.contains(*at) || self.about.contains(*at) => {}
             PartInput::PointerDown { at, button, clicks, mods } if self.contains(*at) => {
                 self.still = Instant::now();
+                self.stir(None);
+                if *button == PointerButton::Primary && mods.command && !mods.shift && self.follow(*at, mods.alt, context) {
+                    return true;
+                }
                 match button {
                     PointerButton::Primary => self.press(*at, *clicks, mods.shift, mods.alt, context),
                     PointerButton::Middle => self.press_box(*at, false),
@@ -503,10 +654,18 @@ impl TextPane {
                 }
             }
             PartInput::PointerMoved { at, .. } => return self.pointer_moved(*at, context),
+            PartInput::PointerLeft => {
+                self.stir(None);
+                context.redraw();
+                return false;
+            }
+            PartInput::Wheel { at, y, .. } if self.tip.contains(*at) => self.tip.scroll(*y),
+            PartInput::Wheel { at, y, .. } if self.about.contains(*at) => self.about.scroll(*y),
             PartInput::PointerUp { button: PointerButton::Primary | PointerButton::Middle, mods, .. } => {
                 self.release(mods.command, by);
             }
             PartInput::Wheel { at, x, y, mods } if self.contains(*at) => {
+                self.stir(None);
                 if mods.command && self.options.wheel_zoom {
                     self.set_zoom(self.zoom - y.signum());
                     return true;
@@ -539,6 +698,7 @@ impl TextPane {
 
     fn typed(&mut self, text: &str, context: &PartContext<'_>, with: impl FnOnce(&mut TextView) -> bool) {
         self.still = Instant::now();
+        self.stir(None);
         if with(&mut self.view) {
             self.tell();
             let by = actor(context.origin);
@@ -577,7 +737,14 @@ impl TextPane {
             }
             return;
         }
+        if let Some(which) = self.around.at(at) {
+            self.assist_with(context, |assist, view| assist.press_extra(which, view, by));
+            return;
+        }
         let Some(hit) = self.surface.hit(at).filter(|_| !self.composed.composing()) else { return };
+        if let Some(which) = hit.inlay.filter(|_| clicks == 1) {
+            self.assist_with(context, |assist, view| assist.press_extra(Extra::Between(which), view, by));
+        }
         match hit.zone {
             Zone::Fold => return self.view.toggle_fold(hit.line),
             // Beside the numbers a press takes the whole line.
@@ -602,6 +769,14 @@ impl TextPane {
         self.drag = Some(Drag { at, what: Dragged::Selecting });
     }
 
+    /// Ctrl was down: goes where the text at the pointer points to. Whether it did.
+    fn follow(&mut self, at: Point, aside: bool, context: &PartContext<'_>) -> bool {
+        let covered = self.popup.contains(at) || self.around.at(at).is_some() || self.composed.composing();
+        let Some(hit) = self.surface.hit(at).filter(|hit| !covered && hit.zone == Zone::Text) else { return false };
+        let by = actor(context.origin);
+        self.assist_with(context, |assist, view| assist.follow(hit.caret.at, aside, view, by)) == Some(true)
+    }
+
     /// `from_caret`: the block begins at the caret, and not at the pointer.
     fn press_box(&mut self, at: Point, from_caret: bool) {
         let Some(hit) = self.surface.hit(at).filter(|_| !self.composed.composing()) else { return };
@@ -623,9 +798,20 @@ impl TextPane {
             context.cursor(CursorShape::Text);
             context.redraw();
         } else if !self.contains(at) {
+            self.stir(None);
             return false;
+        } else if self.tip.contains(at) || self.about.contains(at) {
+            // An explanation stays while the pointer is in it.
         } else {
+            let over = |at: Option<Point>| at.and_then(|at| self.around.at(at));
+            let changes = over(self.pointer) != over(Some(at));
+            // The next frame starts to wait; while one waits already it sees where the pointer went.
+            if changes || self.told_rest || self.pointer.is_none() {
+                context.redraw();
+            }
+            self.stir(Some(at));
             let covered = self.popup.contains(at)
+                || self.around.at(at).is_some()
                 || self.down.contains(context.design, at)
                 || self.across.contains(context.design, at);
             let zone = self.surface.hit(at).map(|hit| hit.zone);

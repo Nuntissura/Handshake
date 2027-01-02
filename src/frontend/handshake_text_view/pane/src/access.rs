@@ -32,6 +32,8 @@ impl TextPane {
         let (text, runs, selection) = self.surface.accessible(primary.anchor, self.primary());
         tree.text(&self.id, &text, &runs, selection);
         self.popup.accessibility(&self.list_id(), if self.menu.is_some() { "Menu" } else { "Suggestions" }, tree);
+        self.tip.accessibility(&format!("{}.tip", self.id), tree);
+        self.about.accessibility(&format!("{}.about", self.id), tree);
         if let Some(between) = &self.between {
             between.accessibility(tree);
         }
