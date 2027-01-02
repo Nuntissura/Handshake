@@ -434,6 +434,8 @@ impl Page for SearchView {
         if self.searched && !self.rows.is_empty() && !self.search.busy() {
             blocks.push(Block::Buttons(vec![button(IN_TAB, "Open the results in a tab", None)]));
             let lines = self.context.to_string();
+            let words = Words::new("Lines around each place, in the tab", Look::Quiet);
+            blocks.push(Block::Message { id: "search.context-words".to_owned(), words });
             blocks.push(field(CONTEXT, "Lines around each place, in the tab", &lines, "Lines around each place"));
         }
         blocks.push(Block::Message { id: STATUS.to_owned(), words: self.status() });
@@ -509,7 +511,7 @@ impl Page for SearchView {
     fn run(&mut self, command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
         let pressed = match command.name {
             "show_search" | "replace_in_files" => {
-                self.replaces = command.name == "replace_in_files";
+                self.replaces |= command.name == "replace_in_files";
                 self.plan();
                 self.wishes.extend([Wish::Show(PART), Wish::Focus(FIND.to_owned())]);
                 return true;
