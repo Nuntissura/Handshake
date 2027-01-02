@@ -337,17 +337,21 @@ impl House {
     /// Compares the rows of every note of a workspace with its text and repairs them.
     pub(crate) async fn rebuild(&self, workspace: &str) -> Result<Rebuilt, NoteError> {
         let mut out = Rebuilt::default();
-        for head in self.store.all(workspace).await? {
+        let notes: Vec<String> = self.store.all(workspace).await?.into_iter().map(|head| head.note).collect();
+        for group in notes.chunks(GROUP) {
             // No note opens or closes while its rows are compared.
             let _one = self.opening.lock().await;
-            let open = self.opened().get(&head.note).cloned();
-            let (rows, repaired) = match open {
-                Some(sender) => self.settle(&sender, true).await?,
-                None => self.store.index(std::slice::from_ref(&head.note)).await?,
-            };
-            out.notes += 1;
-            out.rows += rows;
-            out.repaired += repaired;
+            let open = self.senders(group);
+            let closed: Vec<String> =
+                group.iter().filter(|note| !open.iter().any(|one| one.0 == **note)).cloned().collect();
+            let mut done = self.store.index(&closed).await?;
+            for (_, sender) in &open {
+                let (rows, repaired) = self.settle(sender, true).await?;
+                done = (done.0 + rows, done.1 + repaired);
+            }
+            out.notes += group.len();
+            out.rows += done.0;
+            out.repaired += done.1;
         }
         Ok(out)
     }

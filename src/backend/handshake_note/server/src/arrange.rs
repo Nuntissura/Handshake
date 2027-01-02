@@ -566,9 +566,8 @@ impl House {
         let what = format!("Taken back: {}", done.what);
         let mut plan = Plan::new(workspace, login, what, draft.order, Some(action));
         plan.since = records.iter().map(|record| (record.note.clone(), record.number)).collect();
-        let worker = move |its: &Head, text: &str, _: &Derived, later: &[Record]| {
-            taking_back(its, text, &own[&its.note], later)
-        };
+        let worker =
+            move |its: &Head, text: &str, _: &Derived, later: &[Record]| taking_back(its, text, &own[&its.note], later);
         let notes = records.into_iter().map(|record| record.note).collect();
         let mut acted = act(self, notes, plan, Arc::new(worker)).await?;
         acted.left.append(&mut draft.left);
@@ -580,9 +579,9 @@ impl House {
 fn taking_back(its: &Head, text: &str, own: &[Splice], later: &[Record]) -> Result<Work, String> {
     let (mut work, mut places, mut at) = (Work::default(), Vec::new(), 0);
     while let Some(first) = own.get(at) {
-        let second = own.get(at + 1).filter(|second| {
-            first.inserted.is_empty() && second.removed.is_empty() && second.pos == first.pos
-        });
+        let second = own
+            .get(at + 1)
+            .filter(|second| first.inserted.is_empty() && second.removed.is_empty() && second.pos == first.pos);
         at += if second.is_some() { 2 } else { 1 };
         let (removed, inserted) = (&first.removed, second.map_or(&first.inserted, |second| &second.inserted));
         let mut moved = vec![if inserted.is_empty() {

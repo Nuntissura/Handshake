@@ -74,7 +74,13 @@ impl Store {
     }
 
     /// Notes with a part, or a heading, that has all of these words, or with `any` one of them. In small letters.
-    async fn with_words(&self, workspace: &str, kind: SpotKind, words: &[String], any: bool) -> Result<Vec<String>, NoteError> {
+    async fn with_words(
+        &self,
+        workspace: &str,
+        kind: SpotKind,
+        words: &[String],
+        any: bool,
+    ) -> Result<Vec<String>, NoteError> {
         let (table, which) = match kind {
             SpotKind::Heading => ("note_properties", "AND target IN ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']"),
             SpotKind::Block => ("note_parts", ""),
@@ -98,10 +104,9 @@ impl Store {
 /// The value of the property `aliases`: a list, or one line with commas.
 fn listed(value: &str) -> Vec<String> {
     let names: Vec<String> = match serde_json::from_str(value) {
-        Ok(serde_json::Value::Array(all)) => all
-            .iter()
-            .map(|one| one.as_str().map_or_else(|| one.to_string(), str::to_owned))
-            .collect(),
+        Ok(serde_json::Value::Array(all)) => {
+            all.iter().map(|one| one.as_str().map_or_else(|| one.to_string(), str::to_owned)).collect()
+        }
         Ok(serde_json::Value::String(all)) => all.split(',').map(str::to_owned).collect(),
         _ => Vec::new(),
     };
@@ -111,7 +116,8 @@ fn listed(value: &str) -> Vec<String> {
 /// A block as it is shown in a list and recognised again: without its name.
 fn words_of(text: &str, block: &Block) -> String {
     let whole = &text[block.range.clone()];
-    let name = block.name.as_ref().map(|(_, at)| at).filter(|at| at.start >= block.range.start && at.end <= block.range.end);
+    let name =
+        block.name.as_ref().map(|(_, at)| at).filter(|at| at.start >= block.range.start && at.end <= block.range.end);
     name.map_or(whole, |at| &text[block.range.start..at.start]).trim_end().to_owned()
 }
 
@@ -256,7 +262,13 @@ impl House {
     }
 
     /// The name of a block for a link to it. One without a name gets one in its note.
-    pub(crate) async fn name_block(&self, head: Head, block: SpotFound, login: &Actor, rights: Rights) -> Result<String, NoteError> {
+    pub(crate) async fn name_block(
+        &self,
+        head: Head,
+        block: SpotFound,
+        login: &Actor,
+        rights: Rights,
+    ) -> Result<String, NoteError> {
         let text = self.text(&head.note).await?;
         let found = tokio::task::spawn_blocking(move || {
             let all = blocks(&text, &Derived::full(&text));
@@ -283,7 +295,11 @@ impl House {
         };
         let plan = plan(&head, login, what);
         let acted = act(self, vec![head.note.clone()], plan, within(rights, Arc::new(worker))).await?;
-        if acted.notes == 0 { Err(NoteError::NotAllowed) } else { Ok(name) }
+        if acted.notes == 0 {
+            Err(NoteError::NotAllowed)
+        } else {
+            Ok(name)
+        }
     }
 
     /// Changes the links to a heading or a block of `head` with the change of the note itself, which `own` gives.

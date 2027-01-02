@@ -14,10 +14,7 @@ use crate::house::House;
 use crate::log::{self, Made, Record};
 use crate::note::{said, Added, Held, Message};
 use crate::order::Order;
-use crate::store::{unavailable, Action, Batch, Head, Loaded, Move, NotDone};
-
-/// Notes that are read at the same time.
-const AT_ONCE: usize = 12;
+use crate::store::{unavailable, Action, Batch, Head, Loaded, Move, NotDone, AT_ONCE};
 
 /// What the action does in one note.
 #[derive(Default)]

@@ -9,6 +9,7 @@ use handshake_note_parse::Derived;
 use handshake_note_sync::place;
 use handshake_note_sync::{Document, SharedText, Splice};
 use surrealdb_types::{Array, Bytes, Object, RecordId, SurrealValue, Value};
+use tokio::task::JoinSet;
 
 use crate::index::{self, Difference, Row, Rows, TABLES};
 use crate::log::Record;
@@ -25,6 +26,9 @@ pub trait Database: Send + Sync + 'static {
     /// Several statements as one transaction; an error means that nothing was changed, or that it is not known.
     async fn run(&self, statements: String, binds: Binds) -> Result<(), String>;
 }
+
+/// Notes that are read at the same time.
+pub(crate) const AT_ONCE: usize = 12;
 
 #[derive(Clone)]
 pub(crate) struct Store {
@@ -249,10 +253,7 @@ impl Batch {
         }
         if !self.still.is_empty() {
             let still = self.still.into_iter().map(|(note, number)| {
-                object(vec![
-                    ("id", RecordId::new("note_heads", note).into_value()),
-                    ("number", number.into_value()),
-                ])
+                object(vec![("id", RecordId::new("note_heads", note).into_value()), ("number", number.into_value())])
             });
             text.push_str("FOR $one IN $still { IF $one.id.number != $one.number { THROW 'note_moved' } };");
             binds.push(bind("still", still.collect::<Vec<Value>>()));
@@ -579,16 +580,26 @@ impl Store {
     /// Brings the rows of these notes up to their logs, and says how many rows there are and were not right.
     pub async fn index(&self, notes: &[String]) -> Result<(usize, usize), NoteError> {
         let (mut batch, mut all, mut wrong) = (Batch::default(), 0, 0);
-        for note in notes {
-            let Loaded { text, head, .. } = self.load(note, 1).await?;
-            let now = tokio::task::spawn_blocking(move || index::rows(&Derived::full(&text), &text)).await;
-            let now = now.map_err(unavailable)?;
-            let difference = Difference::between(&self.rows(note).await?, &now);
-            all += now.len();
+        let mut reading = JoinSet::new();
+        let mut queue = notes.iter();
+        loop {
+            while reading.len() < AT_ONCE {
+                let Some(note) = queue.next().cloned() else { break };
+                let store = self.clone();
+                reading.spawn(async move {
+                    let Loaded { text, head, .. } = store.load(&note, 1).await?;
+                    let now = tokio::task::spawn_blocking(move || index::rows(&Derived::full(&text), &text)).await;
+                    let now = now.map_err(unavailable)?;
+                    let difference = Difference::between(&store.rows(&note).await?, &now);
+                    Ok::<_, NoteError>((head, now.len(), difference, store.indexed(&note).await?.is_none()))
+                });
+            }
+            let Some(one) = reading.join_next().await else { break };
+            let (head, rows, difference, is_new) = one.map_err(unavailable)??;
+            all += rows;
             wrong += difference.len();
-            let is_new = self.indexed(note).await?.is_none();
-            batch.rows.push((head.workspace, note.clone(), difference));
-            batch.indexed.push((note.clone(), head.number, is_new));
+            batch.rows.push((head.workspace, head.note.clone(), difference));
+            batch.indexed.push((head.note, head.number, is_new));
         }
         self.commit(batch).await.map_err(|why| unavailable(format!("{why:?}")))?;
         Ok((all, wrong))

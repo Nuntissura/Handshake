@@ -38,7 +38,11 @@ pub(crate) fn place(head: &Head) -> Place {
 }
 
 pub(crate) fn joined(folder: &str, name: &str) -> String {
-    if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") }
+    if folder.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{folder}/{name}")
+    }
 }
 
 /// The folder above, and the last part.
