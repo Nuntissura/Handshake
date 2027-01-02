@@ -867,6 +867,7 @@ dependencies = [
  "handshake_code_editor_view_model",
  "handshake_code_structure",
  "handshake_text_mechanics",
+ "tree-sitter",
 ]
 
 [[package]]

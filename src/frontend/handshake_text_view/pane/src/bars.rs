@@ -10,7 +10,7 @@ use kumihimo_ui::tree::Axis;
 const THICK: f32 = 8.0;
 
 /// One bar over the edge of the text. It is there only when there is something to scroll to.
-pub(crate) struct Bar {
+pub struct Bar {
     scroll: Scroll,
     lane: Rect,
     drag: ScrollDrag,
@@ -22,6 +22,7 @@ impl Bar {
         Self { scroll, lane: Rect::default(), drag: ScrollDrag::default() }
     }
 
+    /// `lane` is where it stands; `step` is one line or a few letters.
     pub fn place(&mut self, lane: Rect, content: f64, view: f32, step: f32) {
         let long = if self.scroll.axis == Axis::Column { lane.h() } else { lane.w() };
         self.lane = lane;

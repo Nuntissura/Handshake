@@ -128,6 +128,18 @@ impl TextPane {
         self.assist.as_deref_mut().map(|assist| ask(assist, &mut self.view))
     }
 
+    /// For what came from the person, a model or another program: a snippet may put in what is on the clipboard.
+    fn assist_with<T>(
+        &mut self,
+        context: &PartContext<'_>,
+        ask: impl FnOnce(&mut dyn Assist, &mut TextView) -> T,
+    ) -> Option<T> {
+        self.with_assist(|assist, view| {
+            assist.clipboard(&|| context.paste().ok().flatten());
+            ask(assist, view)
+        })
+    }
+
     /// Tells the assist what changed since the last time.
     pub(crate) fn tell(&mut self) {
         let Self { assist: Some(assist), view, .. } = self else { return };
@@ -150,6 +162,7 @@ impl TextPane {
         self.area = area;
         self.focused = frame.focused;
         let document = Arc::clone(self.view.document());
+        document.take_incoming();
         self.look.tab = document.indent().width;
         self.look.wraps = self.view.wraps();
         let words = Rect::new(area.x0, area.y0, (area.x1 - LANE).max(area.x0), area.y1);
@@ -159,13 +172,14 @@ impl TextPane {
         let shows = self.view.lay_out((room, area.h()), glyph, line);
         self.tell();
         self.with_assist(|assist, view| assist.frame(view));
+        self.tell();
         if self.select_beside() {
             frame.again = Some(SOON);
         }
         let (given, _) = self.view.rows();
         let (scrolled, furthest) = self.view.scrolled();
         let (rows, more) = rows::drawn(given, &document, self.look.tab, frame.design);
-        if more {
+        if more || self.view.is_waiting() {
             frame.again = Some(SOON);
         }
         let heights = Heights::new(line, self.view.total_rows(), &[], 0.0);
@@ -272,10 +286,14 @@ impl TextPane {
 
     /// A command of `handshake_shortcuts`: whether the text changed, `None` when it is not one for a text.
     pub fn run(&mut self, command: &str, context: &mut PartContext<'_>) -> Option<bool> {
+        // What is composed stands at the caret, which stays there until it ends.
+        if self.composed.composing() {
+            return Some(false);
+        }
         let by = actor(context.origin);
         self.still = Instant::now();
         let before = self.view.document().revision();
-        let done = if self.with_assist(|assist, view| assist.run(command, view, by)) == Some(true) {
+        let done = if self.assist_with(context, |assist, view| assist.run(command, view, by)) == Some(true) {
             Some(self.view.document().revision() != before)
         } else {
             match command {
@@ -309,8 +327,8 @@ impl TextPane {
             return self.menu_input(input, context);
         }
         match input {
-            PartInput::Text(text) => self.typed(text, by, |view| view.type_text(text, by)),
-            PartInput::Compose { field, change } if *field == node_key(&self.id) => self.compose(change, by),
+            PartInput::Text(text) => self.typed(text, context, |view| view.type_text(text, by)),
+            PartInput::Compose { field, change } if *field == node_key(&self.id) => self.compose(change, context),
             PartInput::PointerDown { at, button, clicks, mods } if self.contains(*at) => {
                 self.still = Instant::now();
                 match button {
@@ -337,7 +355,7 @@ impl TextPane {
                 if !on {
                     self.release();
                 }
-                self.with_assist(|assist, view| assist.moved(view, *on));
+                self.assist_with(context, |assist, view| assist.moved(view, *on));
             }
             _ => return false,
         }
@@ -345,20 +363,23 @@ impl TextPane {
         true
     }
 
-    fn typed(&mut self, text: &str, by: Actor, with: impl FnOnce(&mut TextView) -> bool) {
+    fn typed(&mut self, text: &str, context: &PartContext<'_>, with: impl FnOnce(&mut TextView) -> bool) {
         self.still = Instant::now();
         if with(&mut self.view) {
             self.tell();
-            self.with_assist(|assist, view| assist.typed(text, view, by));
+            let by = actor(context.origin);
+            self.assist_with(context, |assist, view| assist.typed(text, view, by));
         }
     }
 
-    fn compose(&mut self, change: &CompositionEvent, by: Actor) {
-        self.still = Instant::now();
+    fn compose(&mut self, change: &CompositionEvent, context: &PartContext<'_>) {
         // A refusal means that the input method spoke out of turn; the text stays as it is.
-        if let Ok(Some(text)) = self.composed.apply(change.clone()) {
-            self.typed(&text, by, |view| view.compose(Composition::Commit(text.clone()), by));
+        if self.composed.apply(change.clone()).is_err() {
+            return;
         }
+        let text = if let CompositionEvent::Commit(text) = change { text } else { "" };
+        let by = actor(context.origin);
+        self.typed(text, context, |view| view.compose(step(change), by));
     }
 
     fn press(&mut self, at: Point, clicks: u32, extend: bool, add: bool, context: &mut PartContext<'_>) {
@@ -382,13 +403,13 @@ impl TextPane {
             }
             return;
         }
-        let Some(hit) = self.surface.hit(at) else { return };
+        let Some(hit) = self.surface.hit(at).filter(|_| !self.composed.composing()) else { return };
         match hit.zone {
             Zone::Fold => return self.view.toggle_fold(hit.line),
             // Beside the numbers a press takes the whole line.
             Zone::Margin => self.view.press(hit.caret.at, false, if extend { 1 } else { 3 }, extend, false),
             _ => {
-                let taken = self.with_assist(|assist, view| assist.press(hit.caret.at, clicks, view, by));
+                let taken = self.assist_with(context, |assist, view| assist.press(hit.caret.at, clicks, view, by));
                 if taken == Some(true) {
                     return;
                 }
@@ -436,7 +457,7 @@ impl TextPane {
 
     /// The menu belongs to what is selected, or else to the place of the pointer.
     fn open_menu(&mut self, at: Point) {
-        let Some(hit) = self.surface.hit(at) else { return };
+        let Some(hit) = self.surface.hit(at).filter(|_| !self.composed.composing()) else { return };
         let place = hit.caret.at;
         let cursors = self.view.selections().cursors.cursors();
         let chosen = |one: &Cursor| one.head == place || one.range().contains(&place);
@@ -503,8 +524,8 @@ impl TextPane {
                     self.run(command, context);
                 }
             }
-            Some(_) => _ = self.with_assist(|assist, view| assist.menu_pick(entry, view, by)),
-            None => _ = self.with_assist(|assist, view| assist.pick(entry, view, by)),
+            Some(_) => _ = self.assist_with(context, |assist, view| assist.menu_pick(entry, view, by)),
+            None => _ = self.assist_with(context, |assist, view| assist.pick(entry, view, by)),
         }
         self.popup.close();
         self.tell();
@@ -525,6 +546,17 @@ impl TextPane {
         let (scroll_x, scroll_y) = (f64::from(self.area.x0), f64::from(self.area.y0));
         let caret = CaretPlace { viewport: rect(self.area), caret: rect(place), scroll_x, scroll_y };
         Some(PartText { field: node_key(&self.id), accepts_ime: !self.view.is_read_only(), caret })
+    }
+}
+
+/// A step of the input method, as every editor takes it.
+fn step(change: &CompositionEvent) -> Composition {
+    match change.clone() {
+        CompositionEvent::Enabled => Composition::Enabled,
+        CompositionEvent::Preedit { text, cursor } => Composition::Preedit { text, cursor },
+        CompositionEvent::Commit(text) => Composition::Commit(text),
+        CompositionEvent::Cancel => Composition::Cancel,
+        CompositionEvent::Disabled => Composition::Disabled,
     }
 }
 
