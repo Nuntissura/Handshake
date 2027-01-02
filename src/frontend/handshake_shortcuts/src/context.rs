@@ -23,6 +23,11 @@ impl Context {
         self.0.insert(name, value);
     }
 
+    /// Whether the person is here now; `name` is out of [`NAMES`].
+    pub fn holds(&self, name: &str) -> bool {
+        matches!(self.get(name), Some(Value::Yes))
+    }
+
     pub(crate) fn get(&self, name: &str) -> Option<&Value> {
         self.0.get(name)
     }

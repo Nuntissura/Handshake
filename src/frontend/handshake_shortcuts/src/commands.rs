@@ -1,3 +1,5 @@
+use crate::start_keys::TEXT;
+
 /// Something a key or menu can order.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Command {
@@ -7,6 +9,13 @@ pub struct Command {
     pub vscode: &'static str,
     /// What a person reads.
     pub title: &'static str,
+}
+
+impl Command {
+    /// It works on the text that the cursor is in: never on a text in another part of the window.
+    pub fn is_for_cursor(&self) -> bool {
+        TEXT.1.iter().any(|(_, name, _)| *name == self.name)
+    }
 }
 
 /// The command with this name of the app or of VS Code. The settings wrote "code.", "rich." and "app." before a name.

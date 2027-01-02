@@ -85,7 +85,9 @@ impl State {
 
     /// Has the part with the keyboard, or else another one, carry out a command. False: none does it now.
     fn run_command(&mut self, control: &Control, by: By<'_>, command: &'static Command, args: Option<&Json>) -> bool {
-        let others = (0..self.slots.len()).filter(|part| *part != self.focus);
+        // Delete in a search field never takes something out of the open file.
+        let only_here = command.is_for_cursor() && self.slots[self.focus].part.key_context().holds("textInputFocus");
+        let others = (0..self.slots.len()).filter(|part| *part != self.focus && !only_here);
         let parts: Vec<usize> = std::iter::once(self.focus).chain(others).collect();
         parts.into_iter().any(|part| {
             if !self.slots[part].part.runs().contains(&command.name) {

@@ -25,7 +25,7 @@ pub(crate) fn start_keys() -> Vec<Rule> {
 }
 
 /// A condition for all rows, and the rows: keys, command, one more condition.
-type Table = (&'static str, &'static [(&'static str, &'static str, &'static str)]);
+pub(crate) type Table = (&'static str, &'static [(&'static str, &'static str, &'static str)]);
 
 /// These work in a terminal too; all other keys with Ctrl belong to its shell there.
 const EVERYWHERE: Table = ("", &[
@@ -147,7 +147,8 @@ const WORKBENCH: Table = ("!terminalFocus", &[
     ("ctrl+alt+z", "undo_across_panes", ""),
 ]);
 
-const TEXT: Table = ("textInputFocus", &[
+/// For the text that the cursor is in, and for no other.
+pub(crate) const TEXT: Table = ("textInputFocus", &[
     ("left", "move_cursor_left", ""),
     ("right", "move_cursor_right", ""),
     ("up", "move_cursor_up", ""),
