@@ -1,0 +1,12 @@
+[package]
+name = "handshake_note_sync"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "How changes of several people to one note come together: the text CRDT behind its own interface, and what a window and the backend say to each other."
+
+[dependencies]
+handshake_note_interface = { path = "../interface" }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+yrs = { version = "=0.26.0", features = ["sync"] }
