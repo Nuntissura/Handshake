@@ -227,6 +227,21 @@ impl Console {
         self.entries.iter()
     }
 
+    /// The entries that fit what the person typed in the filter, as in VS Code: `error, !lib` shows what has `error` and
+    /// not `lib`. Large and small letters are the same. An empty filter shows everything.
+    pub fn filtered<'a>(&'a self, filter: &str) -> impl DoubleEndedIterator<Item = &'a Entry> {
+        let words = filter.split(',').map(|word| word.trim().to_lowercase()).filter(|word| !word.trim_start_matches('!').is_empty());
+        let (without, with): (Vec<_>, Vec<_>) = words.partition(|word| word.starts_with('!'));
+        self.entries.iter().filter(move |entry| {
+            if with.is_empty() && without.is_empty() {
+                return true;
+            }
+            let text = entry.text.to_lowercase();
+            let has = |word: &String| text.contains(word.trim_start_matches('!'));
+            (with.is_empty() || with.iter().any(has)) && !without.iter().any(has)
+        })
+    }
+
     pub(crate) fn group(&mut self, start: bool) {
         self.depth = if start { self.depth + 1 } else { self.depth.saturating_sub(1) };
     }

@@ -1,0 +1,18 @@
+[package]
+name = "handshake_code_editor_test_explorer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free tests of the Handshake code editor: finds, runs and debugs the tests of Cargo, Python, Node.js and CTest, and reads which lines they reached."
+
+[dependencies]
+handshake_code_editor_helper_process = { path = "../helper_process" }
+handshake_code_editor_run_tasks = { path = "../run_tasks" }
+handshake_dependencies = { path = "../../handshake_dependencies" }
+ignore = "0.4"
+regex = "1"
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.151"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }

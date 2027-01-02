@@ -17,6 +17,7 @@ pub struct Capabilities {
     pub supports_exception_info_request: bool,
     pub supports_breakpoint_locations_request: bool,
     pub supports_evaluate_for_hovers: bool,
+    pub supports_clipboard_context: bool,
     pub supports_completions_request: bool,
     pub supports_set_variable: bool,
     pub supports_set_expression: bool,

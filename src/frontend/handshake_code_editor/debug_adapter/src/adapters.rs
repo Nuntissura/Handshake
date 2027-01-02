@@ -83,9 +83,13 @@ pub fn find(adapter: &'static Adapter, places: &Places, project: &Path, python: 
     let found = |endpoint, python| Some(Found { adapter, endpoint, python });
     match adapter.id {
         "codelldb" => {
-            let program = Program::for_project(locate("codelldb", places)?.file, project);
-            // It asks `rustc` how to show the values of Rust, and the program gets its environment.
-            found(Endpoint::CallsBack(program.env("PATH", shell_path(places))), None)
+            let located = locate("codelldb", places)?;
+            // It needs libraries of its own, and asks the `rustc` that also builds here how to show the values of Rust.
+            let rust = locate("rustc", places).and_then(|rustc| Some(rustc.file.parent()?.to_path_buf()));
+            let (own, others) = (located.path(places), shell_path(places));
+            let folders = std::env::split_paths(&own).chain(rust).chain(std::env::split_paths(&others));
+            let path = std::env::join_paths(folders).unwrap_or(own.clone());
+            found(Endpoint::CallsBack(Program::for_project(located.file, project).env("PATH", path)), None)
         }
         "lldb-dap" => {
             let program = Program::for_project(locate("lldb-dap", places)?.file, project);

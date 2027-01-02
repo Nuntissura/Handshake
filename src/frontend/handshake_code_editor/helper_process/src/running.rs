@@ -9,8 +9,8 @@ use tokio::process::{Child, ChildStdin};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::tree::{RunningProcess, Tree};
-use crate::{FolderTrust, Framing, Limits, Program, StartError};
+use crate::tree::Tree;
+use crate::{FolderTrust, Framing, Limits, Program, RunningProcess, StartError};
 
 /// How long a program may live on after it closed its output, and how long its last text is waited for.
 const LAST_WORDS: Duration = Duration::from_secs(2);

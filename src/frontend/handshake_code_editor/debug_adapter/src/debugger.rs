@@ -14,6 +14,7 @@ use crate::state::SessionState;
 
 /// So many ended sessions stay, so that a person can still read their console.
 const KEPT_ENDED: usize = 5;
+const KEPT_TYPED: usize = 200;
 
 /// An expression that is shown at every stop.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +30,8 @@ pub struct Watch {
 pub struct SavedDebug {
     pub breakpoints: Breakpoints,
     pub watches: Vec<Watch>,
+    /// What the person typed in the debug console, oldest first.
+    pub typed: Vec<String>,
 }
 
 /// All debugging of the editor. Nothing here waits; results appear in the state of the sessions.
@@ -42,6 +45,7 @@ pub(crate) struct Shared {
     pub(crate) runtime: Handle,
     breakpoints: Mutex<Breakpoints>,
     watches: Mutex<Vec<Watch>>,
+    typed: Mutex<Vec<String>>,
     sessions: Mutex<Sessions>,
     changes: watch::Sender<u64>,
 }
@@ -61,6 +65,7 @@ impl Debugger {
             runtime,
             breakpoints: Mutex::new(saved.breakpoints),
             watches: Mutex::new(saved.watches),
+            typed: Mutex::new(saved.typed),
             sessions: Mutex::default(),
             changes: watch::Sender::new(0),
         };
@@ -73,7 +78,7 @@ impl Debugger {
     }
 
     pub fn saved(&self) -> SavedDebug {
-        SavedDebug { breakpoints: lock(&self.shared.breakpoints).clone(), watches: self.shared.watches() }
+        SavedDebug { breakpoints: lock(&self.shared.breakpoints).clone(), watches: self.shared.watches(), typed: self.typed() }
     }
 
     /// Starts a session. Whether that worked is in its state.
@@ -99,6 +104,26 @@ impl Debugger {
     pub fn focus(&self, id: SessionId) {
         lock(&self.shared.sessions).focused = Some(id);
         self.shared.changed();
+    }
+
+    /// Goes to the next session in the list, or to the previous one, and after the last one to the first.
+    pub fn focus_next(&self, forward: bool) {
+        {
+            let mut sessions = lock(&self.shared.sessions);
+            let (count, focused) = (sessions.all.len(), sessions.focused);
+            if count == 0 {
+                return;
+            }
+            let place = sessions.all.iter().position(|session| Some(session.id()) == focused).unwrap_or(0);
+            let next = (place + if forward { 1 } else { count - 1 }) % count;
+            sessions.focused = Some(sessions.all[next].id());
+        }
+        self.shared.changed();
+    }
+
+    /// What the person typed in the debug console of any session, oldest first, for the keys that bring it back.
+    pub fn typed(&self) -> Vec<String> {
+        lock(&self.shared.typed).clone()
     }
 
     /// Takes an ended session off the list.
@@ -234,6 +259,15 @@ impl Shared {
 
     pub(crate) fn offer_exceptions(&self, adapter: &str, can: &Capabilities) {
         self.with_breakpoints(|points| points.offer_exceptions(adapter, can));
+    }
+
+    /// The same text stands in the list once, at its last place.
+    pub(crate) fn typed_in_console(&self, text: &str) {
+        let mut typed = lock(&self.typed);
+        typed.retain(|known| known != text);
+        typed.push(text.to_owned());
+        let too_many = typed.len().saturating_sub(KEPT_TYPED);
+        typed.drain(..too_many);
     }
 
     pub(crate) fn watches(&self) -> Vec<Watch> {

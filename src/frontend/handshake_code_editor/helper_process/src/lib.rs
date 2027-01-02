@@ -19,7 +19,11 @@
 //!     crash, for a program that does not answer any more.
 //!   - `helper.ended().await`, `helper.end()`: why it ended, its exit code and the last text it wrote to stderr.
 //!   - `helper.running()`: the id, start time and path of everything that runs in its tree now, for a list that outlives a
-//!     crash. `process.still_runs()` tells later whether it is the same one.
+//!     crash.
+//! - [`RunningProcess`]: a process by id, start time and path, so that a used-again id is never taken for it.
+//!   `process.still_runs()` tells later whether it is the same one, and `process.end()` ends only that one. `find(id)`,
+//!   `of_this_account()` and `listening_on(port)` look for one that Handshake did not start; they give only processes of
+//!   this Windows account. None of this asks the person: that is for the caller, before it connects to one or ends it.
 //! - [`Supervisor`]: the same start, for a program that may be started again after a crash. It waits longer after each
 //!   crash and refuses after too many. `supervisor.allow_again()` is for a person who asks to try again.
 //! - [`run_to_end`]: starts a program, gives it its input and returns its output, within a time limit.
@@ -37,6 +41,7 @@
 
 mod framing;
 mod once;
+mod processes;
 mod program;
 mod running;
 mod supervisor;
@@ -45,8 +50,8 @@ mod trust;
 
 pub use framing::Framing;
 pub use once::{run_to_end, Output, RunError, RunLimits};
+pub use processes::RunningProcess;
 pub use program::{Limits, Program, StartError};
 pub use running::{End, EndReason, Helper, Messages, SendError, Stream};
 pub use supervisor::{RestartPolicy, Supervisor};
-pub use tree::RunningProcess;
 pub use trust::{FolderTrust, NoFolderTrusted};

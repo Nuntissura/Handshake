@@ -81,7 +81,8 @@ impl LaunchFile {
 }
 
 impl Configuration {
-    pub(crate) fn from_fields(fields: Map<String, Value>) -> Result<Self, String> {
+    /// From the fields of a configuration, as in the file.
+    pub fn from_fields(fields: Map<String, Value>) -> Result<Self, String> {
         let fields = for_this_system(fields);
         let text = |name: &str| fields.get(name).and_then(Value::as_str).map(str::to_owned);
         let name = text("name").ok_or("a configuration has no name")?;

@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 use tokio::sync::watch;
 
+use crate::attach::Target;
 use crate::breakpoints::Changes;
 use crate::connection::{Connection, Incoming};
 use crate::debugger::Shared;
@@ -304,6 +305,7 @@ impl Session {
     /// Runs what the person typed in the debug console.
     pub fn run_in_console(self: &Arc<Self>, text: &str) {
         self.write(EntryKind::Input, text, None, None);
+        self.shared.typed_in_console(text);
         let (session, text) = (Arc::clone(self), text.to_owned());
         self.shared.runtime.spawn(async move {
             match session.evaluate(&text, "repl").await {
@@ -322,6 +324,18 @@ impl Session {
             // It may have changed a variable.
             session.show_again().await;
         });
+    }
+
+    /// The whole value as text for the clipboard. What is shown may be shortened.
+    pub async fn text_to_copy(&self, id: &str) -> Option<String> {
+        let (node, can) = self.read(|state| (state.values.get(id).cloned(), state.can.supports_clipboard_context));
+        let node = node?;
+        if let Some(expression) = node.expression.as_ref().filter(|_| can) {
+            if let Ok(whole) = self.evaluate(expression, "clipboard").await {
+                return Some(whole.value);
+            }
+        }
+        Some(node.value)
     }
 
     pub fn clear_console(&self) {
@@ -397,8 +411,10 @@ impl Session {
 
     pub(crate) async fn run(self: Arc<Self>) {
         let mut again = None;
+        // What the person allowed also counts for a restart, as long as it is the same process.
+        let mut allowed = None;
         let failure = loop {
-            match self.run_once(again).await {
+            match self.run_once(again, &mut allowed).await {
                 Ok(Some(with)) => again = Some(with),
                 Ok(None) => break None,
                 Err(failure) => break Some(failure),
@@ -432,12 +448,24 @@ impl Session {
     }
 
     /// Returns what to start again with, or `None` when it is over.
-    async fn run_once(self: &Arc<Self>, again: Option<Value>) -> Result<Option<Value>, String> {
+    async fn run_once(self: &Arc<Self>, again: Option<Value>, allowed: &mut Option<Target>) -> Result<Option<Value>, String> {
         self.signals.send_modify(|signals| {
             // A wish to stop that came between two runs still counts.
             let ask = signals.ask.filter(|ask| *ask != Ask::Restart);
             *signals = Signals { ask, ..Signals::default() };
         });
+        let mut configuration = self.request.configuration.clone();
+        // What a debugged program starts belongs to it, so only the first one is a question.
+        if self.request.attach && self.parent.is_none() {
+            let target = Target::of(&mut configuration, &self.request.endpoint)?;
+            if allowed.as_ref() != Some(&target) {
+                tokio::select! {
+                    yes = target.is_allowed(&*self.shared.host, self.id, &self.request.name) => yes?,
+                    () = self.wait_for(|signals| signals.ask.is_some()) => return Ok(self.asked_again()),
+                }
+                *allowed = Some(target);
+            }
+        }
         let parent = self.parent.as_ref().and_then(|parent| parent.connection()).and_then(|connection| connection.server());
         let opened = tokio::select! {
             opened = Connection::open(&self.request.endpoint, parent, &self.request.project, &*self.shared.trust) => opened,
@@ -448,7 +476,7 @@ impl Session {
         *lock(&self.connection) = Some(Arc::clone(&connection));
         let events = self.shared.runtime.spawn(Arc::clone(self).handle(Arc::clone(&connection), incoming));
         let result = tokio::select! {
-            result = self.converse(&connection, again) => result,
+            result = self.converse(&connection, configuration, again) => result,
             () = self.wait_for(|signals| signals.ask.is_some()) => Ok(()),
         };
         self.say_goodbye(&connection).await;
@@ -477,7 +505,12 @@ impl Session {
     }
 
     /// From the first word until the program has ended.
-    async fn converse(self: &Arc<Self>, connection: &Current, again: Option<Value>) -> Result<(), String> {
+    async fn converse(
+        self: &Arc<Self>,
+        connection: &Current,
+        mut configuration: Map<String, Value>,
+        again: Option<Value>,
+    ) -> Result<(), String> {
         let can = connection
             .request(
                 "initialize",
@@ -504,7 +537,6 @@ impl Session {
         self.update(|state| state.can = can);
         self.exceptions_offered();
 
-        let mut configuration = self.request.configuration.clone();
         if self.request.without_debugging {
             configuration.insert("noDebug".to_owned(), true.into());
         }

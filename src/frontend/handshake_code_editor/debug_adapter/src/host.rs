@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value};
 use tokio::sync::oneshot;
 
-use crate::{Endpoint, SessionId};
+use crate::{AttachAnswer, AttachQuestion, Endpoint, SessionId};
 
 /// What a debugger asks of the editor.
 pub trait DebugHost: Send + Sync {
@@ -14,6 +14,10 @@ pub trait DebugHost: Send + Sync {
     /// Start the program that will be debugged in a terminal. Hand the request over to the terminal and return at
     /// once; give the answer when the program runs.
     fn run_in_terminal(&self, request: RunInTerminal, answer: TerminalAnswer);
+
+    /// The session wants to connect to a program that runs already. Show the question and return at once. Without a yes of
+    /// the person nothing is connected; that is also what happens when the host does not do this.
+    fn confirm_attach(&self, _question: AttachQuestion, _answer: AttachAnswer) {}
 
     /// The debugger found another program to debug, such as a child process. Say how to reach the debugger for it:
     /// `request.proposal`, or the endpoint that a start of `request.configuration` by a person would have.
