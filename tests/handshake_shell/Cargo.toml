@@ -41,6 +41,8 @@ handshake_shell_window = { path = "../../src/frontend/handshake_shell/window" }
 handshake_shell_input = { path = "../../src/frontend/handshake_shell/input" }
 handshake_shell_surface = { path = "../../src/frontend/handshake_shell/surface" }
 handshake_shell_accessibility = { path = "../../src/frontend/handshake_shell/accessibility" }
+handshake_shell_part = { path = "../../src/frontend/handshake_shell/part" }
+handshake_shell_parts = { path = "../../src/frontend/handshake_shell/parts" }
 frame_capture = { path = "../../src/frontend/handshake_host_ports/frame_capture" }
 mcp_wire = { path = "../../src/frontend/handshake_host_ports/mcp_wire" }
 palmistry_launch = { path = "../../src/frontend/handshake_host_ports/palmistry_launch" }

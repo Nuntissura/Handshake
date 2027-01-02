@@ -20,6 +20,9 @@ use std::process::ExitCode;
 
 use handshake_shell::ExitKind;
 
+#[cfg(windows)]
+mod mounted;
+
 fn main() -> ExitCode {
     run()
 }
@@ -55,7 +58,10 @@ fn run() -> ExitCode {
             ..
         } = started;
         let outcome = run_program(
-            ProgramConfig::operator_root(ring),
+            ProgramConfig {
+                parts: mounted::parts(),
+                ..ProgramConfig::operator_root(ring)
+            },
             authority,
             Box::new(watcher),
         );

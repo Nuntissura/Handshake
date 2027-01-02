@@ -24,7 +24,7 @@
 //! }
 //! ```
 //!
-//! Mounting is one line in the list of parts of the program (`handshake_shell/shell/src/main.rs`). Calls come on the
+//! Mounting is one line in the list of parts of the program (`handshake_shell/shell/src/mounted.rs`). Calls come on the
 //! window's thread: never wait in them. Work runs on threads of the part, which ask for a frame with a [`PartWaker`].
 
 mod context;

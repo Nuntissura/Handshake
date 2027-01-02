@@ -23,11 +23,10 @@
 //! - `Created`: the window's accessibility tree and content are attached while it is hidden. It is shown when the
 //!   presenter says that it can draw ([`ShellApp::on_ready`]). A refused root ends the run. A refused detached window
 //!   closes alone. A window with a slot can retry configuration on its first frame.
-//! - Every event: the input tracker and the accessibility hub follow it, the heartbeat takes a turn. Input has no
-//!   consumer yet (no pane); the tracker's requests to the window (input method on or off, candidate area) are carried
-//!   out.
-//! - A tool's request through the accessibility tree wakes the loop; the requests are taken and counted. The shell frame
-//!   declares no action, so none is carried out.
+//! - Every event: the input tracker and the accessibility hub follow it, the heartbeat takes a turn. The parts of the
+//!   root window take the typed input; the tracker's requests to the window (input method on or off, candidate area) are
+//!   carried out.
+//! - A tool's request through the accessibility tree wakes the loop; the part that the node is of carries it out.
 //! - Close of the root window, or the end the caller asked for: [`Shell::shutdown`].
 //!
 //! # Shutdown (AC214-11)
@@ -66,6 +65,7 @@
 //! window that has a presenter slot the program calls it once, before the window is first shown, and the caller installs
 //! its drawing provider there with [`Shell::set_content`], on that window's own Display claim. A refused installation
 //! ends the program with [`ExitKind::NoWindow`] and shows nothing. Without one every window stays the cleared frame.
+//! The product gives [`ProgramConfig::parts`] instead: they share the root window (crate `handshake_shell_parts`).
 //!
 //! # Not here yet
 //!
@@ -85,13 +85,15 @@ use handshake_diag_ring::{DiagEvent, DiagEventCode, DiagPhase, DiagSeverity};
 use handshake_internal_diagnostics::TypedRecorder;
 use handshake_kernel_authority::Denial;
 use handshake_shell_accessibility::{AccessReport, Accessibility, SemanticFrame};
-use handshake_shell_input::{InputReport, InputTracker};
+use handshake_shell_input::{InputEvent, InputReport, InputTracker};
+use handshake_shell_part::Part;
+use handshake_shell_parts::PartHost;
 use handshake_shell_surface::{
     ContentRefusal, DeviceEvent, PresentConfig, PresentError, PresentHost, PresentReport, Shell, ShellApp,
 };
 use handshake_shell_window::{
     CommandSource, Control, DispatchedWake, Event, LogicalSize, LoopConfig, LoopError, Placement,
-    Refusal, RunReport, WakeLane, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
+    Refusal, RunReport, WakeLane, WakeRefused, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
 };
 use handshake_vulkan_renderer::{LedgerCounters, ModuleId, QuotaPolicy};
 
@@ -159,6 +161,8 @@ pub struct ProgramConfig {
     pub argus: Option<Argus>,
     /// What draws in the program's windows; every window stays the presenter's cleared frame when `None`.
     pub content: Option<ContentInstaller>,
+    /// The parts of the root window: they draw in it instead of `content`, and take its input.
+    pub parts: Vec<Box<dyn Part>>,
 }
 
 impl ProgramConfig {
@@ -175,6 +179,7 @@ impl ProgramConfig {
             plan: Vec::new(),
             argus: None,
             content: None,
+            parts: Vec::new(),
         }
     }
 }
@@ -203,7 +208,7 @@ pub struct ProgramReport {
     pub input: InputReport,
     /// The accessibility hub's counters.
     pub access: AccessReport,
-    /// Typed inputs the tracker made. No pane takes them yet.
+    /// Typed inputs the tracker made.
     pub inputs_typed: u64,
     /// Events of the person's input kept while the graphics restarted, and given on in order after it.
     pub inputs_kept: u64,
@@ -411,6 +416,10 @@ struct ProgramApp {
     access: RefCell<Accessibility>,
     argus: RefCell<Option<Argus>>,
     content: RefCell<Option<ContentInstaller>>,
+    /// Waiting for the root window, then in `host`.
+    parts: RefCell<Vec<Box<dyn Part>>>,
+    host: RefCell<Option<PartHost>>,
+    host_title: RefCell<String>,
     deferred: Cell<DeferredWakes>,
     access_ready: Arc<AtomicBool>,
     input: RefCell<InputTracker>,
@@ -467,6 +476,7 @@ impl ProgramApp {
             plan,
             argus,
             content,
+            parts,
         } = config;
         let origin = Instant::now();
         Self {
@@ -491,6 +501,9 @@ impl ProgramApp {
             access: RefCell::new(Accessibility::new()),
             argus: RefCell::new(argus),
             content: RefCell::new(content),
+            parts: RefCell::new(parts),
+            host: RefCell::new(None),
+            host_title: RefCell::default(),
             deferred: Cell::default(),
             access_ready: Arc::new(AtomicBool::new(false)),
             input: RefCell::new(InputTracker::new()),
@@ -550,16 +563,49 @@ impl ProgramApp {
         }
     }
 
-    fn follow_input(&self, control: &Control, event: &Event) {
+    fn follow_input(&self, control: &Control, event: &Event) -> Vec<InputEvent> {
         let (typed, requests) = {
             let mut input = self.input.borrow_mut();
             let typed = input.feed(control.now(), event);
-            (typed.len(), input.take_requests())
+            (typed, input.take_requests())
         };
-        let typed = u64::try_from(typed).unwrap_or(u64::MAX);
-        self.count(|counts| counts.inputs_typed = counts.inputs_typed.saturating_add(typed));
+        let count = u64::try_from(typed.len()).unwrap_or(u64::MAX);
+        self.count(|counts| counts.inputs_typed = counts.inputs_typed.saturating_add(count));
         for (window, request) in requests {
             let _ = control.command(&self.source(), window, request.command());
+        }
+        typed
+    }
+
+    /// Put the parts into the root window.
+    fn open_parts(&self, shell: &Shell<'_>, window: WindowKey, title: &str) -> Result<(), &'static str> {
+        let parts = std::mem::take(&mut *self.parts.borrow_mut());
+        if parts.is_empty() {
+            return Ok(());
+        }
+        let lane = shell.control().open_wake_lane().map_err(WakeRefused::code)?;
+        *self.host.borrow_mut() = Some(PartHost::open(shell, window, parts, lane)?);
+        title.clone_into(&mut self.host_title.borrow_mut());
+        Ok(())
+    }
+
+    /// Give the parts what the window got, and tell assistive tools what the last frame showed.
+    fn follow_parts(&self, shell: &Shell<'_>, event: &Event, typed: &[InputEvent]) {
+        let close = {
+            let host = self.host.borrow();
+            let Some(host) = host.as_ref() else {
+                return;
+            };
+            let close = host.event(shell, event, typed, &self.input);
+            if let Some(frame) = host.accessibility(&self.host_title.borrow()) {
+                if let Err(refusal) = self.access.borrow_mut().update(host.window(), frame) {
+                    self.access_code.set(self.access_code.get().or(Some(refusal.code())));
+                }
+            }
+            close.then(|| host.window())
+        };
+        if let Some(window) = close {
+            self.close_requested(shell, window);
         }
     }
 
@@ -844,6 +890,12 @@ impl ProgramApp {
             }
             self.access_code.set(self.access_code.get().or(Some(refusal.code())));
         }
+        if kind == Some(WindowKind::Root) && !self.parts.borrow().is_empty() {
+            if let Err(detail) = self.open_parts(shell, window, &title) {
+                self.fail(shell, ExitKind::NoWindow, detail);
+            }
+            return;
+        }
         // A window whose content was refused is never shown as the cleared frame in its place.
         if let (Some(install), Some(kind)) = (self.content.borrow_mut().as_mut(), kind) {
             if let Err(refusal) = install(shell, window, kind) {
@@ -875,7 +927,10 @@ impl ProgramApp {
 
     fn close_requested(&self, shell: &Shell<'_>, window: WindowKey) {
         if self.root.get() == Some(window) {
-            self.end(shell, 0);
+            // A part with unsaved work asks the person first.
+            if self.host.borrow().as_ref().is_none_or(|host| host.may_close(shell, &self.input)) {
+                self.end(shell, 0);
+            }
         } else {
             // Another window of the program: its tree lets go first, then the presenter closes it.
             let _ = self.close_detached(shell, window);
@@ -903,6 +958,17 @@ impl ProgramApp {
             for request in &taken {
                 adapter.apply(shell, &mut self.access.borrow_mut(), request);
             }
+        }
+        let mut close = None;
+        if let Some(host) = self.host.borrow().as_ref() {
+            for request in &taken {
+                if host.request(shell, request, &self.input) {
+                    close = Some(host.window());
+                }
+            }
+        }
+        if let Some(window) = close {
+            self.close_requested(shell, window);
         }
         let taken = u64::try_from(taken.len()).unwrap_or(u64::MAX);
         self.count(|counts| counts.access_requests = counts.access_requests.saturating_add(taken));
@@ -1085,6 +1151,9 @@ impl ShellApp for ProgramApp {
                 return;
             }
         }
+        if let Some(host) = self.host.borrow().as_ref().filter(|host| host.owns(wake)) {
+            return host.woken(shell, wake);
+        }
         let on_lane = |lane: &RefCell<Option<WakeLane>>| {
             lane.borrow()
                 .as_ref()
@@ -1166,7 +1235,7 @@ impl ProgramApp {
 
     fn handle(&self, shell: &Shell<'_>, event: &Event) {
         let control = shell.control();
-        self.follow_input(control, event);
+        let typed = self.follow_input(control, event);
         self.access.borrow_mut().feed(event);
         if matches!(event, Event::LoopStarted) {
             self.started(shell);
@@ -1210,6 +1279,7 @@ impl ProgramApp {
             Event::LoopEnding => self.ended(shell),
             _ => {}
         }
+        self.follow_parts(shell, event, &typed);
         if let Event::Window { window, event } = event {
             if let Some(adapter) = self.argus.borrow_mut().as_mut() {
                 adapter.event(shell, &mut self.access.borrow_mut(), *window, event);

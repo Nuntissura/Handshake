@@ -1,0 +1,318 @@
+//! Which parts there are, which are shown and where, and which has the keyboard.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use handshake_shell_accessibility::NodeKey;
+use handshake_shell_input::{CaretPlace, LogicalRect, TextFocus, TextTarget};
+use handshake_shell_part::{Closing, CursorShape, OpenTarget, Part, PartContext, PartInput, Place, WindowClipboard, Wishes};
+use handshake_shell_window::{CommandSource, Control, EventTime, InputStamp, Origin};
+use kumihimo_ui::design::Design;
+use kumihimo_ui::geom::{Point, Rect};
+use kumihimo_ui::icons::IconSet;
+use kumihimo_ui::semantic::fnv64;
+use kumihimo_ui::text::Text;
+use kumihimo_ui::tokens::Theme;
+
+use crate::route::Pointer;
+
+/// The line above the part that has the keyboard, in logical pixels.
+const MARK: f32 = 2.0;
+/// The narrowest column, in logical pixels.
+const NARROWEST: f32 = 80.0;
+
+pub(crate) struct Slot {
+    pub(crate) part: Box<dyn Part>,
+    pub(crate) id: &'static str,
+    /// Keeps its accessibility keys and text targets apart from the other parts'.
+    pub(crate) salt: u64,
+    pub(crate) place: Place,
+    /// Where it is in the window, in logical pixels.
+    pub(crate) area: Rect,
+}
+
+/// What the program has to do after a call.
+#[derive(Default)]
+pub(crate) struct Todo {
+    pub(crate) redraw: bool,
+    pub(crate) cursor: Option<CursorShape>,
+    pub(crate) again: Option<Duration>,
+    pub(crate) close: bool,
+}
+
+/// Who did something, when, and the stamp that gives a person's input its authority.
+#[derive(Clone, Copy)]
+pub(crate) struct By<'a> {
+    pub(crate) at: EventTime,
+    pub(crate) origin: Origin,
+    pub(crate) stamp: Option<&'a InputStamp>,
+}
+
+pub(crate) struct State {
+    pub(crate) scale: f64,
+    /// Of the window, in logical pixels.
+    pub(crate) size: (f32, f32),
+    pub(crate) slots: Vec<Slot>,
+    /// The parts beside each other, from the left: one or two.
+    pub(crate) beside: Vec<usize>,
+    pub(crate) above: Option<usize>,
+    /// The part with the keyboard, among those shown.
+    pub(crate) focus: usize,
+    /// The part beside that had it before one was shown above.
+    before: Option<usize>,
+    /// The window has the keyboard.
+    pub(crate) keyboard: bool,
+    /// The share of the left column.
+    pub(crate) share: f32,
+    pub(crate) pointer: Pointer,
+    pub(crate) text: Text,
+    pub(crate) icons: IconSet,
+    pub(crate) design: &'static Design,
+    /// Whether a frame was drawn that assistive tools were not told of.
+    pub(crate) drawn: bool,
+    /// Which part each accessibility key is of.
+    pub(crate) keys: BTreeMap<NodeKey, usize>,
+    /// The text focus as the input tracker has it.
+    pub(crate) given: Option<(TextTarget, bool)>,
+    /// Text targets given out, newest last: composed text can still come for one that lost the focus.
+    pub(crate) targets: Vec<(TextTarget, usize, NodeKey)>,
+    pub(crate) commands: u64,
+    pub(crate) todo: Todo,
+}
+
+impl State {
+    pub(crate) fn new(scale: f64, parts: Vec<Box<dyn Part>>, text: Text) -> Self {
+        let slots: Vec<Slot> = parts
+            .into_iter()
+            .map(|part| Slot { id: part.id(), salt: fnv64(part.id()), place: part.place(), area: Rect::default(), part })
+            .collect();
+        let beside: Vec<usize> = (0..slots.len()).filter(|at| slots[*at].place == Place::Beside).take(2).collect();
+        Self {
+            scale,
+            size: (0.0, 0.0),
+            focus: beside.first().copied().unwrap_or(0),
+            before: None,
+            beside,
+            above: None,
+            slots,
+            keyboard: false,
+            share: 0.5,
+            pointer: Pointer::default(),
+            text,
+            icons: IconSet::default(),
+            design: Design::builtin(Theme::Dark),
+            drawn: false,
+            keys: BTreeMap::new(),
+            given: None,
+            targets: Vec::new(),
+            commands: 0,
+            todo: Todo::default(),
+        }
+    }
+
+    /// The shown parts, in the order they are drawn.
+    pub(crate) fn shown(&self) -> Vec<usize> {
+        self.beside.iter().copied().chain(self.above).collect()
+    }
+
+    /// Where the divider is, when there are two columns.
+    pub(crate) fn divider(&self) -> Option<f32> {
+        (self.beside.len() == 2).then(|| {
+            let most = (self.size.0 - NARROWEST).max(NARROWEST);
+            (self.size.0 * self.share).round().clamp(NARROWEST, most)
+        })
+    }
+
+    pub(crate) fn lay_out(&mut self, size: (f32, f32)) {
+        self.size = size;
+        let (width, height) = size;
+        match (self.divider(), self.beside.as_slice()) {
+            (Some(x), &[left, right]) => {
+                self.slots[left].area = Rect::new(0.0, MARK, x.min(width), height.max(MARK));
+                self.slots[right].area = Rect::new((x + 1.0).min(width), MARK, width, height.max(MARK));
+            }
+            (_, &[only]) => self.slots[only].area = Rect::new(0.0, 0.0, width, height),
+            _ => {}
+        }
+        if let Some(above) = self.above {
+            let slot = &mut self.slots[above];
+            if let Place::Above { width: w, height: h } = slot.place {
+                let (w, h) = (w.min(width - 32.0).max(0.0), h.min(height - 64.0).max(0.0));
+                slot.area = Rect::xywh(((width - w) / 2.0).round(), 48.0_f32.min((height - h) / 2.0).max(0.0), w, h);
+            }
+        }
+    }
+
+    /// The topmost part at a place of the window.
+    pub(crate) fn part_at(&self, at: Point) -> Option<usize> {
+        self.shown().into_iter().rev().find(|part| self.slots[*part].area.contains(at))
+    }
+
+    pub(crate) fn local(&self, part: usize, at: Point) -> Point {
+        let area = self.slots[part].area;
+        Point::new(at.x - area.x0, at.y - area.y0)
+    }
+
+    /// Give a part its input and carry out what it asks for.
+    pub(crate) fn give(&mut self, control: &Control, by: By<'_>, part: usize, input: &PartInput<'_>) {
+        if !matches!(input, PartInput::PointerMoved { .. } | PartInput::PointerLeft) {
+            self.todo.redraw = true;
+        }
+        let ((), wishes) = self.call(control, by, part, |part, context| part.input(input, context));
+        self.carry_out(control, by, part, wishes);
+    }
+
+    pub(crate) fn call<R>(
+        &mut self,
+        control: &Control,
+        by: By<'_>,
+        part: usize,
+        does: impl FnOnce(&mut dyn Part, &mut PartContext<'_>) -> R,
+    ) -> (R, Wishes) {
+        self.commands += 1;
+        let clipboard = Clipboard { control, by, id: crate::FIRST_COMMAND + self.commands };
+        let mut context = PartContext::new(by.at, by.origin, self.design, &mut self.text, &clipboard);
+        let result = does(self.slots[part].part.as_mut(), &mut context);
+        (result, context.into_wishes())
+    }
+
+    pub(crate) fn carry_out(&mut self, control: &Control, by: By<'_>, part: usize, wishes: Wishes) {
+        self.todo.redraw |= wishes.redraw;
+        self.todo.cursor = wishes.cursor.or(self.todo.cursor);
+        self.todo.close |= wishes.close_window;
+        if wishes.hide {
+            self.hide(control, by, part);
+        }
+        if let Some(part) = wishes.show.and_then(|id| self.slots.iter().position(|slot| slot.id == id)) {
+            self.show(control, by, part);
+        }
+        if let Some(target) = wishes.open {
+            self.open(control, by, &target);
+        }
+    }
+
+    fn open(&mut self, control: &Control, by: By<'_>, target: &OpenTarget) {
+        for part in 0..self.slots.len() {
+            let (opened, mut wishes) = self.call(control, by, part, |part, context| part.open(target, context));
+            // A part that is asked to open something must not hand it on again.
+            wishes.open = None;
+            if opened {
+                self.show(control, by, part);
+            }
+            self.carry_out(control, by, part, wishes);
+            if opened {
+                return;
+            }
+        }
+    }
+
+    pub(crate) fn show(&mut self, control: &Control, by: By<'_>, part: usize) {
+        if matches!(self.slots[part].place, Place::Above { .. }) {
+            self.above = Some(part);
+        } else {
+            self.above = None;
+            if !self.beside.contains(&part) {
+                let at = self.beside.iter().position(|shown| *shown == self.focus);
+                match at.or(self.beside.len().checked_sub(1)) {
+                    Some(at) if self.beside.len() == 2 => self.beside[at] = part,
+                    _ => self.beside.push(part),
+                }
+            }
+        }
+        self.todo.redraw = true;
+        self.move_focus(control, by, part);
+    }
+
+    pub(crate) fn hide(&mut self, control: &Control, by: By<'_>, part: usize) {
+        if self.above == Some(part) {
+            self.above = None;
+            self.todo.redraw = true;
+            let next = self.before.filter(|part| self.beside.contains(part)).or(self.beside.first().copied());
+            if let Some(next) = next {
+                self.move_focus(control, by, next);
+            }
+        }
+    }
+
+    pub(crate) fn move_focus(&mut self, control: &Control, by: By<'_>, part: usize) {
+        if self.focus == part {
+            return;
+        }
+        let before = std::mem::replace(&mut self.focus, part);
+        if self.slots[before].place == Place::Beside {
+            self.before = Some(before);
+        }
+        self.todo.redraw = true;
+        if self.keyboard {
+            self.give(control, by, before, &PartInput::Focus(false));
+            self.give(control, by, part, &PartInput::Focus(true));
+        }
+    }
+
+    pub(crate) fn keyboard(&mut self, control: &Control, has: bool) {
+        if self.keyboard != has && !self.slots.is_empty() {
+            self.keyboard = has;
+            self.give(control, By::window(control), self.focus, &PartInput::Focus(has));
+        }
+    }
+
+    pub(crate) fn may_close(&mut self, control: &Control) -> bool {
+        for part in 0..self.slots.len() {
+            if self.slots[part].part.closing() == Closing::Asks {
+                self.show(control, By::window(control), part);
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The text focus of the part with the keyboard, in the window's pixels.
+    pub(crate) fn text_focus(&mut self) -> Option<TextFocus> {
+        let slot = self.slots.get(self.focus)?;
+        let text = slot.part.text_focus()?;
+        let target = TextTarget(slot.salt ^ text.field.0);
+        let known = (target, self.focus, text.field);
+        if self.targets.last() != Some(&known) {
+            self.targets.retain(|entry| entry.0 != target);
+            self.targets.push(known);
+            if self.targets.len() > 16 {
+                self.targets.remove(0);
+            }
+        }
+        let viewport = text.caret.viewport;
+        let viewport = LogicalRect {
+            x: viewport.x + f64::from(slot.area.x0),
+            y: viewport.y + f64::from(slot.area.y0),
+            ..viewport
+        };
+        Some(TextFocus { target, accepts_ime: text.accepts_ime, caret: CaretPlace { viewport, ..text.caret } })
+    }
+}
+
+impl By<'_> {
+    /// The window itself.
+    pub(crate) fn window(control: &Control) -> Self {
+        Self { at: control.now(), origin: Origin::Unattributed, stamp: None }
+    }
+}
+
+struct Clipboard<'a> {
+    control: &'a Control,
+    by: By<'a>,
+    id: u64,
+}
+
+impl WindowClipboard for Clipboard<'_> {
+    fn read(&self) -> Result<Option<String>, &'static str> {
+        self.control.read_clipboard().map_err(|error| error.code())
+    }
+
+    fn write(&self, text: &str) -> Result<(), &'static str> {
+        let source = match (self.by.stamp, self.by.origin) {
+            (Some(stamp), _) => CommandSource::from_input(stamp, self.id),
+            (None, Origin::ModelAction(attribution)) => CommandSource::model(attribution, self.id),
+            (None, _) => CommandSource::host(self.id),
+        };
+        self.control.write_clipboard(&source, text).map_err(|error| error.code())
+    }
+}

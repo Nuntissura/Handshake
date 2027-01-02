@@ -19,6 +19,9 @@ handshake_shell_window = { path = "../window" }
 handshake_shell_surface = { path = "../surface" }
 handshake_shell_input = { path = "../input" }
 handshake_shell_accessibility = { path = "../accessibility" }
+# The parts of the root window: what one implements, and who divides the window among them.
+handshake_shell_part = { path = "../part" }
+handshake_shell_parts = { path = "../parts" }
 ui_heartbeat = { path = "../../handshake_host_ports/ui_heartbeat" }
 frame_capture = { path = "../../handshake_host_ports/frame_capture" }
 mcp_wire = { path = "../../handshake_host_ports/mcp_wire" }
