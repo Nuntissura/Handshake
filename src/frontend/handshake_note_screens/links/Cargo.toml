@@ -1,0 +1,31 @@
+# WP-KERNEL-012 MT-288: where the links of a note lead and what links to it, in the product window.
+[workspace]
+
+[package]
+name = "handshake_note_links_screen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Following links in notes, the lists while typing for every note editor of the window, and the part with the links to and from the note in front and the mentions that are no link yet."
+
+[dependencies]
+handshake_loom_search_query = { path = "../../../backend/handshake_loom_search/query" }
+handshake_note_client = { path = "../../handshake_note_client" }
+handshake_note_interface = { path = "../../../backend/handshake_note/interface" }
+handshake_note_link_finding = { path = "../link_finding" }
+handshake_note_link_typing = { path = "../link_typing" }
+handshake_note_links = { path = "../../../backend/handshake_note/links" }
+handshake_note_parse = { path = "../../../backend/handshake_note/parse" }
+handshake_note_part = { path = "../../handshake_note_editor/part" }
+handshake_note_place = { path = "../place" }
+handshake_page_view = { path = "../../handshake_page_view" }
+handshake_search_rows = { path = "../../handshake_code_screens/search_rows" }
+handshake_shell_backend = { path = "../../handshake_shell/backend" }
+handshake_shell_part = { path = "../../handshake_shell/part" }
+handshake_text_view_session = { path = "../../handshake_text_view/session" }
+serde_json = "1"
+url = "2"
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

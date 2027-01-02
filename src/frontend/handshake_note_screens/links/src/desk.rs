@@ -1,0 +1,149 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{mpsc, Arc};
+
+use handshake_note_client::NoteClient;
+use handshake_note_interface::{Actor, NoteError};
+use handshake_note_link_finding::Finder;
+use handshake_note_link_typing::{Choices, Source};
+use handshake_note_part::{InFront, Links};
+use handshake_shell_backend::Backend;
+use handshake_shell_part::OpenTarget;
+
+use crate::follow::Following;
+
+/// What the window gives.
+pub struct Given {
+    pub backend: Rc<Backend>,
+    /// The open workspace, when the backend confirmed it.
+    pub workspace: Box<dyn Fn() -> Option<String>>,
+    pub choices: Rc<dyn Fn() -> Choices>,
+    pub in_front: InFront,
+    /// Tells the person something that is about no place on a page.
+    pub say: Box<dyn Fn(String)>,
+    /// Asks for a frame, from any thread.
+    pub wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+/// The notes of one workspace for one person.
+#[derive(Clone)]
+pub(crate) struct Notes {
+    pub client: NoteClient,
+    pub finder: Arc<Finder>,
+}
+
+struct Owner {
+    account: String,
+    session: String,
+    workspace: String,
+}
+
+/// What a link leads to; the error is for the person.
+pub(crate) type Led = Result<OpenTarget, String>;
+
+struct Inner {
+    given: Given,
+    open: RefCell<Option<(Owner, Notes)>>,
+    led: (mpsc::Sender<Led>, mpsc::Receiver<Led>),
+}
+
+/// The notes of the open workspace, for all that has to do with links. Clones share it.
+#[derive(Clone)]
+pub struct Desk(Rc<Inner>);
+
+pub(crate) fn why(error: NoteError) -> String {
+    match error {
+        NoteError::NotFound => "The note is not there any more.".to_owned(),
+        NoteError::NotAllowed => "You may not do this with the note.".to_owned(),
+        NoteError::Unavailable(why) => why,
+    }
+}
+
+impl Desk {
+    pub fn new(given: Given) -> Self {
+        Self(Rc::new(Inner { given, open: RefCell::default(), led: mpsc::channel() }))
+    }
+
+    /// For the lists while typing, in any editor of a note.
+    pub fn source(&self) -> Source {
+        let desk = self.clone();
+        Source {
+            finder: Rc::new(move || desk.notes().map(|notes| notes.finder)),
+            choices: Rc::clone(&self.0.given.choices),
+            wake: Arc::clone(&self.0.given.wake),
+        }
+    }
+
+    /// For the part with the notes.
+    pub fn links(&self) -> Box<dyn Links> {
+        Box::new(Following::new(self.clone()))
+    }
+
+    pub(crate) fn given(&self) -> &Given {
+        &self.0.given
+    }
+
+    /// Nothing of another person or workspace stays. None: nobody is signed in, or no workspace is open.
+    pub(crate) fn notes(&self) -> Option<Notes> {
+        let Given { backend, workspace, .. } = &self.0.given;
+        let account = backend.account().filter(|account| account.is_active());
+        let mut open = self.0.open.borrow_mut();
+        let (Some(account), Some(workspace)) = (account, workspace()) else {
+            *open = None;
+            return None;
+        };
+        if let Some((owner, notes)) = open.as_mut() {
+            if owner.account == account.account_id && owner.workspace == workspace {
+                if owner.session != account.session_id {
+                    owner.session.clone_from(&account.session_id);
+                    notes.client.signed_in(account);
+                }
+                return Some(notes.clone());
+            }
+        }
+        let owner = Owner {
+            account: account.account_id.clone(),
+            session: account.session_id.clone(),
+            workspace: workspace.clone(),
+        };
+        let who = Actor::Person(account.account_id.clone());
+        let client = NoteClient::new(backend.address(), workspace, account, who, backend.runtime().clone());
+        let notes = Notes { finder: Arc::new(Finder::new(Arc::new(client.clone()))), client };
+        *open = Some((owner, notes.clone()));
+        Some(notes)
+    }
+
+    /// Does work that waits for the backend on a thread of its own, and asks for a frame when it is done.
+    pub(crate) fn work<T: Send + 'static>(
+        &self,
+        to: &mpsc::Sender<T>,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<(), String> {
+        let (to, wake) = (to.clone(), Arc::clone(&self.0.given.wake));
+        let started = std::thread::Builder::new().name("note-links".to_owned()).spawn(move || {
+            // Nobody waits any more when the window closed.
+            if to.send(work()).is_ok() {
+                wake();
+            }
+        });
+        started.map(drop).map_err(|error| format!("Windows gave no thread: {error}"))
+    }
+
+    pub(crate) fn lead(&self, work: impl FnOnce() -> Led + Send + 'static) {
+        if let Err(why) = self.work(&self.0.led.0, work) {
+            (self.0.given.say)(why);
+        }
+    }
+
+    /// What the links that were followed lead to.
+    pub(crate) fn take_led(&self) -> Vec<OpenTarget> {
+        let mut targets = Vec::new();
+        for led in self.0.led.1.try_iter() {
+            match led {
+                Ok(target) => targets.push(target),
+                Err(why) => (self.0.given.say)(why),
+            }
+        }
+        targets
+    }
+}

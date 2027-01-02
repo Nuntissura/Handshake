@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use handshake_loom_search_query::Excluded;
+use handshake_note_links::{Form, Paths, Style};
 use handshake_note_presentation::{CalloutType, Rgb, View};
 use handshake_settings_registry::{Field, Kind, Level, Place, Setting};
 use handshake_settings_values::Settings;
@@ -11,6 +12,14 @@ use serde_json::json;
 
 const VIEWS: [(&str, &str); 3] =
     [("livePreview", "Layout while typing"), ("source", "Source"), ("reading", "Reading view")];
+const LINK_FORMS: [(&str, &str); 2] = [("wiki", "[[Note]]"), ("markdown", "[text](Note.md)")];
+const LINK_PATHS: [(&str, &str); 3] = [
+    ("shortest", "As short as possible"),
+    ("relative", "From the folder of the note"),
+    ("absolute", "From the top"),
+];
+const LINK_FORM: &str = "handshake.notes.linkForm";
+const LINK_PATH: &str = "handshake.notes.linkPath";
 const EXCLUDED: &str = "handshake.notes.excluded";
 const ICON: &str = "\u{270E}";
 
@@ -43,6 +52,29 @@ pub fn settings() -> Vec<Setting> {
         )
         .other_words("admonition box colour icon"),
         Setting::new(
+            LINK_FORM,
+            Place::FilesAndLinks,
+            Kind::Choice(&LINK_FORMS),
+            json!("wiki"),
+            "Form of new links",
+            "How links are written that Handshake makes: from the list while typing, from a mention or by dragging. Links \
+             that are there stay as they are, and both forms are always read.",
+            "handshake_note_links: Style::form",
+        )
+        .up_to(Level::Workspace)
+        .other_words("use wikilinks markdown links"),
+        Setting::new(
+            LINK_PATH,
+            Place::FilesAndLinks,
+            Kind::Choice(&LINK_PATHS),
+            json!("shortest"),
+            "Folder in new links",
+            "How much of the folder of a note new links name.",
+            "handshake_note_links: Style::paths",
+        )
+        .up_to(Level::Workspace)
+        .other_words("new link format shortest path relative absolute"),
+        Setting::new(
             EXCLUDED,
             Place::FilesAndLinks,
             Kind::list(Kind::TextThat(is_excluded)),
@@ -70,6 +102,20 @@ fn is_excluded(excluded: &str) -> Result<(), String> {
         return Err("Name a folder, a note or a pattern.".to_owned());
     }
     Excluded::read([excluded]).map(drop)
+}
+
+/// How new links are written.
+pub fn links(settings: &Settings) -> Result<Style, String> {
+    let form = match settings.get::<String>(LINK_FORM, None)?.as_str() {
+        "markdown" => Form::Markdown,
+        _ => Form::Wiki,
+    };
+    let paths = match settings.get::<String>(LINK_PATH, None)?.as_str() {
+        "relative" => Paths::Relative,
+        "absolute" => Paths::Absolute,
+        _ => Paths::Shortest,
+    };
+    Ok(Style { form, paths })
 }
 
 /// The list for `Excluded::read`.

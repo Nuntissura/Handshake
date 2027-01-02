@@ -11,6 +11,7 @@ use handshake_command_list::Choices;
 use handshake_git::PullHow;
 use handshake_menus::Bar;
 use handshake_messages::Quiet;
+use handshake_note_links::Style;
 use handshake_note_presentation::{CalloutType, View};
 use handshake_settings_catalogue::{app, emmet, files, git, history, notes, remarks, spelling, tasks, todo, typing, workbench};
 use handshake_settings_values::Settings;
@@ -47,6 +48,8 @@ pub struct Options {
     pub callout_types: Vec<CalloutType>,
     /// What search, graph and suggestions leave out, for `Excluded::read`.
     pub excluded_notes: Vec<String>,
+    /// How new links in notes are written.
+    pub note_links: Style,
     pub remarks: handshake_remarks::Choices,
     /// None when spelling is not checked.
     pub spelling: Vec<Language>,
@@ -83,6 +86,7 @@ impl Options {
             note_view,
             callout_types,
             excluded_notes: notes::excluded(settings)?,
+            note_links: notes::links(settings)?,
             remarks: remarks::choices(settings)?,
             spelling: spelling::languages(settings)?,
             own_words: spelling::words(settings)?,

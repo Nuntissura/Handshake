@@ -117,7 +117,6 @@ pub(crate) fn parts(
     let entry = |id, title, page| Entry { id, title, level: 0, page };
     let more = vec![
         entry("settings.profiles", "Profiles", Box::new(ProfilesPage::new(Rc::clone(&settings))) as Box<dyn Page>),
-        entry("settings.work-profiles", "Work profiles", pages.work_profiles()),
         entry("settings.proposals", "Proposals of models", Box::new(ProposalsPage::new(Rc::clone(&settings)))),
         entry("settings.windows", "Opening from Windows", handshake_code_arrivals::page()),
         entry("settings.json", "Settings as JSON", Box::new(JsonPage::new(Rc::clone(&settings)))),
@@ -127,6 +126,21 @@ pub(crate) fn parts(
     let (source_control, margin) = handshake_source_control_screen::part(Box::new(source_control));
     let (seen, chosen) = (Rc::clone(app), Rc::clone(&settings));
     let in_front = handshake_note_part::InFront::default();
+    let (seen_by_links, asked) = (Rc::clone(app), Rc::clone(&settings));
+    let told = Rc::clone(&messages);
+    let note_links = handshake_note_links_screen::Desk::new(handshake_note_links_screen::Given {
+        backend: Rc::clone(backend),
+        workspace: Box::new(move || seen_by_links.seen().workspace.clone()),
+        choices: Rc::new(move || {
+            let options = asked.borrow().options();
+            handshake_note_links_screen::Choices { style: options.note_links, excluded: options.excluded_notes.clone() }
+        }),
+        in_front: in_front.clone(),
+        say: Box::new(move |text| {
+            told.borrow_mut().say(Weight::Info, "Links", text, Vec::new(), Instant::now());
+        }),
+        wake: waker.wake(),
+    });
     let notes = handshake_note_part::Given {
         workspace: Box::new(move || seen.seen().workspace.clone()),
         choices: Box::new(move || {
@@ -134,7 +148,7 @@ pub(crate) fn parts(
             handshake_note_part::Choices { view: options.note_view, callouts: options.callout_types.clone() }
         }),
         in_front: in_front.clone(),
-        links: None,
+        links: Some(note_links.links()),
         shortcuts: Rc::clone(&pages.shortcuts),
     };
     let (seen, asked) = (Rc::clone(app), Rc::clone(&settings));
@@ -181,6 +195,7 @@ pub(crate) fn parts(
         handshake_code_tools::insert_snippet(typing.snippet_target()),
         handshake_note_part::part(notes),
         handshake_note_search::part(note_search),
+        handshake_note_links_screen::part(&note_links),
         handshake_terminal_part::part(runtime.clone(), handshake_terminal_part::Settings::default(), terminals),
         source_control,
         handshake_compare_screen::part(files.clone(), comparisons, sources),
