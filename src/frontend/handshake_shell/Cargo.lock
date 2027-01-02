@@ -2713,9 +2713,12 @@ dependencies = [
 name = "handshake_note_names_source"
 version = "0.1.0"
 dependencies = [
+ "handshake_loom_search_query",
  "handshake_note_link_finding",
  "handshake_note_links",
+ "handshake_note_search",
  "handshake_search_source",
+ "handshake_shell_backend",
 ]
 
 [[package]]

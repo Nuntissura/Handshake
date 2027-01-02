@@ -279,7 +279,7 @@ impl Page for AccountPage {
             Act::Press(id) => self.press(&id),
             Act::Type(id, text) => self.typed(&id, text),
             Act::Enter(id) => match id.as_str() {
-                NAME | PASSWORD => self.submit(),
+                NAME | PASSWORD if self.backend.account().is_none() => self.submit(),
                 WORKSPACE_NAME => self.create_workspace(),
                 _ => {}
             },

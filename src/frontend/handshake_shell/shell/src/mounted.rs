@@ -204,6 +204,7 @@ pub(crate) fn parts(
     let sources = Sources { saves: file_views.saves.clone(), git: margin };
     let views = typing.clone();
     let assist: handshake_text_part::MakeAssist = Box::new(move || Box::new(views.view()));
+    let tagged = Rc::clone(app);
     let mut parts = vec![
         handshake_explorer_screen::part(files.clone(), signs),
         handshake_text_part::part_with(files.clone(), assist, given),
@@ -222,7 +223,13 @@ pub(crate) fn parts(
             Box::new(handshake_code_tools::FindFiles::new(files.clone())),
             handshake_workbench_pages::commands(&workbench),
             handshake_workbench_pages::settings(&workbench),
+            handshake_workbench_pages::plug_ins(&workbench),
             Box::new(handshake_note_names_source::NoteNames::new(note_links.source().finder)),
+            Box::new(handshake_note_names_source::Tags::new(
+                note_links.source().finder,
+                Rc::clone(backend),
+                Box::new(move || tagged.seen().workspace.clone()),
+            )),
             handshake_code_places::symbols(&places),
         ], quick_notes)?,
         handshake_code_debug_screen::part(files.clone(), trust, runtime.clone()),

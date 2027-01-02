@@ -341,6 +341,11 @@ impl PageView {
         });
         // Only an id that is used twice or badly written is refused; then the last good drawing stays.
         debug_assert!(built.is_ok(), "{own}: {built:?}");
+        // A field that the page no longer shows gets no more keys.
+        let gone = |id: &String| self.held.edits.contains_key(id) && self.panel.tree().find(id).is_none();
+        if built.is_ok() && self.interaction.focused.as_ref().is_some_and(gone) {
+            self.interaction.focused = None;
+        }
     }
 
     /// Where the person works on it, for the shortcuts of the window.
