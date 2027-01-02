@@ -49,11 +49,12 @@ fn at_place(place: &str) -> Option<Arrival> {
 }
 
 /// Any web page can give Windows a link, so it reaches only files on a disk of this computer: a path of another computer
-/// would send it the name and the proof of who is signed in to Windows.
+/// would send it the name and the proof of who is signed in to Windows. A folder would take the place of the open ones, so
+/// only a command line can give one.
 fn of_link(link: &str) -> Option<Arrival> {
     let place = decoded(link.strip_prefix("//file/")?)?;
     let arrival = at_place(&place)?;
-    (is_on_disk(Path::new(&place)) && is_on_disk(&arrival.path)).then_some(arrival)
+    (is_on_disk(Path::new(&place)) && is_on_disk(&arrival.path) && !arrival.path.is_dir()).then_some(arrival)
 }
 
 fn is_on_disk(path: &Path) -> bool {

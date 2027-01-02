@@ -357,13 +357,38 @@ impl OpenFiles {
         if by == Actor::Model {
             return Err(BY_A_MODEL.to_owned());
         }
+        self.set_folders(change);
+        Ok(())
+    }
+
+    fn set_folders(&self, change: impl FnOnce(&mut Inner)) {
         {
             let mut inner = self.inner();
             change(&mut inner);
             inner.folders_changed();
         }
         self.0.changed();
-        Ok(())
+    }
+
+    /// Opens what the start of the program or Windows asked for: paths with a line and a column from 1. Folders come in the
+    /// place of the open ones; whether their files are trusted is asked as always. True: there was a file among them.
+    pub fn open_arrived(&self, arrived: Vec<(PathBuf, Option<u32>, Option<u32>)>) -> bool {
+        let (folders, files): (Vec<_>, Vec<_>) = arrived.into_iter().partition(|(path, ..)| path.is_dir());
+        if !folders.is_empty() {
+            self.set_folders(|inner| {
+                inner.folders.clear();
+                for (folder, ..) in folders {
+                    inner.kept.folder_opened(&folder);
+                    if !inner.folders.iter().any(|open| is_same(open, &folder)) {
+                        inner.folders.push(folder);
+                    }
+                }
+            });
+        }
+        for (path, line, column) in &files {
+            self.open(path, *line, *column);
+        }
+        !files.is_empty()
     }
 
     /// Opens this folder instead of the ones that are open.
