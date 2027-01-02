@@ -83,6 +83,9 @@ impl Shown {
             if let State::NotRead(why) = &file.state {
                 messages.push(format!("This file could not be read: {why}"));
             }
+            if let (State::Ready(viewer), None) = (&file.state, file.form) {
+                messages.push(format!("This file is not text ({}), so it is not shown here.", viewer.name()));
+            }
             messages.extend(file.problem.as_ref().map(|why| format!("Not saved: {why}")));
         }
         messages.extend(self.refused.clone());

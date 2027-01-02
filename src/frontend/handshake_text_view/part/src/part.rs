@@ -2,8 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use handshake_code_documents::viewer::Viewer;
-use handshake_code_documents::{Actor, Asked, FileId, OpenFiles, Outside, State};
+use handshake_code_documents::{Actor, Asked, FileId, OpenFiles, Outside};
 use handshake_page_view::PageView;
 use handshake_shell_part::shortcuts::{Command, Context};
 use handshake_shell_part::{
