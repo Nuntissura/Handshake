@@ -1,5 +1,6 @@
 //! A CSV file as a table. Sorting and filtering change only what is shown; editing a cell changes only its bytes.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
@@ -11,6 +12,8 @@ use handshake_shell_part::PartWaker;
 
 use crate::wake::Wake;
 
+/// Shown for a line break within a cell.
+const BREAK: &str = "\u{23ce}";
 const CELLS: &str = "csv-table.cells";
 const FILTER: &str = "csv-table.filter";
 const COLUMN: &str = "csv-table.column";
@@ -118,7 +121,17 @@ impl CsvPage {
         if self.making.is_some() || revision != text.revision() {
             return Err(CHANGED.to_owned());
         }
-        if let Some((edit, after)) = table.edit(row, column, new)? {
+        let old = table.value(row, column);
+        if on_one_line(&old) == new {
+            return Ok(());
+        }
+        // In a cell with line breaks the sign for one is a line break again, of the kind that the cell has.
+        let new = if on_one_line(&old) == old {
+            new.to_owned()
+        } else {
+            new.replace(BREAK, if old.contains("\r\n") { "\r\n" } else { "\n" })
+        };
+        if let Some((edit, after)) = table.edit(row, column, &new)? {
             let edits = [(edit.range, edit.new)];
             self.revision = Some(text.change(by, "Edit a cell", revision, &edits).map_err(|_| CHANGED)?);
             // The row stays where it is until the person sorts or filters again.
@@ -140,6 +153,16 @@ impl CsvPage {
             text += &format!(" Rows with another number of cells: {count}, the first is row {}.", first + 1);
         }
         Words::new(text, Look::Quiet)
+    }
+}
+
+/// A cell on the one line that the table has for it, with [`BREAK`] for a line break. A cell that has that sign of its own
+/// stays as it is.
+fn on_one_line(cell: &str) -> Cow<'_, str> {
+    if cell.contains('\n') && !cell.contains(BREAK) {
+        Cow::Owned(cell.replace("\r\n", "\n").replace('\n', BREAK))
+    } else {
+        Cow::Borrowed(cell)
     }
 }
 
@@ -205,7 +228,7 @@ impl Page for CsvPage {
                 shown: 0,
                 edits: true,
                 cell: Rc::new(move |row, column| {
-                    rows.get(row).map_or_else(String::new, |row| table.value(*row, column).into_owned())
+                    rows.get(row).map_or_else(String::new, |row| on_one_line(&table.value(*row, column)).into_owned())
                 }),
             }),
         ]

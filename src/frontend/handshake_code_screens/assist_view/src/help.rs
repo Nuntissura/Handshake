@@ -129,9 +129,13 @@ impl CodeHelp {
         }
     }
 
-    /// What went wrong since the last time, for the person.
+    /// What went wrong since the last time, for the person. Ask after everything that happens in the window.
     pub fn take_problems(&self) -> Vec<String> {
         std::mem::take(&mut self.0.problems.borrow_mut())
+    }
+
+    pub(crate) fn tell(&self, problem: String) {
+        self.0.problems.borrow_mut().push(problem);
     }
 
     /// For one view of a file.

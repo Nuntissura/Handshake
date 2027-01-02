@@ -930,7 +930,7 @@ impl OpenFiles {
     }
 
     fn write(&self, id: FileId, why: Why) -> Result<(), WriteError> {
-        let (path, text, form, seen, cursors, on_save, watch) = {
+        let (path, text, mut form, seen, cursors, on_save, watch) = {
             let mut inner = self.inner();
             let watch = inner.watch.clone();
             let on_save = Arc::clone(&inner.options.on_save);
@@ -955,6 +955,10 @@ impl OpenFiles {
         if let Some(watch) = &watch {
             watch.before_save(&path);
         }
+        let chosen = form;
+        if let Some(eol) = own.eol {
+            (form.eol, form.is_mixed) = (eol, false);
+        }
         let (hash, written) = form::write(&path, &content.to_string(), &form, seen)?;
         if let Some((watch, bytes)) = watch.zip(written) {
             watch.saved(&path, &bytes);
@@ -964,6 +968,11 @@ impl OpenFiles {
         self.with(id, |file| {
             (file.hash, file.stamp, file.saved, file.saved_form) = (Some(hash), stamp, Some(version), Some(form));
             (file.outside, file.later, file.problem, file.refused) = (None, None, None, None);
+            // Unless the person chose another form while it was being written.
+            if file.form == Some(chosen) {
+                file.form = Some(form);
+                text.set_eol(form.eol);
+            }
         });
         Ok(())
     }

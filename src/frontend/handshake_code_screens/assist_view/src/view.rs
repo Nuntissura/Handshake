@@ -30,7 +30,6 @@ pub struct ViewHelp {
     menu: Vec<Choice>,
     /// The person asked what this unknown word may have to be.
     asked: Option<(Range<usize>, String)>,
-    problem: Option<String>,
 }
 
 /// The unknown word at a byte.
@@ -44,12 +43,7 @@ fn unknown_at(view: &TextView, at: usize) -> Option<(Range<usize>, String)> {
 impl ViewHelp {
     pub(crate) fn new(help: CodeHelp, library: Arc<Library>, wake: Wake) -> Self {
         let assist = Assist::new(Arc::clone(&library), wake);
-        Self { help, assist, library, own: Vec::new(), menu: Vec::new(), asked: None, problem: None }
-    }
-
-    /// Why the last snippet or word did not come into the text.
-    pub fn take_problem(&mut self) -> Option<String> {
-        self.problem.take()
+        Self { help, assist, library, own: Vec::new(), menu: Vec::new(), asked: None }
     }
 
     /// Runs the text of a snippet that a language server suggested, in the place of `replace`, and goes to its first stop.
@@ -65,7 +59,7 @@ impl ViewHelp {
 
     fn told<T: Default>(&mut self, done: Result<T, String>) -> T {
         done.unwrap_or_else(|problem| {
-            self.problem = Some(problem);
+            self.help.tell(problem);
             T::default()
         })
     }
@@ -232,7 +226,7 @@ impl session::Assist for ViewHelp {
             }
             // A model may not say which words are right for the person.
             Choice::Add(word) if actor == Actor::Person => self.help.add_word(word),
-            Choice::Add(_) => self.problem = Some("Only the person adds own words.".to_owned()),
+            Choice::Add(_) => self.help.tell("Only the person adds own words.".to_owned()),
         }
         self.menu.clear();
     }
