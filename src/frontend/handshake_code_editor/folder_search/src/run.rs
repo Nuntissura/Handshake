@@ -13,7 +13,7 @@ use crate::replacement::Replacement;
 use crate::read::search_file;
 use crate::results_text::{ResultsText, Rows};
 use crate::scope::{Files, Scope};
-use crate::search::{FileFound, MAX_PLACES};
+use crate::search::{FileFound, Place, MAX_PLACES};
 
 /// Says whether a file has unsaved text in a tab. Asked right before the file is written.
 pub type Unsaved = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
@@ -27,6 +27,8 @@ enum News {
     Rows(Rows),
     Planned(FileChange),
     Written(WayBack, usize),
+    /// The results of a file in which one place was replaced.
+    Again(FileFound),
     PutBack(PathBuf),
     /// Not put back, and no later try can do it.
     NoWayBack(LeftAlone),
@@ -145,6 +147,22 @@ fn search(scope: &Files, pattern: &Pattern, other: Encoding, stop: &AtomicBool, 
     });
     let unfinished = stop.load(Ordering::Relaxed) || full.load(Ordering::Relaxed);
     report.send(News::End { unfinished });
+}
+
+/// The ticks of the places around the one at byte `at`, which was replaced. What the new text itself matches is not
+/// ticked: it was not among what the person saw.
+fn keep_ticks(old: &[Place], at: usize, new: &mut [Place]) {
+    let before = old.partition_point(|place| place.range.start < at);
+    let after = old.len().saturating_sub(before + 1);
+    let end = new.len().saturating_sub(after);
+    for (index, place) in new.iter_mut().enumerate() {
+        let same = match index {
+            _ if index < before => old.get(index),
+            _ if index >= end => old.get(before + 1 + index - end),
+            _ => None,
+        };
+        place.ticked = same.is_some_and(|same| same.ticked);
+    }
 }
 
 /// Does `one` for each file and ends early when asked to.
@@ -307,6 +325,15 @@ impl FolderSearch {
                 outcome.files.push(way_back.path.clone());
                 outcome.places += places;
                 self.way_back.push(Arc::new(way_back));
+            }
+            News::Again(file) => {
+                if let Some(at) = self.found.iter().position(|other| other.path == file.path) {
+                    if file.places.is_empty() {
+                        self.found.remove(at);
+                    } else {
+                        self.found[at] = file;
+                    }
+                }
             }
             News::PutBack(path) => {
                 self.way_back.retain(|file| file.path != path);
@@ -473,6 +500,43 @@ impl FolderSearch {
                     Ok(way_back) => News::Written(way_back, change.edits.len()),
                     Err(why) => News::Left(LeftAlone { path: change.path, name: change.name, why }),
                 })
+            });
+        });
+        true
+    }
+
+    /// Writes one place of the plan: the edit at `edit` of the file at `file` in [`changes`](Self::changes). The
+    /// other results stay; those of this file are looked up again, because they moved. False when there is no complete
+    /// plan.
+    pub fn replace_place(&mut self, file: usize, edit: usize, unsaved: Unsaved) -> bool {
+        if !self.planned || self.busy() || self.changes.get(file).is_none_or(|change| edit >= change.edits.len()) {
+            return false;
+        }
+        let Some((scope, _, pattern)) = self.searched.clone() else { return false };
+        let mut change = std::mem::take(&mut self.changes).swap_remove(file);
+        change.edits = vec![change.edits.swap_remove(edit)];
+        self.forget_changes();
+        let at = change.edits[0].place.range.start;
+        let Some(old) = self.found.iter().find(|found| found.path == change.path).cloned() else { return false };
+        self.start_outcome(OutcomeKind::Replaced);
+        self.run(Work::Replace, move |stop, report| {
+            each([change], stop, report, |change| {
+                let left = |why: String| News::Left(LeftAlone { path: old.path.clone(), name: old.name.clone(), why });
+                if unsaved(&change.path) {
+                    return Some(left(UNSAVED.to_owned()));
+                }
+                match change.write() {
+                    Ok(way_back) => report.send(News::Written(way_back, 1)),
+                    Err(why) => return Some(left(why)),
+                }
+                let found = search_file(&old.path, &pattern, scope.other_encoding, &|| true, &|| false);
+                let (hash, kind, mut places) = match found {
+                    Ok(Some(found)) => (found.hash, found.kind, found.places),
+                    Ok(None) => (old.hash, old.kind, Vec::new()),
+                    Err(why) => return Some(left(why)),
+                };
+                keep_ticks(&old.places, at, &mut places);
+                Some(News::Again(FileFound { path: old.path.clone(), name: old.name.clone(), hash, kind, places }))
             });
         });
         true

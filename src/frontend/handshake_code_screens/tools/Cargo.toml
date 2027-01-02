@@ -7,15 +7,17 @@ name = "handshake_code_tools"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Replace in files, open a file by part of its name, the list of snippets and a CSV file as a table, as plain data for the window."
+description = "Open a file by part of its name, the list of snippets and a CSV file as a table, as plain data for the window."
 
 [dependencies]
+handshake_code_documents = { path = "../editor/documents" }
 handshake_code_editor_csv_table = { path = "../../handshake_code_editor/csv_table" }
 handshake_code_editor_folder_search = { path = "../../handshake_code_editor/folder_search" }
 handshake_code_editor_quick_open = { path = "../../handshake_code_editor/quick_open" }
 handshake_code_editor_snippets = { path = "../../handshake_code_editor/snippets" }
 handshake_page_view = { path = "../../handshake_page_view" }
 handshake_shell_part = { path = "../../handshake_shell/part" }
+serde_json = "1"
 
 [profile.dev]
 debug = "line-tables-only"

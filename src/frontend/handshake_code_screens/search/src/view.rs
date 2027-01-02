@@ -1,51 +1,49 @@
-//! Search and replace in all files of a folder.
+//! The search view: search and replace in all files of a folder.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use handshake_code_documents::{FileId, OpenFiles};
 use handshake_code_editor_folder_search::{
-    Edit, FileFound, FolderSearch, LeftAlone, Outcome, OutcomeKind, Place, Query, Replacement, Scope, Unsaved,
-    ALWAYS_HIDDEN, HIDDEN_FROM_SEARCH,
+    Edit, FileFound, FolderSearch, LeftAlone, Outcome, OutcomeKind, Place, Query, Replacement, Unsaved,
 };
-use handshake_page_view::{Act, Actor, Ask, Block, Button, Choice, Field, List, Look, Page, Row, Wish, Words};
-use handshake_shell_part::{OpenTarget, PartWaker};
+use handshake_code_tools::Wake;
+use handshake_page_view::{Act, Actor, Ask, Block, Button, Look, Page, Row, Wish, Words};
+use handshake_shell_part::shortcuts::{Command, Context};
+use handshake_shell_part::PartWaker;
+use serde_json::Value;
 
-use crate::wake::Wake;
-use crate::Folders;
+use crate::common::{button, field, folder_choice, list, many, match_words, target, toggle, Rules};
 
-pub const PART: &str = "replace-in-files";
-const FIND: &str = "replace-in-files.find";
-const WITH: &str = "replace-in-files.with";
-const INCLUDE: &str = "replace-in-files.include";
-const EXCLUDE: &str = "replace-in-files.exclude";
-const FOLDER: &str = "replace-in-files.folder";
-const CASE: &str = "replace-in-files.case";
-const WORD: &str = "replace-in-files.word";
-const REGEX: &str = "replace-in-files.regex";
-const KEEP_CASE: &str = "replace-in-files.keep-case";
-const HIDDEN: &str = "replace-in-files.hidden";
-const REPLACES: &str = "replace-in-files.replaces";
-const SEARCH: &str = "replace-in-files.search";
-const STOP: &str = "replace-in-files.stop";
-const REPLACE: &str = "replace-in-files.replace";
-const UNDO: &str = "replace-in-files.undo";
-const STATUS: &str = "replace-in-files.status";
-const RESULTS: &str = "replace-in-files.results";
-const SKIPPED: &str = "replace-in-files.skipped";
+pub const PART: &str = "search";
+const FIND: &str = "search.find";
+const WITH: &str = "search.with";
+const INCLUDE: &str = "search.include";
+const EXCLUDE: &str = "search.exclude";
+const FOLDER: &str = "search.folder";
+const CASE: &str = "search.case";
+const WORD: &str = "search.word";
+const REGEX: &str = "search.regex";
+const KEEP_CASE: &str = "search.keep-case";
+const HIDDEN: &str = "search.hidden";
+const REPLACES: &str = "search.replaces";
+const SEARCH: &str = "search.search";
+const STOP: &str = "search.stop";
+const REPLACE: &str = "search.replace";
+const UNDO: &str = "search.undo";
+const STATUS: &str = "search.status";
+const RESULTS: &str = "search.results";
+const IN_TAB: &str = "search.in-tab";
+const CONTEXT: &str = "search.context";
+/// Before the numbers of a file, and of a place in it, in the plan.
+const ONE: &str = "search.one.";
+const SKIPPED: &str = "search.skipped";
 
-/// The open tabs, for the files that are written.
-pub trait Written {
-    /// Whether a file has unsaved text in a tab. Asked from another thread, right before the file is written.
-    fn unsaved(&self) -> Unsaved;
-    /// These files have new content on disk, so their tabs read them again.
-    fn written(&mut self, files: &[PathBuf]);
-}
-
-pub struct ReplaceInFiles {
-    folders: Box<dyn Folders>,
-    tabs: Box<dyn Written>,
+pub struct SearchView {
+    files: OpenFiles,
+    rules: Rules,
     wake: Wake,
     search: FolderSearch,
     query: Query,
@@ -59,6 +57,14 @@ pub struct ReplaceInFiles {
     searched: bool,
     /// What the places become was asked for since the last search.
     planned: bool,
+    /// The list goes to this row.
+    selected: Option<usize>,
+    /// How many lines around a place are in the results in a tab.
+    context: usize,
+    /// The results as text, for a new tab that is being made.
+    for_tab: Option<(FileId, String, Actor)>,
+    /// Who asked for the results in a tab, while they are being written as text.
+    tab_for: Option<Actor>,
     error: Option<String>,
     outcome: Option<Outcome>,
     rows: Rc<Vec<Row>>,
@@ -67,31 +73,12 @@ pub struct ReplaceInFiles {
     wishes: Vec<Wish>,
 }
 
-fn many(count: usize, one: &str, more: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { more })
+fn place_row(place: &Place, edit: Option<&Edit>, can_change: bool, button: Option<Button>) -> Row {
+    let words = match_words(place, edit.map(|edit| edit.new.as_str()));
+    Row { words, tick: can_change.then_some(place.ticked), level: 1, button, ..Row::default() }
 }
 
-/// On one line.
-fn flat(text: &str) -> String {
-    text.replace("\r\n", "\u{23ce}").replace('\n', "\u{23ce}").replace('\t', "    ")
-}
-
-fn place_row(place: &Place, edit: Option<&Edit>, can_change: bool) -> Row {
-    let (before, rest) = place.shown.split_at(place.shown_match.start);
-    let (matched, after) = rest.split_at(place.shown_match.len());
-    let mut words = vec![
-        Words::new(format!("{}  ", place.line + 1), Look::Quiet),
-        Words::new(flat(before.trim_start()), Look::Code),
-        Words::new(flat(matched), if edit.is_some() { Look::Old } else { Look::Found }),
-    ];
-    if let Some(edit) = edit {
-        words.push(Words::new(flat(&edit.new), Look::New));
-    }
-    words.push(Words::new(flat(after.trim_end()), Look::Code));
-    Row { words, tick: can_change.then_some(place.ticked), level: 1, button: None }
-}
-
-fn file_row(file: &FileFound, replaces: bool) -> Row {
+fn file_row(file: &FileFound, replaces: bool, button: Option<Button>) -> Row {
     let mut words = vec![
         Words::new(file.name.clone(), Look::Strong),
         Words::new(format!("  {}", file.places.len()), Look::Quiet),
@@ -101,7 +88,7 @@ fn file_row(file: &FileFound, replaces: bool) -> Row {
     }
     let can_change = replaces && !file.is_large();
     let tick = can_change.then(|| file.places.iter().any(|place| place.ticked));
-    Row { words, tick, level: 0, button: None }
+    Row { words, tick, button, ..Row::default() }
 }
 
 fn left_row(left: &LeftAlone) -> Row {
@@ -109,54 +96,18 @@ fn left_row(left: &LeftAlone) -> Row {
     Row { words: vec![Words::new(left.name.clone(), Look::Strong), why], ..Row::default() }
 }
 
-fn button(id: &str, label: &str, disabled: Option<&str>) -> Button {
-    Button {
-        id: id.to_owned(),
-        label: label.to_owned(),
-        name: label.to_owned(),
-        ask: None,
-        disabled: disabled.map(str::to_owned),
-        on: None,
-    }
+/// The button that replaces only this row.
+fn row_button(id: String, name: String) -> Option<Button> {
+    Some(Button { name, ..button(&id, "Replace", None) })
 }
 
-fn toggle(id: &str, label: &str, name: &str, on: bool) -> Button {
-    Button { name: name.to_owned(), on: Some(on), ..button(id, label, None) }
-}
-
-fn field(id: &str, name: &str, value: &str, hint: &str) -> Block {
-    Block::Field(Field {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        value: value.to_owned(),
-        hint: hint.to_owned(),
-        error: None,
-    })
-}
-
-fn list(id: &str, name: &str, rows: Rc<Vec<Row>>, shown: usize) -> Block {
-    Block::List(List {
-        id: id.to_owned(),
-        name: name.to_owned(),
-        rows: rows.len(),
-        selected: None,
-        shown,
-        field: None,
-        row: Rc::new(move |row| rows.get(row).cloned().unwrap_or_default()),
-    })
-}
-
-fn folder_name(folder: &Path) -> String {
-    folder.file_name().map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned())
-}
-
-impl ReplaceInFiles {
-    pub fn new(folders: Box<dyn Folders>, tabs: Box<dyn Written>) -> Self {
+impl SearchView {
+    pub fn new(files: OpenFiles, rules: Rules) -> Self {
         let wake = Wake::default();
         let waker = wake.clone();
         Self {
-            folders,
-            tabs,
+            files,
+            rules,
             wake,
             search: FolderSearch::new(Arc::new(move || waker.wake())),
             query: Query::default(),
@@ -168,6 +119,10 @@ impl ReplaceInFiles {
             folder: 0,
             searched: false,
             planned: false,
+            selected: None,
+            context: 2,
+            for_tab: None,
+            tab_for: None,
             error: None,
             outcome: None,
             rows: Rc::default(),
@@ -181,20 +136,17 @@ impl ReplaceInFiles {
             self.search.clear();
             self.searched = false;
         } else {
-            let folders = self.folders.now();
+            let folders = self.files.folders();
             let root = folders.get(self.folder).or(folders.first()).cloned().ok_or("Open a folder first.")?;
-            let scope = Scope {
-                root,
-                include: self.include.clone(),
-                exclude: self.exclude.clone(),
-                hidden: ALWAYS_HIDDEN.iter().chain(HIDDEN_FROM_SEARCH).map(|hidden| (*hidden).to_owned()).collect(),
-                also_hidden: self.also_hidden,
-                ..Scope::default()
-            };
+            let mut scope = (self.rules)().scope(root);
+            scope.include.clone_from(&self.include);
+            scope.exclude.clone_from(&self.exclude);
+            scope.also_hidden = self.also_hidden;
             self.search.search(&scope, &self.query)?;
             self.searched = true;
         }
         self.planned = false;
+        self.selected = None;
         self.outcome = None;
         self.error = None;
         self.list();
@@ -218,17 +170,28 @@ impl ReplaceInFiles {
 
     fn list(&mut self) {
         let changes = if self.replaces { self.search.changes().unwrap_or_default() } else { &[] };
-        let changes: HashMap<&Path, &[Edit]> =
-            changes.iter().map(|change| (change.path.as_path(), &change.edits[..])).collect();
+        let changes: HashMap<&Path, (usize, &[Edit])> =
+            changes.iter().enumerate().map(|(at, change)| (change.path.as_path(), (at, &change.edits[..]))).collect();
         let (mut rows, mut places) = (Vec::new(), Vec::new());
         for (number, file) in self.search.found().iter().enumerate() {
-            rows.push(file_row(file, self.replaces));
+            let change = changes.get(file.path.as_path()).copied();
+            let button = change.and_then(|(at, edits)| {
+                let places = many(edits.len(), "place", "places");
+                row_button(format!("{ONE}{at}"), format!("Replace {places} in {}", file.name))
+            });
+            rows.push(file_row(file, self.replaces, button));
             places.push((number, None));
             // Both are in the order of the text.
-            let mut edits = changes.get(file.path.as_path()).copied().unwrap_or_default().iter().peekable();
+            let (at, edits) = change.unwrap_or_default();
+            let mut edits = edits.iter().enumerate().peekable();
             for (index, place) in file.places.iter().enumerate() {
-                let edit = edits.next_if(|edit| edit.place.range == place.range);
-                rows.push(place_row(place, edit, self.replaces && !file.is_large()));
+                let edit = edits.next_if(|(_, edit)| edit.place.range == place.range);
+                let button = edit.and_then(|(edit, _)| {
+                    let name = format!("Replace only line {} of {}", place.line + 1, file.name);
+                    row_button(format!("{ONE}{at}.{edit}"), name)
+                });
+                let can_change = self.replaces && !file.is_large();
+                rows.push(place_row(place, edit.map(|(_, edit)| edit), can_change, button));
                 places.push((number, Some(index)));
             }
         }
@@ -239,14 +202,20 @@ impl ReplaceInFiles {
     fn open(&mut self, row: usize) {
         let Some(&(file, place)) = self.places.get(row) else { return };
         let Some(file) = self.search.found().get(file) else { return };
-        let place = file.places.get(place.unwrap_or(0));
-        let line = place.and_then(|place| u32::try_from(place.line + 1).ok());
-        let column = place.and_then(|place| {
-            // Of a long line the start is not there, and then only its bytes are known.
-            let before = place.shown.get(..place.shown_match.start).filter(|before| before.len() == place.column);
-            u32::try_from(before.map_or(place.column, |before| before.chars().count()) + 1).ok()
-        });
-        self.wishes.push(Wish::Open(OpenTarget::File { path: file.path.clone(), line, column }));
+        self.selected = Some(row);
+        self.wishes.push(Wish::Open(target(file, place.and_then(|place| file.places.get(place)))));
+    }
+
+    /// The next place, or the one before, and around at the end.
+    fn step(&mut self, back: bool) -> bool {
+        let rows = self.places.len();
+        let Some(now) = rows.checked_sub(1).map(|last| self.selected.unwrap_or(if back { 0 } else { last })) else {
+            return false;
+        };
+        let next = (1..=rows).map(|by| if back { now + rows - by } else { now + by } % rows);
+        let Some(row) = next.into_iter().find(|row| self.places[*row].1.is_some()) else { return false };
+        self.open(row);
+        true
     }
 
     fn outcome_text(outcome: &Outcome) -> Words {
@@ -311,11 +280,32 @@ impl ReplaceInFiles {
         Button { ask: Some(Ask::Yes(question)), ..button(REPLACE, "Replace all", why) }
     }
 
-    fn write(&mut self, undo: bool, by: Actor) -> Result<(), String> {
-        if by == Actor::Model {
-            return Err("Only the person writes in all files at once.".to_owned());
+    fn unsaved(&self) -> Unsaved {
+        let files = self.files.clone();
+        Arc::new(move |file| files.is_unsaved(file))
+    }
+
+    /// One file of the plan, or one place in it. The other results stay.
+    fn write_one(&mut self, numbers: &str) -> Result<(), String> {
+        let mut numbers = numbers.split('.').map(str::parse::<usize>);
+        let Some(Ok(file)) = numbers.next() else { return Ok(()) };
+        let unsaved = self.unsaved();
+        let started = match numbers.next() {
+            Some(Ok(place)) => self.search.replace_place(file, place, unsaved),
+            _ => self.search.replace(Some(file), unsaved),
+        };
+        if !started {
+            return Err("The results are not complete yet. Try again.".to_owned());
         }
-        let unsaved = self.tabs.unsaved();
+        self.outcome = None;
+        self.planned = false;
+        self.selected = None;
+        self.list();
+        Ok(())
+    }
+
+    fn write(&mut self, undo: bool) -> Result<(), String> {
+        let unsaved = self.unsaved();
         let started = if undo { self.search.undo(unsaved) } else { self.search.replace(None, unsaved) };
         if !started {
             return Err("The results are not complete yet. Try again.".to_owned());
@@ -326,7 +316,42 @@ impl ReplaceInFiles {
         Ok(())
     }
 
+    /// Writes the results as text, for a tab of their own.
+    fn to_tab(&mut self, by: Actor) -> Result<(), String> {
+        if !self.search.write_text(self.context) {
+            return Err("The results are not complete yet. Try again.".to_owned());
+        }
+        self.tab_for = Some(by);
+        Ok(())
+    }
+
+    /// Puts the text in a new tab, as soon as both are there.
+    fn fill_tab(&mut self) {
+        if let Some(by) = self.tab_for.filter(|_| !self.search.busy()) {
+            self.tab_for = None;
+            if let Some(results) = self.search.take_text() {
+                self.for_tab = Some((self.files.new_file(), results.text(), by));
+            }
+        }
+        let Some((id, text, by)) = self.for_tab.take() else { return };
+        match self.files.text(id) {
+            Some(document) => {
+                // A new tab has no other text that this could be too late for.
+                let _ = document.change(by, "Search results", document.revision(), &[(0..0, text)]);
+            }
+            None if self.files.file(id).is_some() => self.for_tab = Some((id, text, by)),
+            None => {}
+        }
+    }
+
     fn press(&mut self, id: &str, by: Actor) -> Result<(), String> {
+        let writes = [REPLACE, UNDO].contains(&id) || id.starts_with(ONE);
+        if writes && by != Actor::Person {
+            return Err("Only the person writes in files that are not open.".to_owned());
+        }
+        if let Some(numbers) = id.strip_prefix(ONE) {
+            return self.write_one(numbers);
+        }
         match id {
             CASE => self.query.case_sensitive = !self.query.case_sensitive,
             WORD => self.query.whole_word = !self.query.whole_word,
@@ -337,8 +362,9 @@ impl ReplaceInFiles {
                 return Ok(());
             }
             SEARCH => return self.start(),
-            REPLACE => return self.write(false, by),
-            UNDO => return self.write(true, by),
+            IN_TAB => return self.to_tab(by),
+            REPLACE => return self.write(false),
+            UNDO => return self.write(true),
             STOP => {
                 self.search.stop();
                 return Ok(());
@@ -349,7 +375,7 @@ impl ReplaceInFiles {
     }
 }
 
-impl Page for ReplaceInFiles {
+impl Page for SearchView {
     fn started(&mut self, waker: PartWaker) {
         self.wake.set(waker);
     }
@@ -369,15 +395,7 @@ impl Page for ReplaceInFiles {
             blocks.push(field(WITH, "Replace with", &self.replacement.text, "Replace with (empty: take it away)"));
             blocks.push(Block::Buttons(vec![toggle(KEEP_CASE, "AB", keeps, self.replacement.keep_case)]));
         }
-        let folders = self.folders.now();
-        if folders.len() > 1 {
-            blocks.push(Block::Choice(Choice {
-                id: FOLDER.to_owned(),
-                name: "Folder".to_owned(),
-                options: folders.iter().map(|folder| folder_name(folder)).collect(),
-                chosen: self.folder.min(folders.len() - 1),
-            }));
-        }
+        blocks.extend(folder_choice(FOLDER, &self.files.folders(), self.folder));
         blocks.push(field(INCLUDE, "Only these files", &self.include, "Only in, such as *.rs, src"));
         blocks.push(field(EXCLUDE, "Not these files", &self.exclude, "Not in, such as *.min.js, docs"));
         blocks.push(Block::Switch {
@@ -394,14 +412,19 @@ impl Page for ReplaceInFiles {
             buttons.push(button(UNDO, "Undo the last replacement", None));
         }
         blocks.push(Block::Buttons(buttons));
+        if self.searched && !self.rows.is_empty() && !self.search.busy() {
+            blocks.push(Block::Buttons(vec![button(IN_TAB, "Open the results in a tab", None)]));
+            let lines = self.context.to_string();
+            blocks.push(field(CONTEXT, "Lines around each place, in the tab", &lines, "Lines around each place"));
+        }
         blocks.push(Block::Message { id: STATUS.to_owned(), words: self.status() });
         let skipped = self.skipped();
         if !skipped.is_empty() {
             let shown = skipped.len().min(5);
-            blocks.push(list(SKIPPED, "Left as they are", Rc::new(skipped), shown));
+            blocks.push(list(SKIPPED, "Left as they are", Rc::new(skipped), None, shown));
         }
         if !self.rows.is_empty() {
-            blocks.push(list(RESULTS, "Results", Rc::clone(&self.rows), 0));
+            blocks.push(list(RESULTS, "Results", Rc::clone(&self.rows), self.selected, 0));
         }
         blocks
     }
@@ -412,8 +435,10 @@ impl Page for ReplaceInFiles {
                 FIND => self.query.text = text,
                 INCLUDE => self.include = text,
                 EXCLUDE => self.exclude = text,
+                CONTEXT => self.context = text.trim().parse().unwrap_or(0).min(50),
                 WITH => {
                     self.replacement.text = text;
+                    self.outcome = None;
                     self.plan();
                 }
                 _ => {}
@@ -444,15 +469,56 @@ impl Page for ReplaceInFiles {
         Ok(())
     }
 
+    fn runs(&self) -> &[&'static str] {
+        &[
+            "show_search",
+            "replace_in_files",
+            "toggle_search_case",
+            "toggle_search_word",
+            "toggle_search_regex",
+            "next_search_result",
+            "previous_search_result",
+        ]
+    }
+
+    fn key_context(&self) -> Context {
+        let mut names = vec!["searchInputBoxFocus"];
+        names.extend((!self.places.is_empty()).then_some("hasSearchResult"));
+        Context::of(&names)
+    }
+
+    fn run(&mut self, command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
+        let pressed = match command.name {
+            "show_search" | "replace_in_files" => {
+                self.replaces = command.name == "replace_in_files";
+                self.plan();
+                self.wishes.push(Wish::Show(PART));
+                return true;
+            }
+            "next_search_result" => return self.step(false),
+            "previous_search_result" => return self.step(true),
+            "toggle_search_case" => CASE,
+            "toggle_search_word" => WORD,
+            "toggle_search_regex" => REGEX,
+            _ => return false,
+        };
+        if let Err(problem) = self.press(pressed, Actor::Person) {
+            self.error = Some(problem);
+        }
+        true
+    }
+
     fn update(&mut self) {
-        if !self.search.poll() {
+        let news = self.search.poll();
+        self.fill_tab();
+        if !news {
             return;
         }
         if let Some(error) = self.search.take_error() {
             self.error = Some(error);
         }
         if let Some(outcome) = self.search.take_outcome() {
-            self.tabs.written(&outcome.files);
+            self.files.written(&outcome.files);
             self.outcome = Some(outcome);
         }
         if self.search.busy() || self.planned {

@@ -1,15 +1,16 @@
 //! A CSV file as a table. Sorting and filtering change only what is shown; editing a cell changes only its bytes.
 
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 
-use handshake_code_editor_csv_table::{delimiter_of, Edit, Filter, Order, Table, View};
+use handshake_code_documents::{FileId, OpenFiles};
+use handshake_code_editor_csv_table::{delimiter_of, Filter, Order, Table, View};
 use handshake_page_view::{Act, Actor, Block, Choice, Field, Head, Look, Page, Table as Cells, Words};
 use handshake_shell_part::PartWaker;
 
 use crate::wake::Wake;
 
-pub const PART: &str = "csv-table";
 const CELLS: &str = "csv-table.cells";
 const FILTER: &str = "csv-table.filter";
 const COLUMN: &str = "csv-table.column";
@@ -19,24 +20,14 @@ const STATUS: &str = "csv-table.status";
 
 const DELIMITERS: [(char, &str); 4] = [(',', "Comma"), (';', "Semicolon"), ('\t', "Tab"), ('|', "Bar")];
 
-/// The open file that the table shows. Its text, its undo and its saving stay with the code editor.
-pub trait Document {
-    /// Another number after every change of the text.
-    fn revision(&self) -> u64;
-    fn text(&self) -> String;
-    /// Such as `csv` or `tsv`.
-    fn extension(&self) -> String;
-    /// Changes the text that had this revision, as one step to undo. Gives the revision after it.
-    fn edit(&mut self, edit: &Edit, revision: u64, by: Actor) -> Result<u64, String>;
-}
-
 /// A table and the rows to show. Made on another thread, because a large file takes a while.
 type Made = Result<(Arc<Table>, Vec<usize>), String>;
 
 pub struct CsvPage {
-    document: Box<dyn Document>,
+    files: OpenFiles,
+    file: FileId,
     wake: Wake,
-    /// The revision of `table`, or of the one that is being made.
+    /// The revision of the text of `table`, or of the one that is being made.
     revision: Option<u64>,
     delimiter: Option<char>,
     view: View,
@@ -48,9 +39,11 @@ pub struct CsvPage {
 }
 
 impl CsvPage {
-    pub fn new(document: Box<dyn Document>) -> Self {
+    /// An open file. Its text, its undo and its saving stay where they are.
+    pub fn new(files: OpenFiles, file: FileId) -> Self {
         Self {
-            document,
+            files,
+            file,
             wake: Wake::default(),
             revision: None,
             delimiter: None,
@@ -64,17 +57,27 @@ impl CsvPage {
 
     /// Reads the text when it is another one, and chooses the rows again.
     fn make(&mut self) {
-        let revision = self.document.revision();
+        let Some(text) = self.files.text(self.file) else { return };
         // While a table is being made, `table` is still the one before it.
-        let is_known = self.revision == Some(revision) && self.making.is_none();
+        let is_known = self.revision == Some(text.revision()) && self.making.is_none();
         let known = self.table.clone().filter(|table| is_known && self.delimiter == Some(table.delimiter()));
-        let text = if known.is_some() { String::new() } else { self.document.text() };
-        let delimiter = *self.delimiter.get_or_insert_with(|| delimiter_of(&self.document.extension(), &text));
+        let (own, revision) = match &known {
+            Some(_) => (String::new(), text.revision()),
+            None => {
+                let (own, revision) = text.text();
+                (own.to_string(), revision)
+            }
+        };
+        let delimiter = match self.delimiter {
+            Some(delimiter) => delimiter,
+            None => delimiter_of(&self.extension(), &own),
+        };
+        self.delimiter = Some(delimiter);
         self.revision = Some(revision);
         let (view, wake) = (self.view.clone(), self.wake.clone());
         let (send, made) = mpsc::channel();
         let started = std::thread::Builder::new().name("csv-table".to_owned()).spawn(move || {
-            let table = known.map_or_else(|| Table::read(text, delimiter).map(Arc::new), Ok);
+            let table = known.map_or_else(|| Table::read(own, delimiter).map(Arc::new), Ok);
             let _ = send.send(table.map(|table| {
                 let rows = view.rows(&table);
                 (table, rows)
@@ -85,6 +88,13 @@ impl CsvPage {
             Ok(_) => self.making = Some(made),
             Err(error) => self.error = Some(format!("The table cannot be made: {error}")),
         }
+    }
+
+    /// Such as `csv` or `tsv`.
+    fn extension(&self) -> String {
+        let path = self.files.file(self.file).and_then(|file| file.path);
+        let ending = path.as_deref().and_then(Path::extension);
+        ending.map_or_else(String::new, |ending| ending.to_string_lossy().into_owned())
     }
 
     fn filter(&self) -> (Option<usize>, &str) {
@@ -101,14 +111,16 @@ impl CsvPage {
         if name.trim().is_empty() { format!("Column {}", column + 1) } else { name.into_owned() }
     }
 
-    fn edit(&mut self, row: usize, column: usize, text: &str, by: Actor) -> Result<(), String> {
+    fn edit(&mut self, row: usize, column: usize, new: &str, by: Actor) -> Result<(), String> {
         let (Some(table), Some(&row)) = (self.table.clone(), self.rows.get(row)) else { return Ok(()) };
-        let revision = self.document.revision();
-        if self.making.is_some() || self.revision != Some(revision) {
-            return Err("The file changed just now. Try again.".to_owned());
+        const CHANGED: &str = "The file changed just now. Try again.";
+        let (Some(text), Some(revision)) = (self.files.text(self.file), self.revision) else { return Ok(()) };
+        if self.making.is_some() || revision != text.revision() {
+            return Err(CHANGED.to_owned());
         }
-        if let Some((edit, after)) = table.edit(row, column, text)? {
-            self.revision = Some(self.document.edit(&edit, revision, by)?);
+        if let Some((edit, after)) = table.edit(row, column, new)? {
+            let edits = [(edit.range, edit.new)];
+            self.revision = Some(text.change(by, "Edit a cell", revision, &edits).map_err(|_| CHANGED)?);
             // The row stays where it is until the person sorts or filters again.
             self.table = Some(Arc::new(after));
         }
@@ -189,6 +201,7 @@ impl Page for CsvPage {
                 name: "Cells".to_owned(),
                 heads,
                 rows: rows.len(),
+                selected: None,
                 shown: 0,
                 edits: true,
                 cell: Rc::new(move |row, column| {
@@ -248,7 +261,8 @@ impl Page for CsvPage {
                 }
             }
         }
-        if self.revision.is_some_and(|revision| revision != self.document.revision()) {
+        // Read again, edited in another view, or put back by undo.
+        if self.files.text(self.file).is_some_and(|text| Some(text.revision()) != self.revision) {
             self.make();
         }
     }

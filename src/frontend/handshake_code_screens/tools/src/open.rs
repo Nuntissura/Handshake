@@ -5,12 +5,14 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 
+use handshake_code_documents::OpenFiles;
 use handshake_code_editor_folder_search::{split_place, Names, Scope, ALWAYS_HIDDEN};
 use handshake_page_view::{Act, Actor, Block, Field, List, Look, Page, Row, Wish, Words};
+use handshake_shell_part::shortcuts::Command;
 use handshake_shell_part::{OpenTarget, PartWaker};
+use serde_json::Value;
 
 use crate::wake::Wake;
-use crate::Folders;
 
 pub const PART: &str = "open-file";
 const NAME: &str = "open-file.name";
@@ -31,7 +33,7 @@ impl Drop for Reading {
 }
 
 pub struct OpenFile {
-    folders: Box<dyn Folders>,
+    files: OpenFiles,
     wake: Wake,
     typed: String,
     names: Vec<(PathBuf, Names)>,
@@ -73,9 +75,9 @@ fn last_name(path: &Path) -> String {
 }
 
 impl OpenFile {
-    pub fn new(folders: Box<dyn Folders>) -> Self {
+    pub fn new(files: OpenFiles) -> Self {
         Self {
-            folders,
+            files,
             wake: Wake::default(),
             typed: String::new(),
             names: Vec::new(),
@@ -90,7 +92,7 @@ impl OpenFile {
 
     /// Reads the names of the files again. The earlier ones serve until then.
     fn read(&mut self) {
-        let folders = self.folders.now();
+        let folders = self.files.folders();
         self.names.retain(|(folder, _)| folders.contains(folder));
         let (stop, wake) = (Arc::new(AtomicBool::new(false)), self.wake.clone());
         let (send, done) = mpsc::channel();
@@ -118,7 +120,7 @@ impl OpenFile {
         let (name, _) = split_place(&self.typed);
         let (mut rows, mut paths) = (Vec::new(), Vec::new());
         if name.is_empty() {
-            for path in self.folders.recent().into_iter().take(MOST) {
+            for path in self.files.recent_files().into_iter().take(MOST) {
                 rows.push(row(&path.to_string_lossy().replace('\\', "/"), &[], ""));
                 paths.push(path);
             }
@@ -201,6 +203,21 @@ impl Page for OpenFile {
             _ => {}
         }
         Ok(())
+    }
+
+    fn runs(&self) -> &[&'static str] {
+        &["quick_open"]
+    }
+
+    fn run(&mut self, command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
+        let is_own = command.name == "quick_open";
+        if is_own {
+            self.typed.clear();
+            self.selected = 0;
+            self.find();
+            self.wishes.push(Wish::Show(PART));
+        }
+        is_own
     }
 
     fn update(&mut self) {

@@ -5,6 +5,8 @@ use std::rc::Rc;
 use handshake_code_editor_quick_open::best;
 use handshake_code_editor_snippets::Snippet;
 use handshake_page_view::{Act, Actor, Block, Field, List, Look, Page, Row, Wish, Words};
+use handshake_shell_part::shortcuts::Command;
+use serde_json::Value;
 
 pub const PART: &str = "insert-snippet";
 const NAME: &str = "insert-snippet.name";
@@ -94,6 +96,20 @@ impl Page for InsertSnippet {
             _ => {}
         }
         Ok(())
+    }
+
+    fn runs(&self) -> &[&'static str] {
+        &["insert_snippet"]
+    }
+
+    fn run(&mut self, command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
+        let is_own = command.name == "insert_snippet";
+        if is_own {
+            self.typed.clear();
+            self.selected = 0;
+            self.wishes.push(Wish::Show(PART));
+        }
+        is_own
     }
 
     fn wishes(&mut self) -> Vec<Wish> {
