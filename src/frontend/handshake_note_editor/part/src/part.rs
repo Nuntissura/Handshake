@@ -167,6 +167,11 @@ impl NotesPart {
         Some(note.beside.as_ref().filter(|_| self.focus == Focus::Beside).unwrap_or(&note.pane))
     }
 
+    fn stop_asking(&mut self) {
+        self.closing = false;
+        self.shown.borrow_mut().closing = None;
+    }
+
     /// Carries out what was pressed on the pages.
     fn decide(&mut self, context: &mut PartContext<'_>) {
         let pressed = std::mem::take(&mut self.shown.borrow_mut().pressed);
@@ -177,10 +182,7 @@ impl NotesPart {
                 Press::Footnotes => _ = self.do_own("show_footnotes"),
                 Press::Close => _ = self.do_own("close_tab"),
                 Press::Note(at) => self.go_to_note(at),
-                Press::Stay => {
-                    self.closing = false;
-                    self.shown.borrow_mut().closing = None;
-                }
+                Press::Stay => self.stop_asking(),
                 Press::CopyUnsaved => {
                     let unsaved = self.book.notes.iter_mut().filter(|note| !note.is_saved());
                     let texts: Vec<_> = unsaved.map(|note| note.pane.text()).collect();
@@ -303,6 +305,11 @@ impl Part for NotesPart {
 
     fn backend_changed(&mut self, context: &mut PartContext<'_>) {
         self.follow(context);
+        // Who signed out was asked already; the window stays, and the next time is a new question.
+        if !self.book.is_ready() {
+            self.stop_asking();
+            self.gives_up = false;
+        }
     }
 
     fn woken(&mut self, context: &mut PartContext<'_>) {
@@ -312,6 +319,7 @@ impl Part for NotesPart {
             note.pane.document().take_incoming();
         }
         if self.closing && self.book.notes.iter().all(Opened::is_saved) {
+            self.stop_asking();
             context.close_window();
         }
     }
