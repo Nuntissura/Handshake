@@ -50,6 +50,8 @@ pub struct NotePane {
     /// The revision that `shown` has.
     seen: u64,
     pub(crate) shown: Shown,
+    /// The next drawing scrolls to the caret.
+    shows_caret: bool,
     /// Something changed that lines are made of.
     stale: bool,
     pub(crate) rows: Rows,
@@ -104,6 +106,7 @@ impl NotePane {
             id: id.to_owned(),
             name: name.to_owned(),
             view: TextView::new(document),
+            shows_caret: false,
             seen,
             shown,
             stale: true,
@@ -226,8 +229,9 @@ impl NotePane {
 
     /// Tells the assist what changed since the last time.
     fn tell(&mut self) {
-        let Self { assist: Some(assist), view, .. } = self else { return };
+        let Self { assist: Some(assist), view, shows_caret, .. } = self else { return };
         // The cursors of the view follow the text first.
+        *shows_caret |= view.take_show_caret();
         view.lay_out((1.0, 1.0), 1.0, 1.0);
         let revision = view.document().revision();
         let changes = view.document().changes_since(self.told).unwrap_or_default();
@@ -324,6 +328,8 @@ impl NotePane {
     /// Takes over the text and the cursors as they are now.
     pub(crate) fn sync(&mut self) {
         self.view.document().take_incoming();
+        // Laying out the view answers the wish to show the caret, so that is asked first.
+        self.shows_caret |= self.view.take_show_caret();
         // The sizes are only for rows of its own, which are not used here.
         self.view.lay_out((1.0, 1.0), 1.0, 1.0);
         let (text, revision) = self.view.document().text();
@@ -391,8 +397,6 @@ impl NotePane {
         if self.select_beside() {
             frame.again = Some(SOON);
         }
-        // Laying out the view answers the wish to show the caret, so that is asked first.
-        let shows = self.view.take_show_caret();
         self.tell();
         self.with_assist(|assist, view| assist.frame(view));
         self.sync();
@@ -402,7 +406,7 @@ impl NotePane {
             embeds.begin(self.shown.view, self.column.w(), (area.w(), area.h()), frame.scale);
         }
         self.arrange(frame.design, frame.text);
-        if shows && self.rows.many() > 0 {
+        if std::mem::take(&mut self.shows_caret) && self.rows.many() > 0 {
             let spot = self.spot(head);
             self.rows.show(spot, &mut self.shown, (frame.design, frame.text));
         }
