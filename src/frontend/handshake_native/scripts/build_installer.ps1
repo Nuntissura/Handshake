@@ -3,15 +3,17 @@
   WP-KERNEL-011 MT-031 — single-installer build + package script (PowerShell 7).
 
   WHAT IT DOES
-    1. Builds the native shell, the Palmistry watcher, and the handshake_core backend:
+    1. Builds the native shell, the Palmistry watcher, the program that fetches the programs of others, and the
+       handshake_core backend:
          cargo build --locked --manifest-path src/frontend/handshake_native/Cargo.toml --profile release-native --bin handshake-native
          cargo build --locked --manifest-path src/frontend/palmistry/Cargo.toml --release --bin palmistry
+         cargo build --locked --manifest-path src/frontend/handshake_dependencies/program/Cargo.toml --release --bin handshake-dependencies
          cargo build --locked --manifest-path src/backend/handshake_core/Cargo.toml --release --features app-runtime --bin handshake_core
        from the repository root, whose .cargo/config.toml builds the C runtime into every program,
        into the project-allocated external Handshake_Artifacts root. Palmistry is built before the
        backend because its SHA-256 is compiled into the backend (HANDSHAKE_PALMISTRY_EMBEDDED_SHA256);
        a release backend starts no watcher whose hash differs.
-    2. Stages the three product binaries + bundled assets (fonts and grammars) into
+    2. Stages the four product binaries + bundled assets (fonts and grammars) into
          <target>/release-native/staging/   matching the exe-relative bundle layout that
          installer::check_bundle_integrity verifies. It FAILS when a staged program imports a DLL
          that is not part of Windows, read from the import table of the program.
@@ -118,6 +120,14 @@ if (-not (Test-Path $PalmistryExePath -PathType Leaf)) {
 $env:HANDSHAKE_PALMISTRY_EMBEDDED_SHA256 =
     (Get-FileHash -LiteralPath $PalmistryExePath -Algorithm SHA256).Hash.ToLowerInvariant()
 
+Invoke-CargoBuild 'src/frontend/handshake_dependencies/program/Cargo.toml' @('--release', '--bin', 'handshake-dependencies')
+
+$DependenciesExeName = 'handshake-dependencies.exe'
+$DependenciesExePath = Join-Path (Join-Path $ShortTargetDir 'release') $DependenciesExeName
+if (-not (Test-Path $DependenciesExePath -PathType Leaf)) {
+    throw "Built binary not found at $DependenciesExePath after cargo build"
+}
+
 Invoke-CargoBuild 'src/backend/handshake_core/Cargo.toml' @('--release', '--features', 'app-runtime', '--bin', 'handshake_core')
 
 $CoreExeName = 'handshake_core.exe'
@@ -135,6 +145,10 @@ New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
 Copy-Item $ExePath (Join-Path $StagingDir $ExeName) -Force
 Copy-Item $CoreExePath (Join-Path $StagingDir $CoreExeName) -Force
 Copy-Item $PalmistryExePath (Join-Path $StagingDir $PalmistryExeName) -Force
+Copy-Item $DependenciesExePath (Join-Path $StagingDir $DependenciesExeName) -Force
+# The list for a person to read; the window after the installation has a link to it. The pipe makes PowerShell wait.
+& $DependenciesExePath describe | Out-File -LiteralPath (Join-Path $StagingDir 'dependencies.txt') -Encoding utf8
+if ($LASTEXITCODE -ne 0) { throw "handshake-dependencies describe failed (exit $LASTEXITCODE)" }
 $StagedPalmistrySha256 =
     (Get-FileHash -LiteralPath (Join-Path $StagingDir $PalmistryExeName) -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($StagedPalmistrySha256 -cne $env:HANDSHAKE_PALMISTRY_EMBEDDED_SHA256) {
@@ -144,7 +158,7 @@ if ($StagedPalmistrySha256 -cne $env:HANDSHAKE_PALMISTRY_EMBEDDED_SHA256) {
 # Every DLL that a shipped program may import. All are part of Windows 10 and 11. The C runtime is built into the
 # programs, so neither its DLLs (vcruntime*, msvcp*) nor the api-ms-win-crt-* names belong here.
 $WindowsDlls = @(
-    'advapi32.dll', 'bcrypt.dll', 'bcryptprimitives.dll', 'combase.dll', 'dbghelp.dll', 'dwmapi.dll', 'gdi32.dll',
+    'advapi32.dll', 'bcrypt.dll', 'bcryptprimitives.dll', 'combase.dll', 'comctl32.dll', 'dbghelp.dll', 'dwmapi.dll', 'gdi32.dll',
     'imm32.dll', 'iphlpapi.dll', 'kernel32.dll', 'ntdll.dll', 'ole32.dll', 'oleaut32.dll', 'pdh.dll', 'powrprof.dll',
     'psapi.dll', 'rpcrt4.dll', 'shell32.dll', 'shlwapi.dll', 'uiautomationcore.dll', 'user32.dll', 'userenv.dll',
     'uxtheme.dll', 'ws2_32.dll')

@@ -5,8 +5,9 @@
 //! The product-side half of the single-installer guarantee. The MT-031 installer
 //! (`build_installer.ps1` + `installer/windows/handshake_native.wxs`) packages the native shell plus
 //! every runtime asset it needs into ONE artifact, so a clean Windows profile can install and launch
-//! with ZERO external prerequisites (no system WebView2, no database service, no CDN
-//! download at first run). `check_bundle_integrity` is the runtime self-test that proves that contract
+//! with ZERO external prerequisites (no system WebView2, no database service, no
+//! download needed to start; the programs of others are offered by `handshake-dependencies.exe`).
+//! `check_bundle_integrity` is the runtime self-test that proves that contract
 //! held on the installed machine. It walks the asset tree relative to the running executable and fails
 //! loudly (HBR-STOP) when a required bundled asset is missing, instead of letting the app start
 //! half-initialised and crash later when it reaches for its backend, watcher, fonts, or grammars.
@@ -52,6 +53,12 @@ pub const CORE_BINARY_NAME: &str = "handshake_core.exe";
 /// External crash/freeze watcher shipped beside the native shell.
 pub const PALMISTRY_BINARY_NAME: &str = "palmistry.exe";
 
+/// Fetches the programs of others that Handshake uses, after the installation and when the app is uninstalled.
+pub const DEPENDENCIES_BINARY_NAME: &str = "handshake-dependencies.exe";
+
+/// The list of those programs, for a person to read.
+pub const DEPENDENCIES_LIST_NAME: &str = "dependencies.txt";
+
 /// A required bundled asset and how to verify it. Kept as data (not ad-hoc `if` blocks) so the same
 /// list drives both the runtime self-check and the build-time `bundled_deps_audit` test, and so a
 /// reviewer can read the full bundle contract in one place.
@@ -96,6 +103,14 @@ pub const REQUIRED_ASSETS: &[RequiredAsset] = &[
     },
     RequiredAsset {
         rel_path: PALMISTRY_BINARY_NAME,
+        kind: AssetKind::File,
+    },
+    RequiredAsset {
+        rel_path: DEPENDENCIES_BINARY_NAME,
+        kind: AssetKind::File,
+    },
+    RequiredAsset {
+        rel_path: DEPENDENCIES_LIST_NAME,
         kind: AssetKind::File,
     },
     RequiredAsset {

@@ -8,8 +8,11 @@
   It installs the whole staging folder for all users in Program Files\Handshake. A file that is added to the staging
   folder needs no change here. The list of what must be there is REQUIRED_ASSETS in src/installer/mod.rs.
 
-  The user's data is in %LOCALAPPDATA%\handshake. This installer does not name that folder, so neither an uninstall
-  nor an upgrade touches it.
+  The programs of others that Handshake uses are not in this installer. handshake-dependencies.exe fetches them for the
+  person who installs, into %LOCALAPPDATA%\handshake\dependencies, and only after they saw the list and said yes.
+
+  The user's data is in %LOCALAPPDATA%\handshake. An upgrade touches nothing in it. An uninstall only lets
+  handshake-dependencies.exe delete what it placed itself.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
 
@@ -37,6 +40,24 @@
       </Directory>
     </StandardDirectory>
 
+    <!--
+      Both run as the person who started the installer, not with the rights of the installer.
+      The window opens when Handshake itself is installed, and the installer does not wait for it: without internet, or
+      with "Later", Handshake is complete and offers the rest itself. An installation without windows shows nothing.
+    -->
+    <CustomAction Id="OfferDependencies" FileRef="DependenciesExe" ExeCommand="setup"
+                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <!-- Only what Handshake fetched for this person. Something that is in use stays and does not stop the uninstall. -->
+    <CustomAction Id="RemoveDependencies" FileRef="DependenciesExe" ExeCommand="remove"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="OfferDependencies" After="InstallFinalize" Condition="NOT Installed AND UILevel &gt;= 3" />
+      <!-- Not when a newer version replaces this one. -->
+      <Custom Action="RemoveDependencies" Before="RemoveFiles"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
     <Feature Id="MainFeature" Title="Handshake">
       <Component Id="HandshakeNativeExeComponent" Directory="INSTALLFOLDER">
         <File Id="HandshakeNativeExe" Source="$(StagingDir)\handshake-native.exe" KeyPath="yes">
@@ -46,6 +67,10 @@
                     WorkingDirectory="INSTALLFOLDER"
                     Advertise="yes" />
         </File>
+      </Component>
+
+      <Component Id="DependenciesExeComponent" Directory="INSTALLFOLDER">
+        <File Id="DependenciesExe" Source="$(StagingDir)\handshake-dependencies.exe" KeyPath="yes" />
       </Component>
 
       <Component Id="GrammarsFolderComponent" Directory="GRAMMARSFOLDER" Guid="B7C0D5E4-3A5B-4C0E-9B5B-5F0B7B7A2C61">
@@ -58,6 +83,7 @@
       -->
       <Files Directory="INSTALLFOLDER" Include="$(StagingDir)\**">
         <Exclude Files="$(StagingDir)\handshake-native.exe" />
+        <Exclude Files="$(StagingDir)\handshake-dependencies.exe" />
       </Files>
     </Feature>
 

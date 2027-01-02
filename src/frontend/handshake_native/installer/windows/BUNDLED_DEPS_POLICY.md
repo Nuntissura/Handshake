@@ -1,7 +1,7 @@
 ---
 file_id: handshake-native-bundled-deps-policy
 file_kind: operator_prose_installer_policy
-updated_at: 2027-01-01
+updated_at: 2027-01-02
 wp: WP-KERNEL-012
 mt: MT-031
 ---
@@ -10,16 +10,18 @@ mt: MT-031
 
 # Single-Installer Bundled-Deps Policy (CX-008-VIS)
 
-Handshake ships as ONE installable artifact that bundles every runtime dependency. A clean Windows user
-profile can install and launch the native shell with ZERO external prerequisites:
+Handshake ships as ONE installable artifact with everything that it needs to start. The programs of others that its
+code editor, terminal and Git views use are fetched after the installation (topic `programs-of-others`). A clean Windows
+user profile can install and launch the native shell with ZERO external prerequisites:
 
-- no Visual C++ runtime: all three programs have the Microsoft C runtime built in and import only DLLs of Windows.
+- no Visual C++ runtime: all four programs have the Microsoft C runtime built in and import only DLLs of Windows.
   `.cargo/config.toml` of the repository root sets this for Rust and for the C and C++ libraries. A release build of
   `handshake_core` or `palmistry` without it stops, and `build_installer.ps1` reads the import table (delay-loaded DLLs
   included) of every staged program and fails on a DLL that is not in its list of Windows DLLs;
 - no system WebView2 runtime (the native shell uses wgpu/egui, not a webview);
 - no separately installed or bundled database server (SurrealDB runs in-process in `handshake_core.exe`);
-- no CDN / network download at install time or first launch (fonts, grammars, runtime assets all bundled).
+- no network needed to install or to launch (fonts, grammars and runtime assets are bundled). The only download is that of
+  the programs of others, and only after the person said yes.
 
 This file is the human-reviewable policy and build manual for that guarantee (HBR-MAN). It is referenced
 by `Cargo.toml` (`workspace.metadata.handshake-native.installer`) and `build.rs` (font fail-fast message).
@@ -41,6 +43,8 @@ stay in sync with that constant (the constant is authoritative).
   handshake-native.exe          # the native shell
   handshake_core.exe            # backend with in-process embedded SurrealDB
   palmistry.exe                 # external crash/freeze watcher
+  handshake-dependencies.exe    # fetches, checks and removes the programs of others
+  dependencies.txt              # the list of them for a person: purpose, version, source, size, SHA-256, licence
   fonts/
     Inter-Regular.ttf           # bundled UI fonts (MT-004); >= 1 .ttf/.otf required
     Inter-Bold.ttf
@@ -50,6 +54,28 @@ stay in sync with that constant (the constant is authoritative).
     SurrealDB-3.0-BUSL-1.1.txt
     SurrealDB-Protocol-2.0-BUSL-1.1.txt
 ```
+
+</topic>
+
+<topic id="programs-of-others" wp="WP-KERNEL-012" status="active" summary="What is fetched after the installation, how, and what an uninstall removes">
+
+# Programs of others
+
+The fixed list is `src/frontend/handshake_dependencies/src/list.json`: purpose, version, source, size, SHA-256 and licence
+of each item. Nothing of it is in the MSI; each item comes from its maker, with its licence text, to the person's computer.
+
+- **When.** After the files of Handshake are in place, the MSI starts `handshake-dependencies.exe setup` as the person who
+  installs, not with the rights of the installer, and does not wait for it. An installation without windows (`/qn`) skips it.
+- **What the person sees.** First the number of programs, the total size and the list. Nothing is fetched before they press
+  "Fetch". A box offers to use the copies that are already on the computer; those are then not fetched.
+- **Where.** `%LOCALAPPDATA%\handshake\dependencies`. No PATH, no registry, no rights of an administrator.
+- **Without internet**, with "Later" or "Stop", Handshake is complete and starts. What came so far is kept, and Settings >
+  Notes > Dependencies goes on with it. A file with another checksum is deleted and not used.
+- **Upgrade.** Keeps what is there. The window comes back only when the new list names something that is missing.
+- **Uninstall.** Runs `handshake-dependencies.exe remove` as the person who uninstalls. It deletes only what it placed.
+  Chosen copies of the person, and the folders of other people on the same computer, stay.
+- **Not on the list** because their terms do not allow it or nobody settled them: Microsoft's debugger vsdbg, Pylance, the
+  C/C++ extension of Microsoft, and the Visual C++ runtime. Claude Code is fetched from its maker only when a person asks.
 
 </topic>
 
@@ -80,8 +106,8 @@ development zip on a computer without WiX.
 
 - Version: the version of the `handshake-native` crate.
 - Upgrade: an older or equal version is removed first. A newer installed version stops the installer.
-- Uninstall: removes what was installed. The user's data in `%LOCALAPPDATA%\handshake` is never touched, neither
-  by an uninstall nor by an upgrade.
+- Uninstall: removes what was installed and, for the person who uninstalls, the programs of others that Handshake fetched
+  (topic `programs-of-others`). Nothing else in `%LOCALAPPDATA%\handshake` is touched, and an upgrade touches nothing there.
 - `wix msi validate` gives two harmless warnings: ICE60 (the private fonts name no language) and ICE61 (an equal
   version is replaced too; this is intended).
 
