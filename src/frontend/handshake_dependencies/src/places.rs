@@ -68,8 +68,15 @@ impl Places {
         file.is_absolute()
             && file.is_file()
             && !is_from_store(file)
-            && !self.projects.iter().any(|project| file.starts_with(project))
+            && !self.projects.iter().any(|project| is_inside(file, project))
     }
+}
+
+/// Also when the names differ in capitals, or when a link leads into the folder or out of it.
+fn is_inside(file: &Path, folder: &Path) -> bool {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let folder = real(folder);
+    real(file).starts_with(&folder) || file.ancestors().skip(1).any(|above| real(above) == folder)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
