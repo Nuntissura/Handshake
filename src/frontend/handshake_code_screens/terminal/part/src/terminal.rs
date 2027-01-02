@@ -1,9 +1,12 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::rc::Rc;
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
+use handshake_shell_part::backend::{AuthenticatedContext, Backend};
 use handshake_shell_part::{Closing, PartContext};
+use handshake_terminal_panel::session;
 use handshake_terminal_panel::suggest::Programs;
 use handshake_terminal_panel::{LinkHere, Location, Settings, Start, TerminalId, Terminals};
 use handshake_terminal_view::{Glyphs, Grid};
@@ -31,9 +34,12 @@ pub(crate) struct TerminalPart {
     pub door: Door,
     pub terminals: Terminals,
     pub project: Option<Project>,
-    pub signed_in: bool,
+    /// Whose terminals these are.
+    account: Option<Arc<AuthenticatedContext>>,
     /// The first terminal opens by itself, once for each sign-in.
     first_opened: bool,
+    /// Exists as long as the part; then a log out waits for its terminals.
+    alive: Option<Rc<()>>,
     pub shown: Vec<Shown>,
     pub glyphs: Glyphs,
     pub panel: Panel,
@@ -74,8 +80,9 @@ impl TerminalPart {
             door,
             terminals,
             project: None,
-            signed_in: false,
+            account: None,
             first_opened: false,
+            alive: None,
             shown: Vec::new(),
             glyphs: Glyphs::default(),
             panel: Panel::default(),
@@ -102,30 +109,62 @@ impl TerminalPart {
         }
     }
 
+    pub fn signed_in(&self) -> bool {
+        self.account.is_some()
+    }
+
+    /// Terminals of an earlier sign-in end.
+    pub fn follow_sign_in(&mut self, backend: &Backend) {
+        if self.alive.is_none() {
+            let alive = Rc::new(());
+            let (part, door) = (Rc::downgrade(&alive), self.door.clone());
+            // Before a log out, because the backend takes the closes only from somebody who is signed in.
+            backend.store_first(move || match part.upgrade() {
+                Some(_) => door.close_all(),
+                None => mpsc::channel().1,
+            });
+            self.alive = Some(alive);
+        }
+        let account = backend.account();
+        if account.as_ref().map(Arc::as_ptr) == self.account.as_ref().map(Arc::as_ptr) {
+            return;
+        }
+        self.close_sheet();
+        (self.first_opened, self.to_copy, self.said) = (false, None, None);
+        if let Some(account) = &account {
+            self.terminals.sign_in(session::Backend::new(backend.address(), Arc::clone(account)));
+        } else {
+            self.terminals.sign_out();
+            self.project = None;
+        }
+        self.account = account;
+    }
+
     pub fn take_orders(&mut self) {
         for order in self.door.take() {
             match order {
-                Order::SignIn(backend) => {
-                    self.close_sheet();
-                    self.terminals.sign_in(backend);
-                    (self.signed_in, self.first_opened) = (true, false);
-                }
-                Order::SignOut => {
-                    self.close_sheet();
-                    self.terminals.sign_out();
-                    (self.signed_in, self.to_copy, self.said) = (false, None, None);
-                }
                 Order::Project(project) => {
-                    self.terminals.set_projects(vec![project.folder.clone()]);
-                    self.project = Some(project);
+                    self.terminals.set_projects(project.iter().map(|project| project.folder.clone()).collect());
+                    self.project = project;
                 }
                 Order::Settings(settings) => self.terminals.set_settings(*settings),
                 Order::Run(text) => self.run_here(|terminals, terminal| terminals.run(terminal, &text)),
                 Order::RunFile(file) => self.run_here(|terminals, terminal| terminals.run_file(terminal, &file)),
                 Order::OpenAt(folder) => self.open(None, Some(folder)),
+                Order::CloseAll(done) => {
+                    self.close_sheet();
+                    self.terminals.close_all();
+                    let closing = self.terminals.take_closing();
+                    self.runtime.spawn(async move {
+                        for task in closing {
+                            let _ = task.await;
+                        }
+                        let _ = done.send(());
+                    });
+                }
             }
         }
-        if self.signed_in && !self.first_opened && self.project.is_some() {
+        if self.signed_in() && !self.first_opened && self.project.is_some() {
             self.first_opened = true;
             if self.terminals.tabs().is_empty() {
                 self.open(None, None);

@@ -16,14 +16,14 @@ mod terminal;
 mod window;
 
 pub use door::Door;
-pub use handshake_terminal_panel::{Settings, session::Backend};
+pub use handshake_terminal_panel::Settings;
 
 use handshake_shell_part::Part;
 
 /// The id of the part, for `PartContext::show`.
 pub const ID: &str = "terminal";
 
-/// `runtime` does the work with the backend. Everything else comes through `door`.
+/// `runtime` does the work with the backend. It follows the sign-in of the window; the rest comes through `door`.
 pub fn part(runtime: tokio::runtime::Handle, settings: Settings, door: &Door) -> Box<dyn Part> {
     Box::new(terminal::TerminalPart::new(runtime, settings, door.clone()))
 }

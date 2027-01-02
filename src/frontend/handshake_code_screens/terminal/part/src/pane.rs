@@ -90,7 +90,7 @@ impl TerminalPart {
             return;
         }
         let Some(front) = front else {
-            if key == Some(controls::Key::Enter) && self.signed_in && self.project.is_some() {
+            if key == Some(controls::Key::Enter) && self.signed_in() && self.project.is_some() {
                 self.done(Deed::New(None), context);
             }
             return;

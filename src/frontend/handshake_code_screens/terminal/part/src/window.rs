@@ -199,6 +199,11 @@ impl Part for TerminalPart {
         self.take_orders();
     }
 
+    fn backend_changed(&mut self, context: &mut PartContext<'_>) {
+        self.follow_sign_in(context.backend);
+        self.take_orders();
+    }
+
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
         self.size = frame.size;
         self.draw_all(frame);

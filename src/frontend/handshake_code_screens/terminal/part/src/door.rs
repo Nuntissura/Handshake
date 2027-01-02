@@ -1,9 +1,8 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
 use handshake_shell_part::PartWaker;
 use handshake_terminal_panel::Settings;
-use handshake_terminal_panel::session::Backend;
 
 /// Where new terminals start.
 #[derive(Clone, Debug)]
@@ -13,13 +12,13 @@ pub(crate) struct Project {
 }
 
 pub(crate) enum Order {
-    SignIn(Backend),
-    SignOut,
-    Project(Project),
+    Project(Option<Project>),
     Settings(Box<Settings>),
     Run(String),
     RunFile(PathBuf),
     OpenAt(PathBuf),
+    /// The sign-in ends: close every terminal and say when that is done.
+    CloseAll(mpsc::Sender<()>),
 }
 
 #[derive(Default)]
@@ -33,19 +32,10 @@ struct Inbox {
 pub struct Door(Arc<Inbox>);
 
 impl Door {
-    /// Somebody signed in. Terminals of an earlier sign-in end.
-    pub fn sign_in(&self, backend: Backend) {
-        self.order(Order::SignIn(backend));
-    }
-
-    /// Ends every terminal.
-    pub fn sign_out(&self) {
-        self.order(Order::SignOut);
-    }
-
-    /// The project that is open. New terminals start in its folder; open ones stay where they are.
-    pub fn open_project(&self, workspace: impl Into<String>, folder: PathBuf) {
-        self.order(Order::Project(Project { workspace: workspace.into(), folder }));
+    /// The workspace that is open and its first folder. New terminals start there; open ones stay where they are. None
+    /// when no folder is open.
+    pub fn set_project(&self, project: Option<(String, PathBuf)>) {
+        self.order(Order::Project(project.map(|(workspace, folder)| Project { workspace, folder })));
     }
 
     pub fn set_settings(&self, settings: Settings) {
@@ -66,6 +56,13 @@ impl Door {
     /// Opens another terminal in this folder.
     pub fn open_at(&self, folder: PathBuf) {
         self.order(Order::OpenAt(folder));
+    }
+
+    /// The message comes when every terminal is closed.
+    pub(crate) fn close_all(&self) -> mpsc::Receiver<()> {
+        let (done, closed) = mpsc::channel();
+        self.order(Order::CloseAll(done));
+        closed
     }
 
     fn order(&self, order: Order) {

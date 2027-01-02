@@ -107,7 +107,7 @@ impl TerminalPart {
             sheet: self.sheet.as_ref().filter(|sheet| sheet.is_private()).map(|sheet| sheet.title.clone()),
         };
         if self.terminals.tabs().is_empty() {
-            chrome.empty = Some(match (self.signed_in, &self.project) {
+            chrome.empty = Some(match (self.signed_in(), &self.project) {
                 (false, _) => ("Sign in to use the terminal.".to_owned(), false),
                 (true, None) => ("Open a project to use the terminal in its folder.".to_owned(), false),
                 (true, Some(_)) => ("No terminal is open.".to_owned(), true),
