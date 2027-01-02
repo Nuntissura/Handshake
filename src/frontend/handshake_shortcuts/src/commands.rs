@@ -178,6 +178,7 @@ commands! {
     "close_parameter_hints", "closeParameterHints", "Close Parameter Hints";
     "accept_inline_suggestion", "editor.action.inlineSuggest.commit", "Accept Inline Suggestion";
     "hide_inline_suggestion", "editor.action.inlineSuggest.hide", "Hide Inline Suggestion";
+    "insert_snippet", "editor.action.insertSnippet", "Insert Snippet";
     "next_snippet_place", "jumpToNextSnippetPlaceholder", "Next Snippet Placeholder";
     "previous_snippet_place", "jumpToPrevSnippetPlaceholder", "Previous Snippet Placeholder";
     "leave_snippet", "leaveSnippet", "Leave Snippet";
@@ -303,6 +304,8 @@ commands! {
     "show_explorer", "workbench.view.explorer", "Show Explorer";
     "show_search", "workbench.action.findInFiles", "Search in Files and Notes";
     "replace_in_files", "workbench.action.replaceInFiles", "Replace in Files";
+    "quick_search", "workbench.action.quickTextSearch", "Search in Files While Typing";
+    "show_todos", "", "Show TODO Comments";
     "show_source_control", "workbench.view.scm", "Show Source Control";
     "show_debug", "workbench.view.debug", "Show Run and Debug";
     "show_extensions", "workbench.view.extensions", "Show Extensions";

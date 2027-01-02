@@ -134,6 +134,7 @@ const WORKBENCH: Table = ("!terminalFocus", &[
     ("ctrl+b", "toggle_sidebar", ""),
     ("ctrl+alt+b", "toggle_second_sidebar", ""),
     ("ctrl+k ctrl+s", "open_shortcuts", ""),
+    ("ctrl+k ctrl+shift+f", "quick_search", ""),
     ("ctrl+k ctrl+t", "select_theme", ""),
     ("ctrl+k m", "change_language", ""),
     ("ctrl+f", "open_find", ""),
