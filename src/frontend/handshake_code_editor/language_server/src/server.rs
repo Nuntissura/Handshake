@@ -399,6 +399,10 @@ impl Server {
                 self.shared.host.event(ServerEvent::Refresh(Refresh::SemanticTokens));
                 Ok(Value::Null)
             }
+            "workspace/codeLens/refresh" => {
+                self.shared.host.event(ServerEvent::Refresh(Refresh::CodeCounts));
+                Ok(Value::Null)
+            }
             "workspace/inlayHint/refresh" => {
                 self.shared.host.event(ServerEvent::Refresh(Refresh::InlayHints));
                 Ok(Value::Null)

@@ -48,6 +48,7 @@ pub enum ServerEvent {
 pub enum Refresh {
     SemanticTokens,
     InlayHints,
+    CodeCounts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -16,6 +16,7 @@ mod client;
 mod connection;
 mod documents;
 mod features;
+mod features_more;
 mod host;
 mod limits;
 mod outline;
@@ -30,7 +31,8 @@ mod watch;
 use std::time::Duration;
 
 pub use client::{LspClient, LspError, ServerStatus};
-pub use features::{Completion, Completions, PlaceKind};
+pub use features::{rank, Completion, Completions, PlaceKind};
+pub use features_more::{Calls, CodeCount, Family, RelatedItem};
 pub use handshake_dependencies::Places;
 pub use handshake_code_editor_helper_process::{FolderTrust, NoFolderTrusted};
 pub use handshake_code_editor_panels_model::formatting::{FormattingOptions, LspPosition, LspRange, LspTextEdit};

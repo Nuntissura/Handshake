@@ -8,7 +8,7 @@ use handshake_code_editor_panels_model::formatting::{FormattingOptions, LspRange
 use handshake_code_editor_snippets::{Facts, Layout, Snippet};
 use handshake_lsp_wire::protocol::{hover_contents_to_string, HoverResult, LspCompletionItem};
 use lsp_types::{
-    CodeActionContext, CodeActionOrCommand, CompletionItem, CompletionResponse, CompletionTextEdit, Documentation,
+    CodeAction, CodeActionContext, CodeActionOrCommand, CompletionItem, CompletionItemTag, CompletionResponse, CompletionTextEdit, Documentation,
     GotoDefinitionResponse, Hover, InlayHint, InsertTextFormat, Location, Position,
     PrepareRenameResponse, Range, SignatureHelp, TextEdit, Url, WorkspaceEdit,
 };
@@ -33,6 +33,10 @@ pub struct Completion {
     pub edit: TextEdit,
     /// Further edits elsewhere in the document, such as an import.
     pub additional_edits: Vec<TextEdit>,
+    /// The same text with stops to fill in, as a snippet has them, when the server sent it so. In `edit` it is plain.
+    pub template: Option<String>,
+    /// It should no longer be used.
+    pub deprecated: bool,
     /// What the typed word is compared with.
     pub filter_text: String,
     /// The server that can say more about it, and what it sent.
@@ -49,6 +53,7 @@ pub struct Completions {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlaceKind {
     Definition,
+    Declaration,
     TypeDefinition,
     Implementation,
 }
@@ -57,7 +62,7 @@ pub(crate) fn read<T: DeserializeOwned>(answer: Value) -> Result<T, LspError> {
     serde_json::from_value(answer).map_err(|_| LspError::Parse)
 }
 
-fn at(uri: &str, position: Position) -> Value {
+pub(crate) fn at(uri: &str, position: Position) -> Value {
     json!({ "textDocument": { "uri": uri }, "position": position })
 }
 
@@ -153,6 +158,9 @@ impl LspClient {
         let answer = session.connection.request(method, params, limit).await;
         if let Some(item) = answer.ok().and_then(|answer| read::<CompletionItem>(answer).ok()) {
             resolved.detail = item.detail.or(resolved.detail);
+            if let Some(edits) = item.additional_text_edits {
+                resolved.additional_edits = edits;
+            }
             resolved.documentation = item.documentation.map(documentation).or(resolved.documentation);
         }
         resolved
@@ -196,6 +204,7 @@ impl LspClient {
     pub async fn places(&self, uri: &str, position: Position, kind: PlaceKind) -> Vec<Location> {
         let method = match kind {
             PlaceKind::Definition => "textDocument/definition",
+            PlaceKind::Declaration => "textDocument/declaration",
             PlaceKind::TypeDefinition => "textDocument/typeDefinition",
             PlaceKind::Implementation => "textDocument/implementation",
         };
@@ -230,7 +239,7 @@ impl LspClient {
     }
 
     /// With the addresses of the host, and each place once.
-    fn spelled(&self, locations: impl Iterator<Item = Location>) -> Vec<Location> {
+    pub(crate) fn spelled(&self, locations: impl Iterator<Item = Location>) -> Vec<Location> {
         let mut all: Vec<Location> = Vec::new();
         for mut location in locations {
             location.uri = self.shared.documents.spelling(&location.uri);
@@ -342,6 +351,9 @@ impl LspClient {
                     let arguments = command.arguments.as_deref().unwrap_or_default();
                     let key = command_key(&command.command, arguments);
                     lock(&self.commands).insert(key, Arc::clone(&ready.server));
+                }
+                if let CodeActionOrCommand::CodeAction(CodeAction { edit: None, data: Some(data), .. }) = &action {
+                    lock(&self.commands).insert(action_key(data), Arc::clone(&ready.server));
                 }
                 all.push(action);
             }
@@ -467,7 +479,12 @@ impl LspClient {
     }
 }
 
-fn command_key(command: &str, arguments: &[Value]) -> String {
+/// For [`LspClient::resolve_action`].
+pub(crate) fn action_key(data: &Value) -> String {
+    format!("action {data}")
+}
+
+pub(crate) fn command_key(command: &str, arguments: &[Value]) -> String {
     format!("{command} {}", Value::from(arguments))
 }
 
@@ -512,9 +529,9 @@ fn completion(item: CompletionItem, ready: &Ready, position: Position, word: &st
             TextEdit::new(range, item.insert_text.clone().unwrap_or_else(|| item.label.clone()))
         }
     };
-    // We say that we take only plain text, but some servers send their templates anyway.
-    if item.insert_text_format == Some(InsertTextFormat::SNIPPET) {
-        edit.new_text = without_stops(edit.new_text);
+    let template = (item.insert_text_format == Some(InsertTextFormat::SNIPPET)).then(|| edit.new_text.clone());
+    if let Some(template) = &template {
+        edit.new_text = without_stops(template.clone());
     }
     Some(Completion {
         // clangd puts a space or a dot before it.
@@ -524,6 +541,9 @@ fn completion(item: CompletionItem, ready: &Ready, position: Position, word: &st
         documentation: item.documentation.clone().map(documentation),
         edit,
         additional_edits: item.additional_text_edits.clone().unwrap_or_default(),
+        template,
+        deprecated: item.deprecated == Some(true)
+            || item.tags.as_ref().is_some_and(|tags| tags.contains(&CompletionItemTag::DEPRECATED)),
         filter_text: item.filter_text.clone().unwrap_or_else(|| item.label.clone()),
         from: Some((item, Arc::clone(&ready.server))),
     })
@@ -550,7 +570,7 @@ fn documentation(documentation: Documentation) -> String {
 }
 
 /// Lower is better; `None` when the word is not in it. Some servers send everything they know.
-pub(crate) fn rank(candidate: &str, word: &str) -> Option<u8> {
+pub fn rank(candidate: &str, word: &str) -> Option<u8> {
     let (candidate, word) = (candidate.to_lowercase(), word.to_lowercase());
     if candidate.trim_start_matches(|letter: char| !is_word(letter)).starts_with(&word) {
         return Some(0);

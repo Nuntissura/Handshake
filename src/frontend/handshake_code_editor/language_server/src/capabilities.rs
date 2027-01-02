@@ -34,18 +34,20 @@ pub(crate) fn of_this_editor(changes_files: bool) -> Value {
             "semanticTokens": { "refreshSupport": true },
             "inlayHint": { "refreshSupport": true },
             "diagnostics": { "refreshSupport": true },
+            "codeLens": { "refreshSupport": true },
+            "fileOperations": { "willRename": true, "didRename": true },
         },
         "textDocument": {
             "synchronization": { "didSave": true },
             "completion": {
                 "contextSupport": true,
                 "completionItem": {
-                    "snippetSupport": false,
+                    "snippetSupport": true,
                     "insertReplaceSupport": false,
                     "documentationFormat": ["markdown", "plaintext"],
                     "deprecatedSupport": true,
                     "labelDetailsSupport": true,
-                    "resolveSupport": { "properties": ["documentation", "detail"] },
+                    "resolveSupport": { "properties": ["documentation", "detail", "additionalTextEdits"] },
                 },
                 "completionItemKind": { "valueSet": all_kinds(25) },
             },
@@ -59,9 +61,15 @@ pub(crate) fn of_this_editor(changes_files: bool) -> Value {
                 "contextSupport": false,
             },
             "definition": { "linkSupport": true },
+            "declaration": { "linkSupport": true },
             "typeDefinition": { "linkSupport": true },
             "implementation": { "linkSupport": true },
             "references": {},
+            "callHierarchy": {},
+            "typeHierarchy": {},
+            "codeLens": {},
+            "colorProvider": {},
+            "documentLink": { "tooltipSupport": true },
             "documentSymbol": {
                 "symbolKind": { "valueSet": all_kinds(26) },
                 "hierarchicalDocumentSymbolSupport": true,
@@ -74,6 +82,7 @@ pub(crate) fn of_this_editor(changes_files: bool) -> Value {
                 "isPreferredSupport": true,
                 "disabledSupport": true,
                 "dataSupport": true,
+                "resolveSupport": { "properties": ["edit", "command"] },
                 "codeActionLiteralSupport": {
                     "codeActionKind": {
                         "valueSet": [
@@ -127,9 +136,15 @@ fn provider_of(method: &str) -> Option<&'static str> {
         "textDocument/hover" => "hoverProvider",
         "textDocument/signatureHelp" => "signatureHelpProvider",
         "textDocument/definition" => "definitionProvider",
+        "textDocument/declaration" => "declarationProvider",
         "textDocument/typeDefinition" => "typeDefinitionProvider",
         "textDocument/implementation" => "implementationProvider",
         "textDocument/references" => "referencesProvider",
+        "textDocument/prepareCallHierarchy" => "callHierarchyProvider",
+        "textDocument/prepareTypeHierarchy" => "typeHierarchyProvider",
+        "textDocument/codeLens" => "codeLensProvider",
+        "textDocument/documentColor" => "colorProvider",
+        "textDocument/documentLink" => "documentLinkProvider",
         "textDocument/documentSymbol" => "documentSymbolProvider",
         "textDocument/formatting" => "documentFormattingProvider",
         "textDocument/rangeFormatting" => "documentRangeFormattingProvider",
@@ -147,6 +162,10 @@ fn provider_of(method: &str) -> Option<&'static str> {
 
 /// The options of a server for a request, when it offers it.
 pub(crate) fn offered<'a>(capabilities: &'a Value, method: &str) -> Option<&'a Value> {
-    let options = &capabilities[provider_of(method)?];
+    let options = match method {
+        "workspace/willRenameFiles" => &capabilities["workspace"]["fileOperations"]["willRename"],
+        "workspace/didRenameFiles" => &capabilities["workspace"]["fileOperations"]["didRename"],
+        _ => &capabilities[provider_of(method)?],
+    };
     (!options.is_null() && options != &Value::Bool(false)).then_some(options)
 }

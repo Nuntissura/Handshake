@@ -108,6 +108,8 @@ fn completion(text: &str, found: Suggestion) -> Completion {
         documentation: found.documentation,
         edit: TextEdit::new(Range::new(start, end), found.text),
         additional_edits: also.into_iter().collect(),
+        template: None,
+        deprecated: false,
         from: None,
     }
 }

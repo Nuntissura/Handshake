@@ -9,6 +9,8 @@ pub(crate) fn time_limit(method: &str) -> Duration {
         "textDocument/completion" => 30,
         // Code lists, colours and hints: late is better than never, but the person does not wait for them.
         "textDocument/documentSymbol" | "textDocument/inlayHint" | "textDocument/codeAction" => 30,
+        "textDocument/codeLens" | "codeLens/resolve" | "codeAction/resolve" => 30,
+        "textDocument/documentColor" | "textDocument/colorPresentation" | "textDocument/documentLink" => 30,
         "textDocument/formatting" | "textDocument/rangeFormatting" => 30,
         // These may first have to read the whole project.
         "initialize" | "textDocument/diagnostic" => 120,
