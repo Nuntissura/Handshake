@@ -1,15 +1,14 @@
-//! Syntax highlighting: one tree-sitter parse per text, projected to byte ranges with a semantic scope.
-//!
-//! Every call parses the whole text. tree-sitter reuses an old tree only after `Tree::edit` for every edit, and
-//! this interface gets the new text without the edits.
+//! Syntax highlighting by tree-sitter: a parse, and the byte ranges that its tree gives, with a semantic scope.
 
 use std::ops::Range;
 use std::sync::Arc;
 
-use tree_sitter::{Parser, QueryCursor, StreamingIterator, Tree};
+use tree_sitter::{InputEdit, ParseOptions, Parser, Point, QueryCursor, StreamingIterator, Tree};
 
 use crate::grammars::{self, Compiled, Grammar};
 use crate::languages::Language;
+use crate::moving::Edit;
+use crate::worker::Job;
 
 /// Text in a language, in a text, in a text: a script in HTML in Markdown.
 const EMBEDDED_DEPTH: u8 = 2;
@@ -125,42 +124,99 @@ impl Highlighter {
 
     /// Parses `source` and returns its spans, in order and without overlap.
     pub fn highlight(&mut self, source: &[u8]) -> Vec<HighlightSpan> {
-        self.highlight_range(source, 0..source.len())
+        self.tree = self.parser.parse(source, None);
+        self.spans(source, 0..source.len(), &mut || false)
+            .unwrap_or_default()
     }
 
-    /// Parses all of `source` and returns the spans that reach into `range`.
-    pub fn highlight_range(&mut self, source: &[u8], range: Range<usize>) -> Vec<HighlightSpan> {
-        self.tree = self.parser.parse(source, None);
-        self.captures_for_current_range(source, range)
+    /// Parses `source`. `old` is the text of the last parse with the edit since then; what the edit left alone is
+    /// not read again. `false` when `cancelled` became true; the last tree then stays.
+    pub(crate) fn parse(
+        &mut self,
+        source: &[u8],
+        old: Option<(&[u8], Option<Edit>)>,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> bool {
+        let old = match (&self.tree, old) {
+            (Some(_), Some((_, None))) => return true,
+            (Some(tree), Some((old, Some(edit)))) => {
+                let mut tree = tree.clone();
+                tree.edit(&InputEdit {
+                    start_byte: edit.start,
+                    old_end_byte: edit.old_end,
+                    new_end_byte: edit.new_end,
+                    start_position: point(source, edit.start),
+                    old_end_position: point(old, edit.old_end),
+                    new_end_position: point(source, edit.new_end),
+                });
+                Some(tree)
+            }
+            _ => None,
+        };
+        let tree = parse(&mut self.parser, source, old.as_ref(), cancelled);
+        let parsed = tree.is_some();
+        if parsed {
+            self.tree = tree;
+        }
+        parsed
+    }
+
+    /// Gives the tree of the last parse and the colours of the screen to `job`, and returns all colours, or `None`
+    /// when the job was over before.
+    pub(crate) fn give(&self, source: &[u8], job: &Job) -> Option<Vec<HighlightSpan>> {
+        job.give_tree(self.tree.clone()?);
+        let cancelled = &mut || job.is_over();
+        let seen = job.seen();
+        let seen = seen.start.min(source.len())..seen.end.min(source.len());
+        if !seen.is_empty() {
+            job.give_near(seen.clone(), self.spans(source, seen, cancelled)?);
+        }
+        self.spans(source, 0..source.len(), cancelled)
     }
 
     /// The spans that reach into `range`, from the last parse.
-    pub fn captures_for_current_range(
+    fn spans(
         &self,
         source: &[u8],
         range: Range<usize>,
-    ) -> Vec<HighlightSpan> {
-        let spans = |tree| self.captures_for_tree_cancellable(tree, source, range, || false);
-        self.tree.as_ref().and_then(spans).unwrap_or_default()
-    }
-
-    /// The spans of a tree that was parsed elsewhere. `None` when `cancelled` became true.
-    pub(crate) fn captures_for_tree_cancellable(
-        &self,
-        tree: &Tree,
-        source: &[u8],
-        range: Range<usize>,
-        mut cancelled: impl FnMut() -> bool,
+        cancelled: &mut dyn FnMut() -> bool,
     ) -> Option<Vec<HighlightSpan>> {
+        let tree = self.tree.as_ref()?;
         spans_of(
             &self.compiled,
             tree,
             source,
             range,
             EMBEDDED_DEPTH,
-            &mut cancelled,
+            cancelled,
         )
     }
+}
+
+/// The line and the byte in that line of byte `at`.
+fn point(source: &[u8], at: usize) -> Point {
+    let before = &source[..at];
+    let row = before.iter().filter(|byte| **byte == b'\n').count();
+    let line = before.iter().rposition(|byte| *byte == b'\n');
+    Point::new(row, at - line.map_or(0, |line| line + 1))
+}
+
+/// `None` when `cancelled` became true.
+fn parse(
+    parser: &mut Parser,
+    source: &[u8],
+    old: Option<&Tree>,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> Option<Tree> {
+    let mut stop = |_: &tree_sitter::ParseState| cancelled();
+    let options = ParseOptions::new().progress_callback(&mut stop);
+    let mut read = |at: usize, _| source.get(at..).unwrap_or_default();
+    let tree = parser.parse_with_options(&mut read, old, Some(options));
+    if tree.is_none() {
+        // Otherwise the next parse goes on with this text.
+        parser.reset();
+    }
+    tree
 }
 
 fn spans_of(
@@ -213,9 +269,7 @@ fn spans_of(
         {
             continue;
         }
-        let Some(tree) = parser.parse(source, None) else {
-            continue;
-        };
+        let tree = parse(&mut parser, source, None, cancelled)?;
         let inside = range.start.max(whole.start_byte)..range.end.min(whole.end_byte);
         embedded.extend(spans_of(
             &compiled,

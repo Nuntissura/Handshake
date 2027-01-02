@@ -3,7 +3,10 @@
 use std::ops::Range;
 
 use handshake_code_editor_highlight::{Deeper, Language, Quiet, QuietKind};
-use handshake_code_editor_selection::lines::{indent_of, line_end, line_start, seen_column};
+use handshake_code_editor_selection::lines::{
+    indent_of, line_end, line_of, line_start, seen_column,
+};
+use handshake_text_mechanics::buffer::TextBuffer;
 
 use crate::Place;
 
@@ -34,28 +37,95 @@ pub(crate) fn closing(opening: char) -> Option<char> {
     }
 }
 
-/// The text before a change, with its comments and strings.
+/// A key has to be answered at once, so of a long text only this much is read around the change, in bytes.
+pub(crate) const REACH: usize = 32 * 1024;
+
+/// Where to start reading for what stands at `at`: at the start of a short text, and otherwise far enough above, if
+/// possible at a line without an indent behind an empty one. Such a line is hardly ever inside a string or comment.
+fn reading_start(at: usize, buffer: &TextBuffer) -> usize {
+    let line = line_start(line_of(at, buffer), buffer);
+    let Some(far) = at.checked_sub(REACH) else {
+        return 0;
+    };
+    let first = line_start(line_of(far, buffer) + 1, buffer);
+    if first >= line {
+        return line;
+    }
+    let text = buffer.byte_slice_to_string(first..line.min(first + REACH / 2));
+    let mut empty = false;
+    let mut start = first;
+    for line in text.split_inclusive('\n') {
+        if empty && !line.starts_with(char::is_whitespace) {
+            return start;
+        }
+        empty = line.trim().is_empty();
+        start += line.len();
+    }
+    first
+}
+
+/// Where to stop reading for what stands around `at`.
+pub(crate) fn reading_end(at: usize, buffer: &TextBuffer) -> usize {
+    if buffer.len_bytes() - at <= REACH {
+        return buffer.len_bytes();
+    }
+    line_end(line_of(at + REACH, buffer), buffer)
+}
+
+/// The text around a change, before that change, with its comments and strings. Places count from the start of the
+/// document.
 pub(crate) struct Code {
     source: String,
+    /// Where `source` starts in the document.
+    pub from: usize,
     quiet: Vec<Quiet>,
 }
 
 impl Code {
-    /// Only what lies in `within` can be asked for.
-    pub fn of(within: Range<usize>, place: &Place) -> Self {
-        let source = place.buffer.to_string();
-        let quiet = place.language.quiet_parts(&source, place.tree, within);
-        Self { source, quiet }
+    /// `part` and what stands above it, at most about [`REACH`].
+    pub fn of(part: Range<usize>, place: &Place) -> Self {
+        let from = reading_start(part.start, place.buffer);
+        let source = place.buffer.byte_slice_to_string(from..part.end);
+        let quiet = place.language.quiet_parts(&source, from, place.tree);
+        Self {
+            source,
+            from,
+            quiet,
+        }
+    }
+
+    /// The text around `at` as it is when `typed` is put in there.
+    pub fn with_typed(at: usize, typed: &str, place: &Place) -> Self {
+        let from = reading_start(at, place.buffer);
+        let end = reading_end(at, place.buffer);
+        let source = place.buffer.byte_slice_to_string(from..at)
+            + typed
+            + &place.buffer.byte_slice_to_string(at..end);
+        let quiet = place.language.quiet_parts(&source, from, None);
+        Self {
+            source,
+            from,
+            quiet,
+        }
     }
 
     /// A text on its own.
     pub fn of_text(source: String, language: &Language) -> Self {
-        let quiet = language.quiet_parts(&source, None, 0..source.len());
-        Self { source, quiet }
+        let quiet = language.quiet_parts(&source, 0, None);
+        Self {
+            source,
+            from: 0,
+            quiet,
+        }
     }
 
+    /// The text that was read.
     pub fn source(&self) -> &str {
         &self.source
+    }
+
+    pub fn text(&self, part: Range<usize>) -> &str {
+        &self.source[part.start - self.from..part.end - self.from]
     }
 
     /// The comment or string around `at`.
@@ -90,7 +160,7 @@ impl Code {
                 at = held.range.end;
                 continue;
             }
-            let Some(character) = self.source[at..].chars().next() else {
+            let Some(character) = self.source[at - self.from..].chars().next() else {
                 break;
             };
             if closing(character).is_some() {
@@ -168,7 +238,10 @@ pub(crate) fn column_below(
     let only_opens = place.language.deeper == Deeper::Colon;
     for line in above {
         let part = line_start(line, place.buffer)..line_end(line, place.buffer);
-        let held = &code.source[part.clone()];
+        if part.start < code.from {
+            break;
+        }
+        let held = code.text(part.clone());
         if held.trim().is_empty() || code.goes_on(part.start) {
             continue;
         }

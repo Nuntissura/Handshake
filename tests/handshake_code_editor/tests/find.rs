@@ -23,17 +23,14 @@ impl Find {
         }
     }
 
+    /// As a host does it: one change of the document, then one undo step and a new search.
     fn replace_all(&mut self) -> String {
         self.state.search(&self.buffer, self.revision);
-        let batch = self
-            .state
-            .next_replace_batch(self.revision)
-            .expect("a match");
-        let applied = batch.apply(&mut self.buffer);
+        let count = self.state.matches.len();
+        let applied = self.state.replace_all(&mut self.buffer, self.revision);
+        assert_eq!(applied, count);
         self.revision += 1;
         self.state.search(&self.buffer, self.revision);
-        self.state
-            .finish_replace_batch(&batch, applied, self.revision);
         self.buffer.to_string()
     }
 }
@@ -75,4 +72,26 @@ fn a_selection_keeps_the_rest_out() {
     find.revision += 1;
     find.state.search(&find.buffer, find.revision);
     assert_eq!(find.state.scope(), Some([4..8, 11..18].as_slice()));
+}
+
+#[test]
+fn many_matches_are_one_change() {
+    let text = "a1\r\n".repeat(25_000);
+    let mut find = Find::new(&text, r"(a)(\d)", true, r"\U$1$2\n$1");
+    let all = find.replace_all();
+    assert!(all == "A1\r\na\r\n".repeat(25_000), "a wrong text");
+    // The matches are those of another text now.
+    find.revision += 1;
+    assert_eq!(find.state.replace_all(&mut find.buffer, find.revision), 0);
+}
+
+#[test]
+fn one_match_after_the_other() {
+    let mut find = Find::new("ab ab ab", "(a)(b)", true, "$1$1$2");
+    for expected in ["aab ab ab", "aab aab ab", "aab aab aab"] {
+        find.state.search(&find.buffer, find.revision);
+        assert!(find.state.replace_current(&mut find.buffer, find.revision));
+        find.revision += 1;
+        assert_eq!(find.buffer.to_string(), expected);
+    }
 }

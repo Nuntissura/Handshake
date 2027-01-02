@@ -5,7 +5,7 @@ use std::ops::Range;
 use handshake_code_editor_highlight::{Language, Tags};
 
 use crate::apply::{Change, Replace};
-use crate::code::{Code, VOID};
+use crate::code::{reading_end, Code, VOID};
 use crate::pairs::around;
 use crate::{Place, Typing};
 
@@ -67,7 +67,7 @@ fn tags(code: &Code, language: &Language) -> Vec<Tag> {
     while let Some(next) = source[at..].find('<') {
         let start = at + next;
         at = start + 1;
-        if code.quiet_at(at).is_some() {
+        if code.quiet_at(code.from + at).is_some() {
             continue;
         }
         // `Array<string>` is a type.
@@ -120,6 +120,11 @@ fn tags(code: &Code, language: &Language) -> Vec<Tag> {
                 .map_or(source.len(), |found| end + found);
         }
     }
+    // Until here the places counted from the start of what was read.
+    for tag in &mut found {
+        tag.name = tag.name.start + code.from..tag.name.end + code.from;
+        tag.end += code.from;
+    }
     found
 }
 
@@ -141,32 +146,24 @@ impl Typing {
             return None;
         }
         let (_, before, after) = around(at, place);
-        let mut source = place.buffer.byte_slice_to_string(0..at);
         if typed == '/' {
             if !before.ends_with('<') {
                 return None;
             }
-            source.pop();
-            let code = Code::of_text(source, language);
+            let code = Code::of(at - 1..at - 1, place);
             let tags = tags(&code, language);
             let open = tags
                 .iter()
                 .rfind(|tag| tag.kind == Kind::Open && tag.partner.is_none())?;
-            let name = &code.source()[open.name.clone()];
+            let name = code.text(open.name.clone());
             let end = if after.starts_with('>') { "" } else { ">" };
             return Some(Change::typed(at..at, format!("/{name}{end}")));
         }
-        source.push('>');
-        let end = source.len();
-        source.push_str(
-            &place
-                .buffer
-                .byte_slice_to_string(at..place.buffer.len_bytes()),
-        );
-        let code = Code::of_text(source, language);
+        let end = at + 1;
+        let code = Code::with_typed(at, ">", place);
         let tags = tags(&code, language);
         let tag = tags.iter().find(|tag| tag.end == end)?;
-        let name = &code.source()[tag.name.clone()];
+        let name = code.text(tag.name.clone());
         let closes = tag.kind == Kind::Open
             && tag.partner.is_none()
             && (!name.is_empty() || language.tags == Tags::Jsx);
@@ -187,7 +184,8 @@ impl Typing {
             return None;
         }
         let length = place.buffer.len_bytes();
-        let code = Code::of(0..length, place);
+        let (at, end) = (cursor.min(), reading_end(cursor.max(), place.buffer));
+        let code = Code::of(at..end, place);
         let tags = tags(&code, place.language);
         let tag = tags
             .iter()
@@ -196,7 +194,7 @@ impl Typing {
             own: tag.name.clone(),
             other: tags[tag.partner?].name.clone(),
             length,
-            behind: code.source()[tag.name.end..].chars().next(),
+            behind: code.source()[tag.name.end - code.from..].chars().next(),
         })
     }
 

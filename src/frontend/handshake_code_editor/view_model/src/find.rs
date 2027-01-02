@@ -8,48 +8,10 @@ pub use history::History;
 
 use std::ops::Range;
 
-use handshake_find_replace::{FindEngine, FindQuery, Match, REPLACE_ALL_CAP};
+use handshake_find_replace::{FindEngine, FindQuery, Match};
 use handshake_text_mechanics::buffer::TextBuffer;
 
 use replacement::Replacement;
-
-/// The matches a capped Replace All started from, and how far it got. It survives the search that follows each
-/// batch, so replacing `x` with `xx` goes on with the next original match instead of its own output.
-#[derive(Clone, Debug)]
-struct ReplaceAllPlan {
-    query: FindQuery,
-    replacement: String,
-    preserve_case: bool,
-    matches: Vec<Match>,
-    /// What each match becomes.
-    texts: Vec<String>,
-    next_match: usize,
-    byte_delta: i64,
-    revision: u64,
-}
-
-/// One bounded step of Replace All.
-#[derive(Clone, Debug)]
-pub struct ReplaceBatch {
-    pub matches: Vec<Match>,
-    /// The text of the replace field. It is what every match becomes only without `$1`, case changes and the like:
-    /// use [`Self::apply`].
-    pub replacement: String,
-    /// What each match becomes, in the order of `matches`.
-    pub texts: Vec<String>,
-    next_match: usize,
-    byte_delta: i64,
-}
-
-impl ReplaceBatch {
-    /// Makes the replacements and returns how many were made.
-    pub fn apply(&self, buffer: &mut TextBuffer) -> usize {
-        let pairs = self.matches.iter().zip(&self.texts).rev();
-        pairs
-            .filter(|(found, text)| FindEngine::replace_one(buffer, found, text))
-            .count()
-    }
-}
 
 #[derive(Clone, Debug, Default)]
 pub struct FindState {
@@ -68,15 +30,14 @@ pub struct FindState {
     pub replace_history: History,
     /// The text of the last search.
     searched: Option<TextBuffer>,
-    /// The edits that the last batch of Replace All asked for, as the old range and the new length.
+    /// The edits of the last replacement, as the old range and the new length.
     expected: Option<Vec<(Range<usize>, usize)>>,
     /// Whether the replace row is shown.
     pub show_replace: bool,
     /// Why the pattern does not compile, or empty.
     pub error: String,
-    /// Matches a capped Replace All has not reached yet.
-    pub replace_all_remaining: usize,
-    replace_all_plan: Option<ReplaceAllPlan>,
+    /// Where the text goes on behind what was replaced last.
+    go_on_at: Option<usize>,
 }
 
 impl FindState {
@@ -102,33 +63,22 @@ impl FindState {
     }
 
     pub fn set_pattern(&mut self, pattern: String) {
-        if self.query.pattern != pattern {
-            self.query.pattern = pattern;
-            self.forget_replace_all();
-        }
+        self.query.pattern = pattern;
     }
 
     pub fn set_toggles(&mut self, case_sensitive: bool, whole_word: bool, is_regex: bool) {
         let query = &mut self.query;
-        let toggles = (case_sensitive, whole_word, is_regex);
-        if (query.case_sensitive, query.whole_word, query.is_regex) != toggles {
-            (query.case_sensitive, query.whole_word, query.is_regex) = toggles;
-            self.forget_replace_all();
-        }
+        query.case_sensitive = case_sensitive;
+        query.whole_word = whole_word;
+        query.is_regex = is_regex;
     }
 
     pub fn set_replacement(&mut self, text: String) {
-        if self.replace_text != text {
-            self.replace_text = text;
-            self.forget_replace_all();
-        }
+        self.replace_text = text;
     }
 
     pub fn set_preserve_case(&mut self, preserve: bool) {
-        if self.preserve_case != preserve {
-            self.preserve_case = preserve;
-            self.forget_replace_all();
-        }
+        self.preserve_case = preserve;
     }
 
     /// Searches only in the selected texts, or everywhere with `None` or without selected text. Search again
@@ -140,7 +90,6 @@ impl FindState {
                 ranges
             })
             .filter(|ranges| !ranges.is_empty());
-        self.forget_replace_all();
     }
 
     /// The ranges that are searched, for a mark behind the text. `None` for the whole text.
@@ -175,11 +124,6 @@ impl FindState {
         query
     }
 
-    pub fn forget_replace_all(&mut self) {
-        self.replace_all_plan = None;
-        self.replace_all_remaining = 0;
-    }
-
     /// Whether the buffer changed since the last search, so the byte ranges may be wrong.
     pub fn is_stale(&self, revision: u64) -> bool {
         self.matches_revision != revision
@@ -210,6 +154,10 @@ impl FindState {
         self.error = FindEngine::compile_error(&self.query)
             .or_else(|| FindEngine::compile_error(&query))
             .unwrap_or_default();
+        if let Some(at) = self.go_on_at.take() {
+            let behind = |found: &Match| found.byte_range.start < at;
+            self.current_match = self.matches.partition_point(behind) % self.matches.len().max(1);
+        }
         self.current_match = self.current_match.min(self.matches.len().saturating_sub(1));
     }
 
@@ -225,90 +173,48 @@ impl FindState {
         self.current()
     }
 
-    /// The next matches Replace All must replace, at most [`REPLACE_ALL_CAP`], with their ranges shifted by the
-    /// earlier batches. Starts over when the query, the replacement or the buffer changed in between.
-    pub fn next_replace_batch(&mut self, revision: u64) -> Option<ReplaceBatch> {
-        let continues = self.replace_all_plan.as_ref().is_some_and(|plan| {
-            plan.query == self.query
-                && plan.replacement == self.replace_text
-                && plan.preserve_case == self.preserve_case
-                && plan.revision == revision
-        });
-        if !continues {
-            self.find_history.remember(&self.query.pattern);
-            self.replace_history.remember(&self.replace_text);
-            let searched = self.searched.as_ref().filter(|_| !self.matches.is_empty());
-            self.replace_all_plan = searched.map(|text| ReplaceAllPlan {
-                query: self.query.clone(),
-                replacement: self.replace_text.clone(),
-                preserve_case: self.preserve_case,
-                texts: self.prepared(text).texts_for(&self.matches),
-                matches: self.matches.clone(),
-                next_match: 0,
-                byte_delta: 0,
-                revision,
-            });
-        }
-        let batch = self
-            .replace_all_plan
-            .as_ref()
-            .and_then(ReplaceAllPlan::batch);
-        match &batch {
-            None => self.forget_replace_all(),
-            Some(batch) => {
-                let edits = batch.matches.iter().zip(&batch.texts);
-                let edit =
-                    |(found, text): (&Match, &String)| (found.byte_range.clone(), text.len());
-                self.expected = Some(edits.map(edit).collect());
+    /// Replaces the current match in `buffer`, which is at `revision`, and says whether it did. Search again
+    /// afterwards: the match behind the new text is then the current one.
+    pub fn replace_current(&mut self, buffer: &mut TextBuffer, revision: u64) -> bool {
+        let at = self.current_match..self.matches.len().min(self.current_match + 1);
+        let Some(edit) = self.replace(at, buffer, revision).pop() else {
+            return false;
+        };
+        self.go_on_at = Some(edit.0.start + edit.1);
+        true
+    }
+
+    /// Replaces every match of the last search in `buffer`, which is at `revision`, and returns how many. It is one
+    /// change: all of them or, when one does not fit the text, none.
+    pub fn replace_all(&mut self, buffer: &mut TextBuffer, revision: u64) -> usize {
+        self.replace(0..self.matches.len(), buffer, revision).len()
+    }
+
+    /// The edits made, as the old range and the new length. None when the last search was of another text.
+    fn replace(
+        &mut self,
+        which: Range<usize>,
+        buffer: &mut TextBuffer,
+        revision: u64,
+    ) -> Vec<(Range<usize>, usize)> {
+        let searched = self.searched.as_ref().filter(|_| !self.is_stale(revision));
+        let Some(searched) = searched.filter(|_| !which.is_empty()) else {
+            return Vec::new();
+        };
+        let matches = &self.matches[which];
+        let texts = self.prepared(searched).texts_for(matches);
+        let mut changed = buffer.clone();
+        for (found, text) in matches.iter().zip(&texts).rev() {
+            if !FindEngine::replace_one(&mut changed, found, text) {
+                return Vec::new();
             }
         }
-        batch
-    }
-
-    /// Records the outcome of `batch`. Call it after the search that follows the edit, with the new revision.
-    /// Fewer replacements than asked for mean that a range was wrong; the plan is dropped, never retried.
-    pub fn finish_replace_batch(&mut self, batch: &ReplaceBatch, applied: usize, revision: u64) {
-        let plan = self
-            .replace_all_plan
-            .as_mut()
-            .filter(|plan| applied == batch.matches.len() && batch.next_match < plan.matches.len());
-        let Some(plan) = plan else {
-            self.forget_replace_all();
-            return;
-        };
-        plan.next_match = batch.next_match;
-        plan.byte_delta += batch.byte_delta;
-        plan.revision = revision;
-        self.replace_all_remaining = plan.matches.len() - batch.next_match;
-    }
-}
-
-impl ReplaceAllPlan {
-    fn batch(&self) -> Option<ReplaceBatch> {
-        let next_match = (self.next_match + REPLACE_ALL_CAP).min(self.matches.len());
-        let originals = &self.matches[self.next_match..next_match];
-        let texts = self.texts[self.next_match..next_match].to_vec();
-        let shift =
-            |offset: usize| usize::try_from(offset as i128 + i128::from(self.byte_delta)).ok();
-        let mut byte_delta = 0;
-        let matches = originals
-            .iter()
-            .zip(&texts)
-            .map(|(original, text)| {
-                let range = &original.byte_range;
-                byte_delta += text.len() as i64 - range.len() as i64;
-                Some(Match {
-                    byte_range: shift(range.start)?..shift(range.end)?,
-                    ..original.clone()
-                })
-            })
-            .collect::<Option<_>>()?;
-        Some(ReplaceBatch {
-            matches,
-            replacement: self.replacement.clone(),
-            texts,
-            next_match,
-            byte_delta,
-        })
+        *buffer = changed;
+        let edit = |(found, text): (&Match, &String)| (found.byte_range.clone(), text.len());
+        let edits: Vec<_> = matches.iter().zip(&texts).map(edit).collect();
+        self.find_history.remember(&self.query.pattern);
+        self.replace_history.remember(&self.replace_text);
+        self.expected = Some(edits.clone());
+        edits
     }
 }

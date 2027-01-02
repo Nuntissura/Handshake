@@ -44,21 +44,40 @@ impl Quiet {
 }
 
 impl Language {
-    /// The comments and strings that reach into `within`, in order. `tree` counts when it covers exactly `source`
-    /// and has no error there; otherwise the text is read from its start by the marks of the language.
-    pub fn quiet_parts(
-        &self,
-        source: &str,
-        tree: Option<&Tree>,
-        within: Range<usize>,
-    ) -> Vec<Quiet> {
-        tree.filter(|tree| tree.root_node().end_byte() == source.len())
-            .and_then(|tree| from_tree(self, source, tree, &within))
-            .unwrap_or_else(|| {
-                let mut parts = scan_quiet(self, &source[..within.end]);
-                parts.retain(|part| part.range.end >= within.start);
-                parts
-            })
+    /// The comments and strings that reach into `source`, in order. `source` is the stretch from byte `from` on of a
+    /// document, and the places count from the start of that document. `tree` is that of the whole document. Without
+    /// one, or when it has an error there, `source` is read by the marks of the language.
+    pub fn quiet_parts(&self, source: &str, from: usize, tree: Option<&Tree>) -> Vec<Quiet> {
+        let whole = Stretch { source, from };
+        tree.and_then(|tree| from_tree(self, &whole, tree))
+            .unwrap_or_else(|| whole.scan(self, from..from + source.len()))
+    }
+}
+
+/// A part of a document.
+struct Stretch<'a> {
+    source: &'a str,
+    from: usize,
+}
+
+impl Stretch<'_> {
+    /// What of `range` lies in this part.
+    fn text(&self, range: &Range<usize>) -> &str {
+        let inside = |at: usize| at.saturating_sub(self.from).min(self.source.len());
+        let text = self.source.get(inside(range.start)..inside(range.end));
+        text.unwrap_or_default()
+    }
+
+    fn scan(&self, language: &Language, range: Range<usize>) -> Vec<Quiet> {
+        let start = range.start.max(self.from);
+        let shifted = |held: Range<usize>| held.start + start..held.end + start;
+        let parts = scan_quiet(language, self.text(&range)).into_iter();
+        let parts = parts.map(|part| Quiet {
+            range: shifted(part.range),
+            carets: shifted(part.carets),
+            ..part
+        });
+        parts.collect()
     }
 }
 
@@ -72,7 +91,7 @@ enum Class {
 }
 
 /// The names that the grammars give their nodes.
-fn class(node: &Node, source: &str) -> Option<Class> {
+fn class(node: &Node, whole: &Stretch) -> Option<Class> {
     if !node.is_named() {
         return None;
     }
@@ -98,7 +117,7 @@ fn class(node: &Node, source: &str) -> Option<Class> {
         | "info_string"
         | "escape_interpolation" => return None,
         "literal" => {
-            let text = &source[node.byte_range()];
+            let text = whole.text(&node.byte_range());
             return text.starts_with(['\'', '"']).then_some(Class::String);
         }
         "char_literal"
@@ -139,20 +158,19 @@ struct Open {
     closed: bool,
 }
 
-/// `None` when the tree has an error inside `within`.
-fn from_tree(
-    language: &Language,
-    source: &str,
-    tree: &Tree,
-    within: &Range<usize>,
-) -> Option<Vec<Quiet>> {
+/// `None` when the tree has an error in this part.
+fn from_tree(language: &Language, whole: &Stretch, tree: &Tree) -> Option<Vec<Quiet>> {
+    let within = whole.from..whole.from + whole.source.len();
+    // What ends right before this part is needed too: a caret can stand in it.
+    let first = within.start.saturating_sub(1);
     let mut parts = Vec::new();
     let mut open: Vec<Open> = Vec::new();
     let mut cursor = tree.walk();
     loop {
         let node = cursor.node();
         let range = node.byte_range();
-        let reaches = range.end >= within.start && range.start <= within.end;
+        let behind = range.start > within.end;
+        let reaches = range.end >= within.start && !behind;
         if reaches && (node.is_error() || node.is_missing()) {
             return None;
         }
@@ -161,11 +179,18 @@ fn from_tree(
         }
         let in_string = open.last().is_some_and(|held| held.piece.is_some());
         let mut enter = reaches;
-        match reaches.then(|| class(&node, source)).flatten() {
+        match reaches.then(|| class(&node, whole)).flatten() {
             Some(Class::Comment) => {
-                let text = source[range.clone()].trim_end_matches(['\n', '\r']);
+                let text = whole.text(&range);
+                let breaks = match range.end <= within.end {
+                    true => text.len() - text.trim_end_matches(['\n', '\r']).len(),
+                    false => 0,
+                };
+                // Of a comment that starts above this part the mark is not seen; only a block comment does that.
+                let above = range.start < within.start;
                 let block = language.comments.block;
-                let block = block.is_some_and(|(mark, _)| text.starts_with(mark))
+                let block = above
+                    || block.is_some_and(|(mark, _)| text.starts_with(mark))
                     || !language
                         .comments
                         .line
@@ -176,25 +201,12 @@ fn from_tree(
                 } else {
                     QuietKind::LineComment
                 };
-                parts.push(Quiet::whole(
-                    range.start..range.start + text.len(),
-                    kind,
-                    block,
-                ));
+                parts.push(Quiet::whole(range.start..range.end - breaks, kind, block));
                 enter = false;
             }
             Some(Class::Embedded) => {
                 let script = Language::by_id("javascript").unwrap_or(language);
-                let inside = scan_quiet(script, &source[range.clone()]);
-                parts.extend(inside.into_iter().map(|part| {
-                    let shifted =
-                        |held: Range<usize>| held.start + range.start..held.end + range.start;
-                    Quiet {
-                        range: shifted(part.range),
-                        carets: shifted(part.carets),
-                        ..part
-                    }
-                }));
+                parts.extend(whole.scan(script, range.clone()));
                 enter = false;
             }
             Some(Class::String) if !in_string => open.push(Open {
@@ -217,10 +229,10 @@ fn from_tree(
             }
             _ => {}
         }
-        if enter && cursor.goto_first_child() {
+        if enter && cursor.goto_first_child_for_byte(first).is_some() {
             continue;
         }
-        while !cursor.goto_next_sibling() {
+        while behind || !cursor.goto_next_sibling() {
             if !cursor.goto_parent() {
                 while let Some(done) = open.pop() {
                     finish(done, &mut parts);

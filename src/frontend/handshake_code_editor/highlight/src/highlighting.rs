@@ -1,27 +1,32 @@
-//! The spans of one document, kept per document revision.
+//! The colours of one document, kept per document revision.
 //!
-//! A large document gets a full parse and the spans of its first lines at once. One worker thread for the whole
-//! process then projects the rest, and the result replaces the first spans if the document did not change.
-//!
-//! For a language with a TextMate grammar the spans come from another thread after every change.
+//! Another thread parses and colours; what the calling thread does costs the same in a small and a large text, apart
+//! from reading the text. Until new colours are there, the old ones are shown where the edits moved them.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock};
+use std::ops::Range;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::time::Duration;
 
 use tree_sitter::Tree;
 
+use crate::languages::Colours;
+use crate::moving::{Edit, Moving};
 use crate::scan::scan;
-use crate::textmate::{moved, Answer, TextMate};
-use crate::{HighlightSpan, Highlighter, Language, SpanWindow};
+use crate::worker::{Text, Worker};
+use crate::{HighlightSpan, Language, SpanWindow};
 
-const LARGE_DOCUMENT_LINES: usize = 5_000;
-const FIRST_WINDOW_LINES: usize = 256;
-const QUEUE_CAPACITY: usize = 8;
-const MAX_ATTEMPTS: u8 = 2;
 /// A new document has this revision.
 const FIRST_REVISION: u64 = 1;
+/// A longer text gets no colours by a TextMate grammar.
+const LARGEST_BY_LINES: usize = 8 * 1024 * 1024;
+/// A new document up to this size waits this long for its first colours, so that it does not show without them.
+/// With a TextMate grammar the word scan already gave some.
+const SMALL: usize = 64 * 1024;
+const PATIENCE: Duration = Duration::from_millis(10);
+/// How much of a new document is seen before the host says more.
+const FIRST_SEEN: usize = 16 * 1024;
 
-/// How far the spans of a newly opened document are.
+/// How far the colours of a newly opened document are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InitialHighlightStatus {
     Pending,
@@ -33,20 +38,15 @@ pub enum InitialHighlightStatus {
 pub enum InitialHighlightFailure {
     WorkerUnavailable,
     WorkerPanicked,
-    QueueSaturated,
-    HighlighterUnavailable,
-    EmptyProjection,
-    Cancelled,
     SourceTooLarge,
-    StaleDelivery,
 }
 
 /// What [`Highlighting::poll`] found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Poll {
-    /// The worker is still busy: ask again soon.
+    /// Not all colours are there yet: ask again soon.
     Pending,
-    /// The spans of the whole document arrived with this call.
+    /// The colours of the whole document arrived with this call.
     Installed,
     Idle,
 }
@@ -54,124 +54,75 @@ pub enum Poll {
 pub struct Highlighting {
     language: &'static Language,
     first_span_count: usize,
+    /// The largest text in bytes that gets colours.
+    largest: usize,
+    /// `None` for a language without colours.
+    worker: Option<Worker>,
     inner: Mutex<Inner>,
 }
 
 struct Inner {
-    highlighter: Option<Highlighter>,
-    textmate: Option<Lines>,
-    spans: SpanWindow,
-    spans_revision: u64,
-    pending: Option<Pending>,
+    /// Reading it can take long in a large document.
+    text: Text,
+    length: usize,
+    revision: u64,
+    all: Moving,
+    /// The newer colours of what is on the screen, until all are there.
+    near: Option<(Range<usize>, Moving)>,
+    waiting: bool,
     status: InitialHighlightStatus,
     failure: Option<InitialHighlightFailure>,
 }
 
-/// The colours by a TextMate grammar.
-struct Lines {
-    colours: TextMate,
-    /// The text that the spans belong to.
-    text: Arc<str>,
-    waiting: bool,
-}
-
-struct Pending {
-    source: Arc<[u8]>,
-    /// Not sent to the worker yet.
-    job: Option<Job>,
-    result: mpsc::Receiver<Projection>,
-    cancel: Arc<AtomicBool>,
-    attempt: u8,
-}
-
-type Projection = Result<SpanWindow, InitialHighlightFailure>;
-
-struct Job {
-    source: Arc<[u8]>,
-    tree: Tree,
-    language: &'static Language,
-    had_first_spans: bool,
-    cancel: Arc<AtomicBool>,
-    result: mpsc::Sender<Projection>,
-}
-
-impl Drop for Pending {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Release);
-    }
-}
-
 impl Highlighting {
-    /// `worker_limit` is the largest text in bytes that the worker takes.
-    pub fn new(text: &str, extension: &str, worker_limit: usize) -> Self {
+    /// `largest` is the size in bytes up to which a text gets colours.
+    pub fn new(text: &str, extension: &str, largest: usize) -> Self {
         let language = Language::by_extension(extension).unwrap_or(Language::plain());
-        Self::for_language(text, language, worker_limit)
+        Self::for_language(text, language, largest)
     }
 
     /// For a language that the file name, the text or the person decided.
-    pub fn for_language(text: &str, language: &'static Language, worker_limit: usize) -> Self {
-        let lines = text.bytes().filter(|byte| *byte == b'\n').count() + 1;
-        let large = lines >= LARGE_DOCUMENT_LINES;
-        let mut highlighter = Highlighter::for_language(language);
-        let (mut pending, mut failure) = (None, None);
-        let spans = match highlighter.as_mut() {
-            None => scan(language, text),
-            Some(highlighter) if !large => highlighter.highlight(text.as_bytes()),
-            Some(highlighter) => {
-                let window_end = text
-                    .bytes()
-                    .enumerate()
-                    .filter(|(_, byte)| *byte == b'\n')
-                    .nth(FIRST_WINDOW_LINES - 1)
-                    .map_or(text.len(), |(at, _)| at + 1);
-                let first = highlighter.highlight_range(text.as_bytes(), 0..window_end);
-                match highlighter.tree() {
-                    _ if text.len() > worker_limit => {
-                        failure = Some(InitialHighlightFailure::SourceTooLarge)
-                    }
-                    None => failure = Some(InitialHighlightFailure::HighlighterUnavailable),
-                    Some(tree) => {
-                        let source = Arc::from(text.as_bytes());
-                        pending = Some(Pending::new(
-                            source,
-                            tree.clone(),
-                            language,
-                            !first.is_empty(),
-                            1,
-                        ));
-                    }
-                }
-                first
-            }
+    pub fn for_language(text: &str, language: &'static Language, largest: usize) -> Self {
+        let largest = match language.textmate {
+            Some(_) => largest.min(LARGEST_BY_LINES),
+            None => largest,
         };
-        let textmate = language.textmate.map(|scope| {
-            let text: Arc<str> = Arc::from(text);
-            let colours = TextMate::new(scope);
-            colours.ask(FIRST_REVISION, Arc::clone(&text));
-            Lines {
-                colours,
-                text,
-                waiting: true,
-            }
-        });
-        let status = match (&pending, failure) {
-            _ if textmate.is_some() => InitialHighlightStatus::Pending,
-            (Some(_), _) => InitialHighlightStatus::Pending,
-            (None, Some(_)) => InitialHighlightStatus::Failed,
-            (None, None) => InitialHighlightStatus::Complete,
+        let coloured = language.textmate.is_some() || language.grammar().is_some();
+        let worker = coloured.then(|| Worker::start(language)).flatten();
+        let failure =
+            (coloured && worker.is_none()).then_some(InitialHighlightFailure::WorkerUnavailable);
+        let first = match language.colours {
+            Colours::Words(_) => scan(language, &text[..text.floor_char_boundary(FIRST_SEEN)]),
+            _ => Vec::new(),
         };
+        let mut inner = Inner {
+            text: made(text.as_bytes().to_vec()),
+            length: text.len(),
+            revision: FIRST_REVISION,
+            all: Moving::new(first),
+            near: None,
+            waiting: false,
+            status: match failure {
+                Some(_) => InitialHighlightStatus::Failed,
+                None => InitialHighlightStatus::Complete,
+            },
+            failure,
+        };
+        if let Some(worker) = &worker {
+            worker.see(0..FIRST_SEEN);
+            inner.status = InitialHighlightStatus::Pending;
+            inner.ask(worker, largest);
+            if inner.waiting && text.len() <= SMALL && language.textmate.is_none() {
+                worker.wait_for_all(FIRST_REVISION, PATIENCE);
+                inner.take(worker);
+            }
+        }
         Self {
             language,
-            first_span_count: spans.len(),
-            inner: Mutex::new(Inner {
-                highlighter,
-                textmate,
-                spans: SpanWindow::from_spans(spans),
-                spans_revision: FIRST_REVISION,
-                pending,
-                status,
-                failure,
-            }),
+            first_span_count: inner.all.len(),
+            largest,
+            worker,
+            inner: Mutex::new(inner),
         }
     }
 
@@ -201,241 +152,166 @@ impl Highlighting {
         self.lock().failure
     }
 
-    /// The syntax tree of the last parse.
+    /// The syntax tree of the text of the last [`Self::ensure`]. Waits for the parse, so it is not for the thread that
+    /// draws; that one takes [`Self::tree_at`].
     pub fn tree(&self) -> Option<Tree> {
-        self.lock()
-            .highlighter
-            .as_ref()
-            .and_then(|highlighter| highlighter.tree().cloned())
+        let worker = self.worker.as_ref()?;
+        self.language.grammar()?;
+        let (revision, waiting) = {
+            let inner = self.lock();
+            (inner.revision, inner.waiting)
+        };
+        if waiting {
+            worker.tree(revision)
+        } else {
+            worker.tree_at(revision)
+        }
     }
 
-    /// The syntax tree of exactly the text of `revision`, or nothing when the last parse was of another text.
+    /// The syntax tree of exactly the text of `revision`, or nothing while that text is still being parsed.
     pub fn tree_at(&self, revision: u64) -> Option<Tree> {
-        let inner = self.lock();
-        let parsed = inner.highlighter.as_ref().and_then(Highlighter::tree);
-        parsed.filter(|_| inner.spans_revision == revision).cloned()
+        self.worker.as_ref()?.tree_at(revision)
     }
 
     pub fn spans(&self) -> Vec<HighlightSpan> {
-        self.lock().spans.spans().to_vec()
+        self.lock().all.all()
     }
 
     pub fn span_count(&self) -> usize {
-        self.lock().spans.spans().len()
+        self.lock().all.len()
     }
 
-    /// The document changed: what the worker still does for the old text is dropped.
-    pub fn invalidate(&self) {
+    /// Asks for the colours of the text of `revision`, which came from the last one by `edits`, each made after the one
+    /// before it. This is for typing: `source` runs on the other thread, so the call is as quick in a large document.
+    pub fn typed(
+        &self,
+        revision: u64,
+        edits: &[Edit],
+        source: impl FnOnce() -> Vec<u8> + Send + 'static,
+    ) {
         let mut inner = self.lock();
-        inner.pending = None;
-        inner.status = InitialHighlightStatus::Complete;
+        for edit in edits {
+            inner.edit(*edit);
+        }
+        let length = edits.iter().fold(inner.length, |length, edit| {
+            (length + edit.new_end).saturating_sub(edit.old_end)
+        });
+        let text: Text = Arc::new(LazyLock::new(Box::new(source)));
+        self.change(&mut inner, revision, text, length);
     }
 
-    /// Starts again with a new parser, for a change of whole lines.
-    pub fn reset(&self) {
-        self.lock().highlighter = Highlighter::for_language(self.language);
-    }
-
-    /// Parses `source` unless the spans already belong to `revision`.
+    /// Asks for the colours of `source` unless that was done for `revision`. This is for a change of any kind: it finds
+    /// out itself what is different, which takes time in a large document.
     pub fn ensure(&self, revision: u64, source: impl FnOnce() -> Vec<u8>) {
-        if self.lock().spans_revision == revision {
+        if self.lock().revision == revision {
             return;
         }
         // Read before the lock: the caller locks its document for it.
         let source = source();
         let mut inner = self.lock();
-        let inner = &mut *inner;
-        let spans = match (&mut inner.highlighter, &mut inner.textmate) {
-            (Some(highlighter), _) => highlighter.highlight(&source),
-            (None, Some(lines)) => {
-                let text: Arc<str> = Arc::from(String::from_utf8_lossy(&source));
-                let mut spans = inner.spans.spans().to_vec();
-                moved(&mut spans, &lines.text, &text);
-                lines.colours.ask(revision, Arc::clone(&text));
-                lines.text = text;
-                lines.waiting = true;
-                spans
-            }
-            (None, None) => scan(self.language, &String::from_utf8_lossy(&source)),
-        };
-        inner.spans = SpanWindow::from_spans(spans);
-        inner.spans_revision = revision;
+        if let Some(edit) = Edit::between(&inner.text, &source) {
+            inner.edit(edit);
+        }
+        let length = source.len();
+        self.change(&mut inner, revision, made(source), length);
     }
 
-    /// Sends the waiting work to the worker and takes its result. Does not block.
-    pub fn poll(&self, revision: u64) -> Poll {
-        let mut inner = self.lock();
-        let inner = &mut *inner;
-        if let Some(lines) = inner.textmate.as_mut().filter(|lines| lines.waiting) {
-            // The spans of another revision come after the next `ensure`.
-            let answer = lines.colours.take(inner.spans_revision);
-            lines.waiting = matches!(answer, Answer::Waiting);
-            return match answer {
-                Answer::Waiting => Poll::Pending,
-                Answer::Ready(spans) => {
-                    inner.spans = SpanWindow::from_spans(spans);
-                    inner.status = InitialHighlightStatus::Complete;
-                    Poll::Installed
-                }
-                Answer::None => {
-                    inner.spans = SpanWindow::from_spans(scan(self.language, &lines.text));
-                    inner.status = InitialHighlightStatus::Complete;
-                    Poll::Installed
-                }
-            };
-        }
-        let Some(pending) = inner.pending.as_mut() else {
-            return Poll::Idle;
-        };
-        if let Some(job) = pending.job.take() {
-            let refused = match worker().map(|worker| worker.try_send(job)) {
-                Some(Ok(())) => false,
-                Some(Err(mpsc::TrySendError::Full(job))) => {
-                    pending.job = Some(job);
-                    inner.failure = Some(InitialHighlightFailure::QueueSaturated);
-                    return Poll::Pending;
-                }
-                Some(Err(mpsc::TrySendError::Disconnected(_))) | None => true,
-            };
-            if refused {
-                return self.failed(inner, InitialHighlightFailure::WorkerUnavailable, revision);
-            }
-        }
-        match pending.result.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => Poll::Pending,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.failed(inner, InitialHighlightFailure::WorkerUnavailable, revision)
-            }
-            Ok(_) if revision != FIRST_REVISION => {
-                self.failed(inner, InitialHighlightFailure::StaleDelivery, revision)
-            }
-            Ok(Err(failure)) => self.failed(inner, failure, revision),
-            Ok(Ok(spans)) => {
-                inner.spans = spans;
-                inner.spans_revision = revision;
-                inner.status = InitialHighlightStatus::Complete;
-                inner.pending = None;
-                Poll::Installed
-            }
+    fn change(&self, inner: &mut Inner, revision: u64, text: Text, length: usize) {
+        let old = std::mem::replace(&mut inner.text, text);
+        inner.length = length;
+        inner.revision = revision;
+        if let Some(worker) = &self.worker {
+            worker.free(old);
+            inner.ask(worker, self.largest);
         }
     }
 
-    /// Tries once more where that can help. The first spans stay when it does not.
-    fn failed(&self, inner: &mut Inner, failure: InitialHighlightFailure, revision: u64) -> Poll {
-        inner.failure = Some(failure);
-        let last = inner.pending.take();
-        let tree = inner
-            .highlighter
-            .as_ref()
-            .and_then(|highlighter| highlighter.tree().cloned());
-        if let (Some(last), Some(tree)) = (last, tree) {
-            let can_help =
-                failure != InitialHighlightFailure::Cancelled && revision == FIRST_REVISION;
-            if can_help && last.attempt < MAX_ATTEMPTS {
-                let source = Arc::clone(&last.source);
-                let had_first_spans = self.first_span_count > 0;
-                let next = Pending::new(
-                    source,
-                    tree,
-                    self.language,
-                    had_first_spans,
-                    last.attempt + 1,
-                );
-                inner.pending = Some(next);
-                return Poll::Pending;
-            }
+    /// Takes the colours that are there. Does not wait.
+    pub fn poll(&self) -> Poll {
+        match &self.worker {
+            Some(worker) => self.lock().take(worker),
+            None => Poll::Idle,
         }
-        inner.status = InitialHighlightStatus::Failed;
-        Poll::Idle
     }
 
-    /// The spans that reach into `start..end`. While the worker is busy they come from the finished tree.
-    pub fn window(&self, revision: u64, start: usize, end: usize) -> SpanWindow {
+    /// The spans that reach into `start..end`, which is what the host shows. That stretch gets its colours first.
+    pub fn window(&self, start: usize, end: usize) -> SpanWindow {
         if end <= start {
             return SpanWindow::default();
         }
+        if let Some(worker) = &self.worker {
+            worker.see(start..end);
+        }
         let inner = self.lock();
-        let busy = inner
-            .pending
-            .as_ref()
-            .filter(|_| revision == FIRST_REVISION);
-        let spans = match (busy, &inner.highlighter) {
-            (Some(pending), Some(highlighter)) => {
-                let source = &pending.source;
-                highlighter.captures_for_current_range(
-                    source,
-                    start.min(source.len())..end.min(source.len()),
-                )
+        match &inner.near {
+            Some((held, near)) if held.start <= start && end.min(inner.length) <= held.end => {
+                near.window(start..end)
             }
-            _ => inner.spans.overlapping(start, end).cloned().collect(),
-        };
-        SpanWindow::from_spans(spans)
-    }
-}
-
-impl Pending {
-    fn new(
-        source: Arc<[u8]>,
-        tree: Tree,
-        language: &'static Language,
-        had_first_spans: bool,
-        attempt: u8,
-    ) -> Self {
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (sender, result) = mpsc::channel();
-        let job = Job {
-            source: Arc::clone(&source),
-            tree,
-            language,
-            had_first_spans,
-            cancel: Arc::clone(&cancel),
-            result: sender,
-        };
-        Self {
-            source,
-            job: Some(job),
-            result,
-            cancel,
-            attempt,
+            _ => inner.all.window(start..end),
         }
     }
 }
 
-impl Job {
-    fn project(&self) -> Projection {
-        let highlighter = Highlighter::for_language(self.language)
-            .ok_or(InitialHighlightFailure::HighlighterUnavailable)?;
-        let cancelled = || self.cancel.load(Ordering::Acquire);
-        let spans = highlighter
-            .captures_for_tree_cancellable(
-                &self.tree,
-                &self.source,
-                0..self.source.len(),
-                cancelled,
-            )
-            .ok_or(InitialHighlightFailure::Cancelled)?;
-        if spans.is_empty() && self.had_first_spans {
-            return Err(InitialHighlightFailure::EmptyProjection);
+/// A text that is there already.
+fn made(text: Vec<u8>) -> Text {
+    let text: Text = Arc::new(LazyLock::new(Box::new(move || text)));
+    LazyLock::force(&text);
+    text
+}
+
+impl Inner {
+    fn ask(&mut self, worker: &Worker, largest: usize) {
+        self.waiting = self.length <= largest;
+        if self.waiting {
+            worker.ask(self.revision, Arc::clone(&self.text));
+            return;
         }
-        Ok(SpanWindow::from_spans(spans))
+        self.failure = Some(InitialHighlightFailure::SourceTooLarge);
+        if self.status == InitialHighlightStatus::Pending {
+            self.status = InitialHighlightStatus::Failed;
+        }
+    }
+
+    fn edit(&mut self, edit: Edit) {
+        self.all.edit(edit);
+        if let Some((range, near)) = &mut self.near {
+            *range = edit.moved(range);
+            near.edit(edit);
+        }
+    }
+
+    fn take(&mut self, worker: &Worker) -> Poll {
+        if !self.waiting {
+            return Poll::Idle;
+        }
+        let found = worker.take(self.revision);
+        if let Some(spans) = found.all {
+            let old = std::mem::replace(&mut self.all, Moving::new(spans));
+            worker.free(old);
+            self.near = None;
+            self.waiting = false;
+            self.status = InitialHighlightStatus::Complete;
+            return Poll::Installed;
+        }
+        if let Some((range, spans)) = found.near {
+            self.near = Some((range, Moving::new(spans)));
+        }
+        if found.failure.is_some() {
+            self.failure = found.failure;
+            self.waiting = false;
+            self.status = InitialHighlightStatus::Failed;
+            return Poll::Idle;
+        }
+        Poll::Pending
     }
 }
 
-fn worker() -> Option<&'static mpsc::SyncSender<Job>> {
-    static WORKER: OnceLock<Option<mpsc::SyncSender<Job>>> = OnceLock::new();
-    let start = || {
-        let (sender, jobs) = mpsc::sync_channel::<Job>(QUEUE_CAPACITY);
-        let work = move || {
-            while let Ok(job) = jobs.recv() {
-                let projected =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.project()));
-                let _ = job
-                    .result
-                    .send(projected.unwrap_or(Err(InitialHighlightFailure::WorkerPanicked)));
-            }
-        };
-        let thread = std::thread::Builder::new().name("code-highlight-worker".to_owned());
-        thread.spawn(work).ok().map(|_| sender)
-    };
-    WORKER.get_or_init(start).as_ref()
+impl Drop for Highlighting {
+    fn drop(&mut self) {
+        if let Some(worker) = &self.worker {
+            let inner = self.inner.get_mut();
+            let inner = inner.unwrap_or_else(|error| error.into_inner());
+            worker.free(std::mem::take(&mut inner.all));
+        }
+    }
 }

@@ -160,7 +160,6 @@ fn drag_modifiers(modifiers: egui::Modifiers) -> DragModifiers {
 use super::breakpoints::{BreakpointAction, BreakpointEvent, BreakpointSet};
 use super::code_actions::{self, AppliedAction, CodeActionController, MenuAction};
 use super::cursor::MoveDir;
-use super::find_replace::FindEngine;
 use super::folding::{FoldProvider, FoldSet};
 use super::gutter::{
     DiagnosticSeverity, Gutter, GutterConfig, GutterGeometry, GutterMarker, GutterMarkerKind,
@@ -1977,62 +1976,36 @@ impl CodeEditorPanel {
         }
     }
 
-    /// Replace the CURRENT match with the replace text, then re-search (RISK-003: the remaining match
-    /// offsets are stale after a buffer edit, so we always re-run search before reusing the list).
-    /// Returns `true` when a replacement was applied. The current-match index is preserved (clamped to
-    /// the new, smaller match count) so repeated Replace walks through the occurrences.
+    /// Replace the current match, then search again. The match behind the new text is then the current one.
+    /// Returns `true` when a replacement was applied.
     pub fn replace_current(&self) -> bool {
-        self.refresh_stale_find_matches();
-        let (target, replacement) = {
-            let guard = self.find_state.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(state) = guard.as_ref() else {
-                return false;
-            };
-            match state.current() {
-                Some(m) => (m.clone(), state.replace_text.clone()),
-                None => return false,
-            }
-        };
-        let before = self.buffer();
-        let applied = self.change_buffer(|buffer| {
-            usize::from(FindEngine::replace_one(buffer, &target, &replacement))
-        }) > 0;
-        if applied {
-            self.refresh();
-            self.refresh_find_matches(); // RISK-003: recompute the now-stale match list
-            if let Some(state) = self.lock_find().as_mut() {
-                state.forget_replace_all();
-            }
-            self.record_discrete_text_edit_undo(before, self.buffer(), "Replace");
-        }
-        applied
+        self.replace_found("Replace", |state, buffer, revision| {
+            usize::from(state.replace_current(buffer, revision))
+        }) > 0
     }
 
-    /// Replace the next bounded batch from one ORIGINAL match set, then re-search for current
-    /// highlights. The private continuation plan is independent of that refreshed list, so replacement
-    /// text that equals or contains the query cannot make the next click restart at the top.
+    /// Replace every match in one change, which one undo takes back. Returns how many.
     pub fn replace_all(&self) -> usize {
+        self.replace_found("Replace All", FindState::replace_all)
+    }
+
+    fn replace_found(
+        &self,
+        description: &'static str,
+        replace: impl FnOnce(&mut FindState, &mut TextBuffer, u64) -> usize,
+    ) -> usize {
         self.refresh_stale_find_matches();
-        let revision = self.document.revision();
-        let batch = self
-            .lock_find()
-            .as_mut()
-            .and_then(|state| state.next_replace_batch(revision));
-        let Some(batch) = batch else {
-            return 0;
-        };
         let before = self.buffer();
+        // `change` runs under the lock of the buffer, which comes before that of the find state.
         let applied = self.change_buffer(|buffer| {
-            FindEngine::replace_all(buffer, &batch.matches, &batch.replacement)
+            let revision = self.document.revision();
+            let mut state = self.lock_find();
+            state.as_mut().map_or(0, |state| replace(state, buffer, revision))
         });
-        if applied == batch.matches.len() && applied > 0 {
+        if applied > 0 {
             self.refresh();
             self.refresh_find_matches();
-            self.record_discrete_text_edit_undo(before, self.buffer(), "Replace All");
-        }
-        let revision = self.document.revision();
-        if let Some(state) = self.lock_find().as_mut() {
-            state.finish_replace_batch(&batch, applied, revision);
+            self.record_discrete_text_edit_undo(before, self.buffer(), description);
         }
         applied
     }
@@ -2047,13 +2020,10 @@ impl CodeEditorPanel {
             // An ordinary edit invalidates every byte range. Search outside the find lock, because
             // `refresh_find_matches` takes the buffer first.
             self.refresh_find_matches();
-            if let Some(state) = self.lock_find().as_mut() {
-                state.forget_replace_all();
-            }
         }
     }
 
-    /// Re-run [`FindEngine::search`] for the current query over the current buffer and store the result
+    /// Search again for the current query over the current buffer and store the result
     /// in `find_state`, clamping `current_match` into range and recording the regex compile error
     /// (AC-003). The single place matches are recomputed after query/toggle changes, replacement, or a
     /// stale-buffer check. A no-op when the bar is closed.
@@ -2111,7 +2081,6 @@ impl CodeEditorPanel {
     /// with the `Arc`-held render panel.
     pub fn refresh(&self) {
         self.cancel_automatic_completion();
-        self.highlighting.invalidate();
         self.invalidate_stale_code_intelligence_overlays();
         self.ensure_highlight_cache();
     }
@@ -2119,7 +2088,7 @@ impl CodeEditorPanel {
     /// Fold a completed large-file background capture projection into the version-1 cache. Returns
     /// `true` while the worker is still pending so the host can request another quiet repaint.
     fn poll_initial_highlight(&self) -> bool {
-        match self.highlighting.poll(self.document.revision()) {
+        match self.highlighting.poll() {
             Poll::Pending => true,
             Poll::Installed => {
                 *self.minimap_row_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -5383,25 +5352,8 @@ impl CodeEditorPanel {
             .unwrap_or_else(|e| e.into_inner()) =
             Some((description, before.clone(), after.clone()));
         self.record_code_edit_mutation_text(&before, &after);
-        // A line transform replaces whole rows (move/delete/duplicate/comment) WITHOUT feeding tree-sitter
-        // an `InputEdit`, so the highlighter's cached incremental tree would describe byte offsets past the
-        // new buffer and panic on re-highlight. Reset the highlighter to a clean FULL parse before
-        // refreshing the spans (the format/undo `set_text` path replaces the whole buffer too; line
-        // transforms are the in-place sibling that needs the same incremental-state reset).
-        self.reset_highlighter();
         self.refresh();
         true
-    }
-
-    /// MT-051: rebuild the tree-sitter highlighter for this document's grammar from scratch, discarding the
-    /// cached incremental parse tree. Called after a structural line transform so the next
-    /// [`ensure_highlight_cache`](Self::ensure_highlight_cache) does a clean FULL parse of the new buffer
-    /// (RISK-002 — never an incremental re-parse against a tree whose node offsets exceed the new, possibly
-    /// shorter, buffer). A no-language / unregistered-extension document keeps its `None` highlighter
-    /// (plain text, no highlighting). Cheap: the grammar load is a pointer copy + a query compile, done only
-    /// on an explicit edit, never per frame.
-    fn reset_highlighter(&self) {
-        self.highlighting.reset();
     }
 
     /// MT-051: take the queued line-transform undo snapshot `(description, before, after)` the factory
@@ -8138,18 +8090,6 @@ impl CodeEditorPanel {
                         self.replace_all();
                     }
                 });
-                // MT-108 (MT-004 residual): capped Replace All progress hint. Read fresh so it reflects
-                // the click that just ran this frame.
-                if let Some(remaining) = self
-                    .find_state()
-                    .map(|s| s.replace_all_remaining)
-                    .filter(|r| *r > 0)
-                {
-                    ui.colored_label(
-                        syntax.string,
-                        format!("{remaining} more not yet replaced — click Replace All again"),
-                    );
-                }
             }
         });
         self.follow_find_choice(ui, bar_rect, fields);
@@ -9721,7 +9661,7 @@ impl CodeEditorPanel {
     /// across the egui layout calls in `render_line`.
     fn spans_in_byte_window(&self, win_start: usize, win_end: usize) -> SpanWindow {
         let _pending = self.poll_initial_highlight();
-        self.highlighting.window(self.document.revision(), win_start, win_end)
+        self.highlighting.window(win_start, win_end)
     }
 
     fn code_static_label(ui: &mut egui::Ui, text: egui::RichText) -> egui::Response {

@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use handshake_code_editor_highlight::Edit;
 use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::Cursor;
 
@@ -131,6 +132,11 @@ impl Typing {
                 continue;
             }
             places += 1;
+            self.made.push(Edit {
+                start: range.start,
+                old_end: range.end,
+                new_end: range.start + text.len(),
+            });
             // Both ends were checked above, so neither call can fail halfway.
             if !range.is_empty() {
                 buffer.delete(range.clone()).ok()?;

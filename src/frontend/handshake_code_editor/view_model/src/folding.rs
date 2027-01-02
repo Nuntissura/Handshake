@@ -79,7 +79,7 @@ impl Folds {
             .collect();
         self.lines = hashes;
 
-        let quiet = language.quiet_parts(text, tree, 0..text.len());
+        let quiet = language.quiet_parts(text, 0, tree);
         let mut found = self.manual.clone();
         let source = Source::new(text, &lines, &quiet, language);
         found.extend(source.markers());

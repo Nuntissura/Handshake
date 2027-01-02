@@ -171,7 +171,12 @@ impl Typing {
             }
         });
         let fits = self.rules.indent == AutoIndent::Full && place.language.reindent;
-        let code = fits.then(|| Code::of(0..place.buffer.len_bytes(), place));
+        let code = fits.then(|| {
+            let first = blocks.iter().map(|block| block.first).min().unwrap_or(0);
+            let last = blocks.iter().map(|block| block.last).max().unwrap_or(0);
+            let end = line_end(last + 1, place.buffer);
+            Code::of(line_start(first, place.buffer)..end, place)
+        });
         let edits: Vec<Replace> = blocks
             .iter()
             .map(|&block| {

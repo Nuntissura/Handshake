@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::Mutex;
 
 use handshake_code_editor_selection::lines::{
-    indent_of, line_break, line_of, line_start, line_text, seen_column,
+    indent_of, line_break, line_end, line_of, line_start, line_text, seen_column,
 };
 use handshake_code_editor_selection::Selections;
 use handshake_text_mechanics::buffer::TextBuffer;
@@ -184,7 +184,13 @@ impl Typing {
             == unix;
         let fits =
             self.rules.indent == AutoIndent::Full && place.language.reindent && unix.contains('\n');
-        let code = fits.then(|| Code::of(0..place.buffer.len_bytes(), place));
+        let code = fits.then(|| {
+            let starts = cursors.iter().map(Cursor::min);
+            let first = starts.min().unwrap_or(0);
+            let last = cursors.iter().map(Cursor::max).max().unwrap_or(0);
+            let last = line_end(line_of(last, place.buffer), place.buffer);
+            Code::of(first..last, place)
+        });
         let fitted_at = |at: usize, bare: bool| {
             let code = code.as_ref()?;
             fitted_lines(&unix, at, bare, code, place)

@@ -1,28 +1,23 @@
 //! Colours by the grammars of Visual Studio Code, for languages without a good tree-sitter grammar.
 //!
-//! One thread for the whole process colours line by line and keeps what every line starts with, so after an edit it
-//! reads only the lines that can have changed. Nothing here runs on the thread that draws: until a result is there,
-//! the spans of the word scan, or the last result moved along with the edit, are shown.
+//! The text is coloured line by line. What every line starts with is kept, so after an edit only the lines that can
+//! have changed are read.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use ferriki_textmate::{parse_raw_grammar, Grammar, StateStack, SyncRegistry, Token};
 
+use crate::worker::Job;
 use crate::{HighlightScope, HighlightSpan};
 
-/// A longer text keeps the colours of the word scan.
-const LARGEST: usize = 8 * 1024 * 1024;
 /// A longer line stays plain, as in Visual Studio Code.
 const LONGEST_LINE: usize = 20_000;
-/// After this long a line gets no further colours.
+/// After this long a line gets no further colours. One search for one pattern is not broken off.
 const LINE_LIMIT: Duration = Duration::from_millis(100);
-/// With more such lines the grammar does not suit the text, and the word scan stays.
+/// With more such lines the grammar does not suit the text, and the word scan takes over.
 const MOST_SLOW_LINES: usize = 20;
-/// After this long the next document has its turn.
-const TURN: Duration = Duration::from_millis(50);
 
 macro_rules! files {
     ($($file:literal)*) => {
@@ -77,185 +72,112 @@ struct Line {
 
 /// The colours of one document.
 pub(crate) struct TextMate {
-    document: Arc<Document>,
-}
-
-struct Document {
     scope: &'static str,
-    /// The text to colour next, with its revision.
-    wanted: Mutex<Option<(u64, Arc<str>)>>,
-    done: Mutex<Option<(u64, Vec<HighlightSpan>)>>,
-    /// The thread has given up on this document.
-    failed: AtomicBool,
-    /// Only the thread uses these.
-    lines: Mutex<Vec<Line>>,
-}
-
-/// What [`TextMate::take`] found.
-pub(crate) enum Answer {
-    Waiting,
-    Ready(Vec<HighlightSpan>),
-    /// Nothing will come: what is shown stays.
-    None,
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|error| error.into_inner())
+    grammar: Option<Rc<Grammar>>,
+    lines: Vec<Line>,
 }
 
 impl TextMate {
     pub fn new(scope: &'static str) -> Self {
         Self {
-            document: Arc::new(Document {
-                scope,
-                wanted: Mutex::default(),
-                done: Mutex::default(),
-                failed: AtomicBool::new(false),
-                lines: Mutex::default(),
-            }),
+            scope,
+            grammar: None,
+            lines: Vec::new(),
         }
     }
 
-    /// Asks for the colours of `text`. An older question that has no answer yet is dropped.
-    pub fn ask(&self, revision: u64, text: Arc<str>) {
-        if self.document.failed.load(Ordering::Acquire) {
-            return;
-        }
-        *lock(&self.document.done) = None;
-        let sent = text.len() <= LARGEST && {
-            *lock(&self.document.wanted) = Some((revision, text));
-            let turn = Arc::downgrade(&self.document);
-            thread().is_some_and(|thread| thread.send(turn).is_ok())
+    /// The colours of `text`, or `None` when the job was over before. An error when the grammar cannot be used.
+    pub fn colour(
+        &mut self,
+        text: &str,
+        job: &Job,
+    ) -> Result<Option<Vec<HighlightSpan>>, &'static str> {
+        let grammar = match &self.grammar {
+            Some(grammar) => grammar,
+            None => {
+                let grammar = grammar(self.scope).ok_or("it does not load")?;
+                self.grammar.insert(grammar)
+            }
         };
-        if !sent {
-            self.document.failed.store(true, Ordering::Release);
-        }
-    }
-
-    pub fn take(&self, revision: u64) -> Answer {
-        let mut done = lock(&self.document.done);
-        match done.take_if(|(held, _)| *held == revision) {
-            Some((_, spans)) => Answer::Ready(spans),
-            None if self.document.failed.load(Ordering::Acquire) => Answer::None,
-            None => Answer::Waiting,
-        }
-    }
-}
-
-/// How one turn of a document ended.
-enum Turn {
-    Done(Vec<HighlightSpan>),
-    /// Another turn goes on where this one stopped.
-    Unfinished,
-    Replaced,
-    Failed,
-}
-
-fn thread() -> Option<&'static mpsc::Sender<Weak<Document>>> {
-    static THREAD: OnceLock<Option<mpsc::Sender<Weak<Document>>>> = OnceLock::new();
-    let start = || {
-        let (sender, turns) = mpsc::channel::<Weak<Document>>();
-        let again = sender.clone();
-        let work = move || {
-            let mut registry = None;
-            for turn in turns {
-                // A closed document is gone.
-                let Some(document) = turn.upgrade() else {
-                    continue;
-                };
-                let Some((revision, text)) = lock(&document.wanted).take() else {
-                    continue;
-                };
-                let result =
-                    catch_unwind(AssertUnwindSafe(|| colour(&mut registry, &document, &text)));
-                match result.unwrap_or(Turn::Failed) {
-                    Turn::Done(spans) => *lock(&document.done) = Some((revision, spans)),
-                    Turn::Replaced => {}
-                    Turn::Unfinished => {
-                        lock(&document.wanted).get_or_insert((revision, text));
-                        // This thread owns the other end, so it is there.
-                        let _ = again.send(turn);
-                    }
-                    Turn::Failed => {
-                        tracing::warn!(scope = document.scope, "the grammar failed on a document");
-                        document.failed.store(true, Ordering::Release);
-                        // The registry stays: what other documents hold belongs to it.
-                        lock(&document.lines).clear();
-                    }
+        fit(&mut self.lines, text);
+        let seen = job.seen();
+        // Where the seen lines start: in the text and in `lines`.
+        let (mut seen_from, mut near) = ((0, 0), None);
+        let mut state = StateStack::null();
+        let (mut at, mut slow) = (0, 0);
+        for index in 0..self.lines.len() {
+            let line = &mut self.lines[index];
+            let start = line.start.as_ref();
+            if !start.is_some_and(|start| start.equals(&state)) {
+                if job.is_over() {
+                    return Ok(None);
+                }
+                if !read(grammar, line, &state) {
+                    return Err("it has a wrong pattern");
                 }
             }
-        };
-        let thread = std::thread::Builder::new().name("code-line-colours".to_owned());
-        thread.spawn(work).ok().map(|_| sender)
-    };
-    THREAD.get_or_init(start).as_ref()
-}
-
-fn all_grammars() -> Option<SyncRegistry> {
-    let mut registry = SyncRegistry::new(None, None).ok()?;
-    for source in FILES {
-        // In a set, Oniguruma reads `\p` without a brace as the letter; this engine refuses it. Log files have it.
-        let source = source.replace(r"\\p]", "p]");
-        // The name says that it is JSON.
-        let grammar = parse_raw_grammar(&source, Some("grammar.json")).ok()?;
-        registry.add_grammar(grammar, Vec::new());
-    }
-    Some(registry)
-}
-
-fn colour(registry: &mut Option<SyncRegistry>, document: &Document, text: &str) -> Turn {
-    if registry.is_none() {
-        *registry = all_grammars();
-    }
-    let grammar = registry
-        .as_mut()
-        .and_then(|held| {
-            held.grammar_for_scope_name(document.scope, Default::default())
-                .ok()
-        })
-        .flatten();
-    let Some(grammar) = grammar else {
-        return Turn::Failed;
-    };
-    let mut lines = lock(&document.lines);
-    fit(&mut lines, text);
-    let mut began = None;
-    let mut state = StateStack::null();
-    let mut slow = 0;
-    for line in lines.iter_mut() {
-        if !line
-            .start
-            .as_ref()
-            .is_some_and(|start| start.equals(&state))
-        {
-            if lock(&document.wanted).is_some() {
-                return Turn::Replaced;
+            slow += usize::from(line.slow);
+            if slow > MOST_SLOW_LINES {
+                return Err("it takes too long");
             }
-            // At least one line a turn, however long it takes to get there.
-            if began.get_or_insert_with(Instant::now).elapsed() > TURN {
-                return Turn::Unfinished;
+            state = Arc::clone(&line.end);
+            if at <= seen.start {
+                seen_from = (at, index);
             }
-            if !read(&grammar, line, &state) {
-                return Turn::Failed;
+            at += line.text.len();
+            if near.is_none() && at >= seen.end.min(text.len()) {
+                let (from, first) = seen_from;
+                near = Some(from..at);
+                job.give_near(from..at, together(&self.lines[first..=index], from));
             }
         }
-        slow += usize::from(line.slow);
-        if slow > MOST_SLOW_LINES {
-            return Turn::Failed;
-        }
-        state = Arc::clone(&line.end);
+        Ok(Some(together(&self.lines, 0)))
     }
+}
 
-    let mut spans = Vec::new();
-    let mut at = 0;
-    for line in lines.iter() {
+/// The spans of `lines`, the first of which starts at byte `at` of the text.
+fn together(lines: &[Line], mut at: usize) -> Vec<HighlightSpan> {
+    let mut spans = Vec::with_capacity(lines.iter().map(|line| line.spans.len()).sum());
+    for line in lines {
         spans.extend(line.spans.iter().map(|span| HighlightSpan {
             byte_range: at + span.byte_range.start..at + span.byte_range.end,
             scope: span.scope,
         }));
         at += line.text.len();
     }
-    Turn::Done(spans)
+    spans
+}
+
+/// The grammar of `scope`, with the ones that it contains and the ones in them.
+fn grammar(scope: &str) -> Option<Rc<Grammar>> {
+    let name = |source: &'static str| {
+        let (_, rest) = source.split_once("\"scopeName\": \"")?;
+        rest.split('"').next()
+    };
+    let mut needed = vec![*FILES.iter().find(|source| name(source) == Some(scope))?];
+    let mut next = 0;
+    while let Some(held) = needed.get(next).copied() {
+        next += 1;
+        for source in FILES {
+            let contains = name(source).is_some_and(|name| {
+                held.contains(&format!("\"{name}\"")) || held.contains(&format!("\"{name}#"))
+            });
+            if contains && !needed.iter().any(|known| std::ptr::eq(*known, *source)) {
+                needed.push(source);
+            }
+        }
+    }
+    let mut registry = SyncRegistry::new(None, None).ok()?;
+    for source in needed {
+        // In a set, Oniguruma reads `\p` without a brace as the letter; this engine refuses it. Log files have it.
+        let source = source.replace(r"\\p]", "p]");
+        // The name says that it is JSON.
+        let grammar = parse_raw_grammar(&source, Some("grammar.json")).ok()?;
+        registry.add_grammar(grammar, Vec::new());
+    }
+    registry
+        .grammar_for_scope_name(scope, Default::default())
+        .ok()?
 }
 
 /// Makes `lines` those of `text`, and keeps the ones before and behind the change.
@@ -385,33 +307,4 @@ fn scope_of(scopes: &[String]) -> Option<HighlightScope> {
         }
     }
     None
-}
-
-/// The spans of `old` for `new`, until the new ones are there: behind the change they move along, and a span that
-/// was typed in grows.
-pub(crate) fn moved(spans: &mut Vec<HighlightSpan>, old: &str, new: &str) {
-    let same = |(a, b): &(&u8, &u8)| a == b;
-    let before = old.as_bytes().iter().zip(new.as_bytes());
-    let before = before.take_while(same).count();
-    let (old_rest, new_rest) = (&old.as_bytes()[before..], &new.as_bytes()[before..]);
-    let behind = old_rest.iter().rev().zip(new_rest.iter().rev());
-    let behind = behind.take_while(same).count();
-    let (old_end, new_end) = (old.len() - behind, new.len() - behind);
-    for HighlightSpan { byte_range, .. } in spans.iter_mut() {
-        if byte_range.start >= old_end {
-            byte_range.start = byte_range.start - old_end + new_end;
-        } else if byte_range.start > before {
-            byte_range.start = new_end;
-        }
-        if byte_range.end >= old_end {
-            byte_range.end = byte_range.end - old_end + new_end;
-        } else if byte_range.end > before {
-            byte_range.end = before;
-        }
-    }
-    let on_characters = |span: &HighlightSpan| {
-        let range = &span.byte_range;
-        !range.is_empty() && new.is_char_boundary(range.start) && new.is_char_boundary(range.end)
-    };
-    spans.retain(on_characters);
 }

@@ -52,10 +52,21 @@ impl Editor {
             },
             tree: self.tree.as_ref(),
         };
-        let places = act(&mut self.typing, &mut place).places;
-        if places > 0 {
+        let old = place.buffer.to_bytes();
+        let applied = act(&mut self.typing, &mut place);
+        if applied.places > 0 {
             self.tree = None;
         }
+        // Outside the edits that it names, the text is the old one.
+        let mut told: Vec<Option<u8>> = old.into_iter().map(Some).collect();
+        for edit in applied.edits {
+            let new = vec![None; edit.new_end - edit.start];
+            told.splice(edit.start..edit.old_end, new);
+        }
+        let now = self.buffer.to_bytes();
+        assert_eq!(told.len(), now.len());
+        let same = |(told, now): (&Option<u8>, &u8)| told.is_none_or(|told| told == *now);
+        assert!(told.iter().zip(&now).all(same));
         self
     }
 
@@ -438,9 +449,9 @@ fn late_colours_never_overlap() {
         );
         spans
     };
-    let arrived = |colours: &Highlighting, revision| {
+    let arrived = |colours: &Highlighting| {
         let asked = Instant::now();
-        while colours.poll(revision) == Poll::Pending {
+        while colours.poll() == Poll::Pending {
             assert!(asked.elapsed() < Duration::from_secs(60), "no colours");
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -465,12 +476,16 @@ fn late_colours_never_overlap() {
         "latex",
         "bibtex",
         "shaderlab",
+        "rust",
+        "html",
+        "markdown",
+        "typescript",
     ];
     for id in ids {
         let language = Language::by_id(id).expect("a known language");
         let colours = Highlighting::for_language(text, language, usize::MAX);
         sound(&colours, text);
-        arrived(&colours, 1);
+        arrived(&colours);
         sound(&colours, text);
         let edits = [
             text.replacen("a👩b", "👩é", 1),
@@ -481,11 +496,36 @@ fn late_colours_never_overlap() {
         for (edit, revision) in edits.iter().zip(2..) {
             colours.ensure(revision, || edit.clone().into_bytes());
             sound(&colours, edit);
-            arrived(&colours, revision);
+            arrived(&colours);
             // What was kept from before must give what a new document gets.
             let fresh = Highlighting::for_language(edit, language, usize::MAX);
-            arrived(&fresh, 1);
+            arrived(&fresh);
             assert_eq!(sound(&colours, edit), fresh.spans(), "{id}: {edit:?}");
         }
+    }
+}
+
+/// Of a long text only the part around the caret is read. That must not change what a key does.
+#[test]
+fn a_long_text_is_typed_in_like_a_short_one() {
+    let long = "<div class=\"a\">\n  <p>it's</p>\n</div>\n\n".repeat(20_000);
+    let typed = |above: &str, text: &str, marked: &str| {
+        let mut editor = Editor::new("html", &format!("{above}{marked}{above}"));
+        editor.keys(text);
+        let shown = editor.seen();
+        let shown = shown
+            .strip_prefix(above)
+            .and_then(|shown| shown.strip_suffix(above));
+        shown.expect("the rest stays").to_owned()
+    };
+    for (text, marked, expected) in [
+        ("b", "<u|>a</u>", "<ub|>a</ub>"),
+        (">", "<u|", "<u>|</u>"),
+        ("/", "<u>a<|", "<u>a</u>|"),
+        ("\"", "<a b=|>", "<a b=\"|\">"),
+        ("\n", "<u>|</u>", "<u>\n    |\n</u>"),
+    ] {
+        assert_eq!(typed("", text, marked), expected);
+        assert_eq!(typed(&long, text, marked), expected, "in a long text");
     }
 }

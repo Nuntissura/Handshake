@@ -1,5 +1,5 @@
-//! Colours for the languages without a tree-sitter grammar, at once and without a second thread: comments, strings, numbers, keywords and keys, found in one pass
-//! with what the language table says.
+//! Comments, strings, numbers, keywords and keys, found in one pass with what the language table says. They are the
+//! first colours of a language without a tree-sitter grammar, and the only ones when its TextMate grammar fails.
 
 use crate::languages::{Colours, Language};
 use crate::{HighlightScope, HighlightSpan, Quiet, QuietKind};

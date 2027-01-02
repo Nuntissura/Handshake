@@ -2,7 +2,7 @@
 //! one undo takes it back. A change that does not fit the text is refused as a whole.
 //!
 //! The host calls [`Typing::type_text`], [`Typing::paste`] and [`Typing::run`] inside its edit of the document,
-//! and records [`Applied::kind`] in the undo queue.
+//! records [`Applied::kind`] in the undo queue and gives [`Applied::edits`] to the colours.
 
 mod apply;
 mod case;
@@ -21,7 +21,7 @@ pub use command::Command;
 pub use settings::{AutoClose, AutoIndent, AutoSurround, Chosen, Rules, TypingSettings};
 
 use document_state::EditKind;
-use handshake_code_editor_highlight::Language;
+use handshake_code_editor_highlight::{Edit, Language};
 use handshake_code_editor_selection::Selections;
 use handshake_text_mechanics::buffer::TextBuffer;
 use tree_sitter::Tree;
@@ -66,11 +66,13 @@ pub struct Place<'a> {
 }
 
 /// What a command did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Applied {
     /// How many places of the text changed. With 0 the text is the same; the cursors may have moved.
     pub places: usize,
     pub kind: EditKind,
+    /// The changes, each made after the one before it, for the colours of the document.
+    pub edits: Vec<Edit>,
 }
 
 /// The typing state of one document view.
@@ -83,6 +85,8 @@ pub struct Typing {
     closers: Vec<usize>,
     /// The length of the text after the last change made here. Another length means that something else changed it.
     length: usize,
+    /// The changes that the running call has made.
+    made: Vec<Edit>,
 }
 
 impl Typing {
@@ -97,10 +101,8 @@ impl Typing {
         let mut characters = text.chars();
         let typed = (characters.next(), characters.next());
         if let (Some('\n' | '\r'), None) = typed {
-            return Applied {
-                places: self.new_line(place),
-                kind: EditKind::Other,
-            };
+            let places = self.new_line(place);
+            return self.applied(places, EditKind::Other);
         }
         let places = self.with_linked_names(place, |typing, place| match typed {
             (None, _) => 0,
@@ -112,24 +114,20 @@ impl Typing {
         } else {
             EditKind::Typing
         };
-        Applied { places, kind }
+        self.applied(places, kind)
     }
 
     pub fn paste(&mut self, text: &str, place: &mut Place) -> Applied {
         self.check(place);
-        Applied {
-            places: self.with_linked_names(place, |typing, place| typing.paste_text(text, place)),
-            kind: EditKind::Other,
-        }
+        let places = self.with_linked_names(place, |typing, place| typing.paste_text(text, place));
+        self.applied(places, EditKind::Other)
     }
 
     /// The selected text was dragged to byte `to`. `copy` leaves it where it was too.
     pub fn drop_selection(&mut self, to: usize, copy: bool, place: &mut Place) -> Applied {
         self.check(place);
-        Applied {
-            places: self.move_selection(to, copy, place),
-            kind: EditKind::Other,
-        }
+        let places = self.move_selection(to, copy, place);
+        self.applied(places, EditKind::Other)
     }
 
     pub fn run(&mut self, command: Command, place: &mut Place) -> Applied {
@@ -152,7 +150,7 @@ impl Typing {
             Command::DeleteRight | Command::DeleteWordRight => EditKind::DeleteRight,
             _ => EditKind::Other,
         };
-        Applied { places, kind }
+        self.applied(places, kind)
     }
 
     /// Makes a change, and gives the tag at the other end the same name when it was one of the name of a tag.
@@ -167,6 +165,15 @@ impl Typing {
             self.rename_partner(&linked, place);
         }
         places
+    }
+
+    fn applied(&mut self, places: usize, kind: EditKind) -> Applied {
+        let edits = std::mem::take(&mut self.made);
+        Applied {
+            places,
+            kind,
+            edits,
+        }
     }
 
     fn check(&mut self, place: &Place) {

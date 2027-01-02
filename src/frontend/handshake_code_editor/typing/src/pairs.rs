@@ -52,7 +52,7 @@ pub(crate) fn around(at: usize, place: &Place) -> (usize, String, String) {
 /// The indent of the line that opened the bracket which `closer` at `at` closes.
 fn opener_indent(at: usize, closer: char, place: &Place) -> Option<String> {
     let opens = |bracket: &&char| closing(**bracket) == Some(closer);
-    let code = Code::of(0..at, place);
+    let code = Code::of(at..at, place);
     if code.quiet_at(at).is_some() {
         return None;
     }
@@ -60,6 +60,9 @@ fn opener_indent(at: usize, closer: char, place: &Place) -> Option<String> {
     for line in (0..line_of(at, place.buffer)).rev() {
         let text = line_text(line, place.buffer);
         let start = line_start(line, place.buffer);
+        if start < code.from {
+            break;
+        }
         let state = code.read(start..start + text.len());
         let opened = state.open.iter().filter(opens).count();
         if opened > closed {
