@@ -14,7 +14,7 @@ mod routes;
 mod store;
 
 pub use house::House;
-pub use routes::{routes, Host, Login};
+pub use routes::{routes, Host};
 pub use store::{Binds, Database};
 
 /// The tables. They belong to the system: no login has a right to them.

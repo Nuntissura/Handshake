@@ -24,17 +24,13 @@ use crate::note::{may_say, No};
 /// Text comes in groups of this size at most.
 const LARGEST_BODY: usize = 64 << 20;
 
-/// Who asks, and what the login may do with the notes of the workspace.
-pub struct Login {
-    pub who: Actor,
-    pub may_write: bool,
-}
-
 /// What the host gives. A refusal is the answer that the caller gets.
 #[async_trait::async_trait]
 pub trait Host: Clone + Send + Sync + 'static {
     /// A checked login that may read this workspace now, and with `write` also change it.
-    async fn login(&self, headers: &HeaderMap, workspace: &str, write: bool) -> Result<Login, Response>;
+    async fn login(&self, headers: &HeaderMap, workspace: &str, write: bool) -> Result<Actor, Response>;
+    /// Whether this login, which may read the workspace, may also change it.
+    async fn may_write(&self, headers: &HeaderMap, workspace: &str) -> bool;
     /// The notes, once they are open.
     async fn house(&self) -> Result<House, Response>;
 }
@@ -91,7 +87,7 @@ async fn make<H: Host>(
     Json(make): Json<Make>,
 ) -> Answer {
     let login = host.login(&headers, &workspace, true).await?;
-    if !may_say(&login.who, &make.by) {
+    if !may_say(&login, &make.by) {
         return Err(failed(NoteError::NotAllowed));
     }
     let made = host.house().await?.create(&workspace, make.notes, &make.by, &make.what).await;
@@ -109,7 +105,7 @@ async fn take_back<H: Host>(
     headers: HeaderMap,
 ) -> Answer {
     let login = host.login(&headers, &workspace, true).await?;
-    answer(host.house().await?.take_back(&workspace, &action, &login.who).await)
+    answer(host.house().await?.take_back(&workspace, &action, &login).await)
 }
 
 /// The notes, after the login and that the note is in the workspace.
@@ -118,7 +114,7 @@ async fn at<H: Host>(
     headers: &HeaderMap,
     (workspace, note): (&str, &str),
     write: bool,
-) -> Result<(Login, House, crate::store::Head), Response> {
+) -> Result<(Actor, House, crate::store::Head), Response> {
     let login = host.login(headers, workspace, write).await?;
     let house = host.house().await?;
     let head = house.head(workspace, note).await.map_err(failed)?;
@@ -132,7 +128,7 @@ async fn rename<H: Host>(
     Json(rename): Json<Rename>,
 ) -> Answer {
     let (login, house, head) = at(&host, &headers, (&workspace, &note), true).await?;
-    answer(house.rename(head, &rename.title, &login.who).await)
+    answer(house.rename(head, &rename.title, &login).await)
 }
 
 async fn history<H: Host>(
@@ -179,7 +175,8 @@ async fn open<H: Host>(
     Json(open): Json<Open>,
 ) -> Answer {
     let (login, house, _) = at(&host, &headers, (&workspace, &note), false).await?;
-    answer(house.open_window(&note, &login.who, login.may_write, open.again).await)
+    let may_write = host.may_write(&headers, &workspace).await;
+    answer(house.open_window(&note, &login, may_write, open.again).await)
 }
 
 async fn send<H: Host>(
@@ -190,7 +187,7 @@ async fn send<H: Host>(
 ) -> Answer {
     let login = host.login(&headers, &workspace, true).await?;
     let house = host.house().await?;
-    house.window((&workspace, &note), window, &login.who).ok_or_else(gone)?;
+    house.window((&workspace, &note), window, &login).ok_or_else(gone)?;
     let safe = house.requests(&note, window, requests).await.map_err(|no| match no {
         No::Gone => gone(),
         No::Wrong(why) => refused(StatusCode::UNPROCESSABLE_ENTITY, "note_change_refused", why),
@@ -208,7 +205,7 @@ async fn wait<H: Host>(
     Json(wait): Json<Wait>,
 ) -> Answer {
     let login = host.login(&headers, &workspace, false).await?;
-    let window = host.house().await?.window((&workspace, &note), window, &login.who).ok_or_else(gone)?;
+    let window = host.house().await?.window((&workspace, &note), window, &login).ok_or_else(gone)?;
     window.news(wait.after).await.map(|news| Json(news).into_response()).ok_or_else(gone)
 }
 
@@ -218,7 +215,7 @@ async fn close<H: Host>(
     headers: HeaderMap,
 ) -> Answer {
     let login = host.login(&headers, &workspace, false).await?;
-    if let Some(window) = host.house().await?.window((&workspace, &note), window, &login.who) {
+    if let Some(window) = host.house().await?.window((&workspace, &note), window, &login) {
         window.leave();
     }
     Ok(StatusCode::NO_CONTENT.into_response())
