@@ -4,24 +4,23 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
+use document_state::file_meta::IndentKind;
 use document_state::Actor;
 use handshake_code_editor_editor_config::Settings as OnSave;
-use handshake_code_editor_files::{disk_hash, Decision, Hash};
-use handshake_code_editor_text_encoding::{Encoding, SAMPLE};
+use handshake_code_editor_files::{disk_hash, Decision};
+use handshake_code_editor_text_encoding::Encoding;
+use handshake_text_view_session::{Indent, TextDocument};
 
-use crate::form::{self, FileForm, ReadError, WriteError};
+use crate::file::{file_name, read_file, stamp, File, FileId, FileInfo, Found, Outside, Stamp, State};
+use crate::form::{self, FileForm, WriteError};
 use crate::kept::Kept;
 use crate::viewer::Viewer;
-use crate::{is_same, Recent, Text};
+use crate::{is_same, Recent};
 
 /// How often is looked whether a file has to be saved by itself.
 const TICK: Duration = Duration::from_millis(200);
 /// How often is looked whether another program changed an open file.
 const LOOK: Duration = Duration::from_secs(1);
-
-/// One open file, as long as it is open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct FileId(u64);
 
 /// When unsaved text is saved by itself.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -42,44 +41,8 @@ pub struct Options {
     pub auto_save: AutoSave,
     /// For text that is not Unicode.
     pub other: Encoding,
-    /// What a save changes in this file, and the form of a new one. Called away from the window's thread.
+    /// The indent of this file, what a save changes in it, and the form of a new one. Called away from the window's thread.
     pub on_save: Arc<dyn Fn(&Path) -> Result<OnSave, String> + Send + Sync>,
-}
-
-/// What another program did to an open file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outside {
-    /// It has other content than the tab, which has unsaved text. The person decides.
-    Changed,
-    /// It is gone. A save makes it again.
-    Gone,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum State {
-    Reading,
-    /// It can be shown so.
-    Ready(Viewer),
-    NotRead(String),
-}
-
-/// An open file, as it is at this moment.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileInfo {
-    pub id: FileId,
-    /// `None` for text that was never saved.
-    pub path: Option<PathBuf>,
-    pub name: String,
-    pub state: State,
-    pub unsaved: bool,
-    pub saving: bool,
-    pub outside: Option<Outside>,
-    /// Why the last save did not write.
-    pub problem: Option<String>,
-    /// `None` for a file that is not shown as text.
-    pub form: Option<FileForm>,
-    /// Goes up when the file was read again. A picture is then drawn anew.
-    pub read: u64,
 }
 
 /// Show this file, at a line and column counted from 1.
@@ -92,63 +55,8 @@ pub struct Asked {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Why {
-    Asked,
+    AskedBy(Actor),
     ByItself,
-}
-
-struct File {
-    id: FileId,
-    path: Option<PathBuf>,
-    name: String,
-    state: State,
-    text: Option<Arc<dyn Text>>,
-    form: Option<FileForm>,
-    /// What the file on disk holds, as far as this tab knows. `None`: there is no file.
-    hash: Option<Hash>,
-    /// The number of the text that the file has; `None` when it has none of this tab.
-    saved: Option<u64>,
-    saved_form: Option<FileForm>,
-    stamp: Stamp,
-    outside: Option<Outside>,
-    /// Content of the file that the person saw and left undecided.
-    later: Option<Option<Hash>>,
-    problem: Option<String>,
-    read: u64,
-    saving: bool,
-    /// Asked for while the file was being saved.
-    save_again: bool,
-    /// The text that was seen last and since when, for the delay.
-    seen: (u64, Instant),
-    was_unsaved: bool,
-    /// The text that could not be saved. It is not tried again by itself until it changes.
-    refused: Option<u64>,
-}
-
-type Stamp = Option<(Option<std::time::SystemTime>, u64)>;
-
-impl File {
-    fn is_unsaved(&self) -> bool {
-        self.text.as_ref().is_some_and(|text| Some(text.version()) != self.saved || self.form != self.saved_form)
-    }
-
-    fn is_at(&self, path: &Path) -> bool {
-        self.path.as_deref().is_some_and(|own| is_same(own, path))
-    }
-
-    fn info(&self) -> FileInfo {
-        FileInfo {
-            id: self.id,
-            path: self.path.clone(),
-            name: self.name.clone(),
-            state: self.state.clone(),
-            unsaved: self.is_unsaved(),
-            saving: self.saving,
-            outside: self.outside,
-            problem: self.problem.clone(),
-            form: self.form,
-            read: self.read,
-        }
-    }
 }
 
 struct Inner {
@@ -167,13 +75,11 @@ struct Inner {
     problem: Option<String>,
 }
 
-type MakeText = dyn Fn(&Path, String) -> Arc<dyn Text> + Send + Sync;
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
 struct Shared {
     inner: Mutex<Inner>,
     wakes: Mutex<Vec<Wake>>,
-    make: Box<MakeText>,
 }
 
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -191,6 +97,16 @@ impl Shared {
     }
 }
 
+/// What an .editorconfig says about indenting counts over what the text looks like.
+fn set_indent(text: &TextDocument, own: &OnSave) {
+    let now = text.indent();
+    let indent = match own.indent {
+        Some(style) => Indent { width: style.size, spaces: style.kind == IndentKind::Spaces },
+        None => Indent { width: own.tab_width.unwrap_or(now.width), ..now },
+    };
+    text.set_indent(indent);
+}
+
 /// The opened folders and the open files of the window. A clone is the same one; every part of the window has one.
 ///
 /// No function waits for a file to be read or written, but for [`belongs_to`](Self::belongs_to) and
@@ -200,18 +116,6 @@ pub struct OpenFiles(Arc<Shared>);
 
 const BY_A_MODEL: &str = "Only the person at this computer opens and closes folders.";
 const GONE: &str = "This file is not open any more.";
-
-fn stamp(path: &Path) -> std::io::Result<Stamp> {
-    match std::fs::metadata(path) {
-        Ok(meta) => Ok(Some((meta.modified().ok(), meta.len()))),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
-}
 
 fn key(path: &Path) -> String {
     path.to_string_lossy().into_owned()
@@ -229,44 +133,11 @@ fn place_after(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     Some(if rest.as_os_str().is_empty() { to.to_owned() } else { to.join(rest) })
 }
 
-enum Found {
-    Text { text: form::ReadText, viewer: Viewer },
-    Other(Viewer),
-}
-
-fn read_file(path: &Path, chosen: Option<Encoding>, other: Encoding) -> Result<Found, String> {
-    use std::io::Read;
-    let words = |error: std::io::Error| error.to_string();
-    if !std::fs::metadata(path).map_err(words)?.is_file() {
-        return Err("This is not a file.".to_owned());
-    }
-    let mut start = Vec::new();
-    std::fs::File::open(path).and_then(|file| file.take(SAMPLE as u64).read_to_end(&mut start)).map_err(words)?;
-    let viewer = match Viewer::of(path, &start, other) {
-        Viewer::Bytes if chosen.is_some() => Viewer::Text,
-        viewer => viewer,
-    };
-    if !matches!(viewer, Viewer::Text | Viewer::Table) {
-        return Ok(Found::Other(viewer));
-    }
-    match form::read(path, chosen, other) {
-        Ok(text) => Ok(Found::Text { text, viewer }),
-        Err(ReadError::NotText(_)) if chosen.is_none() => Ok(Found::Other(Viewer::Bytes)),
-        Err(ReadError::NotText(why) | ReadError::NotRead(why)) => Err(why),
-    }
-}
-
 impl OpenFiles {
-    /// `make` makes the text of a file that was read; it is called away from the window's thread. The path is empty for
-    /// new text.
-    ///
     /// # Errors
     ///
     /// Windows gives no thread.
-    pub fn new(
-        options: Options,
-        make: impl Fn(&Path, String) -> Arc<dyn Text> + Send + Sync + 'static,
-    ) -> std::io::Result<Self> {
+    pub fn new(options: Options) -> std::io::Result<Self> {
         let inner = Inner {
             options,
             place: None,
@@ -281,7 +152,7 @@ impl OpenFiles {
             revision: 1,
             problem: None,
         };
-        let shared = Arc::new(Shared { inner: Mutex::new(inner), wakes: Mutex::default(), make: Box::new(make) });
+        let shared = Arc::new(Shared { inner: Mutex::new(inner), wakes: Mutex::default() });
         let repeat = |name: &str, every: Duration, run: fn(&Self)| {
             let shared: Weak<Shared> = Arc::downgrade(&shared);
             std::thread::Builder::new().name(name.to_owned()).spawn(move || loop {
@@ -403,6 +274,9 @@ impl OpenFiles {
                     let Some(new) = place_after(path, from, to) else { continue };
                     inner.recent.renamed(&key(path), &key(&new));
                     file.name = file_name(&new);
+                    if let Some(text) = &file.text {
+                        text.set_path(&new);
+                    }
                     file.path = Some(new);
                 }
                 for folder in inner.folders.iter_mut().chain(&mut inner.kept.recent_folders) {
@@ -437,9 +311,16 @@ impl OpenFiles {
         self.inner().recent.keys().iter().map(PathBuf::from).collect()
     }
 
-    /// The text of a file, as the `make` of [`new`](Self::new) made it.
-    pub fn text(&self, id: FileId) -> Option<Arc<dyn Text>> {
+    /// The text of a file, for its views; `None` while it is read, and for a file that is not shown as text.
+    pub fn text(&self, id: FileId) -> Option<Arc<TextDocument>> {
         self.inner().find(id)?.text.clone()
+    }
+
+    /// Where the cursors of the person are in this file, in bytes. The editor tells it after each input.
+    pub fn set_cursors(&self, id: FileId, cursors: Vec<usize>) {
+        if let Some(file) = self.inner().find(id) {
+            file.cursors = cursors;
+        }
     }
 
     /// The file that the person works in.
@@ -499,7 +380,7 @@ impl OpenFiles {
             (id, reads)
         };
         if reads {
-            self.read(id, None);
+            self.read(id, None, Actor::Person);
         }
         self.0.changed();
         id
@@ -528,7 +409,9 @@ impl OpenFiles {
                 Err(problem) => (OnSave::default(), Some(problem)),
             };
             let form = FileForm::of_new_file(own.charset.as_deref(), own.eol.unwrap_or(crate::NEW_EOL));
-            let text = (this.0.make)(Path::new(""), String::new());
+            let text = TextDocument::new("", None);
+            text.set_eol(form.eol);
+            set_indent(&text, &own);
             this.with(id, |file| {
                 (file.saved, file.form, file.saved_form) = (Some(text.version()), Some(form), Some(form));
                 (file.text, file.state, file.problem) = (Some(text), State::Ready(Viewer::Text), problem);
@@ -543,7 +426,7 @@ impl OpenFiles {
     /// # Errors
     ///
     /// It has unsaved text, which would be lost.
-    pub fn reopen_as(&self, id: FileId, encoding: Encoding) -> Result<(), String> {
+    pub fn reopen_as(&self, id: FileId, encoding: Encoding, by: Actor) -> Result<(), String> {
         let file = self.file(id).ok_or(GONE)?;
         if file.path.is_none() {
             return Err("This text has no file yet.".to_owned());
@@ -551,14 +434,15 @@ impl OpenFiles {
         if file.unsaved {
             return Err("Save the file first: reading it again loses the unsaved text.".to_owned());
         }
-        self.read(id, Some(encoding));
+        self.read(id, Some(encoding), by);
         Ok(())
     }
 
     /// The encoding and the line ends that the next save writes. Until then the file is unsaved.
     pub fn set_form(&self, id: FileId, form: FileForm) {
         self.with(id, |file| {
-            if file.form.is_some() {
+            if let Some(text) = &file.text {
+                text.set_eol(form.eol);
                 file.form = Some(form);
             }
         });
@@ -582,29 +466,34 @@ impl OpenFiles {
         }
     }
 
-    fn read(&self, id: FileId, chosen: Option<Encoding>) {
+    fn read(&self, id: FileId, chosen: Option<Encoding>, by: Actor) {
         let this = self.clone();
-        self.run("code-file-read", id, move || this.read_now(id, chosen));
+        self.run("code-file-read", id, move || this.read_now(id, chosen, by));
     }
 
     /// Takes the content of the file into the tab, unless the text changes meanwhile.
-    fn read_now(&self, id: FileId, chosen: Option<Encoding>) {
-        let (path, other, text) = {
+    fn read_now(&self, id: FileId, chosen: Option<Encoding>, by: Actor) {
+        let (path, other, on_save, text) = {
             let mut inner = self.inner();
-            let other = inner.options.other;
+            let (other, on_save) = (inner.options.other, Arc::clone(&inner.options.on_save));
             let Some(file) = inner.find(id) else { return };
             let Some(path) = file.path.clone() else { return };
-            (path, other, file.text.clone().map(|text| (text.version(), text)))
+            (path, other, on_save, file.text.clone().map(|text| (text.revision(), text)))
         };
         let stamp = stamp(&path).unwrap_or_default();
         // The text is made here and not under the lock, because a large one takes a while.
+        let mut problem = None;
         let (state, text, form, hash) = match read_file(&path, chosen, other) {
             Ok(Found::Text { text: new, viewer }) => {
                 let kept = match text {
-                    Some((version, text)) => text.reload(version, &new.text).map(|version| (version, text)),
+                    Some((revision, text)) => text.reload(by, revision, &new.text).ok().map(|_| text),
                     None => {
-                        let text = (self.0.make)(&path, new.text);
-                        Some((text.version(), text))
+                        let text = TextDocument::new(&new.text, Some(&path));
+                        match on_save(&path) {
+                            Ok(own) => set_indent(&text, &own),
+                            Err(why) => problem = Some(why),
+                        }
+                        Some(text)
                     }
                 };
                 let Some(kept) = kept else {
@@ -612,7 +501,11 @@ impl OpenFiles {
                     self.with(id, |file| file.stamp = None);
                     return;
                 };
-                (State::Ready(viewer), Some(kept), Some(new.form), Some(new.hash))
+                kept.set_eol(new.form.eol);
+                // The number of exactly what was read; when somebody typed in between, the tab is unsaved.
+                let (now, _, version) = kept.to_save();
+                let saved = (now.to_string() == new.text).then_some(version);
+                (State::Ready(viewer), Some((saved, kept)), Some(new.form), Some(new.hash))
             }
             Ok(Found::Other(viewer)) => (State::Ready(viewer), None, None, None),
             Err(why) => {
@@ -625,9 +518,9 @@ impl OpenFiles {
         };
         self.with(id, |file| {
             (file.state, file.form, file.saved_form, file.hash) = (state, form, form, hash);
-            (file.stamp, file.outside, file.later, file.problem) = (stamp, None, None, None);
+            (file.stamp, file.outside, file.later, file.problem) = (stamp, None, None, problem);
             file.read += 1;
-            (file.saved, file.text) = text.unzip();
+            (file.saved, file.text) = text.map_or((None, None), |(saved, text)| (saved, Some(text)));
         });
     }
 
@@ -638,18 +531,18 @@ impl OpenFiles {
     /// # Errors
     ///
     /// The text has no file yet: use [`save_as`](Self::save_as).
-    pub fn save(&self, id: FileId) -> Result<(), String> {
+    pub fn save(&self, id: FileId, by: Actor) -> Result<(), String> {
         if self.file(id).ok_or(GONE)?.path.is_none() {
             return Err("Choose where this text is saved.".to_owned());
         }
-        self.start_save(id, Why::Asked);
+        self.start_save(id, Why::AskedBy(by));
         Ok(())
     }
 
     /// Saves every unsaved file that has a place.
-    pub fn save_all(&self) {
+    pub fn save_all(&self, by: Actor) {
         for file in self.files().into_iter().filter(|file| file.unsaved && file.path.is_some()) {
-            self.start_save(file.id, Why::Asked);
+            self.start_save(file.id, Why::AskedBy(by));
         }
     }
 
@@ -683,12 +576,15 @@ impl OpenFiles {
                         return false;
                     }
                     (file.name, file.path) = (file_name(&path), Some(path.clone()));
+                    if let Some(text) = &file.text {
+                        text.set_path(&path);
+                    }
                     // Until it is written, the new file does not have this text.
                     (file.saved, file.hash, file.stamp, file.outside) = (None, there, None, None);
                     true
                 });
                 if is_free == Some(true) {
-                    this.save_now(id, Why::Asked);
+                    this.save_now(id, Why::AskedBy(by));
                     let mut inner = this.inner();
                     inner.recent.used(&key(&path));
                     inner.is_to_keep = true;
@@ -713,7 +609,7 @@ impl OpenFiles {
         self.run("code-file-save", id, move || match disk_hash(&path) {
             Ok(there) => {
                 this.with(id, |file| (file.hash, file.outside) = (there, None));
-                this.start_save(id, Why::Asked);
+                this.start_save(id, Why::AskedBy(by));
             }
             Err(why) => this.failed(id, why),
         });
@@ -725,7 +621,7 @@ impl OpenFiles {
         if let Some(why) = Decision::DiscardUnsaved.refused(by == Actor::Model) {
             return Err(why.to_owned());
         }
-        self.read(id, None);
+        self.read(id, None, Actor::Person);
         Ok(())
     }
 
@@ -786,7 +682,7 @@ impl OpenFiles {
             inner.files.iter().filter(is_written).map(|file| file.id).collect()
         };
         for id in read {
-            self.read(id, None);
+            self.read(id, None, Actor::Person);
         }
     }
 
@@ -815,7 +711,9 @@ impl OpenFiles {
 
     fn start_save(&self, id: FileId, why: Why) {
         let is_free = self.with(id, |file| {
-            file.save_again |= file.saving && why == Why::Asked;
+            if let (true, Why::AskedBy(by)) = (file.saving, why) {
+                file.save_again = Some(by);
+            }
             !std::mem::replace(&mut file.saving, true)
         });
         if is_free == Some(true) {
@@ -836,35 +734,39 @@ impl OpenFiles {
                         WriteError::Other(problem) => file.problem = Some(problem),
                     }
                 }
-                file.saving = std::mem::take(&mut file.save_again);
-                file.saving
+                let again = file.save_again.take();
+                file.saving = again.is_some();
+                again
             });
-            if again != Some(true) {
-                return;
-            }
-            why = Why::Asked;
+            let Some(Some(by)) = again else { return };
+            why = Why::AskedBy(by);
         }
     }
 
     fn write(&self, id: FileId, why: Why) -> Result<(), WriteError> {
-        let (path, text, form, seen, on_save) = {
+        let (path, text, form, seen, cursors, on_save) = {
             let mut inner = self.inner();
             let on_save = Arc::clone(&inner.options.on_save);
             let Some(file) = inner.find(id) else { return Ok(()) };
             let (Some(path), Some(text), Some(form)) = (file.path.clone(), file.text.clone(), file.form) else {
                 return Ok(());
             };
-            (path, text, form, file.hash, on_save)
+            (path, text, form, file.hash, file.cursors.clone(), on_save)
         };
         let own = on_save(&path).map_err(WriteError::Other)?;
-        let (mut content, mut version) = text.read();
-        let typing_at = if why == Why::ByItself { text.cursors() } else { Vec::new() };
-        let edits = own.edits_on_save(&content, &typing_at);
+        let (mut content, revision, mut version) = text.to_save();
+        // The person chose that files are saved by themselves.
+        let (by, typing_at) = match why {
+            Why::AskedBy(by) => (by, Vec::new()),
+            Why::ByItself => (Actor::Person, cursors),
+        };
+        let edits = own.edits_on_save(&content.to_string(), &typing_at);
         // When somebody types meanwhile, the text is saved as it is.
-        if !edits.is_empty() && text.change(version, "Save", edits).is_some() {
-            (content, version) = text.read();
+        if !edits.is_empty() && text.change(by, "Save", revision, &edits).is_ok() {
+            (content, _, version) = text.to_save();
         }
-        let hash = form::write(&path, &content, &form, seen)?;
+        let hash = form::write(&path, &content.to_string(), &form, seen)?;
+        text.mark_saved(version);
         let stamp = stamp(&path).unwrap_or_default();
         self.with(id, |file| {
             (file.hash, file.stamp, file.saved, file.saved_form) = (Some(hash), stamp, Some(version), Some(form));
@@ -943,7 +845,7 @@ impl OpenFiles {
                 !unsaved
             });
             if reads == Some(true) {
-                self.read_now(id, None);
+                self.read_now(id, None, Actor::Person);
             }
         }
     }
@@ -986,27 +888,7 @@ impl Inner {
     fn add(&mut self, path: Option<PathBuf>, name: String) -> FileId {
         let id = FileId(self.next);
         self.next += 1;
-        self.files.push(File {
-            id,
-            path,
-            name,
-            state: State::Reading,
-            text: None,
-            form: None,
-            hash: None,
-            saved: None,
-            saved_form: None,
-            stamp: None,
-            outside: None,
-            later: None,
-            problem: None,
-            read: 0,
-            saving: false,
-            save_again: false,
-            seen: (0, Instant::now()),
-            was_unsaved: false,
-            refused: None,
-        });
+        self.files.push(File::new(id, path, name));
         id
     }
 }

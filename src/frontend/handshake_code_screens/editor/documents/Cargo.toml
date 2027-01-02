@@ -11,6 +11,7 @@ handshake_code_editor_editor_config = { path = "../../../handshake_code_editor/e
 handshake_code_editor_files = { path = "../../../handshake_code_editor/files" }
 handshake_code_editor_text_encoding = { path = "../../../handshake_code_editor/text_encoding" }
 handshake_source_control = { path = "../../../handshake_source_control" }
+handshake_text_view_session = { path = "../../../handshake_text_view/session" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "=1.0.151"
 sha2 = "0.10"
