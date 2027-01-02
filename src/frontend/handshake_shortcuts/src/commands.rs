@@ -15,6 +15,7 @@ pub(crate) fn find(name: &str) -> Option<&'static Command> {
         "app.quick_switcher.open" => "quick_open",
         "app.command_palette.open" => "open_command_palette",
         "merge_backward" => "delete_left",
+        "workbench.view.search" => "show_search",
         name => name.strip_prefix("code.").or_else(|| name.strip_prefix("rich.")).unwrap_or(name),
     };
     (!name.is_empty()).then(|| COMMANDS.iter().find(|command| command.name == name || command.vscode == name))?
@@ -275,7 +276,7 @@ commands! {
     "toggle_second_sidebar", "workbench.action.toggleAuxiliaryBar", "Toggle Second Side Bar";
     "toggle_panel", "workbench.action.togglePanel", "Toggle Panel";
     "show_explorer", "workbench.view.explorer", "Show Explorer";
-    "show_search", "workbench.view.search", "Search in Files and Notes";
+    "show_search", "workbench.action.findInFiles", "Search in Files and Notes";
     "replace_in_files", "workbench.action.replaceInFiles", "Replace in Files";
     "show_source_control", "workbench.view.scm", "Show Source Control";
     "show_debug", "workbench.view.debug", "Show Run and Debug";

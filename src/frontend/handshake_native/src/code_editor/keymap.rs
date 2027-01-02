@@ -1,6 +1,6 @@
 //! The shortcut table of the code editor, and the conversion of egui's keys to it.
 
-pub use handshake_code_editor_text_input::keymap::*;
+pub use super::keymap_table::*;
 use handshake_code_editor_text_input::Key;
 
 /// The chord of one egui key event.

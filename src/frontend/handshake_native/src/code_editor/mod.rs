@@ -77,6 +77,8 @@ pub use handshake_gutter::gutter;
 pub mod highlight;
 pub mod keyboard_target;
 pub mod keymap;
+pub mod keymap_settings;
+mod keymap_table;
 pub use handshake_code_editor_language_server as lsp_client;
 pub mod minimap;
 // WP-KERNEL-012 MT-034 (E5 — code<->note cross-refs): the "Notes mentioning this symbol" side panel.
@@ -173,7 +175,7 @@ pub use handshake_text_mechanics::jump_history::{
     JumpEntry, JumpHistory, COALESCE_LINE_TOLERANCE, MAX_ENTRIES as MAX_JUMP_ENTRIES,
 };
 pub use keymap::{mod_chord, mod_is_ctrl, CodeEditorAction, KeyBinding, KeyChord, Keymap};
-pub use handshake_code_editor_text_input::keymap_settings::{
+pub use keymap_settings::{
     keymap_settings_path, KeymapOverride, KeymapSettings, KeymapSettingsError,
 };
 pub use handshake_code_editor_highlight::language_mode::{

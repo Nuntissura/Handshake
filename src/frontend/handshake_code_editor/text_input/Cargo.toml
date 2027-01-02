@@ -3,11 +3,7 @@ name = "handshake_code_editor_text_input"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Toolkit-free text composition and shortcut table of the Handshake code editor."
+description = "Toolkit-free text composition and key names of the Handshake code editor."
 
 [dependencies]
-dirs = "5"
 handshake_shortcuts = { path = "../../handshake_shortcuts" }
-serde = { version = "1", features = ["derive"] }
-serde_json = "=1.0.151"
-tracing = "0.1"

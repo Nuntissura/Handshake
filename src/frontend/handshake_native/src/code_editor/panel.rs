@@ -171,7 +171,7 @@ use handshake_text_mechanics::jump_history::{JumpEntry, JumpHistory};
 use super::keyboard_target::{hold_back, KeyboardState, KeyboardTarget};
 use super::keymap::{chord_from_egui, CodeEditorAction, KeyChord, Keymap};
 use handshake_code_editor_typing::{Command, Indent, Place as TypingPlace, Typing};
-use handshake_code_editor_text_input::keymap_settings::{keymap_settings_path, KeymapSettings};
+use crate::code_editor::{keymap_settings_path, KeymapSettings};
 use super::lsp_client::{LspClient, PublishedDiagnostics, MAX_LSP_CONTENT_BYTES};
 use super::minimap::Minimap;
 use handshake_text_mechanics::navigation::BufferPosition;

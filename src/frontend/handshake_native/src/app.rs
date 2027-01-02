@@ -8490,7 +8490,7 @@ impl HandshakeApp {
     /// [`RichEditorState`](crate::rich_editor::renderer::rich_editor_widget::RichEditorState) runtime
     /// map. Invalid persisted rich chords keep their working default and emit a warning, never a panic.
     fn sync_editor_keymap_to_panel(&self) {
-        use handshake_code_editor_text_input::keymap_settings::{KeymapOverride, KeymapSettings};
+        use crate::code_editor::{KeymapOverride, KeymapSettings};
         use crate::settings_editor_section::CODE_ACTION_ID_PREFIX;
         let overrides = self.settings.state.current
             .editor_keybindings
@@ -14108,9 +14108,10 @@ impl HandshakeApp {
         // app-level save path and avoids a double PUT.
         // With another shortcut chosen for saving code, the code editor takes that one itself.
         let save_moved = self.settings.state.current.editor_chord_override("code.save")
-            .and_then(|chord| handshake_code_editor_text_input::keymap_settings::KeymapSettings::chord_from_str(chord).ok())
+            .and_then(|chord| crate::code_editor::KeymapSettings::chord_from_str(chord).ok())
             .is_some_and(|chord| {
-                use handshake_code_editor_text_input::{keymap::mod_chord, Key};
+                use crate::code_editor::mod_chord;
+                use handshake_code_editor_text_input::Key;
                 chord != mod_chord(Key::S, false, false)
             });
         let save_chord = !suppress_global_chords

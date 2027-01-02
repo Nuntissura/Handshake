@@ -71,7 +71,7 @@ impl ActionHost for EguiHost {
 
     fn validate_value(author_id: &str, value: &str) -> Result<(), String> {
         if author_id.starts_with("settings-keybind-row-") {
-            return handshake_code_editor_text_input::keymap_settings::KeymapSettings::chord_from_str(value)
+            return crate::code_editor::KeymapSettings::chord_from_str(value)
                 .map(|_| ())
                 .map_err(|error| format!("expected a valid key chord: {error}"));
         }

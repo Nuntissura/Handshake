@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use crate::keymap_settings::KeymapSettings;
-use crate::Key;
+use super::keymap_settings::KeymapSettings;
+use handshake_code_editor_text_input::Key;
 
 /// One key with the modifiers that must be held, and no others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -267,7 +267,7 @@ impl CodeEditorAction {
     }
 
     /// The stable snake_case id for this action. This is the suffix of the AccessKit command node
-    /// `code_editor_cmd_{name}` (AC-005) AND the string a [`crate::keymap_settings`]
+    /// `code_editor_cmd_{name}` (AC-005) AND the string a [`super::keymap_settings`]
     /// override names in its `action` field (so an operator writes `"OpenFind"`? no — the snake_case id
     /// here, e.g. `"open_find"`). Round-trips with [`CodeEditorAction::from_name`].
     pub fn name(&self) -> &'static str {

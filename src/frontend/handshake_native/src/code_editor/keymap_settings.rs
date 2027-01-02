@@ -4,15 +4,15 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::keymap::{mod_is_ctrl, KeyChord};
-use crate::Key;
+use super::keymap_table::{mod_is_ctrl, KeyChord};
+use handshake_code_editor_text_input::Key;
 
 /// The fixed sub-path under the user home for the editor keybinding overrides. Combined with
 /// [`dirs::home_dir`] in [`keymap_settings_path`] — no hardcoded absolute path (AC-007 /
 /// GLOBAL-PORTABILITY-004).
 const KEYMAP_RELATIVE_PATH: &[&str] = &[".handshake", "keymap.json"];
 
-/// One operator keybinding override: rebind `action` (a [`crate::keymap::CodeEditorAction::name`]
+/// One operator keybinding override: rebind `action` (a [`super::keymap_table::CodeEditorAction::name`]
 /// snake_case id, e.g. `"open_find"`) to `chord` (a human-readable chord string parsed by
 /// [`KeymapSettings::chord_from_str`], e.g. `"Ctrl+Shift+P"`). serde-derived so the file is plain JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
