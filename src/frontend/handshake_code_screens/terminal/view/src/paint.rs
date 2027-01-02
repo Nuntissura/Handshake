@@ -51,7 +51,7 @@ struct Painter<'a> {
 pub fn draw(scene: &Scene<'_>, text: &mut Text, glyphs: &mut Glyphs, list: &mut DisplayList) -> Rect {
     let grid = scene.grid;
     let back = scene.screen.background().unwrap_or(scene.look.theme.background);
-    let all = Rect::xywh(0.0, 0.0, grid.size.0, grid.size.1);
+    let all = grid.area;
     list.push(Prim::PushScissor(all));
     list.push(Prim::Rect { rect: all, color: solid(back) });
     let thin = (scene.look.font_size * grid.scale / 14.0).round().max(1.0) / grid.scale;
@@ -276,7 +276,7 @@ impl Painter<'_> {
             let color = solid(if command.failed() { theme.basic[9] } else { theme.basic[12] });
             let corner = grid.corner(row, 0);
             let side = 6.0;
-            let rect = Rect::xywh((GUTTER - side) / 2.0, corner.y + (grid.cell.height - side) / 2.0, side, side);
+            let rect = Rect::xywh(grid.area.x0 + (GUTTER - side) / 2.0, corner.y + (grid.cell.height - side) / 2.0, side, side);
             let (fill, border) = if command.progress == Progress::Running {
                 (Rgba8 { a: 0, ..color }, Some(Border { width: 1.0, color }))
             } else {
@@ -329,7 +329,17 @@ fn thumb(screen: &Screen, grid: &Grid, top: u64) -> Option<Rect> {
         return None;
     }
     let all = above as f32 + f32::from(grid.rows);
-    let height = (grid.size.1 * f32::from(grid.rows) / all).max(24.0).min(grid.size.1);
+    let height = (grid.area.h() * f32::from(grid.rows) / all).max(24.0).min(grid.area.h());
     let part = top.saturating_sub(screen.first_line()) as f32 / above as f32;
-    Some(Rect::xywh(grid.size.0 - BAR + 2.0, part * (grid.size.1 - height), BAR - 4.0, height))
+    let y = grid.area.y0 + part * (grid.area.h() - height);
+    Some(Rect::xywh(grid.area.x1 - BAR + 2.0, y, BAR - 4.0, height))
+}
+
+/// The first line to show when the middle of the handle of the scroll bar is taken to this height.
+pub fn line_at_bar(screen: &Screen, grid: &Grid, y: f32) -> Option<u64> {
+    let height = thumb(screen, grid, screen.view_top())?.h();
+    let room = (grid.area.h() - height).max(1.0);
+    let part = ((y - grid.area.y0 - height / 2.0) / room).clamp(0.0, 1.0);
+    let above = screen.top_line() - screen.first_line();
+    Some(screen.first_line() + (part * above as f32).round() as u64)
 }

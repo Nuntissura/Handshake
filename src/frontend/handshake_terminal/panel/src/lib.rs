@@ -25,7 +25,7 @@ pub use handshake_terminal_profiles as profiles;
 pub use handshake_terminal_screen as screen;
 pub use handshake_terminal_session as session;
 pub use handshake_terminal_suggest as suggest;
-pub use handshake_terminal_tabs::{Label, Location, TerminalId};
+pub use handshake_terminal_tabs::{Label, Location, Tab, TerminalId};
 
 pub use open::{Saved, Start};
 pub use pointer::Pointer;
@@ -43,6 +43,9 @@ struct Terminal {
     /// Names the shell until a program gives a title.
     name: String,
     kind: profiles::Shell,
+    /// Of its profile, until the person gives the terminal its own.
+    icon: Option<String>,
+    color: Option<String>,
     search: screen::Search,
     hits: Vec<screen::Hit>,
     hit: Option<usize>,
@@ -97,6 +100,7 @@ pub struct ModelStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub name: String,
+    pub shell: profiles::Shell,
     pub icon: Option<String>,
     pub color: Option<String>,
     pub started: bool,
@@ -211,8 +215,9 @@ impl Terminals {
         let title = || state.screen.title().unwrap_or(&terminal.name).to_owned();
         Some(Status {
             name: label.name.unwrap_or_else(title),
-            icon: label.icon,
-            color: label.color,
+            shell: terminal.kind,
+            icon: label.icon.or_else(|| terminal.icon.clone()),
+            color: label.color.or_else(|| terminal.color.clone()),
             started: state.started,
             busy: state.busy,
             exit_code: state.exit_code,

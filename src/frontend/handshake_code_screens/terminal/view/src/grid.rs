@@ -19,7 +19,7 @@ pub struct CellSize {
 /// Where the cells are in the area of a terminal.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grid {
-    pub size: (f32, f32),
+    pub area: Rect,
     pub cell: CellSize,
     pub scale: f32,
     pub rows: u16,
@@ -35,15 +35,15 @@ pub struct Spot {
 }
 
 impl Grid {
-    /// As many cells as fit in `size`, which is in logical pixels; at least one.
-    pub fn new(size: (f32, f32), cell: CellSize, scale: Scale) -> Self {
+    /// As many cells as fit in `area`, which is in logical pixels; at least one.
+    pub fn new(area: Rect, cell: CellSize, scale: Scale) -> Self {
         let fit = |room: f32, each: f32| (room / each).floor().clamp(1.0, 2_000.0) as u16;
         Self {
-            size,
+            area,
             cell,
             scale: scale.get(),
-            rows: fit(size.1 - 2.0 * MARGIN, cell.height),
-            columns: fit(size.0 - GUTTER - BAR, cell.width),
+            rows: fit(area.h() - 2.0 * MARGIN, cell.height),
+            columns: fit(area.w() - GUTTER - BAR, cell.width),
         }
     }
 
@@ -56,8 +56,8 @@ impl Grid {
     pub fn corner(&self, row: usize, column: usize) -> Point {
         let whole = |value: f32| (value * self.scale).round() / self.scale;
         Point::new(
-            whole(GUTTER) + column as f32 * self.cell.width,
-            whole(MARGIN) + row as f32 * self.cell.height,
+            whole(self.area.x0 + GUTTER) + column as f32 * self.cell.width,
+            whole(self.area.y0 + MARGIN) + row as f32 * self.cell.height,
         )
     }
 
@@ -77,6 +77,16 @@ impl Grid {
             column: x.clamp(0.0, f32::from(last)) as usize,
             right_half: x >= f32::from(self.columns) || (x > 0.0 && x.fract() >= 0.5),
         }
+    }
+
+    /// Over the scroll bar.
+    pub fn on_bar(&self, point: Point) -> bool {
+        self.area.contains(point) && point.x >= self.area.x1 - BAR
+    }
+
+    /// Over the marks of commands.
+    pub fn on_marks(&self, point: Point) -> bool {
+        self.area.contains(point) && point.x < self.area.x0 + GUTTER
     }
 
     /// The row of a line, when it is in view.

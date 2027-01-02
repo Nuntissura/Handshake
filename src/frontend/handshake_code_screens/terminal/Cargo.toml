@@ -1,10 +1,15 @@
 # WP-KERNEL-012 MT-295: the terminal on the screen.
 #
-# view turns the lines of a terminal into a Kumihimo display list. What a terminal does is in ../../handshake_terminal.
+# view turns the lines of a terminal into a Kumihimo display list; part puts the terminals of a person into the
+# product window, with tabs, panes, menus and keys. What a terminal does is in ../../handshake_terminal.
 [workspace]
 resolver = "2"
-members = ["view"]
+members = ["view", "part"]
 
 [profile.dev]
 debug = "line-tables-only"
 incremental = false
+
+# The same one as in the product window, ../../handshake_shell/Cargo.toml.
+[patch.crates-io]
+accesskit_windows = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8", version = "=0.29.2" }
