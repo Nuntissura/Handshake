@@ -5,7 +5,7 @@ use handshake_shell_part::accessibility::accesskit::{Action, Node, Rect as Bound
 use handshake_shell_part::accessibility::{RequestData, SemanticNode};
 use handshake_shell_part::{node_key, PartAction, PartContext, PartTree};
 use handshake_text_pane::actor;
-use kumihimo_ui::geom::Rect;
+use kumihimo_ui::geom::{Point, Rect};
 
 use crate::pane::NotePane;
 
@@ -90,6 +90,12 @@ impl NotePane {
             node.add_action(Action::Click);
             tree.add(None, SemanticNode::new(node_key(&one.id), node));
         }
+        if let Some(embeds) = &self.shown.embeds {
+            for (_, top, line) in self.rows.in_view() {
+                embeds.accessibility(line, Point::new(self.column.x0, self.column.y0 + top), tree);
+            }
+            embeds.accessibility_enlarged(tree);
+        }
         if let Some(choose) = &self.choose {
             choose.accessibility(&self.list_id(), tree);
         }
@@ -159,6 +165,17 @@ impl NotePane {
         if let Some(one) = self.clickables().into_iter().find(|one| action.is_for(&one.id)) {
             if action.action == Action::Click {
                 if one.is_task { self.tick(one.at, by) } else { self.fold_at(one.at) };
+            }
+            return true;
+        }
+        let sources: Vec<_> = self.rows.in_view().flat_map(|(_, _, line)| &line.embeds).map(|one| one.source.clone()).collect();
+        let clicked = match (&mut self.shown.embeds, action.action) {
+            (Some(embeds), Action::Click) => embeds.click(action.node.0, &sources),
+            _ => None,
+        };
+        if let Some(wish) = clicked {
+            if let Some((source, wish)) = wish {
+                self.grant(&source, wish, by);
             }
             return true;
         }

@@ -15,6 +15,8 @@ pub(crate) enum Press {
     /// The opened note with this number.
     Note(usize),
     Close,
+    /// Put the text of what is not saved on the clipboard.
+    CopyUnsaved,
     /// The window closes although not everything is saved.
     CloseWindow,
     Stay,

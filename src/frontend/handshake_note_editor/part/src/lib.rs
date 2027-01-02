@@ -4,6 +4,7 @@
 //! history come from the backend through `handshake_note_client`; what happens in the text is the work of
 //! `handshake_note_pane`. Notes are made, named and listed elsewhere.
 
+mod embedded;
 mod footnotes;
 mod head;
 mod kept;
@@ -11,9 +12,16 @@ mod opened;
 mod part;
 mod shown;
 
-use handshake_shell_part::Part;
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
 
-pub use handshake_note_pane::{CalloutType, View};
+use handshake_shell_part::{OpenTarget, Part};
+use handshake_text_view_session::{Assist, TextDocument};
+
+pub use handshake_note_interface::NoteId;
+pub use handshake_note_pane::{CalloutType, Followed, LinkKind, View};
 
 /// What the person chose in the settings.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -23,11 +31,54 @@ pub struct Choices {
     pub callouts: Vec<CalloutType>,
 }
 
+/// The note in front.
+#[derive(Clone)]
+pub struct FrontNote {
+    pub id: NoteId,
+    pub title: String,
+    pub document: Arc<TextDocument>,
+    /// The byte at which the cursor stands.
+    pub caret: usize,
+}
+
+/// What other parts ask about the note in front.
+#[derive(Clone, Default)]
+pub struct InFront {
+    note: Rc<RefCell<Option<FrontNote>>>,
+    selected: Rc<RefCell<Option<String>>>,
+}
+
+impl InFront {
+    pub fn note(&self) -> Option<FrontNote> {
+        self.note.borrow().clone()
+    }
+
+    /// What is selected, when it is within one line: to search for it.
+    pub fn selected_words(&self) -> Option<String> {
+        self.selected.borrow().clone()
+    }
+}
+
+/// Where the links of a note lead.
+pub trait Links {
+    /// For the typing in one view of this note, such as the list of notes after `[[`.
+    fn assist(&self, note: &NoteId) -> Box<dyn Assist>;
+
+    /// A link in this note was followed: what the window opens. None: it is opened otherwise, or not known yet.
+    fn follow(&mut self, note: &NoteId, link: Followed) -> Option<OpenTarget>;
+
+    /// The text of the link to a file that was dropped on this note.
+    fn to_file(&mut self, note: &NoteId, path: &Path) -> Option<String>;
+}
+
 /// What the part asks the window.
 pub struct Given {
     /// The open workspace, when the backend confirmed it.
     pub workspace: Box<dyn Fn() -> Option<String>>,
     pub choices: Box<dyn Fn() -> Choices>,
+    /// The part keeps it up to date; its clones are for other parts.
+    pub in_front: InFront,
+    pub links: Option<Box<dyn Links>>,
 }
 
 /// The part with the id `notes`.

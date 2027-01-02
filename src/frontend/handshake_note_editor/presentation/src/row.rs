@@ -40,6 +40,8 @@ pub struct Embed {
     pub text: String,
     /// It is the whole line, so it may stand as a block of its own.
     pub alone: bool,
+    /// The cursor is at it, so that its text is shown.
+    pub signs: bool,
 }
 
 /// A line of a code block.
@@ -373,7 +375,7 @@ impl Maker<'_, '_> {
         let (open, close) = (self.here(&piece.open), self.here(&piece.close));
         self.layer(self.here(&piece.inner()), look);
         if let What::Embed { target, text } = piece.what {
-            self.row.embeds.push(Embed { range: whole, target, text, alone });
+            self.row.embeds.push(Embed { range: whole, target, text, alone, signs });
         } else if let (What::Highlight(colour), true, false) = (&piece.what, signs, self.is_source()) {
             if piece.open.len() >= 2 {
                 let sign = open.start + 2..open.end;

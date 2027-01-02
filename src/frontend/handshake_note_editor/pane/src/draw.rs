@@ -42,7 +42,9 @@ impl Line {
         let start = self.row.range.start;
         let own = selections.iter().filter(|range| range.start <= self.row.range.end && range.end > start);
         let own: Vec<_> = own.map(|range| range.start.max(start) - start..range.end - start).collect();
-        self.laid.draw(design, origin, &own, list);
+        if !self.bare {
+            self.laid.draw(design, origin, &own, list);
+        }
         if let Some(marker) = &self.marker {
             let room = if self.row.check.is_some() { 22.0 } else { 0.0 };
             marker.draw(design, Point::new(origin.x - room - marker.width() - 8.0, origin.y), &[], list);

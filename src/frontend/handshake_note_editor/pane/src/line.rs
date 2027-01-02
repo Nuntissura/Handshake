@@ -2,8 +2,9 @@
 
 use std::ops::Range;
 
-use handshake_note_presentation::{CodeColours, Ground, HighlightScope, Look, Page, Place, Row, Tone};
+use handshake_note_presentation::{CodeColours, Embed, Ground, HighlightScope, Look, Page, Place, Row, Tone, View};
 use handshake_note_structure::Colour;
+use handshake_rich_editor_embed_loading::EmbedSource;
 use handshake_text_drawing::{Blanks, Instead, LaidRow, Mark, MarkLook, Row as Given, RowLook};
 use kumihimo_ui::composition::CompositionState;
 use kumihimo_ui::design::Design;
@@ -11,6 +12,8 @@ use kumihimo_ui::geom::{Point, Rect, Rgba8};
 use kumihimo_ui::paragraph::RunStyle;
 use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::{ColorToken, Theme};
+
+use crate::embeds::{key, Placed, GAP};
 
 pub(crate) const SIZE: f32 = 16.0;
 pub(crate) const LINE: f32 = 24.0;
@@ -31,6 +34,16 @@ const THIN: f32 = 12.0;
 /// For the box of a task with a number before it.
 const NUMBERED_BOX: f32 = 22.0;
 
+fn placed<'a>(page: &'a Page<'_>) -> impl Fn(&Embed) -> Placed + 'a {
+    |embed| {
+        let text = page.note.text();
+        let key = key(text, &text[embed.range.clone()], embed.range.start);
+        let alias = (!embed.text.is_empty() && embed.text != embed.target).then(|| embed.text.clone());
+        let source = EmbedSource { key, target: embed.target.clone(), alias_or_size: alias };
+        Placed { source, rect: Rect::default() }
+    }
+}
+
 /// A place in the line: the byte, and whether it is at the end of a line on the screen that goes on.
 pub(crate) type Spot = (usize, bool);
 
@@ -46,6 +59,10 @@ pub(crate) struct Line {
     pub x: f32,
     pub above: f32,
     below: f32,
+    /// What is embedded, under the text.
+    pub embeds: Vec<Placed>,
+    /// Only what it embeds is shown, not the text that names it.
+    pub bare: bool,
 }
 
 pub(crate) fn rgb([r, g, b]: [u8; 3], a: u8) -> Rgba8 {
@@ -202,16 +219,24 @@ impl Line {
         };
         let heading = if row.heading.is_some() && start > 0 { 10.0 } else { 0.0 };
         let (above, below) = (callouts(|frame| frame.first) + heading, callouts(|frame| frame.last));
-        Some(Self { laid, marker, icon, language, x, above, below, row })
+        let embeds: Vec<_> = if page.view == View::Source { Vec::new() } else { row.embeds.iter().map(placed(page)).collect() };
+        let bare = !embeds.is_empty() && row.embeds.iter().all(|embed| embed.alone && !embed.signs);
+        Some(Self { laid, marker, icon, language, x, above, below, embeds, bare, row })
     }
 
-    /// The height of what it shows, without the room above and below.
+    /// The height of its text, without the room above and below.
     pub fn inner(&self) -> f32 {
-        if self.row.thin { THIN } else { self.laid.height().max(THIN) }
+        if self.bare { 0.0 } else if self.row.thin { THIN } else { self.laid.height().max(THIN) }
     }
 
     pub fn height(&self) -> f32 {
-        self.above + self.inner() + self.below
+        let embeds = self.embeds.last().map_or(0.0, |last| last.rect.y1 + GAP - self.above - self.inner());
+        self.above + self.inner() + embeds + self.below
+    }
+
+    /// The width for the text, and for what is embedded.
+    pub fn width(&self, column: f32) -> f32 {
+        (column - self.x - if self.row.frames.is_empty() { 0.0 } else { FRAME }).max(SIZE * 4.0)
     }
 
     /// The box of its task, from the top left of the line.
@@ -248,6 +273,9 @@ impl Line {
 
     /// Where a caret stands, from the top left of the line. `at` is a byte of the note.
     pub fn caret(&self, (at, ends): Spot) -> Option<Rect> {
+        if self.bare {
+            return Some(Rect::xywh(self.x, self.above, 1.0, LINE));
+        }
         let own = at.clamp(self.row.range.start, self.row.range.end) - self.row.range.start;
         let rect = self.laid.composing_caret().or_else(|| self.laid.caret(own, ends))?;
         let rect = rect.translate(self.x, self.above);

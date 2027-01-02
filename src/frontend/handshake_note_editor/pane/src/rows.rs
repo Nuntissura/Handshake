@@ -13,6 +13,7 @@ use kumihimo_ui::design::Design;
 use kumihimo_ui::geom::Rect;
 use kumihimo_ui::text::Text;
 
+use crate::embeds::Embeds;
 use crate::line::{Line, Spot, LINE, SIZE};
 
 /// What the lines are made of.
@@ -27,6 +28,7 @@ pub(crate) struct Shown {
     pub composed: CompositionState,
     /// Where the input method composes.
     pub composing_at: Option<usize>,
+    pub embeds: Option<Embeds>,
 }
 
 impl Shown {
@@ -35,7 +37,7 @@ impl Shown {
     }
 
     fn line(&mut self, place: &Place, column: f32, (design, text): (&Design, &mut Text)) -> Option<Line> {
-        let Self { note, view, folds, types, cursors, colours, composed, composing_at } = self;
+        let Self { note, view, folds, types, cursors, colours, composed, composing_at, .. } = self;
         let page = Page { note, view: *view, folds, types, cursors };
         let inside = |at: &usize| match place {
             Place::Line { block, line } => page.note.block_at(*block).is_some_and(|(start, of)| {
@@ -132,12 +134,21 @@ impl Rows {
         wider
     }
 
-    fn lay(&mut self, row: usize, shown: &mut Shown, tools: (&Design, &mut Text)) -> Option<f32> {
+    fn lay(&mut self, row: usize, shown: &mut Shown, (design, text): (&Design, &mut Text)) -> Option<f32> {
         if !self.laid.contains_key(&row) {
-            let line = shown.line(self.places.get(row)?, self.size.0, tools)?;
+            let line = shown.line(self.places.get(row)?, self.size.0, (design, &mut *text))?;
             self.laid.insert(row, line);
         }
-        self.laid.get(&row).map(Line::height)
+        let line = self.laid.get_mut(&row)?;
+        match &mut shown.embeds {
+            Some(embeds) => embeds.lay_out(line, self.size.0, design, text),
+            // Without them the text that names them is shown.
+            None => {
+                line.embeds.clear();
+                line.bare = false;
+            }
+        }
+        Some(line.height())
     }
 
     /// Lays out what is in view, until all of it has its real height.

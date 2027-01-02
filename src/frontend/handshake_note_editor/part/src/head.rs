@@ -35,6 +35,7 @@ impl Page for Head {
             blocks.push(Block::Message { id: "notes.head.closing".to_owned(), words });
             blocks.push(Block::Buttons(vec![
                 button("notes.head.stay", "Stay here", None),
+                button("notes.head.copy-unsaved", "Copy the text", None),
                 button("notes.head.close-window", "Close without saving", None),
             ]));
         }
@@ -81,6 +82,7 @@ impl Page for Head {
                 "notes.head.footnotes" => Press::Footnotes,
                 "notes.head.close" => Press::Close,
                 "notes.head.stay" => Press::Stay,
+                "notes.head.copy-unsaved" => Press::CopyUnsaved,
                 "notes.head.close-window" if by == Actor::Model => {
                     return Err("Only the person at this computer gives up what is not saved.".to_owned());
                 }

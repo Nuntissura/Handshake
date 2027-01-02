@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use handshake_note_editing::{self as editing, Change, Selection};
 use handshake_note_presentation::{CalloutType, CalloutTypes, CodeColours, Folds, View};
 use handshake_note_structure::{Callout, Colour, Footnote, Replaced, Signs, Structure, What};
+use handshake_rich_editor_embed_loading::{EmbedSource, EmbedWish, NoteEmbeds};
 use handshake_shell_part::shortcuts::Context;
 use handshake_shell_part::{
     node_key, CaretPlace, CursorShape, LogicalRect, MotionPreference, PartContext, PartFrame, PartInput, PartText,
@@ -18,15 +19,17 @@ use handshake_text_view_session::{Actor, Assist, Composition, Cursor, Edit, Text
 use kumihimo_ui::composition::{CompositionEvent, CompositionState};
 use kumihimo_ui::controls::{Key, Mods};
 use kumihimo_ui::design::Design;
-use kumihimo_ui::display::Prim;
+use kumihimo_ui::display::{ImageId, Prim};
 use kumihimo_ui::geom::{Point, Rect};
+use kumihimo_ui::paint::ImageRef;
 use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::ColorToken;
 use kumihimo_ui::tree::Axis;
 
 use crate::choose::{Choose, Subject};
 use crate::commands;
-use crate::links::Followed;
+use crate::embeds::Embeds;
+use crate::links::{Followed, LinkKind};
 use crate::line::{of_highlight, Spot, ICON, LINE};
 use crate::rows::{Rows, Shown};
 
@@ -94,6 +97,7 @@ impl NotePane {
             colours: CodeColours::new(Arc::new(move || waker.wake())),
             composed: CompositionState::default(),
             composing_at: None,
+            embeds: None,
         };
         Self {
             id: id.to_owned(),
@@ -118,6 +122,81 @@ impl NotePane {
             list: Popup::default(),
             followed: None,
             landing: None,
+        }
+    }
+
+    /// What loads the embeds of this note, for this view alone. Without it an embed is shown as a link.
+    pub fn set_embeds(&mut self, loads: NoteEmbeds) {
+        self.shown.embeds = Some(Embeds::new(&self.id, loads));
+        self.rows.forget();
+    }
+
+    /// A picture that was drawn here.
+    pub fn image(&self, image: ImageId) -> Option<ImageRef<'_>> {
+        self.shown.embeds.as_ref()?.image(image)
+    }
+
+    /// The embed under a point of the part, and that point from its top left.
+    fn embed_at(&self, at: Point) -> Option<(EmbedSource, Point)> {
+        let at = self.inside(at);
+        self.rows.in_view().find_map(|(_, top, line)| {
+            let at = Point::new(at.x, at.y - top);
+            let placed = line.embeds.iter().find(|placed| placed.rect.contains(at))?;
+            Some((placed.source.clone(), Point::new(at.x - placed.rect.x0, at.y - placed.rect.y0)))
+        })
+    }
+
+    /// The pointer on an embed or an enlarged picture, which Escape closes. Whether that took it.
+    fn embed_input(&mut self, input: &PartInput<'_>, by: Actor, context: &mut PartContext<'_>) -> bool {
+        let over = match input {
+            PartInput::PointerMoved { at, .. } | PartInput::PointerDown { at, .. } | PartInput::PointerUp { at, .. } => {
+                self.embed_at(*at).filter(|_| self.contains(*at))
+            }
+            _ => None,
+        };
+        let over = over.as_ref().map(|(source, at)| (source, *at));
+        let from = |at: &Point| Point::new(at.x - self.area.x0, at.y - self.area.y0);
+        let Some(embeds) = &mut self.shown.embeds else { return false };
+        let is_enlarged = embeds.is_enlarged();
+        match input {
+            PartInput::PointerMoved { at, .. } => {
+                if embeds.pointer_moved(over, from(at)) {
+                    context.redraw();
+                }
+                is_enlarged
+            }
+            PartInput::PointerDown { at, button: PointerButton::Primary, .. } => embeds.pointer_down(over, from(at)),
+            PartInput::PointerUp { at, button: PointerButton::Primary, .. } => {
+                if let Some((source, wish)) = embeds.pointer_up(over, from(at)) {
+                    self.grant(&source, wish, by);
+                }
+                is_enlarged
+            }
+            PartInput::Key { key: Some(Key::Escape), .. } if is_enlarged => {
+                embeds.close_enlarged();
+                true
+            }
+            PartInput::Focus(_) | PartInput::PointerLeft => false,
+            _ => is_enlarged,
+        }
+    }
+
+    /// What an embed asks of the page.
+    pub(crate) fn grant(&mut self, source: &EmbedSource, wish: EmbedWish, by: Actor) {
+        match wish {
+            EmbedWish::Open(target) => {
+                self.followed = Some(Followed { target, kind: LinkKind::Embed, in_new_tab: false });
+            }
+            EmbedWish::Remove(_) => {
+                let found = self.rows.in_view().find_map(|(_, _, line)| {
+                    let at = line.embeds.iter().position(|placed| placed.source == *source)?;
+                    line.row.embeds.get(at).map(|embed| embed.range.clone())
+                });
+                if let Some(range) = found {
+                    let old = self.shown.note.text()[range.clone()].to_owned();
+                    self.replace(range, &old, "", by);
+                }
+            }
         }
     }
 
@@ -207,7 +286,26 @@ impl NotePane {
 
     /// Puts the cursor at this byte and shows it.
     pub fn go_to(&mut self, at: usize) {
-        self.view.set_selections(vec![Cursor::caret(at)]);
+        self.select(at..at);
+    }
+
+    /// Selects this stretch, as far as the text has it, and shows it.
+    pub fn select(&mut self, range: Range<usize>) {
+        self.sync();
+        let text = self.shown.note.text();
+        let on_character = |at: usize| (0..=at.min(text.len())).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0);
+        self.view.set_selections(vec![Cursor::selection(on_character(range.start), on_character(range.end))]);
+    }
+
+    /// The byte at which the last cursor stands.
+    pub fn caret(&self) -> usize {
+        self.cursors().last().map_or(0, |cursor| cursor.head)
+    }
+
+    /// What is selected, when it is within one line: to search for it.
+    pub fn selected_words(&self) -> Option<&str> {
+        let range = self.cursors().last()?.range();
+        self.shown.note.text().get(range).filter(|words| !words.is_empty() && !words.contains('\n'))
     }
 
     /// Replaces this stretch of the note when its text still is `old`. Whether it did.
@@ -293,6 +391,9 @@ impl NotePane {
         self.sync();
         let head = self.view.caret();
         self.shown.composing_at = self.shown.composed.composing().then_some(head);
+        if let Some(embeds) = &mut self.shown.embeds {
+            embeds.begin(self.shown.view, self.column.w(), (area.w(), area.h()), frame.scale);
+        }
         self.arrange(frame.design, frame.text);
         if shows && self.rows.many() > 0 {
             let spot = self.spot(head);
@@ -304,6 +405,12 @@ impl NotePane {
         for (_, top, line) in self.rows.in_view() {
             let at = Point::new(self.column.x0, self.column.y0 + top);
             line.draw(frame.design, at, self.column.w(), &selections, frame.list);
+            if let Some(embeds) = &mut self.shown.embeds {
+                embeds.draw(line, at, frame.list);
+            }
+        }
+        if let Some(embeds) = &mut self.shown.embeds {
+            embeds.keep(self.rows.in_view().map(|(_, _, line)| line));
         }
         if self.shown.view != View::Reading && self.blink(frame) {
             let color = frame.design.color(ColorToken::TextPrimary);
@@ -327,6 +434,9 @@ impl NotePane {
             _ => self.choose = None,
         }
         self.draw_list(frame);
+        if let Some(embeds) = &mut self.shown.embeds {
+            embeds.draw_enlarged(area, frame);
+        }
         frame.list.push(Prim::PopScissor);
     }
 
@@ -653,7 +763,7 @@ impl NotePane {
     /// [`Self::run`], but for those of an open list.
     pub fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) -> bool {
         let by = actor(context.origin);
-        if self.choose_input(input, by, context) {
+        if self.choose_input(input, by, context) || self.embed_input(input, by, context) {
             return true;
         }
         match input {

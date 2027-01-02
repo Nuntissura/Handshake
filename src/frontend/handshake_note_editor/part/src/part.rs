@@ -1,4 +1,6 @@
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use handshake_note_interface::{NoteId, Saved};
 use handshake_note_pane::{Actor, NotePane, View};
@@ -7,8 +9,9 @@ use handshake_shell_part::shortcuts::{Command, Context};
 use handshake_shell_part::{
     Closing, OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker,
 };
-use kumihimo_ui::display::Prim;
+use kumihimo_ui::display::{ImageId, Prim};
 use kumihimo_ui::geom::{Point, Rect};
+use kumihimo_ui::paint::ImageRef;
 use kumihimo_ui::tokens::ColorToken;
 use serde_json::Value;
 
@@ -16,7 +19,7 @@ use crate::footnotes::{notes, written, Footnotes};
 use crate::head::Head;
 use crate::opened::{Notebook, Opened};
 use crate::shown::{Front, Press, Shared};
-use crate::Given;
+use crate::{FrontNote, Given};
 
 /// The part in which the notes of the workspace are listed.
 pub(crate) const LIST: &str = "explorer";
@@ -75,14 +78,15 @@ impl NotesPart {
     }
 
     fn follow(&mut self, context: &PartContext<'_>) {
-        self.book.follow(context.backend, (self.given.workspace)());
+        let Some(waker) = &self.waker else { return };
+        self.book.follow(context.backend, (self.given.workspace)(), waker);
     }
 
     /// Takes over what arrived, and says in the pages how the note in front is doing.
     fn update(&mut self) {
         let Some(waker) = self.waker.clone() else { return };
         let choices = (self.given.choices)();
-        let problems = self.book.take(choices.view, &waker);
+        let problems = self.book.take(choices.view, self.given.links.as_deref(), &waker);
         let mut shown = self.shown.borrow_mut();
         shown.messages.extend(problems);
         shown.signed_in = self.book.is_ready();
@@ -119,6 +123,40 @@ impl NotesPart {
         shown.front = Some(Front { title, saved, is_bad, view, beside, footnotes: shows_footnotes });
     }
 
+    /// Keeps up to date what other parts ask about the note in front.
+    fn tell(&self) {
+        let pane = self.front();
+        *self.given.in_front.selected.borrow_mut() = pane.and_then(NotePane::selected_words).map(str::to_owned);
+        *self.given.in_front.note.borrow_mut() = self.book.front().zip(pane).map(|(note, pane)| FrontNote {
+            id: note.id.clone(),
+            title: note.title.clone(),
+            document: Arc::clone(pane.document()),
+            caret: pane.caret(),
+        });
+    }
+
+    /// Opens the link that was followed.
+    fn follow_link(&mut self, context: &mut PartContext<'_>) {
+        let Some(note) = self.book.front_mut() else { return };
+        let beside = note.beside.as_mut().and_then(NotePane::take_followed);
+        let Some(link) = note.pane.take_followed().or(beside) else { return };
+        let target = self.given.links.as_mut().and_then(|links| links.follow(&note.id, link));
+        if let Some(target) = target {
+            context.open(target);
+        }
+    }
+
+    /// Writes links to the files where they were dropped.
+    fn drop_files(&mut self, at: Point, paths: &[PathBuf], by: Actor) {
+        let Some(links) = &mut self.given.links else { return };
+        let Some(note) = self.book.front_mut() else { return };
+        let Some(place) = note.pane.byte_at(at) else { return };
+        let texts: Vec<_> = paths.iter().filter_map(|path| links.to_file(&note.id, path)).collect();
+        if !texts.is_empty() {
+            note.pane.replace(place..place, "", &texts.join("\n"), by);
+        }
+    }
+
     /// The pane that the person works in.
     fn pane(&mut self) -> Option<&mut NotePane> {
         pane_of(self.book.front_mut()?, self.focus == Focus::Beside)
@@ -142,6 +180,14 @@ impl NotesPart {
                 Press::Stay => {
                     self.closing = false;
                     self.shown.borrow_mut().closing = None;
+                }
+                Press::CopyUnsaved => {
+                    let unsaved = self.book.notes.iter_mut().filter(|note| !note.is_saved());
+                    let texts: Vec<_> = unsaved.map(|note| note.pane.text()).collect();
+                    if context.copy(&texts.join("\n\n")).is_err() {
+                        let message = "The text could not be copied. Another program may be using the clipboard.";
+                        self.shown.borrow_mut().messages.push(message.to_owned());
+                    }
                 }
                 Press::CloseWindow => {
                     self.gives_up = true;
@@ -188,7 +234,7 @@ impl NotesPart {
         let (Some(waker), Some(note)) = (self.waker.clone(), self.book.front_mut()) else { return false };
         match command {
             "split_reading_view" => {
-                note.split(&waker);
+                self.book.split(&waker, self.given.links.as_deref());
                 self.focus = Focus::Text;
             }
             "show_footnotes" => {
@@ -272,6 +318,7 @@ impl Part for NotesPart {
 
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
         self.update();
+        self.tell();
         let area = frame.area();
         let color = frame.design.color(ColorToken::SurfacePanel);
         frame.list.push(Prim::Rect { rect: area, color });
@@ -310,6 +357,9 @@ impl Part for NotesPart {
     }
 
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {
+        if let PartInput::Files { at, paths } = input {
+            return self.drop_files(*at, paths, handshake_text_pane::actor(context.origin));
+        }
         let to = match input {
             PartInput::PointerDown { at, .. } => {
                 let to = self.under(*at);
@@ -346,7 +396,13 @@ impl Part for NotesPart {
             self.decide(context);
         } else if let Some(pane) = self.book.front_mut().and_then(|note| pane_of(note, to == Focus::Beside)) {
             pane.input(input, context);
+            self.follow_link(context);
         }
+    }
+
+    fn image(&self, image: ImageId) -> Option<ImageRef<'_>> {
+        let note = self.book.front()?;
+        note.pane.image(image).or_else(|| note.beside.as_ref()?.image(image))
     }
 
     fn text_focus(&self) -> Option<PartText> {
@@ -379,6 +435,7 @@ impl Part for NotesPart {
         } else if note.beside.as_mut().is_some_and(|pane| pane.action(action, context)) {
             self.focus = Focus::Beside;
         }
+        self.follow_link(context);
     }
 
     fn runs(&self) -> &[&'static str] {
@@ -402,17 +459,16 @@ impl Part for NotesPart {
             self.focus = Focus::Text;
         }
         // While a page has the keyboard, buttons and menus still work on the text.
-        self.pane().is_some_and(|pane| pane.run(command.name, context))
+        let done = self.pane().is_some_and(|pane| pane.run(command.name, context));
+        self.follow_link(context);
+        done
     }
 
     fn open(&mut self, target: &OpenTarget, context: &mut PartContext<'_>) -> bool {
-        let OpenTarget::Record { kind, id } = target else { return false };
-        if kind != "note" {
-            return false;
-        }
+        let Some((id, place)) = handshake_note_place::read_target(target) else { return false };
         self.follow(context);
         self.focus = Focus::Text;
-        if !self.book.open(NoteId(id.clone()), context.backend) {
+        if !self.book.open(NoteId(id.to_owned()), place, context.backend) {
             self.shown.borrow_mut().messages.push("Sign in and open a workspace to open this note.".to_owned());
         }
         true

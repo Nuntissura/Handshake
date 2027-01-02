@@ -1,5 +1,6 @@
 //! The notes that are open, and those on their way from the backend.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use handshake_note_client::NoteClient;
@@ -9,7 +10,9 @@ use handshake_shell_backend::{Backend, Running};
 use handshake_shell_part::PartWaker;
 use handshake_text_view_session::Language;
 
+use crate::embedded::Embedded;
 use crate::kept::{Kept, Telling, Told};
+use crate::Links;
 
 /// Whose notes these are.
 struct Owner {
@@ -20,7 +23,7 @@ struct Owner {
 }
 
 pub(crate) struct Opened {
-    id: NoteId,
+    pub id: NoteId,
     pub title: String,
     pub pane: NotePane,
     /// The reading view beside it.
@@ -38,13 +41,20 @@ impl Opened {
     }
 
     /// Opens or closes the reading view beside it.
-    pub fn split(&mut self, waker: &PartWaker) {
+    fn split(&mut self, waker: &PartWaker, links: Option<&dyn Links>, embedded: Option<&Embedded>) {
         self.beside = match self.beside {
             Some(_) => None,
             None => {
                 let document = Arc::clone(self.pane.document());
                 let name = format!("{}, reading view", self.title);
-                Some(NotePane::new("notes.beside", &name, document, View::Reading, waker.clone()))
+                let mut beside = NotePane::new("notes.beside", &name, document, View::Reading, waker.clone());
+                if let Some(embedded) = embedded {
+                    beside.set_embeds(embedded.of(&self.id, waker));
+                }
+                if let Some(links) = links {
+                    beside.set_assist(links.assist(&self.id));
+                }
+                Some(beside)
             }
         };
     }
@@ -53,13 +63,21 @@ impl Opened {
 /// The name of a note, and its text.
 type Brought = Result<(String, Box<dyn NoteText>), String>;
 
+struct Coming {
+    id: NoteId,
+    /// What is selected in it when it is there.
+    place: Option<Range<usize>>,
+    brought: Running<Brought>,
+}
+
 #[derive(Default)]
 pub(crate) struct Notebook {
     client: Option<(Owner, NoteClient)>,
+    embedded: Option<Embedded>,
     /// The person is signed in. When their sign-in ended, their notes are kept but not shown: what is not saved goes on
     /// its way when they come back.
     is_present: bool,
-    coming: Vec<(NoteId, Running<Brought>)>,
+    coming: Vec<Coming>,
     pub notes: Vec<Opened>,
     /// The number of the one that is shown.
     pub at: usize,
@@ -83,7 +101,7 @@ impl Notebook {
     }
 
     /// Follows who is signed in and which workspace is open. Nothing of another person stays.
-    pub fn follow(&mut self, backend: &Backend, workspace: Option<String>) {
+    pub fn follow(&mut self, backend: &Backend, workspace: Option<String>, waker: &PartWaker) {
         let account = backend.account().filter(|account| account.is_active());
         let (Some(account), Some(workspace)) = (account, workspace) else {
             self.is_present = false;
@@ -95,6 +113,13 @@ impl Notebook {
                 if owner.session != account.session_id {
                     owner.session.clone_from(&account.session_id);
                     client.signed_in(account);
+                    let embedded = Embedded::new(&workspace, client, backend);
+                    for note in &mut self.notes {
+                        for pane in [Some(&mut note.pane), note.beside.as_mut()].into_iter().flatten() {
+                            pane.set_embeds(embedded.of(&note.id, waker));
+                        }
+                    }
+                    self.embedded = Some(embedded);
                 }
             }
             _ => {
@@ -108,25 +133,34 @@ impl Notebook {
                     session: account.session_id.clone(),
                 };
                 let runtime = backend.runtime().clone();
-                self.client = Some((owner, NoteClient::new(backend.address(), workspace, account, who, runtime)));
+                let client = NoteClient::new(backend.address(), workspace.clone(), account, who, runtime);
+                self.embedded = Some(Embedded::new(&workspace, &client, backend));
+                self.client = Some((owner, client));
             }
         }
         self.is_present = true;
     }
 
-    /// Opens this note, or brings it to the front. False: nobody is signed in.
-    pub fn open(&mut self, id: NoteId, backend: &Backend) -> bool {
+    /// Opens this note, or brings it to the front, and selects the place in it. False: nobody is signed in.
+    pub fn open(&mut self, id: NoteId, place: Option<Range<usize>>, backend: &Backend) -> bool {
         if !self.is_present {
             return false;
         }
         if let Some(at) = self.notes.iter().position(|note| note.id == id) {
             self.at = at;
+            if let Some(place) = place {
+                self.notes[at].pane.select(place);
+            }
             return true;
         }
-        self.coming.iter().any(|(coming, _)| *coming == id) || self.bring(id, backend)
+        if let Some(coming) = self.coming.iter_mut().find(|coming| coming.id == id) {
+            coming.place = place.or(coming.place.take());
+            return true;
+        }
+        self.bring(id, place, backend)
     }
 
-    fn bring(&mut self, id: NoteId, backend: &Backend) -> bool {
+    fn bring(&mut self, id: NoteId, place: Option<Range<usize>>, backend: &Backend) -> bool {
         let Some((owner, client)) = &self.client else { return false };
         let (client, who, note) = (client.clone(), Who::Person(owner.account.clone()), id.clone());
         let work = move || -> Brought {
@@ -139,18 +173,18 @@ impl Notebook {
             let done = tokio::task::spawn_blocking(work).await;
             done.unwrap_or_else(|_| Err("Opening the note failed.".to_owned()))
         };
-        self.coming.push((id, backend.run(work)));
+        self.coming.push(Coming { id, place, brought: backend.run(work) });
         true
     }
 
     /// Takes over the notes that arrived. Gives why others did not come.
-    pub fn take(&mut self, view: View, waker: &PartWaker) -> Vec<String> {
+    pub fn take(&mut self, view: View, links: Option<&dyn Links>, waker: &PartWaker) -> Vec<String> {
         let mut problems = Vec::new();
         let Some((owner, _)) = &self.client else { return problems };
         let me = Who::Person(owner.account.clone());
-        let Self { coming, notes, at, .. } = self;
-        coming.retain_mut(|(id, coming)| {
-            let (title, mut note) = match coming.take() {
+        let Self { coming, notes, at, embedded, .. } = self;
+        coming.retain_mut(|coming| {
+            let (title, mut note) = match coming.brought.take() {
                 None => return true,
                 Some(Ok(brought)) => brought,
                 Some(Err(why)) => {
@@ -163,12 +197,28 @@ impl Notebook {
             let text = note.text().to_owned();
             let (kept, telling) = Kept::new(note, me.clone());
             let document = TextDocument::kept_by(Box::new(kept), &text, markdown());
-            let pane = NotePane::new("notes.text", &title, document, view, waker.clone());
-            notes.push(Opened { id: id.clone(), title, pane, beside: None, telling });
+            let mut pane = NotePane::new("notes.text", &title, document, view, waker.clone());
+            if let Some(embedded) = embedded {
+                pane.set_embeds(embedded.of(&coming.id, waker));
+            }
+            if let Some(links) = links {
+                pane.set_assist(links.assist(&coming.id));
+            }
+            if let Some(place) = coming.place.take() {
+                pane.select(place);
+            }
+            notes.push(Opened { id: coming.id.clone(), title, pane, beside: None, telling });
             *at = notes.len() - 1;
             false
         });
         problems
+    }
+
+    /// Opens or closes the reading view beside the one in front.
+    pub fn split(&mut self, waker: &PartWaker, links: Option<&dyn Links>) {
+        if let Some(note) = self.notes.get_mut(self.at) {
+            note.split(waker, links, self.embedded.as_ref());
+        }
     }
 
     /// Closes the one in front.

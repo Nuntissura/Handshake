@@ -6,9 +6,12 @@ publish = false
 description = "One view of a note in an area of a part of the product window: drawn with layout, as source or for reading, scrolled, typed in, and described to assistive tools."
 
 [dependencies]
+handshake_embed_views_kumihimo = { path = "../../handshake_embed_views/kumihimo" }
+handshake_embed_views_model = { path = "../../handshake_embed_views/model" }
 handshake_note_editing = { path = "../editing" }
 handshake_note_presentation = { path = "../presentation" }
 handshake_note_structure = { path = "../structure" }
+handshake_rich_editor_embed_loading = { path = "../../handshake_rich_editor/embed_loading" }
 handshake_shell_part = { path = "../../handshake_shell/part" }
 handshake_shell_window = { path = "../../handshake_shell/window" }
 handshake_text_drawing = { path = "../../handshake_text_view/drawing" }
