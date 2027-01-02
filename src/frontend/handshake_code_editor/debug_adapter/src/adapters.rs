@@ -22,7 +22,7 @@ pub struct Adapter {
     pub needs: Option<&'static str>,
 }
 
-const LLDB_TYPES: &[&str] = &["lldb", "lldb-dap", "cppdbg", "cppvsdbg"];
+pub(crate) const LLDB_TYPES: &[&str] = &["lldb", "lldb-dap", "cppdbg", "cppvsdbg"];
 
 /// The first one that is found and takes the type is used.
 pub const ADAPTERS: [Adapter; 4] = [
@@ -87,7 +87,9 @@ pub fn find(adapter: &'static Adapter, places: &Places, project: &Path, python: 
             // It needs libraries of its own, and asks the `rustc` that also builds here how to show the values of Rust.
             let rust = locate("rustc", places).and_then(|rustc| Some(rustc.file.parent()?.to_path_buf()));
             let (own, others) = (located.path(places), shell_path(places));
-            let folders = std::env::split_paths(&own).chain(rust).chain(std::env::split_paths(&others));
+            // `adapter/codelldb.exe` and `lldb/bin`, also in the one that the person has from VS Code.
+            let libraries = located.file.parent().and_then(Path::parent).map(|folder| folder.join("lldb").join("bin"));
+            let folders = libraries.into_iter().chain(std::env::split_paths(&own)).chain(rust).chain(std::env::split_paths(&others));
             let path = std::env::join_paths(folders).unwrap_or(own.clone());
             found(Endpoint::CallsBack(Program::for_project(located.file, project).env("PATH", path)), None)
         }

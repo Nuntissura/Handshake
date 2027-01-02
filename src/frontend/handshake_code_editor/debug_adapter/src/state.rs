@@ -51,6 +51,9 @@ pub struct SessionState {
     pub progress: BTreeMap<String, Progress>,
     /// Goes up at every stop and every start, so that an answer about an earlier stop is not shown.
     pub(crate) stops: u64,
+    /// The value of `stops` at which the program was last told to go on, and with which command. A second command before
+    /// the first has had its effect would reach a running program.
+    pub(crate) told: Option<(u64, &'static str)>,
     /// The same for the shown frame.
     pub(crate) view: u64,
     /// The function whose values were shown last.

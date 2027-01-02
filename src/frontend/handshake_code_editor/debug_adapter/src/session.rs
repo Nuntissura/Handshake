@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 use tokio::sync::watch;
 
+use crate::adapters::LLDB_TYPES;
 use crate::attach::Target;
 use crate::breakpoints::Changes;
 use crate::connection::{Connection, Incoming};
@@ -669,8 +670,16 @@ impl Session {
     /// A command that lets the shown thread go on. `arguments` gets its id.
     pub(crate) fn control(self: &Arc<Self>, command: &'static str, arguments: impl FnOnce(i64) -> Value) {
         let Some(connection) = self.connection() else { return };
-        let (thread, stops) = self.read(|state| (state.stopped_thread(), state.stops));
-        let Some(thread) = thread else { return };
+        let told = {
+            let mut state = lock(&self.state);
+            let stops = state.stops;
+            let thread = state.stopped_thread().filter(|_| state.told.is_none_or(|(told, _)| told != stops));
+            if thread.is_some() {
+                state.told = Some((stops, command));
+            }
+            thread.map(|thread| (thread, stops))
+        };
+        let Some((thread, stops)) = told else { return };
         let answer = connection.request(command, arguments(thread));
         let session = Arc::clone(self);
         self.shared.runtime.spawn(async move {
@@ -682,9 +691,23 @@ impl Session {
                         state.runs((!all).then_some(thread));
                     }
                 }),
-                Err(error) => session.write(EntryKind::Error, &error, None, None),
+                Err(error) => {
+                    session.update(|state| {
+                        if state.stops == stops {
+                            state.told = None;
+                        }
+                    });
+                    session.write(EntryKind::Error, &error, None, None);
+                }
             }
         });
+    }
+
+    /// LLDB keeps a step that a breakpoint interrupted, and ends it at some later moment with a stop of its own. When the
+    /// person has chosen to go on since, nobody waits for that stop.
+    pub(crate) fn is_old_step(&self, reason: &str) -> bool {
+        let is_lldb = LLDB_TYPES.contains(&self.request.adapter.as_str());
+        is_lldb && reason == "step" && self.read(|state| state.told.is_some_and(|(_, command)| command == "continue"))
     }
 
     // Breakpoints.

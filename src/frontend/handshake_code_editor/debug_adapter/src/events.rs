@@ -11,7 +11,7 @@ use crate::connection::Connection;
 use crate::host::{RunInTerminal, StartDebugging, TerminalAnswer};
 use crate::protocol::{Module, WireBreakpoint, WireOutput, WireStopped, WireValue};
 use crate::session::{typed, Session, StartRequest};
-use crate::state::{EntryKind, Process, Progress, Stop};
+use crate::state::{EntryKind, Focus, Process, Progress, Stop};
 use crate::Endpoint;
 
 impl Session {
@@ -141,14 +141,20 @@ impl Session {
 
     fn stopped(self: &Arc<Self>, connection: Arc<Connection>, stopped: WireStopped) {
         let thread = stopped.thread_id;
+        let goes_on = self.is_old_step(&stopped.reason);
         let mut stops = 0;
         self.change(|state| {
             state.stops += 1;
             state.memory_version += 1;
             stops = state.stops;
+            state.told = None;
             let stop = Stop { reason: stopped.reason, description: stopped.description, text: stopped.text };
             if let Some(id) = thread {
                 state.thread_mut(id);
+            }
+            // From now on a step is for this thread, also before its frames are known.
+            if let Some(thread) = thread.filter(|_| !(stopped.preserve_focus_hint && state.focus.is_some())) {
+                state.focus = Some(Focus { thread, depth: 0 });
             }
             let all = stopped.all_threads_stopped || thread.is_none();
             for known in &mut state.threads {
@@ -163,6 +169,9 @@ impl Session {
                 known.more_frames = true;
             }
         });
+        if goes_on {
+            return self.resume();
+        }
         let loading = Arc::clone(self).load_stop(connection, stops, stopped.hit_breakpoint_ids, stopped.preserve_focus_hint, thread);
         self.shared().runtime.spawn(loading);
     }
