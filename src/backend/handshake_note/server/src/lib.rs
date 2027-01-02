@@ -10,6 +10,7 @@ mod held;
 mod house;
 mod index;
 mod journal;
+mod links;
 mod log;
 mod note;
 mod order;
@@ -18,6 +19,7 @@ mod store;
 
 pub use held::Held;
 pub use house::House;
+pub use links::loom_routes;
 pub use routes::{routes, Host};
 pub use store::{Binds, Database, NoteNow, NoteState};
 

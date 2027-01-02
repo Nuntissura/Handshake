@@ -10,7 +10,7 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use handshake_note_interface::{Acted, Actor, By, NoteError, NoteId, NoteInfo};
+use handshake_note_interface::{Acted, Actor, NoteError, NoteId, NoteInfo};
 use handshake_note_links::{
     around, blocks, headings, linked, links, mentions, title_key, Block, Edit, FromNote, LinkMentions, Mention, Move,
     Named, Names, Place, RenameBlock, RenameHeading, SpotFound, SpotKind, SpotMove, Spots,
@@ -20,11 +20,12 @@ use handshake_note_sync::document::fresh_window;
 use handshake_note_sync::place::Piece;
 use surrealdb_types::SurrealValue;
 
-use crate::action::{act, action_id, left, row, Plan, Work, Worker};
+use crate::action::{act, Plan, Work, Worker};
 use crate::house::House;
 use crate::log::Record;
+use crate::order::{left, Order};
 use crate::routes::{answer, at, Answer, Host};
-use crate::store::{bind, unavailable, Action, Head, NoteNow, Store};
+use crate::store::{bind, unavailable, Head, NoteNow, Store};
 
 /// Texts that are read and looked through at once.
 const GROUP: usize = 200;
@@ -53,7 +54,7 @@ fn within(rights: Rights, worker: Arc<Worker>) -> Arc<Worker> {
         if work.pieces.is_empty() || rights.change(its) {
             return Ok(work);
         }
-        Ok(Work { left: vec![left(its, "You may only read this note.")], ..Work::default() })
+        Ok(Work { left: vec![left(&its.title, "You may only read this note.")], ..Work::default() })
     })
 }
 
@@ -134,14 +135,9 @@ fn pieces(mut edits: Vec<Edit>) -> Vec<Piece> {
     pieces
 }
 
+/// An action that leaves every note where it is.
 fn plan(head: &Head, login: &Actor, what: String) -> Plan {
-    Plan {
-        id: action_id(),
-        by: By { author: login.clone(), accepted_by: None },
-        row: Action { note: None, from: None, to: None, ..row(head, login, what, "", "", None) },
-        retitle: None,
-        since: HashMap::new(),
-    }
+    Plan::new(&head.workspace, login, what, Order::default(), None)
 }
 
 const IN_DEFINITION: &str = "The address of a link is in a definition elsewhere in the note.";
@@ -157,7 +153,7 @@ impl House {
         }
         let named = self.store.all(workspace).await?.into_iter().map(|head| Named {
             others: others.remove(&head.note).unwrap_or_default(),
-            former: Vec::new(),
+            former: head.former,
             id: head.note,
             folder: head.folder,
             title: head.title,
@@ -315,7 +311,7 @@ impl House {
             }
             work.pieces = pieces(done.edits);
             if done.left > 0 {
-                work.left.push(left(its, IN_DEFINITION));
+                work.left.push(left(&its.title, IN_DEFINITION));
             }
             Ok(work)
         };
@@ -413,7 +409,7 @@ impl House {
                 let link = is_there.then(|| linked(&names, &its.note, &note, words, style)).flatten();
                 match link {
                     Some(link) => edits.push((range.clone(), link)),
-                    None => work.left.push(left(its, format!("\u{201c}{words}\u{201d} is not there any more."))),
+                    None => work.left.push(left(&its.title, format!("\u{201c}{words}\u{201d} is not there any more."))),
                 }
             }
             edits.sort_by_key(|edit| edit.0.start);
