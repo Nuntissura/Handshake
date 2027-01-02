@@ -188,6 +188,16 @@ commands! {
     "definition_to_side", "editor.action.revealDefinitionAside", "Open Definition to the Side";
     "go_to_implementation", "editor.action.goToImplementation", "Go to Implementations";
     "show_references", "editor.action.goToReferences", "Go to References";
+    "go_to_declaration", "editor.action.revealDeclaration", "Go to Declaration";
+    "go_to_type_definition", "editor.action.goToTypeDefinition", "Go to Type Definition";
+    "peek_implementation", "editor.action.peekImplementation", "Peek Implementations";
+    "peek_references", "editor.action.referenceSearch.trigger", "Peek References";
+    "peek_type_definition", "editor.action.peekTypeDefinition", "Peek Type Definition";
+    "next_reference", "references-view.next", "Go to Next Reference";
+    "previous_reference", "references-view.prev", "Go to Previous Reference";
+    "close_peek", "closeReferenceSearch", "Close Peek";
+    "show_calls", "editor.showCallHierarchy", "Peek Call Hierarchy";
+    "show_types", "editor.showTypeHierarchy", "Peek Type Hierarchy";
     "rename_symbol", "editor.action.rename", "Rename Symbol";
     "accept_rename", "acceptRenameInput", "Accept New Name";
     "cancel_rename", "cancelRenameInput", "Cancel Rename";
@@ -302,6 +312,8 @@ commands! {
     "toggle_second_sidebar", "workbench.action.toggleAuxiliaryBar", "Toggle Second Side Bar";
     "toggle_panel", "workbench.action.togglePanel", "Toggle Panel";
     "show_explorer", "workbench.view.explorer", "Show Explorer";
+    "show_outline", "outline.focus", "Show Outline";
+    "focus_path_above_editor", "breadcrumbs.focusAndSelect", "Focus Breadcrumbs";
     "show_search", "workbench.action.findInFiles", "Search in Files and Notes";
     "replace_in_files", "workbench.action.replaceInFiles", "Replace in Files";
     "show_note_search", "", "Search in Notes";

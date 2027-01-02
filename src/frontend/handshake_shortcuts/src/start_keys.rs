@@ -135,6 +135,7 @@ const WORKBENCH: Table = ("!terminalFocus", &[
     ("ctrl+alt+b", "toggle_second_sidebar", ""),
     ("ctrl+k ctrl+s", "open_shortcuts", ""),
     ("ctrl+k ctrl+shift+f", "quick_search", ""),
+    ("ctrl+shift+.", "focus_path_above_editor", "breadcrumbsVisible"),
     ("ctrl+k ctrl+t", "select_theme", ""),
     ("ctrl+k m", "change_language", ""),
     ("ctrl+f", "open_find", ""),
@@ -266,6 +267,8 @@ const CODE: Table = ("editorTextFocus", &[
     ("ctrl+k f12", "definition_to_side", ""),
     ("ctrl+f12", "go_to_implementation", ""),
     ("shift+f12", "show_references", ""),
+    ("ctrl+shift+f12", "peek_implementation", ""),
+    ("shift+alt+h", "show_calls", ""),
     ("f2", "rename_symbol", ""),
     ("ctrl+.", "quick_fix", ""),
     ("ctrl+shift+r", "refactor", ""),
@@ -307,6 +310,10 @@ const FIELDS: Table = ("", &[
     ("alt+down", "history_next", "findInputFocussed || searchInputBoxFocus"),
     ("enter", "accept_rename", "renameInputVisible"),
     ("ctrl+shift+f", "show_note_search", "noteSearchFocus"),
+    ("f4", "next_reference", "reference-list.hasResult || referenceSearchVisible"),
+    ("shift+f4", "previous_reference", "reference-list.hasResult || referenceSearchVisible"),
+    ("f12", "next_reference", "referenceSearchVisible"),
+    ("shift+f12", "previous_reference", "referenceSearchVisible"),
 ]);
 
 const TERMINAL: Table = ("terminalFocus", &[
@@ -404,6 +411,7 @@ const ESCAPE: Table = ("", &[
     ("escape", "cancel_multi_cursor", "editorTextFocus && editorHasMultipleSelections"),
     ("escape", "close_find", "findWidgetVisible"),
     ("escape", "leave_snippet", "editorTextFocus && inSnippetMode"),
+    ("escape", "close_peek", "referenceSearchVisible"),
     ("escape", "hide_inline_suggestion", "editorTextFocus && inlineSuggestionVisible"),
     ("escape", "close_parameter_hints", "editorTextFocus && parameterHintsVisible"),
     ("escape", "dismiss_completion", "editorTextFocus && suggestWidgetVisible"),
@@ -411,6 +419,7 @@ const ESCAPE: Table = ("", &[
     ("shift+escape", "cancel_multi_cursor", "editorTextFocus && editorHasMultipleSelections"),
     ("shift+escape", "close_find", "findWidgetVisible"),
     ("shift+escape", "leave_snippet", "editorTextFocus && inSnippetMode"),
+    ("shift+escape", "close_peek", "referenceSearchVisible"),
     ("shift+escape", "close_parameter_hints", "editorTextFocus && parameterHintsVisible"),
     ("shift+escape", "dismiss_completion", "editorTextFocus && suggestWidgetVisible"),
     ("shift+escape", "cancel_rename", "renameInputVisible"),
