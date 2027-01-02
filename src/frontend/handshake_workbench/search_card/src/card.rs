@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use handshake_note_pane::{NotePane, View};
-use handshake_note_part::{Choices, Keeping, QuickNotes, FOLDER};
+use handshake_note_part::{Arriving, Choices, Keeping, QuickNotes, FOLDER};
 use handshake_note_tools::{FileChoice, Tools, Wish};
 use handshake_page_view::PageView;
 use handshake_search_bar::{Note, SearchBar, BESIDE};
@@ -86,6 +86,8 @@ pub(crate) struct SearchCard {
     /// The file that the person chooses, for this note, and who asked for it.
     file: FileChoice,
     file_for: Option<(Note, Actor)>,
+    /// Files that are being copied into Notes Media for a note.
+    arriving: Arriving<Note>,
     /// The settings that the view of this note has.
     chosen: Option<(Note, Choices)>,
     /// What was done last with a note, for the line under it.
@@ -138,6 +140,7 @@ impl SearchCard {
             chosen: None,
             file: FileChoice::default(),
             file_for: None,
+            arriving: Arriving::default(),
             done: None,
             page: PageView::new("search-bar.view", "Search", Box::new(Face(Rc::clone(&shared)))).beside_another().with_wide_fields(),
             shared,
@@ -199,6 +202,9 @@ impl SearchCard {
 
     /// Goes on with keeping the notes, and takes in what the backend and the dialog answered.
     fn follow(&mut self) {
+        if let Some(links) = &self.given.links {
+            self.quick.media = links.media();
+        }
         let workspace = (self.given.workspace)();
         self.quick.follow(&self.given.backend, workspace.clone());
         self.follow_pins(workspace);
@@ -287,7 +293,7 @@ impl SearchCard {
         }
     }
 
-    /// Writes a link to the file or folder that was chosen, at the cursor of the note it was asked for.
+    /// Takes the file or folder that was chosen for the note it was asked for, and names the files that are copied.
     fn add_chosen(&mut self) {
         let (file, folder) = (self.file.take(), self.folder.take());
         if let Some(chosen) = file {
@@ -298,20 +304,39 @@ impl SearchCard {
             let asked = self.folder_for.take();
             self.add_path(chosen, asked);
         }
+        while let Some(arrived) = self.arriving.take() {
+            let mut faults = arrived.faults.clone();
+            match self.notes.get_mut(&arrived.note) {
+                _ if arrived.text.is_empty() => {}
+                Some(pane) => {
+                    let place = arrived.place(pane.text());
+                    pane.replace(place..place, "", &arrived.text, arrived.by);
+                }
+                None => faults.push("The note was closed before the files were copied. They are in Notes Media.".to_owned()),
+            }
+            if !faults.is_empty() {
+                self.shared.borrow_mut().problem = Some(faults.join(" "));
+            }
+        }
     }
 
     fn add_path(&mut self, chosen: Result<PathBuf, String>, asked: Option<(Note, Actor)>) {
         let Some((note, by)) = asked else { return };
-        let (Some(pane), Some(links)) = (self.notes.get_mut(&note), &mut self.given.links) else { return };
-        let id = self.quick.id(note.number()).ok_or_else(|| "the note is not kept yet".to_owned());
-        let text = chosen.and_then(|path| links.to_file(id?, &path).ok_or_else(|| format!("no link to {} could be made", path.display())));
-        match text {
-            Ok(text) => {
-                let at = pane.caret();
-                pane.replace(at..at, "", &text, by);
-            }
+        let Some(at) = self.notes.get(&note).map(NotePane::caret) else { return };
+        match chosen {
+            Ok(path) => self.bring(note, at, &[path], by),
             Err(why) => self.shared.borrow_mut().problem = Some(format!("It was not added: {why}.")),
         }
+    }
+
+    /// Files are copied into Notes Media and then named at this place of the note; a folder becomes a link to its place.
+    fn bring(&mut self, note: Note, place: usize, paths: &[PathBuf], by: Actor) {
+        let (Some(pane), Some(waker)) = (self.notes.get_mut(&note), &self.waker) else { return };
+        let (Some(links), Some(id)) = (&mut self.given.links, self.quick.id(note.number())) else {
+            self.shared.borrow_mut().problem = Some("Files can be added once the note is kept.".to_owned());
+            return;
+        };
+        self.arriving.start((note, id), links.as_mut(), pane.text(), place, paths, by, waker);
     }
 
     /// The notes with a text that would be lost with the window.
@@ -337,19 +362,12 @@ impl SearchCard {
         }
     }
 
-    /// Writes links to these files at a place of the note.
+    /// Files were dropped on the note.
     fn add_files(&mut self, at: Point, paths: &[PathBuf], by: Actor) {
         let Showing::Note(note) = self.showing() else { return };
         let Some(pane) = self.notes.get_mut(&note) else { return };
         let Some(place) = pane.byte_at(at) else { return };
-        let (Some(links), Some(id)) = (&mut self.given.links, self.quick.id(note.number())) else {
-            self.shared.borrow_mut().problem = Some("Files can be added once the note is kept.".to_owned());
-            return;
-        };
-        let texts: Vec<_> = paths.iter().filter_map(|path| links.to_file(id, path)).collect();
-        if !texts.is_empty() {
-            pane.replace(place..place, "", &texts.join("\n"), by);
-        }
+        self.bring(note, place, paths, by);
     }
 
     /// Something of another part is dragged over the note, and becomes a link where it is dropped.
