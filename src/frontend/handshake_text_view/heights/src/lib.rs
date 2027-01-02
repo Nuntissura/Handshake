@@ -60,6 +60,7 @@ impl Heights {
         (top, top, self.line)
     }
 
+    /// The height of all rows, with the room below them.
     pub fn total(&self) -> f64 {
         self.place(self.rows).0 + self.room_below
     }

@@ -17,9 +17,9 @@ const SIDE: f32 = 10.0;
 const MOST: usize = 12;
 const WIDEST: f32 = 480.0;
 
-/// Where a list was drawn, for the pointer and for assistive tools.
+/// A list over the text, as it was drawn last: for the pointer and for assistive tools.
 #[derive(Default)]
-pub(crate) struct Popup {
+pub struct Popup {
     rect: Rect,
     /// The entry at the top; the list follows the chosen one.
     first: usize,
@@ -106,7 +106,7 @@ impl Popup {
         format!("{id}.{entry}")
     }
 
-    /// The entry of this node.
+    /// The entry whose node an action is for. `id` is that of the list, as in [`Self::accessibility`].
     pub fn entry_of(&self, id: &str, is_for: impl Fn(&str) -> bool) -> Option<usize> {
         (0..self.entries.len()).find(|entry| is_for(&Self::entry_id(id, *entry)))
     }

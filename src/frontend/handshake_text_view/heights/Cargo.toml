@@ -1,0 +1,11 @@
+# Where the rows of a text stand (WP-KERNEL-012 MT-285): ../session scrolls by it and ../drawing draws by it.
+[workspace]
+
+[package]
+name = "handshake_text_heights"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The places of the rows of a text when some are higher than others or have room above them."
+
+[dependencies]

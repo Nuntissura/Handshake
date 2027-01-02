@@ -2,13 +2,13 @@
 
 use std::ops::Range;
 
+use handshake_text_heights::Heights;
 use handshake_text_look::{Blanks, CurrentLine, Numbers};
 use kumihimo_ui::composition::CompositionState;
 use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::paragraph::{ParagraphRequest, RunStyle, TextRunData};
 use kumihimo_ui::text::Text;
 
-use crate::heights::Heights;
 use crate::laid::{LaidRow, RowLook};
 use crate::row::Row;
 

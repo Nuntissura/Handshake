@@ -6,14 +6,13 @@
 //! who gives the rows. [`LaidRow`] is one row alone, which can wrap inside itself, for a view that places its rows itself.
 //! [`Heights`] places rows of different height and leaves room between them, which its owner fills.
 
-mod heights;
 mod laid;
 mod paint;
 mod row;
 mod surface;
 
+pub use handshake_text_heights::{Heights, Special};
 pub use handshake_text_look::{Blanks, CaretShape, CurrentLine, Numbers};
-pub use heights::{Heights, Special};
 pub use laid::{LaidRow, RowLook};
 pub use row::{Instead, Mark, MarkLook, Row, Sign};
 pub use surface::{Caret, Hit, Look, Shot, Surface, Zone};

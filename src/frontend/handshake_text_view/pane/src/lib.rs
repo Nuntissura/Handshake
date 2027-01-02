@@ -11,3 +11,4 @@ mod rows;
 pub use bars::Bar;
 pub use handshake_text_look::Options;
 pub use pane::{actor, TextPane};
+pub use popup::Popup;
