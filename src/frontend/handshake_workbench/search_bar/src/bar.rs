@@ -324,6 +324,22 @@ impl SearchBar {
         self.turn(is_note)
     }
 
+    /// Enter was pressed while there is nothing to choose: the text becomes the first line of a note, unless a list is
+    /// still being searched.
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn line_ends(&mut self) -> Result<Turn, String> {
+        if !self.wanted.is_plain || !self.results.rows.is_empty() || self.say.1 == State::Busy {
+            return Ok(Turn::Search);
+        }
+        Ok(match self.overflows()? {
+            Turn::Note(note, text) => Turn::Note(note, text + "\n"),
+            Turn::Search => Turn::Search,
+        })
+    }
+
     /// Takes in what the sources found since, and turns into a note when they all found nothing. Call it before each
     /// drawing, but not while an input method composes.
     ///

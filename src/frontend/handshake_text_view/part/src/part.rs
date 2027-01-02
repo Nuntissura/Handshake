@@ -16,6 +16,7 @@ use handshake_shell_part::{
 };
 use handshake_text_pane::{actor, Inset, TextPane};
 use handshake_text_view_session::{Eol, Indent, Language, PathAbove, Step, Steps, TextView};
+use kumihimo_ui::controls::Key;
 use kumihimo_ui::design::MetricToken;
 use kumihimo_ui::display::{ImageId, Prim};
 use kumihimo_ui::geom::{Point, Rect};
@@ -1054,7 +1055,8 @@ impl Part for TextPart {
             }
         } else if let (Focus::Picker, Some((_, picker))) = (to, &mut self.picker) {
             let used = picker.view.input(input, context);
-            if !used && matches!(input, PartInput::Key { .. }) {
+            // A letter is a key first, and then a text for the field.
+            if !used && matches!(input, PartInput::Key { key: Some(Key::Escape | Key::Tab), .. }) {
                 self.leave_picker();
             }
             self.picked();

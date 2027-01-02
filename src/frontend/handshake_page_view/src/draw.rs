@@ -29,7 +29,7 @@ pub(crate) struct Held {
     /// How many rows a list shows that takes the room that is left.
     pub room: usize,
     /// Fields go to the edge of the page.
-    wide_fields: bool,
+    pub wide_fields: bool,
 }
 
 impl PageView {

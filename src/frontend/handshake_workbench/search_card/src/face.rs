@@ -212,6 +212,11 @@ impl Page for Face {
                     (saving.name, saving.problem) = (text, None);
                 }
             }
+            Act::Enter(id) if id == TYPED => {
+                shared.typed_by = by;
+                let turn = shared.bar.line_ends();
+                shared.take(turn);
+            }
             Act::Enter(id) if id == SAVE_NAME => shared.answers.push(Answer::Save),
             Act::Choose(id, folder) if id == SAVE_FOLDER => {
                 if let Some(saving) = &mut shared.saving {
