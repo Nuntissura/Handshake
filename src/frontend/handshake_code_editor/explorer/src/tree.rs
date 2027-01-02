@@ -262,6 +262,16 @@ impl Explorer {
         }
     }
 
+    /// The pointer or a model went to a row, for example for its menu. A row that is selected already leaves the
+    /// selection as it is; without a row nothing is selected.
+    pub fn point(&mut self, path: Option<&Path>) {
+        match path {
+            Some(path) if self.is_picked(path) => self.picked.focus = Some(path.to_owned()),
+            Some(path) => self.picked.only(path.to_owned()),
+            None => self.picked = Picked::default(),
+        }
+    }
+
     /// Opens or closes a folder. A file is left alone.
     pub fn toggle(&mut self, path: &Path) {
         let Some(row) = self.rows.iter().find(|row| row.path == path) else { return };

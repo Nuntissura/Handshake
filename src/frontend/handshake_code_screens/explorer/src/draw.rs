@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::ops::Range;
+use std::path::Path;
 
 use handshake_app_state_problems::Weight;
 use handshake_code_editor_explorer::{Explorer, Kind, Mark, Marks, Row};
@@ -14,6 +15,7 @@ use kumihimo_ui::tokens::{ColorToken, StyleKind, TextToken};
 use kumihimo_ui::tree::{Action, Align, Builder, Node, Paint, Role, Size};
 
 use crate::around::Around;
+use crate::field::Field;
 use crate::lines::Line;
 
 const INDENT: f32 = 12.0;
@@ -39,6 +41,21 @@ pub(crate) struct Shown<'a> {
     pub open_shown: bool,
     /// The line that the keys are at, while the part has the keyboard.
     pub key_at: Option<usize>,
+    /// The field for a name, and the line that it is on.
+    pub name: Option<(usize, &'a Field)>,
+    /// The folder that dragged files would go into.
+    pub drop_into: Option<&'a Path>,
+}
+
+/// Where the name begins on a line.
+fn name_x(depth: usize, folder: bool) -> f32 {
+    4.0 + depth as f32 * INDENT + CHEVRON + if folder { CHEVRON + 2.0 } else { 0.0 }
+}
+
+/// Where the field for a name stands on a line of this size.
+pub(crate) fn name_area(depth: usize, folder: bool, width: f32, height: f32) -> Rect {
+    let x = name_x(depth, folder) - 4.0;
+    Rect::xywh(x, 0.0, (width - x - 4.0).max(1.0), height)
 }
 
 /// Draws the lines in view. `ids` gets the id of every line that can be pressed.
@@ -49,7 +66,8 @@ pub(crate) fn lines(b: &mut Builder<'_>, shown: &Shown<'_>, ids: &mut Vec<(Strin
         let line = shown.lines[at];
         let area = Rect::xywh(0.0, place as f32 * height - shown.above, shown.width, height);
         let around = shown.around;
-        let mut look = Look { area, depth: 0, key_at: shown.key_at == Some(at), ..Look::default() };
+        let field = shown.name.filter(|(line, _)| *line == at).map(|(_, field)| field);
+        let mut look = Look { area, field, key_at: shown.key_at == Some(at), ..Look::default() };
         let id = match line {
             Line::OpenHead => {
                 look.name = "Open Editors".to_owned();
@@ -87,16 +105,27 @@ pub(crate) fn lines(b: &mut Builder<'_>, shown: &Shown<'_>, ids: &mut Vec<(Strin
                 };
                 look.folder = matches!(row.kind, Kind::Root { .. } | Kind::Folder { .. });
                 look.strong = matches!(row.kind, Kind::Root { .. });
+                look.drop_into = look.folder && shown.drop_into == Some(row.path.as_path());
                 look.mark = shown.marks.of(&row.path).cloned().unwrap_or_default();
                 if row.kind == Kind::Note {
                     (look.pale, look.fixed, look.selected, look.mark) = (true, true, false, Mark::default());
                 }
                 row_id(row)
             }
+            Line::New { depth, folder } => {
+                look.name = if folder { "New folder".to_owned() } else { "New file".to_owned() };
+                (look.depth, look.folder, look.fixed) = (depth, folder, true);
+                "explorer.new".to_owned()
+            }
             Line::NoFolder => {
                 look.name = "No folder is open.".to_owned();
                 (look.pale, look.fixed) = (true, true);
                 "explorer.no-folder".to_owned()
+            }
+            Line::NothingFound => {
+                look.name = "No file has such a name.".to_owned();
+                (look.pale, look.fixed) = (true, true);
+                "explorer.nothing-found".to_owned()
             }
             Line::ChooseFolder => {
                 look.name = "Open Folder…".to_owned();
@@ -125,7 +154,7 @@ pub(crate) fn row_id(row: &Row) -> String {
 }
 
 #[derive(Default)]
-struct Look {
+struct Look<'a> {
     area: Rect,
     name: String,
     depth: usize,
@@ -138,10 +167,13 @@ struct Look {
     /// Nothing happens when it is pressed.
     fixed: bool,
     key_at: bool,
+    drop_into: bool,
     mark: Mark,
+    /// Instead of the name.
+    field: Option<&'a Field>,
 }
 
-impl Look {
+impl Look<'_> {
     fn color(&self) -> ColorToken {
         match (self.mark.problem, self.mark.git) {
             (Some(Weight::Error), _) => ColorToken::StatusError,
@@ -191,7 +223,11 @@ impl Look {
         x += CHEVRON;
         if self.folder {
             icon(b, "folder", x, height);
-            x += CHEVRON + 2.0;
+            x = name_x(self.depth, true);
+        }
+        if let Some(field) = self.field {
+            field.draw(b, name_area(self.depth, self.folder, width, height), true);
+            return b.end();
         }
         // At the right: the letter of Git or a dot for a folder, the number of problems, and a dot for unsaved text.
         let mut marks = Vec::new();
@@ -209,7 +245,7 @@ impl Look {
             let area = Rect::xywh(width - right, 0.0, right - 6.0, height);
             words(b, &marks.join(" "), TextToken::Caption, color, Align::End, area);
         }
-        if self.key_at {
+        if self.key_at || self.drop_into {
             let paint = Paint::Round { fill: None, radius: 0.0, border: Some(ColorToken::FocusRing) };
             b.leaf(Node::deco().paint(paint).at(Rect::xywh(0.0, 0.0, width, height)));
         }

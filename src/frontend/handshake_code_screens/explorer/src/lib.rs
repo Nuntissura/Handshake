@@ -5,7 +5,11 @@
 
 mod around;
 mod choose;
+mod commands;
 mod draw;
+mod field;
+mod foot;
+mod input;
 mod lines;
 mod part;
 mod signs;

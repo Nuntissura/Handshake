@@ -170,6 +170,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
+name = "bytemuck"
+version = "1.25.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+dependencies = [
+ "bytemuck_derive",
+]
+
+[[package]]
+name = "bytemuck_derive"
+version = "1.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a1f896587b6f2c069c73d2f0913e2d590c3990285cd2f0b6aa02b786b4c679c"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.6",
+]
+
+[[package]]
 name = "bytes"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -547,6 +567,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
+
+[[package]]
+name = "font-types"
+version = "0.12.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
 name = "foreign-types"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -812,7 +847,7 @@ dependencies = [
  "dirs",
  "document_state",
  "handshake_app_state_document_lifecycle",
- "handshake_text_mechanics",
+ "handshake_text_mechanics 0.1.0",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -893,7 +928,7 @@ dependencies = [
 name = "handshake_code_editor_selection"
 version = "0.1.0"
 dependencies = [
- "handshake_text_mechanics",
+ "handshake_text_mechanics 0.1.0",
  "tree-sitter",
 ]
 
@@ -919,7 +954,7 @@ dependencies = [
  "globset",
  "handshake_code_editor_highlight",
  "handshake_code_editor_selection",
- "handshake_text_mechanics",
+ "handshake_text_mechanics 0.1.0",
  "serde",
  "tree-sitter",
 ]
@@ -933,7 +968,7 @@ dependencies = [
  "handshake_code_structure",
  "handshake_diff_merge",
  "handshake_find_replace",
- "handshake_text_mechanics",
+ "handshake_text_mechanics 0.1.0",
  "regex",
  "tree-sitter",
 ]
@@ -943,7 +978,7 @@ name = "handshake_code_structure"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=a7938150463bf4d62e2830fb3c2fa08eb63a4875#a7938150463bf4d62e2830fb3c2fa08eb63a4875"
 dependencies = [
- "handshake_text_mechanics",
+ "handshake_text_mechanics 0.1.0",
  "tree-sitter",
 ]
 
@@ -952,7 +987,7 @@ name = "handshake_diff_merge"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=7e6c64c529575b69ea3f30bc5bab42a133e5ee66#7e6c64c529575b69ea3f30bc5bab42a133e5ee66"
 dependencies = [
- "handshake_text_mechanics",
+ "handshake_text_mechanics 0.1.0",
  "serde_json",
  "similar",
 ]
@@ -970,6 +1005,7 @@ dependencies = [
  "handshake_shell_part",
  "handshake_shell_window",
  "handshake_source_control",
+ "kumihimo-text",
  "kumihimo-ui",
  "serde_json",
 ]
@@ -986,7 +1022,7 @@ name = "handshake_find_replace"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=cf676f2422aedcfef1e213f3a18118ad4f8c441a#cf676f2422aedcfef1e213f3a18118ad4f8c441a"
 dependencies = [
- "handshake_text_mechanics",
+ "handshake_text_mechanics 0.1.0",
  "regex",
 ]
 
@@ -1116,6 +1152,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_text_mechanics"
+version = "0.1.1"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=2b2648da1c1a552cecc45f57d839856bd9c28a8c#2b2648da1c1a552cecc45f57d839856bd9c28a8c"
+dependencies = [
+ "ropey",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "handshake_text_view_session"
 version = "0.1.0"
 dependencies = [
@@ -1126,7 +1173,21 @@ dependencies = [
  "handshake_code_editor_typing",
  "handshake_code_editor_view_model",
  "handshake_code_structure",
- "handshake_text_mechanics",
+ "handshake_text_mechanics 0.1.0",
+ "tree-sitter",
+]
+
+[[package]]
+name = "harfrust"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
+dependencies = [
+ "bitflags 2.13.0",
+ "bytemuck",
+ "read-fonts",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]
@@ -1135,7 +1196,7 @@ version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
 dependencies = [
- "foldhash",
+ "foldhash 0.1.5",
 ]
 
 [[package]]
@@ -1501,6 +1562,18 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kumihimo-text"
+version = "0.1.0"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=2b2648da1c1a552cecc45f57d839856bd9c28a8c#2b2648da1c1a552cecc45f57d839856bd9c28a8c"
+dependencies = [
+ "handshake_text_mechanics 0.1.1",
+ "harfrust",
+ "kumihimo-ui",
+ "unicode-script",
+ "zeno",
 ]
 
 [[package]]
@@ -2068,6 +2141,20 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
+
+[[package]]
+name = "read-fonts"
+version = "0.47.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
+dependencies = [
+ "bytemuck",
+ "foldhash 0.2.0",
+ "font-types",
+ "once_cell",
+ "smallvec",
+ "yoke",
+]
 
 [[package]]
 name = "redox_syscall"
@@ -3124,6 +3211,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
 
 [[package]]
+name = "unicode-script"
+version = "0.5.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "383ad40bb927465ec0ce7720e033cb4ca06912855fc35db31b5755d0de75b1ee"
+
+[[package]]
 name = "unicode-segmentation"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3681,6 +3774,12 @@ dependencies = [
  "syn 3.0.6",
  "synstructure",
 ]
+
+[[package]]
+name = "zeno"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6df3dc4292935e51816d896edcd52aa30bc297907c26167fec31e2b0c6a32524"
 
 [[package]]
 name = "zerofrom"
