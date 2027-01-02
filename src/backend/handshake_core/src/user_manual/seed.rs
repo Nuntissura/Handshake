@@ -2410,6 +2410,19 @@ fn page_notes_loom_surface() -> NewUserManualPage {
             ),
             section(
                 "workflows",
+                "Remove a file from Notes Media",
+                "In the workspace file tree, select the file under **Notes Media** and choose **Delete** \
+                 (`explorer_delete`). If notes use the file, the tree names them before asking you to confirm. \
+                 If the usage lookup fails, the tree shows an error and leaves all selected files in place. \
+                 Check the workspace connection and retry after the note-use list loads. Removing a note or an \
+                 attachment from a note leaves the media file in place.\n\n\
+                 Verify a blocked deletion from the tree error and the file still present in Notes Media. \
+                 Flight Recorder/EventLedger is NOT_APPLICABLE to the failed lookup because no file or note \
+                 changes. Internal diagnostics and Palmistry are WIRED at the shared native window boundary \
+                 for runtime faults and freezes.",
+            ),
+            section(
+                "workflows",
                 "Block Collection Views — table, Kanban, and calendar",
                 "Open the mounted Block Collections pane with `menu.view.open-block-collections` \
                  / command `view.block-collections`, or open a Loom search result whose \

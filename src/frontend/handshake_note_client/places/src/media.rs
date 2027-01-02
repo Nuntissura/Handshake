@@ -167,8 +167,8 @@ impl Place for MediaPlace {
     }
 
     /// Names the notes that use what is about to go.
-    fn question(&self, work: &Work) -> Option<String> {
-        let Work::Delete { paths } = work else { return None };
+    fn question(&self, work: &Work) -> Result<Option<String>, String> {
+        let Work::Delete { paths } = work else { return Ok(None) };
         let asks = "The notes keep the name of it, but show nothing there any more. Delete it all the same?";
         let mut used = Vec::new();
         for path in paths {
@@ -176,10 +176,10 @@ impl Place for MediaPlace {
             match self.users(&name) {
                 Ok(using) if using.is_empty() => {}
                 Ok(using) => used.push(format!("“{name}” is used in {}.", listed(using))),
-                Err(why) => return Some(format!("Which notes use “{name}” is not known now: {why} Delete it all the same?")),
+                Err(why) => return Err(format!("Could not check which notes use “{name}”: {why} No files were removed.")),
             }
         }
-        (!used.is_empty()).then(|| format!("{} {asks}", used.join(" ")))
+        Ok((!used.is_empty()).then(|| format!("{} {asks}", used.join(" "))))
     }
 
     fn takes_files(&self) -> bool {

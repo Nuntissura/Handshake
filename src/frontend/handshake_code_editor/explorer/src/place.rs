@@ -34,9 +34,9 @@ pub trait Place: Send + Sync {
     /// are copied from the disk.
     fn work(&self, work: Work) -> Done;
 
-    /// What the person is asked before this is done. `None`: it is done at once, because it can be taken back.
-    fn question(&self, _work: &Work) -> Option<String> {
-        None
+    /// What the person is asked before this is done. `Ok(None)` proceeds without a question. `Err` prevents the work.
+    fn question(&self, _work: &Work) -> Result<Option<String>, String> {
+        Ok(None)
     }
 
     /// Whether files of the disk can be copied into it, as a [`Work::Copy`].

@@ -83,9 +83,10 @@ impl Background {
 
     /// `is_sure`: the person was asked already.
     pub fn start_in(&self, work: Work, place: Arc<dyn Place>, is_sure: bool) -> Result<(), String> {
-        self.run(move || match place.question(&work).filter(|_| !is_sure) {
-            Some(text) => Answer::Done(Done { ask: Some((text, work)), ..Done::default() }),
-            None => Answer::Done(place.work(work)),
+        self.run(move || match place.question(&work) {
+            Ok(Some(text)) if !is_sure => Answer::Done(Done { ask: Some((text, work)), ..Done::default() }),
+            Ok(_) => Answer::Done(place.work(work)),
+            Err(error) => Answer::Done(Done { failed: vec![error], ..Done::default() }),
         })
     }
 
