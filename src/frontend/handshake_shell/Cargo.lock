@@ -2806,11 +2806,16 @@ dependencies = [
 name = "handshake_search_card"
 version = "0.1.0"
 dependencies = [
+ "handshake_code_editor_files",
+ "handshake_file_dialog",
  "handshake_note_pane",
+ "handshake_note_part",
+ "handshake_note_place",
  "handshake_note_tools",
  "handshake_page_view",
  "handshake_search_bar",
  "handshake_search_source",
+ "handshake_shell_backend",
  "handshake_shell_part",
  "handshake_shell_window",
  "handshake_shortcuts",
@@ -2853,6 +2858,7 @@ version = "0.1.0"
 dependencies = [
  "document_state",
  "handshake_app_state_start_page",
+ "handshake_code_documents",
  "handshake_code_editor_builtin_languages",
  "handshake_code_editor_editor_config",
  "handshake_code_editor_emmet",

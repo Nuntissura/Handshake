@@ -154,6 +154,17 @@ pub(crate) fn parts(
         shortcuts: Rc::clone(&pages.shortcuts),
     };
     let (seen, asked) = (Rc::clone(app), Rc::clone(&settings));
+    let quick_notes = handshake_search_card::Given {
+        backend: Rc::clone(backend),
+        workspace: Box::new(move || seen.seen().workspace.clone()),
+        choices: Box::new(move || {
+            let options = asked.borrow().options();
+            handshake_note_part::Choices { view: options.note_view, callouts: options.callout_types.clone() }
+        }),
+        links: Some(note_links.links()),
+        shortcuts: Rc::clone(&pages.shortcuts),
+    };
+    let (seen, asked) = (Rc::clone(app), Rc::clone(&settings));
     let note_search = handshake_note_search::Given {
         workspace: Box::new(move || seen.seen().workspace.clone()),
         selected: Box::new(move || in_front.selected_words()),
@@ -209,7 +220,7 @@ pub(crate) fn parts(
             Box::new(handshake_code_tools::FindFiles::new(files.clone())),
             handshake_workbench_pages::commands(&workbench),
             handshake_code_places::symbols(&places),
-        ], Rc::clone(&pages.shortcuts))?,
+        ], quick_notes)?,
         handshake_code_debug_screen::part(files.clone(), trust, runtime.clone()),
         handshake_shell_account::part(backend, app),
         handshake_settings_view::part(Rc::clone(&settings), own, more, bring),
