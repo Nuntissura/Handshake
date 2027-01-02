@@ -1254,5 +1254,18 @@
       "AC221-4 palette",
       "CI itself"
     ]
+  },
+  "lead_decision_palette_20270102": {
+    "recorded_at_utc": "2027-01-02T00:03:06Z",
+    "by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "AC221-4": "The dark values of commit f909c2cb1 (October 2026) are the accepted dark palette and replace the ported dark values. They are in the app since then, so nothing changes in daily use. Light values stay as ported. The comment in palette.rs names this origin. Visual proof on the new window belongs to MT-202."
+  },
+  "independent_recheck_20270102": {
+    "commit": "8a3a3f916",
+    "AC221-1": "PASS on paper",
+    "AC221-2": "PASS",
+    "AC221-3": "PASS",
+    "AC221-4": "FAIL until the palette decision is recorded and the comment is right",
+    "limit": "A package with publish = false fetched from git is seen by neither licence check; with the guards agent"
   }
 }

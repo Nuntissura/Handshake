@@ -427,5 +427,18 @@
       "AC229-6 (building only)",
       "AC229-8"
     ]
+  },
+  "independent_recheck_20270102": {
+    "commit": "8a3a3f916",
+    "verdict": "FAIL on AC229-1",
+    "gone": "The three test doubles of the first check",
+    "left": [
+      "InMemorySessionFlagStore",
+      "InMemoryFemsAccessor",
+      "InMemorySecretsVault",
+      "InMemoryKb003Storage",
+      "DummyEchoModelAdapter",
+      "InMemoryGovernanceArtifactRegistryStore"
+    ]
   }
 }
