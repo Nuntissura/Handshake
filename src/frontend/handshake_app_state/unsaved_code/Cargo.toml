@@ -1,0 +1,6 @@
+[package]
+name = "handshake_app_state_unsaved_code"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Which unsaved code has a recovery copy, what comes back after a crash, and the question before closing."

@@ -2173,6 +2173,7 @@ dependencies = [
  "handshake_app_state_sidebar",
  "handshake_app_state_stage",
  "handshake_app_state_tags",
+ "handshake_app_state_unsaved_code",
  "handshake_app_state_wiki",
  "handshake_app_state_workspace",
  "handshake_asset_resolver",
@@ -2528,6 +2529,10 @@ version = "0.1.0"
 dependencies = [
  "handshake_app_state_newest",
 ]
+
+[[package]]
+name = "handshake_app_state_unsaved_code"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_app_state_wiki"

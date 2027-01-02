@@ -5,45 +5,28 @@ use handshake_code_editor_files::{self as documents, Baseline, Decision, Keeper,
 use super::code_files_view::{is_dirty, named_button};
 use super::*;
 use crate::code_editor::Eol;
-use std::collections::HashSet;
+use handshake_app_state_unsaved_code::{place_for, question, Keep, Mark, Open, Quit, RestoredTab, UnsavedCode, KEEP_EVERY};
 
-const KEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 const EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
-/// A version no buffer has: the record of this document has to be written again.
-const NOT_ON_DISK: u64 = u64::MAX;
 /// The base code pane when it has no file.
 const UNTITLED: &str = "untitled:base";
 
 type Found = Vec<Unsaved>;
 
-enum Quit {
-    Asking,
-    Saving,
-}
-
 #[derive(Default)]
-pub(super) struct UnsavedCode {
+pub(super) struct UnsavedCodeHost {
+    state: UnsavedCode,
     keeper: Keeper,
     /// The folder of the account whose documents this shell holds.
     dir: Option<std::path::PathBuf>,
-    /// Key to the buffer version that is on disk, and the workspace whose record holds it.
-    kept: HashMap<String, (u64, String)>,
-    /// Versions whose tab the person closed without saving.
-    closed: HashMap<String, (u64, u64)>,
-    /// Versions the person chose not to save while closing Handshake.
-    given_up: HashMap<String, (u64, u64)>,
-    last_keep: Option<std::time::Instant>,
-    /// Workspaces whose records were read.
-    asked: HashSet<String>,
-    reading: bool,
     found: Arc<Mutex<Option<Found>>>,
-    /// Record files this run wrote or removed since the running read began; the read may hold them.
-    touched: HashSet<std::path::PathBuf>,
-    /// Restored documents that still have unsaved text: content id, tab label, workspace.
-    tabs: Vec<(String, String, String)>,
-    quitting: Option<Quit>,
-    /// The close that Handshake sends itself after the question.
-    close_confirmed: bool,
+}
+
+impl UnsavedCodeHost {
+    fn remove_record(&mut self, dir: &std::path::Path, workspace: &str, key: &str) {
+        self.state.touch(self.keeper.record_file(dir, workspace, key));
+        self.keeper.remove(dir, workspace, key);
+    }
 }
 
 struct Dirty {
@@ -53,9 +36,8 @@ struct Dirty {
     panel: Arc<CodeEditorPanel>,
 }
 
-/// One state of one document. A file that is opened again is a new panel, whose versions start anew.
-fn mark(panel: &CodeEditorPanel) -> (u64, u64) {
-    (panel.host_incarnation(), panel.buffer_version())
+fn mark(panel: &CodeEditorPanel) -> Mark {
+    Mark { document: panel.host_incarnation(), version: panel.buffer_version() }
 }
 
 fn key_of(content_id: &str, path: &str) -> String {
@@ -70,7 +52,7 @@ fn key_of(content_id: &str, path: &str) -> String {
 
 impl HandshakeApp {
     fn unsaved_code(&self) -> Vec<Dirty> {
-        let closed = &self.code_files.unsaved.closed;
+        let state = &self.code_files.unsaved.state;
         self.editor_mounts
             .code_documents
             .document_panels()
@@ -79,16 +61,14 @@ impl HandshakeApp {
             .filter_map(|(content_id, panel)| {
                 let path = panel.file_path();
                 let key = key_of(&content_id, &path);
-                (closed.get(&key) != Some(&mark(&panel)))
+                (!state.is_closed(&key, mark(&panel)))
                     .then_some(Dirty { key, content_id, path, panel })
             })
             .collect()
     }
 
-    /// The person already chose to discard exactly this text. It stays discarded, also when the close was
-    /// given up afterwards, until it is changed.
     fn discarded(&self, dirty: &Dirty) -> bool {
-        self.code_files.unsaved.given_up.get(&dirty.key) == Some(&mark(&dirty.panel))
+        self.code_files.unsaved.state.is_discarded(&dirty.key, mark(&dirty.panel))
     }
 
     /// The recovery folder of the account that signed in to this shell.
@@ -108,45 +88,34 @@ impl HandshakeApp {
         // Also while the records of earlier runs are read, which can take long when a file is on a slow
         // drive: what is written now replaces none of them.
         let panels = self.editor_mounts.code_documents.document_panels();
-        if self.code_files.unsaved.kept.is_empty() && !panels.iter().any(|(_, panel)| is_dirty(panel)) {
+        let any_unsaved = || panels.iter().any(|(_, panel)| is_dirty(panel));
+        let Some(is_due) = self.code_files.unsaved.state.is_due(std::time::Instant::now(), now, any_unsaved) else {
             return;
-        }
+        };
         if let Some(ctx) = ctx {
             ctx.request_repaint_after(KEEP_EVERY);
         }
-        if !now && self.code_files.unsaved.last_keep.is_some_and(|last| last.elapsed() < KEEP_EVERY) {
+        if !is_due {
             return;
         }
-        self.code_files.unsaved.last_keep = Some(std::time::Instant::now());
         for (content_id, panel) in panels {
-            let version = panel.buffer_version();
-            let dirty = is_dirty(&panel);
-            if !dirty && self.code_files.unsaved.kept.is_empty() {
-                continue;
-            }
             let path = panel.file_path();
             let key = key_of(&content_id, &path);
+            let open = Open { key: key.clone(), mark: mark(&panel), is_unsaved: is_dirty(&panel) };
             let unsaved = &mut self.code_files.unsaved;
-            if !dirty {
-                if let Some((_, workspace)) = unsaved.kept.remove(&key) {
-                    unsaved.touched.insert(unsaved.keeper.record_file(&dir, &workspace, &key));
-                    unsaved.keeper.remove(&dir, &workspace, &key);
+            let workspace_id = match unsaved.state.keep(&open, &self.active_project_id) {
+                None => continue,
+                Some(Keep::Remove { workspace }) => {
+                    unsaved.remove_record(&dir, &workspace, &key);
+                    continue;
                 }
-                continue;
-            }
-            let kept = unsaved.kept.get(&key);
-            if kept.is_some_and(|(on_disk, _)| *on_disk == version)
-                || [&unsaved.closed, &unsaved.given_up].iter().any(|marks| marks.get(&key) == Some(&mark(&panel)))
-            {
-                continue;
-            }
-            // A document keeps the record it has: a change of workspace does not leave a second copy.
-            let workspace_id = kept.map_or_else(|| self.active_project_id.clone(), |(_, workspace)| workspace.clone());
+                Some(Keep::Write { workspace }) => workspace,
+            };
             let baseline = self.code_files.baselines.get(&key);
             let record = Unsaved {
-                key: key.clone(),
+                key,
                 path,
-                workspace_id: workspace_id.clone(),
+                workspace_id,
                 hash: baseline.and_then(|baseline| baseline.hash),
                 bom: baseline.is_some_and(|baseline| baseline.bom),
                 mixed_new_lines: baseline.is_some_and(|baseline| baseline.mixed_new_lines),
@@ -154,15 +123,11 @@ impl HandshakeApp {
                 text: String::new(),
                 file: std::path::PathBuf::new(),
             };
-            unsaved.touched.insert(unsaved.keeper.record_file(&dir, &record.workspace_id, &record.key));
+            unsaved.state.touch(unsaved.keeper.record_file(&dir, &record.workspace_id, &record.key));
             unsaved.keeper.write(&dir, record, panel.buffer());
-            unsaved.kept.insert(key, (version, workspace_id));
         }
         if let Some(error) = self.code_files.unsaved.keeper.take_failure() {
-            // The documents stay known, so that a save or a discard still removes their older records.
-            for (version, _) in self.code_files.unsaved.kept.values_mut() {
-                *version = NOT_ON_DISK;
-            }
+            self.code_files.unsaved.state.writing_failed();
             self.quick_switcher_nav_status =
                 Some(format!("Could not keep a recovery copy of unsaved code: {error}"));
         }
@@ -176,14 +141,9 @@ impl HandshakeApp {
             .map(|(_, panel)| mark(&panel));
         self.code_files.forget(key);
         let unsaved = &mut self.code_files.unsaved;
-        if let Some(state) = still_there {
-            unsaved.closed.insert(key.to_owned(), state);
-        }
-        unsaved.tabs.retain(|(content_id, _, _)| content_id != key);
-        if let Some((_, workspace)) = unsaved.kept.remove(key) {
+        if let Some(workspace) = unsaved.state.close(key, still_there) {
             if let Some(dir) = unsaved.dir.clone() {
-                unsaved.touched.insert(unsaved.keeper.record_file(&dir, &workspace, key));
-                unsaved.keeper.remove(&dir, &workspace, key);
+                unsaved.remove_record(&dir, &workspace, key);
             }
         }
     }
@@ -202,7 +162,7 @@ impl HandshakeApp {
         if let Some(dir) = unsaved.dir.clone() {
             for key in given_up {
                 // Only a record that this run wrote or put back; a copy of another workspace stays.
-                let Some((_, workspace)) = unsaved.kept.get(&key) else { continue };
+                let Some(workspace) = unsaved.state.kept_in(&key) else { continue };
                 unsaved.keeper.remove(&dir, workspace, &key);
             }
         }
@@ -215,23 +175,20 @@ impl HandshakeApp {
     pub(super) fn restore_unsaved_code(&mut self, ctx: &egui::Context) {
         let found = self.code_files.unsaved.found.lock().unwrap_or_else(|error| error.into_inner()).take();
         if let Some(found) = found {
-            self.code_files.unsaved.reading = false;
+            self.code_files.unsaved.state.records_read();
             self.put_back_unsaved_code(found, ctx);
         }
         self.show_restored_tabs();
         let workspace = self.active_project_id.clone();
         let signed_in = self.local_account.context().is_some_and(|account| account.is_active());
-        if self.code_files.unsaved.reading
-            || self.code_files.unsaved.asked.contains(&workspace)
+        if !self.code_files.unsaved.state.wants_records(&workspace)
             || !signed_in
             || !self.workspace_is_open()
         {
             return;
         }
         let (Some(dir), Some(runtime)) = (self.unsaved_code_dir(), self.runtime_handle.clone()) else { return };
-        self.code_files.unsaved.asked.insert(workspace.clone());
-        self.code_files.unsaved.reading = true;
-        self.code_files.unsaved.touched.clear();
+        self.code_files.unsaved.state.reads_records(&workspace);
         let cell = Arc::clone(&self.code_files.unsaved.found);
         let wake = ctx.clone();
         runtime.spawn_blocking(move || {
@@ -245,33 +202,17 @@ impl HandshakeApp {
         let Some(dir) = self.code_files.unsaved.dir.clone() else { return };
         let mut restored = 0;
         for record in found {
-            // Written or removed by this run while the read ran: what was read is older than the tab.
-            if self.code_files.unsaved.touched.contains(&record.file) {
+            let unsaved = &self.code_files.unsaved;
+            let own_file = unsaved.keeper.record_file(&dir, &record.workspace_id, &record.key);
+            if unsaved.state.is_outdated(&record.key, &record.workspace_id, &record.file, &own_file) {
                 continue;
             }
-            // This run wrote this very record and still holds its document.
-            let kept = self.code_files.unsaved.kept.get(&record.key);
-            if kept.is_some_and(|(_, workspace)| *workspace == record.workspace_id)
-                && record.file == self.code_files.unsaved.keeper.record_file(&dir, &record.workspace_id, &record.key)
-            {
-                continue;
-            }
-            let mut path = record.path.clone();
-            let mut content_id = if path.is_empty() && !record.key.starts_with("recovered:") {
-                format!("recovered:{}", documents::short_name(&record.key))
-            } else {
-                record.key.clone()
+            let has_other_text = |content_id: &str| {
+                let open = self.code_panel_for_key(content_id);
+                open.is_some_and(|(_, panel)| is_dirty(&panel) && panel.buffer().to_string() != record.text)
             };
-            // Text typed since the crash is not overwritten: the record gets a tab of its own.
-            let mut number = 1;
-            while let Some((_, panel)) = self.code_panel_for_key(&content_id) {
-                if !is_dirty(&panel) || panel.buffer().to_string() == record.text {
-                    break;
-                }
-                number += 1;
-                path = String::new();
-                content_id = format!("recovered:{}-{number}", documents::short_name(&record.key));
-            }
+            let short = documents::short_name(&record.key);
+            let (content_id, path) = place_for(&record.key, &record.path, &short, has_other_text);
             let (tab_id, panel) = match self.code_panel_for_key(&content_id) {
                 Some(open) => open,
                 None => {
@@ -298,14 +239,12 @@ impl HandshakeApp {
             };
             let version = panel.buffer_version();
             let unsaved = &mut self.code_files.unsaved;
-            // The same text may be kept under another workspace already: one copy stays.
-            let before = unsaved.kept.insert(content_id.clone(), (version, record.workspace_id.clone()));
-            if let Some((_, before)) = before.filter(|(_, before)| *before != record.workspace_id) {
+            let tab = RestoredTab { content_id: tab_id, label, workspace: record.workspace_id.clone() };
+            if let Some(before) = unsaved.state.put_back(&content_id, version, tab) {
                 unsaved.keeper.remove(&dir, &before, &content_id);
             }
             // Written under this run's name; the record it came from goes once that is on disk.
             unsaved.keeper.write(&dir, Unsaved { key: content_id.clone(), path, ..record.clone() }, panel.buffer());
-            unsaved.tabs.push((tab_id, label, record.workspace_id.clone()));
             restored += 1;
         }
         if restored > 0 {
@@ -319,11 +258,11 @@ impl HandshakeApp {
 
     /// A restored document has a tab until it is saved or closed, also when the layout arrives later.
     fn show_restored_tabs(&mut self) {
-        if self.code_files.unsaved.tabs.is_empty() {
+        if self.code_files.unsaved.state.tabs.is_empty() {
             return;
         }
-        let mut tabs = std::mem::take(&mut self.code_files.unsaved.tabs);
-        tabs.retain(|(content_id, label, workspace)| {
+        let mut tabs = std::mem::take(&mut self.code_files.unsaved.state.tabs);
+        tabs.retain(|RestoredTab { content_id, label, workspace }| {
             if !workspace.is_empty() && workspace != &self.active_project_id {
                 return true;
             }
@@ -343,50 +282,35 @@ impl HandshakeApp {
             }
             true
         });
-        self.code_files.unsaved.tabs = tabs;
+        self.code_files.unsaved.state.tabs = tabs;
     }
 
     /// Closing Handshake asks about unsaved code. True while a close is held back in this frame.
     pub(super) fn drive_code_quit(&mut self, ctx: &egui::Context) -> bool {
-        let mut held = false;
         // What the person already chose to discard is not asked about again while Handshake is closing.
-        if ctx.input(|input| input.viewport().close_requested())
-            && !std::mem::take(&mut self.code_files.unsaved.close_confirmed)
-            && self.unsaved_code().iter().any(|dirty| !self.discarded(dirty))
-        {
-            if self.code_files.unsaved.quitting.is_none() {
-                self.code_files.unsaved.quitting = Some(Quit::Asking);
-            }
+        let mut held = false;
+        if ctx.input(|input| input.viewport().close_requested()) {
+            let asks = self.unsaved_code().iter().any(|dirty| !self.discarded(dirty));
+            held = self.code_files.unsaved.state.hold_close(asks);
+        }
+        if held {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.request_repaint();
-            held = true;
         }
-        match self.code_files.unsaved.quitting {
+        match self.code_files.unsaved.state.quitting() {
             None => {}
-            Some(Quit::Asking) => self.ask_about_unsaved_code(ctx),
-            Some(Quit::Saving) => self.close_after_saving_code(ctx),
+            Some(Quit::Asks) => self.ask_about_unsaved_code(ctx),
+            Some(Quit::Saves) => self.close_after_saving_code(ctx),
         }
         held
     }
 
     fn ask_about_unsaved_code(&mut self, ctx: &egui::Context) {
         let dirty: Vec<Dirty> = self.unsaved_code().into_iter().filter(|dirty| !self.discarded(dirty)).collect();
-        let mut names: Vec<String> = dirty
-            .iter()
-            .map(|dirty| match dirty.path.is_empty() {
-                true => "text without a file".to_owned(),
-                false => code_path::label(std::path::Path::new(&dirty.path)),
-            })
-            .collect();
-        if names.len() > 5 {
-            names.truncate(5);
-            names.push("more".to_owned());
-        }
-        let message = format!(
-            "Unsaved code: {}. Save it before Handshake closes? Text without a file is kept and comes back at \
-             the next start. Discard loses the unsaved text.",
-            names.join(", ")
-        );
+        let message = question(dirty.iter().map(|dirty| match dirty.path.is_empty() {
+            true => String::new(),
+            false => code_path::label(std::path::Path::new(&dirty.path)),
+        }));
         let choice = unsaved_close_dialog(ctx, "Unsaved code", &message, "code-leaving-dialog", "code-leaving");
         let Some(choice) = choice else { return };
         ctx.request_repaint();
@@ -398,7 +322,7 @@ impl HandshakeApp {
         }
         match choice {
             UnsavedCloseChoice::Save => {
-                self.code_files.unsaved.quitting = Some(Quit::Saving);
+                self.code_files.unsaved.state.save_first();
                 for dirty in dirty {
                     if self.code_saves.note_blocks.bound.contains_key(&dirty.content_id) {
                         self.save_note_block(&dirty.content_id, dirty.panel, ctx);
@@ -409,10 +333,10 @@ impl HandshakeApp {
             }
             UnsavedCloseChoice::Discard => {
                 let discarded = dirty.iter().map(|dirty| (dirty.key.clone(), mark(&dirty.panel)));
-                self.code_files.unsaved.given_up.extend(discarded);
+                self.code_files.unsaved.state.discard(discarded);
                 self.close_handshake(ctx);
             }
-            UnsavedCloseChoice::Cancel => self.code_files.unsaved.quitting = None,
+            UnsavedCloseChoice::Cancel => self.code_files.unsaved.state.stay(),
         }
     }
 
@@ -425,7 +349,7 @@ impl HandshakeApp {
                 cancel = named_button(ui, true, "Cancel", "code-leaving.cancel").clicked();
             });
             if cancel {
-                self.code_files.unsaved.quitting = None;
+                self.code_files.unsaved.state.stay();
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
             return;
@@ -435,7 +359,7 @@ impl HandshakeApp {
                 && (!dirty.path.is_empty() || self.code_saves.note_blocks.bound.contains_key(&dirty.content_id))
         });
         if not_saved {
-            self.code_files.unsaved.quitting = None;
+            self.code_files.unsaved.state.stay();
             self.quick_switcher_nav_status =
                 Some("Handshake stays open: some code could not be saved. Its text is still there.".to_owned());
         } else {
@@ -444,8 +368,7 @@ impl HandshakeApp {
     }
 
     fn close_handshake(&mut self, ctx: &egui::Context) {
-        self.code_files.unsaved.quitting = None;
-        self.code_files.unsaved.close_confirmed = true;
+        self.code_files.unsaved.state.close_now();
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 }

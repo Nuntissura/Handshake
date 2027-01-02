@@ -113,6 +113,7 @@ handshake_app_state_language_host = { path = "../handshake_app_state/language_ho
 handshake_app_state_locus = { path = "../handshake_app_state/locus" }
 handshake_app_state_code_folder = { path = "../handshake_app_state/code_folder" }
 handshake_app_state_problems = { path = "../handshake_app_state/problems" }
+handshake_app_state_unsaved_code = { path = "../handshake_app_state/unsaved_code" }
 handshake_app_state_stage = { path = "../handshake_app_state/stage" }
 handshake_app_state_flight_recorder = { path = "../handshake_app_state/flight_recorder" }
 handshake_app_state_session_limit = { path = "../handshake_app_state/session_limit" }

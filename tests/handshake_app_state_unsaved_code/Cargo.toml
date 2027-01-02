@@ -1,0 +1,11 @@
+# Checks of the recovery copies of unsaved code and of closing with unsaved code (MT-218). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_app_state_unsaved_code_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+handshake_app_state_unsaved_code = { path = "../../src/frontend/handshake_app_state/unsaved_code" }

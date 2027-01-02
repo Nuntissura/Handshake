@@ -19,7 +19,7 @@ pub(super) struct CodeFiles {
     looking: bool,
     looked: Arc<Mutex<Option<Looked>>>,
     last_look: Option<std::time::Instant>,
-    pub(super) unsaved: super::code_recovery_view::UnsavedCode,
+    pub(super) unsaved: super::code_recovery_view::UnsavedCodeHost,
     pub(super) explorer: super::code_explorer_view::Explorer,
     pub(super) index: super::code_index_view::CodeIndex,
 }
