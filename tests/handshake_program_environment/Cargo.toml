@@ -1,0 +1,15 @@
+# Checks of handshake_program_environment (MT-279): only what would hand out a credential. See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_program_environment_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[test]]
+name = "environment"
+path = "tests/environment.rs"
+
+[dependencies]
+handshake_program_environment = { path = "../../src/backend/handshake_program_environment" }

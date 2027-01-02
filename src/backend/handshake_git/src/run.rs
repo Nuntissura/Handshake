@@ -11,6 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use handshake_program_environment::{command as program, Reader};
+
 use crate::{Error, ErrorKind};
 
 /// What the one who asks can see and stop of a running action.
@@ -92,6 +94,13 @@ pub(crate) const WRITING: How<'static> = How { input: None, may_stop: false, pro
 /// `stash` cleans up with patterns of its own, and hooks would inherit it.
 const WITH_PATHS: [&str; 9] = ["add", "blame", "checkout", "diff", "log", "ls-files", "ls-tree", "restore", "rm"];
 
+/// Git and its sign-in programs reach the network and the person's keys with these. A person may have set them only for
+/// the session in which Handshake was started.
+const FOR_GIT: [&str; 13] = [
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_*", "GIT_SSL_*", "SSH_AUTH_SOCK", "SSH_AGENT_PID",
+    "GIT_SSH", "GIT_SSH_COMMAND", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GCM_*",
+];
+
 pub(crate) fn run<S: AsRef<str>>(folder: &Path, control: &Control, how: How, args: &[S]) -> Result<Output, Error> {
     let stopped = || how.may_stop && control.stop.load(Ordering::Acquire);
     let halted = || Error::new(ErrorKind::Stopped, "The action was stopped.");
@@ -99,7 +108,8 @@ pub(crate) fn run<S: AsRef<str>>(folder: &Path, control: &Control, how: How, arg
         return Err(halted());
     }
     let started = Instant::now();
-    let mut command = Command::new("git");
+    let no_start = |error: std::io::Error| Error::new(ErrorKind::NoGit, format!("Git cannot be started: {error}"));
+    let mut command = program("git", Reader::Person, &FOR_GIT).map_err(no_start)?;
     command.args(["-c", "core.longpaths=true", "-c", "core.quotepath=false", "-c", "log.showSignature=false"]);
     if !control.trusted {
         start_nothing(&mut command, &control.filters);
@@ -139,7 +149,7 @@ pub(crate) fn run<S: AsRef<str>>(folder: &Path, control: &Control, how: How, arg
 
     let mut child = command.spawn().map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => Error::new(ErrorKind::NoGit, "Git is not installed, or the folder does not exist."),
-        _ => Error::new(ErrorKind::NoGit, format!("Git cannot be started: {error}")),
+        _ => no_start(error),
     })?;
     let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let progress = control.progress.as_deref().filter(|_| how.progress);
@@ -221,11 +231,12 @@ fn end_with_helpers(child: &mut Child) {
     #[cfg(windows)]
     {
         let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| "C:\\Windows".into());
-        let mut command = Command::new(system.join("System32").join("taskkill.exe"));
-        command.args(["/T", "/F", "/PID", &child.id().to_string()]);
-        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        no_window(&mut command);
-        let _ = command.status();
+        if let Ok(mut command) = program(system.join("System32").join("taskkill.exe"), Reader::Model, &[]) {
+            command.args(["/T", "/F", "/PID", &child.id().to_string()]);
+            command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            no_window(&mut command);
+            let _ = command.status();
+        }
     }
     // Already ended when the lines above worked.
     let _ = child.kill();

@@ -17,9 +17,10 @@ description = "Git actions for source control: lines, branches, remotes, stashes
 [features]
 default = ["program"]
 # Without it only the requests, the answers and the line comparison remain, for the screen.
-program = ["dep:sha2", "dep:trash"]
+program = ["dep:handshake_program_environment", "dep:sha2", "dep:trash"]
 
 [dependencies]
+handshake_program_environment = { path = "../handshake_program_environment", optional = true }
 serde = { version = "1", features = ["derive"] }
 sha2 = { version = "0.10", optional = true }
 similar = "2"

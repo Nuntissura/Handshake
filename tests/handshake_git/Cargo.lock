@@ -93,6 +93,7 @@ dependencies = [
 name = "handshake_git"
 version = "0.1.0"
 dependencies = [
+ "handshake_program_environment",
  "serde",
  "sha2",
  "similar",
@@ -105,6 +106,13 @@ version = "0.1.0"
 dependencies = [
  "handshake_git",
  "tempfile",
+]
+
+[[package]]
+name = "handshake_program_environment"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

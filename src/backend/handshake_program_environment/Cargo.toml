@@ -1,0 +1,13 @@
+# WP-KERNEL-012 MT-279: what a program finds in its environment when the backend starts it. tests/supply_chain refuses a
+# start in the backend that does not go through this crate.
+[workspace]
+
+[package]
+name = "handshake_program_environment"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Starts programs for the backend without the backend's own environment."
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Environment", "Win32_System_Threading"] }
