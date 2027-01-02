@@ -6,7 +6,7 @@ use document_state::Actor;
 use handshake_shell_part::accessibility::accesskit::Action;
 use handshake_shell_part::accessibility::RequestData;
 use handshake_shell_part::{
-    node_key, CaretPlace, CursorShape, LogicalRect, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree,
+    node_key, CaretPlace, CursorShape, LogicalRect, OpenTarget, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree,
     PartWaker,
 };
 use handshake_shell_window::{Origin, PointerButton};
@@ -359,6 +359,13 @@ impl PageView {
         done
     }
 
+    /// Opens this, if the page can.
+    pub fn open(&mut self, target: &OpenTarget, context: &mut PartContext<'_>) -> bool {
+        let done = self.page.open(target, actor(context.origin));
+        self.carry_out_wishes(context);
+        done
+    }
+
     /// A shortcut is being recorded: the page gets every key.
     pub fn records(&self) -> bool {
         self.page.records()
@@ -379,6 +386,11 @@ impl PageView {
                 Wish::Show(part) => context.show(part),
                 Wish::Hide => context.hide(),
                 Wish::Run(command) => context.run(command),
+                Wish::Focus(id) if self.question.is_none() => {
+                    self.interaction.focused = Some(id);
+                    self.reveal = true;
+                }
+                Wish::Focus(_) => {}
             }
         }
     }

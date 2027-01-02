@@ -107,7 +107,7 @@ impl Page for InsertSnippet {
         if is_own {
             self.typed.clear();
             self.selected = 0;
-            self.wishes.push(Wish::Show(PART));
+            self.wishes.extend([Wish::Show(PART), Wish::Focus(NAME.to_owned())]);
         }
         is_own
     }

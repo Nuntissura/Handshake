@@ -1,7 +1,7 @@
 //! A page as a part of the product window.
 
 use handshake_shell_input::KeyInput;
-use handshake_shell_part::{Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker, Place};
+use handshake_shell_part::{OpenTarget, Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker, Place};
 use handshake_shell_window::Modifiers;
 use handshake_shortcuts::{Chord, Command, Context};
 use serde_json::Value;
@@ -57,6 +57,10 @@ impl Part for PagePart {
 
     fn key_context(&self) -> Context {
         self.view.key_context()
+    }
+
+    fn open(&mut self, target: &OpenTarget, context: &mut PartContext<'_>) -> bool {
+        self.view.open(target, context)
     }
 
     fn records(&self) -> bool {

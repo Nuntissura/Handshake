@@ -187,7 +187,7 @@ impl Page for TodoList {
         let is_own = command.name == "show_todos";
         if is_own {
             self.search();
-            self.wishes.push(Wish::Show(PART));
+            self.wishes.extend([Wish::Show(PART), Wish::Focus(FILTER.to_owned())]);
         }
         is_own
     }

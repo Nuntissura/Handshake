@@ -28,7 +28,7 @@ pub trait Page {
         None
     }
 
-    /// What it wants of the window. Asked after [`Page::act`] and [`Page::key`]; each wish is given once.
+    /// What it wants of the window. Asked after everything that it was told or asked to do; each wish is given once.
     fn wishes(&mut self) -> Vec<Wish> {
         Vec::new()
     }
@@ -45,6 +45,11 @@ pub trait Page {
 
     /// Carries out a command of [`Page::runs`]. False: not now.
     fn run(&mut self, _command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
+        false
+    }
+
+    /// Opens this, if it can. False: it is for another part.
+    fn open(&mut self, _target: &OpenTarget, _by: Actor) -> bool {
         false
     }
 
@@ -67,6 +72,8 @@ pub enum Wish {
     Show(&'static str),
     /// A command of `handshake_shortcuts`, where the person works.
     Run(&'static str),
+    /// The keyboard for the block with this id.
+    Focus(String),
     /// The part that the page is in, when it is shown above the others.
     Hide,
 }

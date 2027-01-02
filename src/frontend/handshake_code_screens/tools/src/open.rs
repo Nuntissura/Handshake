@@ -215,7 +215,7 @@ impl Page for OpenFile {
             self.typed.clear();
             self.selected = 0;
             self.find();
-            self.wishes.push(Wish::Show(PART));
+            self.wishes.extend([Wish::Show(PART), Wish::Focus(NAME.to_owned())]);
         }
         is_own
     }

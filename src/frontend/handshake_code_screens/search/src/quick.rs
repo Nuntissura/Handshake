@@ -149,7 +149,7 @@ impl Page for QuickSearch {
         if is_own {
             // The files can have changed since the last time.
             self.search();
-            self.wishes.push(Wish::Show(PART));
+            self.wishes.extend([Wish::Show(PART), Wish::Focus(TEXT.to_owned())]);
         }
         is_own
     }

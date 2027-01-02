@@ -1,7 +1,7 @@
 //! The search view: search and replace in all files of a folder.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ use handshake_code_tools::Wake;
 use handshake_page_view::{Act, Actor, Ask, Block, Button, Look, Page, Row, Wish, Words};
 use handshake_search_rows::{button, field, list, many, toggle};
 use handshake_shell_part::shortcuts::{Command, Context};
-use handshake_shell_part::PartWaker;
+use handshake_shell_part::{OpenTarget, PartWaker};
 use serde_json::Value;
 
 use crate::common::{folder_choice, place_words, target, Rules};
@@ -152,6 +152,24 @@ impl SearchView {
         self.error = None;
         self.list();
         Ok(())
+    }
+
+    /// Limits the search to this folder. False: it is in no opened folder.
+    fn look_in(&mut self, folder: &Path) -> bool {
+        let folders = self.files.folders();
+        let within = |root: &PathBuf| folder.strip_prefix(root).ok().map(Path::to_owned);
+        let Some((number, rest)) =
+            folders.iter().enumerate().find_map(|(number, root)| within(root).map(|rest| (number, rest)))
+        else {
+            return false;
+        };
+        self.folder = number;
+        let rest = rest.to_string_lossy().replace('\\', "/");
+        self.include = if rest.is_empty() { String::new() } else { format!("./{rest}") };
+        if let Err(problem) = self.again() {
+            self.error = Some(problem);
+        }
+        true
     }
 
     /// A changed choice counts at once when there are results.
@@ -493,7 +511,7 @@ impl Page for SearchView {
             "show_search" | "replace_in_files" => {
                 self.replaces = command.name == "replace_in_files";
                 self.plan();
-                self.wishes.push(Wish::Show(PART));
+                self.wishes.extend([Wish::Show(PART), Wish::Focus(FIND.to_owned())]);
                 return true;
             }
             "next_search_result" => return self.step(false),
@@ -507,6 +525,14 @@ impl Page for SearchView {
             self.error = Some(problem);
         }
         true
+    }
+
+    fn open(&mut self, target: &OpenTarget, _by: Actor) -> bool {
+        let is_own = matches!(target, OpenTarget::Search { folder } if self.look_in(folder));
+        if is_own {
+            self.wishes.push(Wish::Focus(FIND.to_owned()));
+        }
+        is_own
     }
 
     fn update(&mut self) {
