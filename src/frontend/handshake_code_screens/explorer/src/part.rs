@@ -72,6 +72,7 @@ pub fn part(files: OpenFiles, signs: Signs) -> Box<dyn Part> {
         at: None,
         filter: Field::new("explorer.filter", "Filter files by name", "Filter files", ""),
         name: None,
+        proposed: String::new(),
         typing: None,
         reveal_name: false,
         question: None,
@@ -118,6 +119,8 @@ pub(crate) struct ExplorerPart {
     pub filter: Option<Field>,
     /// For a new file or folder, or another name.
     pub name: Option<Field>,
+    /// The name that the field for something new began with.
+    pub proposed: String,
     pub typing: Option<Typing>,
     /// The field for the name has to come into view.
     pub reveal_name: bool,
@@ -372,6 +375,10 @@ impl Part for ExplorerPart {
         self.focused = frame.focused;
         let dragging = self.go_on_dragging(now);
         self.lines = lines(&mut self.explorer, &self.around, self.open_shown);
+        if self.name.is_some() {
+            self.follow_name();
+            self.lines = lines(&mut self.explorer, &self.around, self.open_shown);
+        }
         if let Some(line) = self.explorer.take_scroll_to().and_then(|path| self.line_of(&path)) {
             self.show_line(line);
         }

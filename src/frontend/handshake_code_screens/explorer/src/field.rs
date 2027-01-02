@@ -28,10 +28,8 @@ impl Field {
         Some(Self { id, label, hint, edit, area: Rect::default(), by_model: false, dragging: false })
     }
 
-    /// Selects the name without its ending, as for a new name of a file.
-    pub fn select_stem(&mut self) {
-        let text = self.edit.text();
-        let end = text.rfind('.').filter(|at| *at > 0).unwrap_or(text.len());
+    /// Selects so many bytes at the start, which a person then types over.
+    pub fn select_start(&mut self, end: usize) {
         self.edit.select(Selection { anchor: 0, focus: end });
     }
 

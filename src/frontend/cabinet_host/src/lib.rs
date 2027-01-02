@@ -49,6 +49,24 @@ impl State {
         self.interaction.begin_create(parent);
     }
 
+    /// A new folder or leaf is typed in its parent, which opens. [`Self::edit_text`] is then a name that is free there.
+    pub fn begin_new(&mut self, parent: Option<cabinet::EntryId>, kind: cabinet::EntryKind, name: &str) -> Result<(), String> {
+        let model = self.model.as_mut().ok_or("Tree is not loaded")?;
+        self.interaction.sync(model);
+        self.interaction.begin_new(model, parent, kind, name).map_err(|error| error.to_string())
+    }
+
+    /// Where the name that is being typed stands among the rows.
+    pub fn draft_row(&self) -> Option<cabinet::interaction::DraftRow> {
+        self.interaction.draft_row(self.model.as_ref()?)
+    }
+
+    /// Ends the typing for a host that carries the operation out itself. `None`: nothing is to be done.
+    pub fn finish_edit(&mut self) -> Result<Option<cabinet::interaction::FinishedEdit>, String> {
+        let model = self.model.as_ref().ok_or("Tree is not loaded")?;
+        self.interaction.finish_edit(model).map_err(|error| error.to_string())
+    }
+
     pub fn begin_rename(&mut self, id: cabinet::EntryId, text: Option<String>) -> Result<(), String> {
         let model = self.model.as_ref().ok_or("Tree is not loaded")?;
         if model.entry(&id).is_none() { return Err("Rename target is no longer in the tree".to_owned()); }

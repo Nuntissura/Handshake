@@ -244,8 +244,12 @@ impl ExplorerPart {
         } else {
             (Edit::NewFile { dir }, "Name of the new file")
         };
-        self.explorer.edit(edit);
-        self.name = Field::new("explorer.name", label, "", "");
+        if let Err(why) = self.explorer.edit(edit) {
+            self.error = Some(why);
+            return true;
+        }
+        self.proposed = self.explorer.proposed().unwrap_or_default().to_owned();
+        self.name = Field::new("explorer.name", label, "", &self.proposed);
         self.type_name(context);
         true
     }
@@ -260,15 +264,18 @@ impl ExplorerPart {
             return;
         }
         let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else { return };
-        self.name = Field::new("explorer.name", "New name", "", &name);
-        if let Some(field) = &mut self.name {
-            field.select_stem();
+        if let Err(why) = self.explorer.edit(Edit::Rename { path }) {
+            self.error = Some(why);
+            return;
         }
-        self.explorer.edit(Edit::Rename { path });
+        self.name = Field::new("explorer.name", "New name", "", &name);
         self.type_name(context);
     }
 
     fn type_name(&mut self, context: &mut PartContext<'_>) {
+        if let Some(field) = &mut self.name {
+            field.select_start(self.explorer.stem(field.edit.text()));
+        }
         self.typing = self.name.is_some().then_some(Typing::Name);
         self.reveal_name = true;
         context.show(PART);
@@ -281,9 +288,31 @@ impl ExplorerPart {
         if actor(origin) != Actor::Person || field.by_model {
             self.explorer.cancel_edit();
             self.error = Some(PERSON_ONLY.to_owned());
-        } else if let Some(work) = self.explorer.finish_edit(field.edit.text()) {
-            self.start(work, origin);
+            return;
         }
+        match self.explorer.finish_edit(field.edit.text()) {
+            Ok(Some(work)) => self.start(work, origin),
+            Ok(None) => {}
+            Err(why) => self.error = Some(why),
+        }
+    }
+
+    /// The tree was read again while a name is typed: the entry can be gone, and a proposed name that nobody changed can
+    /// be taken by now.
+    pub(crate) fn follow_name(&mut self) {
+        let Some(field) = &mut self.name else { return };
+        if self.explorer.editing().is_none() {
+            let why = self.explorer.edit_error().map(str::to_owned);
+            self.cancel_name();
+            self.error = why;
+            return;
+        }
+        let Some(proposed) = self.explorer.proposed().filter(|name| *name != self.proposed) else { return };
+        if field.edit.text() == self.proposed && !field.edit.composing() {
+            let _ = field.edit.set_text(proposed);
+            field.select_start(self.explorer.stem(proposed));
+        }
+        self.proposed = proposed.to_owned();
     }
 
     pub(crate) fn cancel_name(&mut self) {

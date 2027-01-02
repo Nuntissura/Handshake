@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use cabinet::Navigation;
+use cabinet::{name_stem, EntryKind, Navigation};
 use handshake_app_state_code_folder::{Directory, Tree};
 use handshake_code_editor_explorer_rules::{Hidden, Nesting};
 use handshake_code_editor_files::plain;
@@ -16,7 +16,7 @@ use crate::choices::Choices;
 use crate::picked::without_covered;
 use crate::place::{self, Place, Read};
 use crate::rows::{inside, root_name, Build};
-use crate::shown::{Line, Lines, Shown, What};
+use crate::shown::{Draft, Line, Lines, Shown, What};
 use crate::{filter, Back, Done, Keys, Kind, OpenFile, Row, Work};
 
 /// How long a change on disk can stay unseen.
@@ -74,7 +74,6 @@ pub struct Explorer {
     /// The files of each folder while a filter is typed.
     names: Vec<(PathBuf, Option<Names>)>,
     names_run: u64,
-    edit: Option<Edit>,
     /// Shown paler until they are put somewhere.
     cut: HashSet<PathBuf>,
     /// Open the folders down to the first of these, and select them all as soon as they are read.
@@ -107,7 +106,6 @@ impl Explorer {
             typed: String::new(),
             names: Vec::new(),
             names_run: 0,
-            edit: None,
             cut: HashSet::new(),
             reveal: Vec::new(),
             scroll_to: None,
@@ -517,33 +515,66 @@ impl Explorer {
         }
     }
 
-    /// Opens the field for a name in the tree.
-    pub fn edit(&mut self, edit: Edit) {
-        if let Edit::NewFile { dir } | Edit::NewFolder { dir } = &edit {
-            let opened = self.by_hand().open(dir, true);
-            self.turned |= opened;
-        }
-        self.edit = Some(edit);
+    /// Begins a name in the tree, on a row of its own for something new. The folder of it opens.
+    pub fn edit(&mut self, edit: Edit) -> Result<(), String> {
+        let name = match &edit {
+            Edit::NewFile { dir } => self.place_of(dir).map_or("New file.txt", |place| place.new_file()),
+            Edit::NewFolder { .. } => "New folder",
+            Edit::Rename { .. } => "",
+        };
+        self.cancel_edit();
+        self.by_hand().begin(edit, name)?;
+        self.turned = true;
+        Ok(())
     }
 
+    /// `None` also when the entry or its folder went away while its name was typed; then [`Self::edit_error`] says so.
     pub fn editing(&self) -> Option<&Edit> {
-        self.edit.as_ref()
+        self.shown().editing()
+    }
+
+    pub fn edit_error(&self) -> Option<&str> {
+        self.shown().edit_error()
+    }
+
+    /// A name for something new that is free in its folder. It can become another one when the folder is read.
+    pub fn proposed(&self) -> Option<&str> {
+        self.shown().proposed()
+    }
+
+    /// How many bytes of a name that is being typed stand before its ending; all of them for a folder.
+    pub fn stem(&self, name: &str) -> usize {
+        let folder = match self.editing() {
+            Some(Edit::NewFolder { .. }) => true,
+            Some(Edit::Rename { path }) => matches!(self.shown().what(path), Some(What::Folder)),
+            _ => false,
+        };
+        name_stem(name, if folder { EntryKind::Folder } else { EntryKind::Leaf })
+    }
+
+    /// Where the name is typed among [`Self::rows`]. `None` also while that row is not shown.
+    pub fn draft(&mut self) -> Option<Draft> {
+        self.rows();
+        self.shown().draft(&self.rows)
     }
 
     pub fn cancel_edit(&mut self) {
-        self.edit = None;
+        self.all.cancel_edit();
+        self.found.cancel_edit();
     }
 
     /// The typed name as work for [`Explorer::start`]. `None` when nothing changes.
-    pub fn finish_edit(&mut self, name: &str) -> Option<Work> {
-        let name = name.trim().to_owned();
-        match self.edit.take()? {
-            _ if name.is_empty() => None,
-            Edit::NewFile { dir } => Some(Work::NewFile { dir, name }),
-            Edit::NewFolder { dir } => Some(Work::NewFolder { dir, name }),
-            Edit::Rename { path } if path.file_name().is_some_and(|old| old == name.as_str()) => None,
-            Edit::Rename { path } => Some(Work::Rename { path, name }),
+    pub fn finish_edit(&mut self, name: &str) -> Result<Option<Work>, String> {
+        let name = name.trim();
+        let same = match self.editing() {
+            Some(Edit::Rename { path }) => path.file_name().is_some_and(|old| old == name),
+            _ => false,
+        };
+        if same || name.is_empty() {
+            self.cancel_edit();
+            return Ok(None);
         }
+        self.shown_mut().finish_edit(name)
     }
 
     /// What a command on this row is about: the selection when the row is in it, else only the row.

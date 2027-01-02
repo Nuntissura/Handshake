@@ -240,6 +240,10 @@ impl Place for NotePlace {
         "Notes".to_owned()
     }
 
+    fn new_file(&self) -> &'static str {
+        "New note.md"
+    }
+
     fn list(&self, dir: &Path) -> Result<Vec<Entry>, String> {
         self.read().map_err(why)?;
         let shown = self.shown();

@@ -15,11 +15,14 @@ pub struct Entry {
 }
 
 /// Stands in the tree beside the folders on disk. Its paths begin with the root that it was added under, which is no
-/// path on a disk. Everything but [`name`](Self::name), [`record`](Self::record) and [`path_of`](Self::path_of) is
-/// called on a thread of its own and may wait.
+/// path on a disk. Everything but [`name`](Self::name), [`new_file`](Self::new_file), [`record`](Self::record) and
+/// [`path_of`](Self::path_of) is called on a thread of its own and may wait.
 pub trait Place: Send + Sync {
     /// Shown for the root.
     fn name(&self) -> String;
+
+    /// The name that a new file begins with.
+    fn new_file(&self) -> &'static str;
 
     /// What is in a folder, in the order to show. Folders are shown before files all the same.
     fn list(&self, dir: &Path) -> Result<Vec<Entry>, String>;

@@ -3,10 +3,12 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use cabinet::{Cabinet, ChildrenState, Entry, EntryId, EntryKind, Navigation, Placement, SelectionModifiers, VisibleRow};
+use cabinet::{
+    Cabinet, ChildrenState, Entry, EntryId, EntryKind, Navigation, Operation, SelectionModifiers, VisibleRow,
+};
 use cabinet_host::State;
 
-use crate::{Keys, Kind, Row};
+use crate::{Edit, Keys, Kind, Row, Work};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum What {
@@ -85,6 +87,16 @@ pub(crate) struct Shown {
     revision: u64,
     /// Nothing has the keyboard. Cabinet always keeps the last one.
     nowhere: bool,
+    /// What Cabinet's draft stands for, and for something new the name to begin with.
+    edit: Option<(Edit, &'static str)>,
+}
+
+/// Where a name is being typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Draft {
+    /// Something new stands before this row; a renamed entry is this row.
+    pub row: usize,
+    pub depth: usize,
 }
 
 const ONLY: SelectionModifiers = SelectionModifiers { toggle: false, range: false };
@@ -105,7 +117,83 @@ impl Shown {
         }
         let bare = |(id, line): (&EntryId, &Line)| (line.what == What::File { nests: false }).then(|| id.clone());
         let bare: Vec<EntryId> = self.lines.lines.iter().filter_map(bare).filter(|id| self.is_open(id)).collect();
-        bare.iter().try_for_each(|id| self.cabinet.projection_expand(id, false))
+        bare.iter().try_for_each(|id| self.cabinet.projection_expand(id, false))?;
+        // What is in the folder can have become known only now.
+        if let Some((name, kind, parent)) = self.new_name() {
+            let free = self.model().map(|model| model.free_name(parent.as_deref(), name, kind));
+            *self.cabinet.edit_text_mut() = free.unwrap_or_default();
+        }
+        Ok(())
+    }
+
+    /// Something new that is being named: the name to begin with, its kind and its folder.
+    fn new_name(&self) -> Option<(&'static str, EntryKind, Option<EntryId>)> {
+        match (self.cabinet.edit()?, &self.edit) {
+            (cabinet::interaction::Edit::Create { parent, kind }, Some((_, name))) => Some((*name, *kind, parent.clone())),
+            _ => None,
+        }
+    }
+
+    /// A name is typed in the tree. `name` is the one to begin with for something new; what is free there is then
+    /// [`Self::proposed`].
+    pub fn begin(&mut self, edit: Edit, name: &'static str) -> Result<(), String> {
+        let id = |path: &Path| self.lines.ids.get(path).cloned();
+        match &edit {
+            // The only opened folder has no line.
+            Edit::NewFile { dir } => self.cabinet.begin_new(id(dir), EntryKind::Leaf, name)?,
+            Edit::NewFolder { dir } => self.cabinet.begin_new(id(dir), EntryKind::Folder, name)?,
+            Edit::Rename { path } => {
+                let id = id(path).ok_or("It is not in the tree any more.")?;
+                self.cabinet.begin_rename(id, None)?;
+            }
+        }
+        self.edit = Some((edit, name));
+        Ok(())
+    }
+
+    /// `None` also when the entry or its folder went away while its name was typed.
+    pub fn editing(&self) -> Option<&Edit> {
+        self.cabinet.edit()?;
+        self.edit.as_ref().map(|(edit, _)| edit)
+    }
+
+    pub fn proposed(&self) -> Option<&str> {
+        self.new_name().map(|_| self.cabinet.edit_text())
+    }
+
+    /// Why typing ended by itself.
+    pub fn edit_error(&self) -> Option<&str> {
+        self.cabinet.last_error()
+    }
+
+    pub fn cancel_edit(&mut self) {
+        self.edit = None;
+        self.cabinet.cancel_edit();
+    }
+
+    /// The typed name as work. Cabinet refuses it when the entry became another one meanwhile.
+    pub fn finish_edit(&mut self, name: &str) -> Result<Option<Work>, String> {
+        *self.cabinet.edit_text_mut() = name.to_owned();
+        let finished = self.cabinet.finish_edit();
+        let edit = self.edit.take();
+        self.cabinet.cancel_edit();
+        let (Some(finished), Some((edit, _))) = (finished?, edit) else { return Ok(None) };
+        Ok(match (finished.operation, edit) {
+            (Operation::Create { name, .. }, Edit::NewFile { dir }) => Some(Work::NewFile { dir, name }),
+            (Operation::Create { name, .. }, Edit::NewFolder { dir }) => Some(Work::NewFolder { dir, name }),
+            (Operation::Rename { name, .. }, Edit::Rename { path }) => Some(Work::Rename { path, name }),
+            _ => None,
+        })
+    }
+
+    /// `rows` are those of [`Self::rows`], which has more of them than Cabinet: why a folder shows nothing.
+    pub fn draft(&self, rows: &[Row]) -> Option<Draft> {
+        let draft = self.cabinet.draft_row()?;
+        let at = if draft.is_new { draft.index.checked_sub(1) } else { Some(draft.index) };
+        let Some(at) = at else { return Some(Draft { row: 0, depth: draft.depth }) };
+        let path = &self.line(&self.visible().get(at)?.id)?.path;
+        let row = rows.iter().position(|row| row.kind != Kind::Note && row.path == *path)?;
+        Some(Draft { row: row + usize::from(draft.is_new), depth: draft.depth })
     }
 
     fn model(&self) -> Option<&Cabinet> {
@@ -300,12 +388,14 @@ impl Shown {
         ids.iter().filter_map(|id| Some(self.line(id)?.path.clone())).collect()
     }
 
-    /// Whether a line can go into this folder: not into itself, and no opened folder.
+    /// Whether a line goes into this folder when it is dropped there: not into itself, no opened folder, and not where
+    /// it is already.
     pub fn may_move(&self, path: &Path, into: &Path) -> bool {
         let (Some(model), Some(id)) = (self.model(), self.lines.ids.get(path)) else { return false };
         // The only opened folder has no line.
-        let into = Placement::Into(self.lines.ids.get(into).cloned());
-        model.validate_move_preflight(std::slice::from_ref(id), &into).is_ok()
+        let into = self.lines.ids.get(into).map(String::as_str);
+        // One at a time: together, Cabinet would leave out a file that is only shown under another one.
+        matches!(model.plan_drop(std::slice::from_ref(id), into), Ok(Some(_)))
     }
 }
 

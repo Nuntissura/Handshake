@@ -1,8 +1,6 @@
 //! The lines of the part, from top to bottom.
 
-use std::path::Path;
-
-use handshake_code_editor_explorer::{Edit, Explorer, Kind};
+use handshake_code_editor_explorer::{Edit, Explorer};
 
 use crate::around::Around;
 
@@ -37,21 +35,17 @@ pub(crate) fn lines(explorer: &mut Explorer, around: &Around, open_shown: bool) 
         lines.extend((0..around.recent_folders.len()).map(Line::Recent));
         return lines;
     }
-    let new = match explorer.editing() {
-        Some(Edit::NewFile { dir }) => Some((dir.clone(), false)),
-        Some(Edit::NewFolder { dir }) => Some((dir.clone(), true)),
+    let draft = explorer.draft();
+    let folder = match explorer.editing() {
+        Some(Edit::NewFile { .. }) => Some(false),
+        Some(Edit::NewFolder { .. }) => Some(true),
         _ => None,
     };
     let rows = explorer.rows();
-    if let Some((dir, folder)) = new {
-        let is_dir = |path: &Path, kind: Kind| path == dir && matches!(kind, Kind::Root { .. } | Kind::Folder { .. });
-        // One opened folder has no row of its own: the new name stands first.
-        let at = rows.iter().position(|row| is_dir(&row.path, row.kind));
-        let line = Line::New { depth: at.map_or(0, |at| rows[at].depth + 1), folder };
-        let before = at.map_or(0, |at| at + 1);
-        lines.extend((0..before).map(Line::Row));
-        lines.push(line);
-        lines.extend((before..rows.len()).map(Line::Row));
+    if let (Some(draft), Some(folder)) = (draft, folder) {
+        lines.extend((0..draft.row).map(Line::Row));
+        lines.push(Line::New { depth: draft.depth, folder });
+        lines.extend((draft.row..rows.len()).map(Line::Row));
     } else if rows.is_empty() && !explorer.typed().is_empty() {
         lines.push(Line::NothingFound);
     } else {
