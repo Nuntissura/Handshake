@@ -1448,11 +1448,17 @@
     "next": "Repair, then repeat the open steps on the next release build"
   },
   "progress_20270102": {
-    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "recorded_at_utc": "2027-01-02T03:53:37Z",
     "commits": [
-      "bd3d31c18"
+      "bd3d31c18",
+      "e77b03e2b"
     ],
     "done": "Logic of the note editor in crates without a screen.",
-    "open": "Live run, independent check."
+    "open": "AC217-2, 3, 4, 6: to be seen in the running app. AC217-5: with MT-285. AC217-7: embeds in the new window. AC217-8: review of the earlier slices. Independent check."
+  },
+  "lead_decision_20270102_layout": {
+    "recorded_at_utc": "2027-01-02T03:53:37Z",
+    "decision": "AC217-5 is met in the new window by handshake_text_view/drawing (MT-285), which asks Kumihimo's Paragraph directly. No separate answer for the old EditorSession, because nothing would use it. AC217-5 stays open until the text surface is seen running.",
+    "ac217_7": "Embeds are built for the note on exact Markdown text (MT-286)."
   }
 }
