@@ -12,14 +12,18 @@ mod folds;
 mod history;
 mod marks;
 mod rows;
+mod several;
 mod source;
 mod view;
 
-pub use assist::{Assist, List, ListEntry};
+pub use assist::{
+    Above, Assist, Behind, Between, Extra, Extras, Icon, LineSign, List, ListEntry, Peek, SignLook, Tip, Tone,
+};
 pub use brackets::Bracket;
 pub use document::{Change, Refused, TextDocument};
 pub use marks::{Mark, MarkKind};
 pub use rows::Row;
+pub use several::Several;
 pub use source::{Replacement, Source};
 pub use view::{TextView, Wrap};
 
