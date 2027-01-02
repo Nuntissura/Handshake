@@ -449,7 +449,7 @@ impl Store {
         for (index, head) in heads.enumerate() {
             wanted.push(format!(
                 "(SELECT note, number, text FROM note_snapshots:[$n{index}, 1]..[$n{index}, 9007199254740991] \
-                 ORDER BY id DESC LIMIT 1)[0]"
+                 ORDER BY number DESC LIMIT 1)[0]"
             ));
             binds.push(bind(&format!("n{index}"), head.note));
         }
