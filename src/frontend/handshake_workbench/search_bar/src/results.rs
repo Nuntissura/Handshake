@@ -9,19 +9,27 @@ use handpick::{
     Action, ActionId, ActionKind, ByteSpan, Channel, ContextId, DeliveryStatus, Limits, Picker, PickerCoverage, PickerItem,
     ProviderId, ResultCategory, ResultId, ResultKey, SearchItem, Session, MAX_ID_BYTES,
 };
-use handshake_page_view::{Look, Row};
-
-use crate::source::{Found, Item};
+use handshake_search_source::{Found, Item, Look, Row};
 
 /// As many as Handpick takes.
 const MOST: usize = 1024;
 const MOST_MARKS: usize = 64;
 
+/// So many of each list come first when more than one has results; the others follow.
+const FIRST: usize = 6;
+
+/// Which list a result is of, and what its source calls it.
+#[derive(Clone)]
+pub(crate) struct Chosen {
+    pub list: String,
+    pub key: String,
+}
+
 pub(crate) struct Results {
     session: Session,
     picker: Picker,
-    /// What is in the picker, in the order of the source.
-    items: Vec<(ResultKey, String)>,
+    /// What is in the picker, in the order in which it is shown.
+    items: Vec<(ResultKey, Chosen)>,
     pub rows: Rc<Vec<Row>>,
     /// More was found than Handpick holds.
     pub are_cut: bool,
@@ -88,32 +96,63 @@ impl Results {
         self.session.set_draft(text).map_err(told)
     }
 
-    /// Puts in what a source found for the text that stands there now.
-    pub fn take(&mut self, source: &str, found: Found, keep_choice: bool) -> Result<(), String> {
-        let Found { items, category, status, .. } = found;
-        let provider = ProviderId::new(source)?;
+    /// Puts in what the sources found for the text that stands there now, each with its list. Gives the status of all of
+    /// them together, and the first result.
+    pub fn take(&mut self, found: Vec<(String, Found)>, keep_choice: bool) -> Result<(DeliveryStatus, Option<SearchItem>), String> {
+        let first = if found.len() > 1 { FIRST } else { MOST };
         let mut seen = HashSet::new();
-        let (mut keys, mut rows, mut shown) = (Vec::new(), Vec::new(), Vec::new());
-        self.are_cut = items.len() > MOST;
-        for Item { key, row } in items.into_iter().take(MOST) {
-            let result = ResultKey { provider: provider.clone(), result: ResultId::new(short(&key))? };
-            if seen.insert(result.result.clone()) {
-                shown.push(item(result.clone(), &row, category)?);
-                keys.push((result, key));
-                rows.push(row);
+        let (mut top, mut rest) = (Vec::new(), Vec::new());
+        let mut coverage: Vec<PickerCoverage> = Vec::new();
+        let (mut all, mut many) = (DeliveryStatus::Complete, 0);
+        for (list, Found { items, category, status, .. }) in found {
+            let provider = ProviderId::new(list.as_str())?;
+            if all == DeliveryStatus::Complete {
+                all = status;
+            }
+            let mut loaded = 0;
+            for (at, Item { key, row }) in items.into_iter().enumerate() {
+                let result = ResultKey { provider: provider.clone(), result: ResultId::new(short(&key))? };
+                if !seen.insert((list.clone(), result.result.clone())) {
+                    continue;
+                }
+                many += 1;
+                if many > MOST {
+                    continue;
+                }
+                loaded += 1;
+                let shown = (item(result, &row, category)?, Chosen { list: list.clone(), key }, row);
+                if at < first { top.push(shown) } else { rest.push(shown) }
+            }
+            match coverage.iter_mut().find(|known| known.category == category) {
+                Some(known) => {
+                    known.loaded += loaded;
+                    if known.status == DeliveryStatus::Complete {
+                        known.status = status;
+                    }
+                }
+                None => coverage.push(PickerCoverage { category, status, loaded, total: None }),
             }
         }
+        self.are_cut = many > MOST;
+        for known in &mut coverage {
+            known.total = (known.status == DeliveryStatus::Complete && !self.are_cut).then_some(known.loaded);
+        }
+        let (mut shown, mut items, mut rows) = (Vec::new(), Vec::new(), Vec::new());
+        for (item, chosen, row) in top.into_iter().chain(rest) {
+            items.push((item.item.key.clone(), chosen));
+            shown.push(item);
+            rows.push(row);
+        }
+        let plain: Vec<SearchItem> = shown.iter().map(|shown| shown.item.clone()).collect();
+        let first = plain.first().cloned();
         let fence = self.session.begin().map_err(told)?;
-        let plain = shown.iter().map(|shown| shown.item.clone()).collect();
-        self.session.deliver(&fence, Channel::Search, status, plain).map_err(told)?;
-        let loaded = u32::try_from(shown.len()).map_err(told)?;
-        let total = (status == DeliveryStatus::Complete && !self.are_cut).then_some(loaded);
-        self.picker.set_results(shown, vec![PickerCoverage { category, status, loaded, total }]).map_err(told)?;
-        (self.items, self.rows) = (keys, Rc::new(rows));
+        self.session.deliver(&fence, Channel::Search, all, plain).map_err(told)?;
+        self.picker.set_results(shown, coverage).map_err(told)?;
+        (self.items, self.rows) = (items, Rc::new(rows));
         if !keep_choice {
             self.choose(0)?;
         }
-        Ok(())
+        Ok((all, first))
     }
 
     pub fn choose(&mut self, row: usize) -> Result<(), String> {
@@ -128,9 +167,8 @@ impl Results {
         self.items.iter().position(|(key, _)| *key == chosen)
     }
 
-    /// What the source calls this row.
-    pub fn key(&self, row: usize) -> Option<&str> {
-        self.items.get(row).map(|(_, key)| key.as_str())
+    pub fn at(&self, row: usize) -> Option<Chosen> {
+        self.items.get(row).map(|(_, chosen)| chosen.clone())
     }
 
     /// Puts this text in the place of everything that is typed.

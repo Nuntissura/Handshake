@@ -7,8 +7,9 @@ use std::rc::Rc;
 use handshake_app_state_settings_host::Shared;
 use handshake_code_editor_files::{atomic_save, read_text_file};
 use handshake_command_list::{entries, named, Choices, Entry, Group, Recent};
-use handshake_page_view::{Actor, Look, Row, Wish, Words};
-use handshake_search_bar::{button, DeliveryStatus, Found, Item, Query, ResultCategory, Source};
+use handshake_search_source::{
+    Actor, Button, DeliveryStatus, Found, Goal, Item, Look, Query, ResultCategory, Row, Source, Words,
+};
 use handshake_shortcuts::{Context, Shortcuts};
 use serde_json::json;
 
@@ -118,13 +119,17 @@ fn row(entry: &Entry) -> Row {
         Group::Pinned => ("Unpin", format!("Unpin {title}")),
         _ => ("Pin", format!("Keep {title} at the top")),
     };
-    let button = button(label, name, Some(entry.group == Group::Pinned));
+    let button = Button::new(label, name, Some(entry.group == Group::Pinned));
     Row { words, button: Some(button), ..Row::default() }
 }
 
 impl Source for CommandSource {
     fn lists(&self) -> &[&'static str] {
         &[COMMANDS, "views", "terminals", "tasks", "debug"]
+    }
+
+    fn plain(&self) -> Option<&'static str> {
+        Some(COMMANDS)
     }
 
     fn commands(&self) -> &[(&'static str, &'static str)] {
@@ -168,9 +173,9 @@ impl Source for CommandSource {
         self.made_from.as_ref().is_some_and(|before| *before != self.now())
     }
 
-    fn pick(&mut self, key: &str, query: Query<'_>, by: Actor, wishes: &mut Vec<Wish>) -> Result<(), String> {
+    fn pick(&mut self, key: &str, query: Query<'_>, by: Actor, goals: &mut Vec<Goal>) -> Result<(), String> {
         let Some(command) = named(key).map(|command| command.name) else { return Ok(()) };
-        wishes.push(Wish::Run(command));
+        goals.push(Goal::Command(command));
         if by != Actor::Person {
             return Ok(());
         }

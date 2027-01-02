@@ -3,12 +3,10 @@ name = "handshake_search_bar"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "The one search bar of the window, on the Handpick core: files, commands, symbols and whatever else gives itself as a source."
+description = "What the one search bar of Handshake does, without a screen: it searches in every source, turns into a quick note, and keeps closed quick notes as pins. On the Handpick core."
 
 [dependencies]
 handpick = { git = "https://github.com/Nuntissura/assets.git", rev = "944a306ff436e1aa53d67ac17f0680c423e7597a" }
 handshake_code_editor_quick_open = { path = "../../handshake_code_editor/quick_open" }
-handshake_page_view = { path = "../../handshake_page_view" }
-handshake_shell_part = { path = "../../handshake_shell/part" }
-serde_json = "1"
+handshake_search_source = { path = "../search_source" }
 unicode-normalization = "0.1"

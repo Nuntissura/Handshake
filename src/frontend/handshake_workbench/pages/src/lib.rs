@@ -15,7 +15,7 @@ use std::rc::Rc;
 use handshake_app_state_settings_host::Shared;
 use handshake_messages::{Messages, Output};
 use handshake_page_view::{part, Context, Place};
-use handshake_search_bar::Source;
+use handshake_search_source::Source;
 use handshake_shell_part::Part;
 use handshake_shortcuts::Shortcuts;
 

@@ -1,0 +1,21 @@
+[package]
+name = "handshake_search_card"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The search bar under the menus with its one card: results, or a quick note in the editor for notes. What the bar does is handshake_search_bar."
+
+[dependencies]
+handshake_note_pane = { path = "../../handshake_note_editor/pane" }
+handshake_note_tools = { path = "../../handshake_note_editor/tools" }
+handshake_page_view = { path = "../../handshake_page_view" }
+handshake_search_bar = { path = "../search_bar" }
+handshake_search_source = { path = "../search_source" }
+handshake_shell_part = { path = "../../handshake_shell/part" }
+handshake_shell_window = { path = "../../handshake_shell/window" }
+handshake_shortcuts = { path = "../../handshake_shortcuts" }
+handshake_text_pane = { path = "../../handshake_text_view/pane" }
+handshake_text_view_session = { path = "../../handshake_text_view/session" }
+# The one Kumihimo revision of the product window.
+kumihimo-ui = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "4704a2ef516face00640423bf5ca45f6c518fc26", version = "=0.3.1", default-features = false }
+serde_json = "1"

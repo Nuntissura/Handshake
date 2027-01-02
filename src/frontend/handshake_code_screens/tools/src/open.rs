@@ -6,9 +6,9 @@ use std::sync::{mpsc, Arc};
 
 use handshake_code_documents::OpenFiles;
 use handshake_code_editor_folder_search::{split_place, Names, Scope, ALWAYS_HIDDEN};
-use handshake_page_view::{Actor, Look, Row, Wish, Words};
-use handshake_search_bar::{button, DeliveryStatus, Found, Item, Query, ResultCategory, Source};
-use handshake_shell_part::{OpenTarget, PartWaker};
+use handshake_search_source::{
+    Actor, Button, DeliveryStatus, Found, Goal, Item, Look, Query, ResultCategory, Row, Source, Waker, Words,
+};
 
 use crate::wake::Wake;
 
@@ -84,7 +84,7 @@ fn place_of(typed: &str) -> Option<(u32, u32)> {
 
 /// A file that can also be opened without going to it.
 fn file(path: &Path, mut row: Row) -> Item {
-    row.button = Some(button("Open behind", format!("Open {} without going to it", last_name(path)), None));
+    row.button = Some(Button::new("Open behind", format!("Open {} without going to it", last_name(path)), None));
     Item { key: path.to_string_lossy().into_owned(), row }
 }
 
@@ -190,6 +190,10 @@ impl Source for FindFiles {
         &["files", EDITORS, LINE, TEXT]
     }
 
+    fn plain(&self) -> Option<&'static str> {
+        Some("files")
+    }
+
     fn commands(&self) -> &[(&'static str, &'static str)] {
         &[("quick_open", "files"), ("go_to_line", LINE)]
     }
@@ -198,8 +202,8 @@ impl Source for FindFiles {
         (list == TEXT).then_some("quick_search")
     }
 
-    fn started(&mut self, waker: PartWaker) {
-        self.wake.set(waker);
+    fn started(&mut self, waker: Waker) {
+        self.wake.calls(waker);
     }
 
     fn person_left(&mut self) {
@@ -240,7 +244,7 @@ impl Source for FindFiles {
         }
     }
 
-    fn pick(&mut self, key: &str, query: Query<'_>, _by: Actor, wishes: &mut Vec<Wish>) -> Result<(), String> {
+    fn pick(&mut self, key: &str, query: Query<'_>, _by: Actor, goals: &mut Vec<Goal>) -> Result<(), String> {
         match query.list {
             EDITORS => {
                 if let Some(open) = self.files.files().into_iter().find(|open| open.id.number().to_string() == key) {
@@ -256,7 +260,7 @@ impl Source for FindFiles {
                 let number = |number: usize| u32::try_from(number).ok();
                 let place = split_place(query.text).1;
                 let (line, column) = place.map_or((None, None), |(line, column)| (number(line), number(column)));
-                wishes.push(Wish::Open(OpenTarget::File { path: PathBuf::from(key), line, column }));
+                goals.push(Goal::File { path: PathBuf::from(key), line, column });
             }
         }
         Ok(())
@@ -266,13 +270,13 @@ impl Source for FindFiles {
         list == "files"
     }
 
-    fn pick_beside(&mut self, key: &str, query: Query<'_>, _by: Actor, wishes: &mut Vec<Wish>) -> Result<(), String> {
+    fn pick_beside(&mut self, key: &str, query: Query<'_>, _by: Actor, goals: &mut Vec<Goal>) -> Result<(), String> {
         let id = self.files.open_beside(Path::new(key));
         if let Some((line, column)) = split_place(query.text).1 {
             let number = |number: usize| u32::try_from(number).ok();
             self.files.go_to(id, number(line), number(column));
         }
-        wishes.push(Wish::Show(TEXT));
+        goals.push(Goal::Part(TEXT));
         Ok(())
     }
 

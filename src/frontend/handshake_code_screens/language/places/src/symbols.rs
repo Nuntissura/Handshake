@@ -5,8 +5,7 @@ use std::rc::Rc;
 use handshake_code_editor_language_server::ProjectSymbol;
 use handshake_code_editor_panels_model::path_from_lsp_uri;
 use handshake_code_editor_quick_open::best;
-use handshake_page_view::{Actor, Look, OpenTarget, Row, Wish, Words};
-use handshake_search_bar::{DeliveryStatus, Found, Item, Query, ResultCategory, Source};
+use handshake_search_source::{Actor, DeliveryStatus, Found, Goal, Item, Look, Query, ResultCategory, Row, Source, Words};
 
 use crate::ask::Ask;
 use crate::found::short;
@@ -172,13 +171,13 @@ impl Source for Symbols {
         here.is_some_and(|document| !Rc::ptr_eq(&self.places.outline(&document), &self.of_file))
     }
 
-    fn pick(&mut self, key: &str, query: Query<'_>, _by: Actor, wishes: &mut Vec<Wish>) -> Result<(), String> {
+    fn pick(&mut self, key: &str, query: Query<'_>, _by: Actor, goals: &mut Vec<Goal>) -> Result<(), String> {
         if query.list == IN_PROJECT {
             let Some(symbol) = self.of_project.iter().find(|symbol| key_in_project(symbol) == key) else { return Ok(()) };
             let Some(path) = path_from_lsp_uri(&symbol.uri) else { return Ok(()) };
             let start = symbol.range.map(|range| range.start);
             let (line, column) = (start.map(|start| start.line + 1), start.map(|start| start.character + 1));
-            wishes.push(Wish::Open(OpenTarget::File { path, line, column }));
+            goals.push(Goal::File { path, line, column });
         } else if let Some(entry) = self.of_file.iter().find(|entry| key_in_file(entry) == key) {
             if let Some((document, _)) = self.places.here() {
                 self.places.open_symbol(&document, entry.at.start);

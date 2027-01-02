@@ -1,48 +1,82 @@
-//! The page of the search bar.
+//! The search bar without its screen.
 
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use handpick::{parse_query, DeliveryStatus, QueryPurpose, ResultCategory};
-use handshake_code_editor_quick_open::{Lists, HELP};
-use handshake_page_view::{Act, Actor, Block, Button, Command, Context, Field, List as Rows, Look, Page, PartWaker, Row, Wish, Words};
-use serde_json::Value;
+use handpick::{parse_query, QueryPurpose};
+use handshake_code_editor_quick_open::{List, Lists, HELP};
+use handshake_search_source::{Actor, DeliveryStatus, Found, Goal, Item, Look, Query, ResultCategory, Row, Source, Waker, Words};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::results::Results;
-use crate::source::{Found, Item, Query, Source};
-use crate::SEARCH;
+use crate::results::{Chosen, Results};
+use crate::writing::{Note, Writing};
 
-const TYPED: &str = "search-bar.typed";
-const STATUS: &str = "search-bar.status";
-const LIST: &str = "search-bar.results";
-const BUTTON: &str = "search-bar.button-";
 const FILES: &str = "files";
 const COMMANDS: &str = "commands";
-const BESIDE: &str = "explorer_open_to_side";
+/// The command that opens the chosen result to the side.
+pub const BESIDE: &str = "explorer_open_to_side";
+/// So long nobody types before nothing found becomes a note.
+const PAUSE: Duration = Duration::from_millis(180);
+
+/// What a change of the text leads to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Turn {
+    Search,
+    /// The bar became this quick note, which begins with this text; the bar itself is empty now.
+    Note(Note, String),
+}
+
+/// What the window has to do after something was chosen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Done {
+    /// The card closes before the goals are carried out: what is chosen belongs where the person was before.
+    pub closes: bool,
+    pub goals: Vec<Goal>,
+}
+
+/// How the line under the bar is meant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum State {
+    #[default]
+    Quiet,
+    Busy,
+    Bad,
+}
 
 /// Where to look for what is typed.
 struct Wanted {
     list: String,
     text: String,
     settings_only: bool,
+    /// Plain text: every source that has something for that is asked, and it can become a note.
+    is_plain: bool,
 }
 
 impl Wanted {
-    fn query(&self) -> Query<'_> {
-        Query { list: &self.list, text: &self.text, settings_only: self.settings_only }
+    fn nothing() -> Self {
+        Self { list: String::new(), text: String::new(), settings_only: false, is_plain: false }
+    }
+
+    fn query<'t>(&'t self, list: &'t str) -> Query<'t> {
+        Query { list, text: &self.text, settings_only: self.settings_only }
+    }
+
+    fn purpose(&self) -> QueryPurpose {
+        if self.is_plain { QueryPurpose::SearchWrite } else { QueryPurpose::Commands }
     }
 }
 
 pub struct SearchBar {
     sources: Vec<Box<dyn Source>>,
     lists: Lists,
-    runs: Vec<&'static str>,
     results: Results,
+    writing: Writing,
     wanted: Wanted,
     /// The number of the chosen row. Asked of Handpick after each change.
     chosen: Option<usize>,
-    say: Words,
-    wishes: Vec<Wish>,
+    say: (String, State),
+    /// When the text changed, until it was looked at whether it is a note.
+    typed_at: Option<Instant>,
 }
 
 /// What Handpick reads in the text, where the first letters do not choose a list.
@@ -66,19 +100,80 @@ fn read(typed: &str) -> Result<Wanted, String> {
         return Err(format!("{unknown} is not a filter of the search bar."));
     }
     let settings_only = parsed.purpose == QueryPurpose::Settings;
-    Ok(Wanted { list: list.to_owned(), text: parsed.words.join(" "), settings_only })
+    let is_plain = parsed.purpose == QueryPurpose::SearchWrite;
+    Ok(Wanted { list: list.to_owned(), text: parsed.words.join(" "), settings_only, is_plain })
 }
 
 impl SearchBar {
+    /// Of two sources with the same list the last one counts.
+    ///
     /// # Errors
     ///
     /// A mistake in the code of Handshake, not of the person.
     pub fn new(sources: Vec<Box<dyn Source>>) -> Result<Self, String> {
         let lists = Lists::standard(|id| sources.iter().any(|source| source.lists().contains(&id)));
-        let runs = sources.iter().flat_map(|source| source.commands()).map(|(command, _)| *command).chain([BESIDE]).collect();
-        let wanted = Wanted { list: FILES.to_owned(), text: String::new(), settings_only: false };
-        let say = Words::new("", Look::Quiet);
-        Ok(Self { sources, lists, runs, results: Results::new()?, wanted, chosen: None, say, wishes: Vec::new() })
+        let wanted = Wanted { list: FILES.to_owned(), is_plain: true, ..Wanted::nothing() };
+        let (results, writing) = (Results::new()?, Writing::new()?);
+        Ok(Self { sources, lists, results, writing, wanted, chosen: None, say: Default::default(), typed_at: None })
+    }
+
+    /// Call it once, before the first search. The waker asks for [`SearchBar::update`] from any thread.
+    pub fn started(&mut self, waker: &Waker) {
+        for source in &mut self.sources {
+            source.started(Waker::clone(waker));
+        }
+    }
+
+    /// The commands that [`SearchBar::run`] knows.
+    pub fn commands(&self) -> Vec<&'static str> {
+        self.sources.iter().flat_map(|source| source.commands()).map(|(command, _)| *command).collect()
+    }
+
+    pub fn typed(&self) -> &str {
+        self.results.typed()
+    }
+
+    fn list(&self) -> Option<&List> {
+        self.lists.all().iter().find(|list| list.id == self.wanted.list)
+    }
+
+    /// For the empty bar.
+    pub fn hint(&self) -> &str {
+        if self.note().is_some() {
+            return "Search";
+        }
+        match self.list() {
+            Some(list) if !list.prefix.is_empty() => &list.hint,
+            _ => "Search, or write a note",
+        }
+    }
+
+    /// What the results are.
+    pub fn title(&self) -> &str {
+        self.list().filter(|_| !self.wanted.is_plain).map_or("Results", |list| &list.title)
+    }
+
+    pub fn rows(&self) -> &Rc<Vec<Row>> {
+        &self.results.rows
+    }
+
+    pub fn chosen(&self) -> Option<usize> {
+        self.chosen
+    }
+
+    /// For the person, under the bar.
+    pub fn say(&self) -> (&str, State) {
+        (&self.say.0, self.say.1)
+    }
+
+    /// The quick note that is open.
+    pub fn note(&self) -> Option<Note> {
+        self.writing.open()
+    }
+
+    /// The pinned quick notes, the oldest first.
+    pub fn pins(&self) -> &[Note] {
+        self.writing.pins()
     }
 
     fn source(&mut self, list: &str) -> Option<&mut Box<dyn Source>> {
@@ -91,7 +186,7 @@ impl SearchBar {
         match self.lists.read(&typed) {
             // The text after > is read by Handpick as well.
             Some((list, text)) if !list.prefix.is_empty() && list.id != COMMANDS => {
-                Ok(Wanted { list: list.id.clone(), text: text.to_owned(), settings_only: false })
+                Ok(Wanted { list: list.id.clone(), text: text.to_owned(), ..Wanted::nothing() })
             }
             _ => read(&typed),
         }
@@ -101,7 +196,7 @@ impl SearchBar {
         let fits = |line: &str| text.split_whitespace().all(|word| line.contains(&word.to_lowercase()));
         let lists = self.lists.all().iter().filter(|list| !list.prefix.is_empty() && list.id != HELP);
         let fitting = lists.filter(|list| fits(&format!("{} {}", list.prefix, list.title).to_lowercase()));
-        let row = |list: &crate::List| {
+        let row = |list: &List| {
             let words = vec![Words::new(&list.prefix, Look::Code), Words::new(format!("   {}", list.title), Look::Normal)];
             Item { key: list.prefix.clone(), row: Row { words, ..Row::default() } }
         };
@@ -113,194 +208,267 @@ impl SearchBar {
         }
     }
 
+    /// The lists in which to look: several for plain text.
+    fn lists_for(&self, wanted: &Wanted) -> Vec<String> {
+        if !wanted.is_plain || wanted.text.is_empty() {
+            return vec![wanted.list.clone()];
+        }
+        let mut lists: Vec<String> = Vec::new();
+        for list in self.sources.iter().filter_map(|source| source.plain()) {
+            if !lists.iter().any(|known| known == list) {
+                lists.push(list.to_owned());
+            }
+        }
+        if lists.is_empty() { vec![wanted.list.clone()] } else { lists }
+    }
+
     fn find(&mut self, keep_choice: bool) -> Result<(), String> {
         let (wanted, problem) = match self.wanted() {
             Ok(wanted) => (wanted, None),
-            Err(why) => (Wanted { list: String::new(), text: String::new(), settings_only: false }, Some(why)),
+            Err(why) => (Wanted::nothing(), Some(why)),
+        };
+        let nothing = |status, say| Found { items: Vec::new(), category: ResultCategory::Actions, status, say };
+        let found: Vec<(String, Found)> = match problem {
+            Some(why) => vec![(HELP.to_owned(), nothing(DeliveryStatus::Failed, why))],
+            None if wanted.list == HELP => vec![(HELP.to_owned(), self.helped(&wanted.text))],
+            None => {
+                let mut found = Vec::new();
+                for list in self.lists_for(&wanted) {
+                    let of_list = match self.source(&list) {
+                        Some(source) => source.find(wanted.query(&list)),
+                        None => nothing(DeliveryStatus::Failed, "This is not in the window yet.".to_owned()),
+                    };
+                    found.push((list, of_list));
+                }
+                found
+            }
         };
         self.wanted = wanted;
-        let (list, text) = (self.wanted.list.clone(), self.wanted.text.clone());
-        let query = Query { list: &list, text: &text, settings_only: self.wanted.settings_only };
-        let nothing = |status, say| Found { items: Vec::new(), category: ResultCategory::Actions, status, say };
-        let mut found = match problem {
-            Some(why) => nothing(DeliveryStatus::Failed, why),
-            None if list == HELP => self.helped(&text),
-            None => match self.source(&list) {
-                Some(source) => source.find(query),
-                None => nothing(DeliveryStatus::Failed, "This is not in the window yet.".to_owned()),
-            },
-        };
-        for (at, item) in found.items.iter_mut().enumerate() {
-            if let Some(button) = &mut item.row.button {
-                button.id = format!("{BUTTON}{at}");
-            }
+        // The first that is not ready, or else the first, says why there is nothing.
+        let speaks = found.iter().find(|(_, found)| found.status != DeliveryStatus::Complete).or(found.first());
+        let mut say = speaks.map(|(_, found)| found.say.clone()).unwrap_or_default();
+        if self.wanted.is_plain && found.len() > 1 && found.iter().all(|(_, found)| found.status == DeliveryStatus::Complete) {
+            say = "Nothing is found. Go on writing for a quick note.".to_owned();
         }
-        let look = match found.status {
-            DeliveryStatus::Failed | DeliveryStatus::Offline => Look::Bad,
-            DeliveryStatus::Pending | DeliveryStatus::Partial => Look::Busy,
-            DeliveryStatus::Complete | DeliveryStatus::StaleIndex => Look::Quiet,
-        };
-        let (say, name) = (std::mem::take(&mut found.say), if list.is_empty() { HELP } else { &list });
-        let taken = self.results.take(name, found, keep_choice);
+        let has_more = found.len() == 1 && self.source(&self.wanted.list.clone()).is_some_and(|source| source.goes_beside(&found[0].0));
+        let (status, first) = self.results.take(found, keep_choice)?;
         self.chosen = self.results.chosen();
-        self.say = if !self.results.rows.is_empty() && look != Look::Bad {
-            let many = if self.results.are_cut { "There are more. Type more of the name to see them. " } else { "" };
-            let goes_beside = self.source(&list).is_some_and(|source| source.goes_beside(&list));
-            let many = format!("{many}{}", if goes_beside { "Ctrl+Enter opens to the side." } else { "" });
-            Words::new(many, Look::Quiet)
-        } else {
-            Words::new(say, look)
+        let state = match status {
+            DeliveryStatus::Failed | DeliveryStatus::Offline => State::Bad,
+            DeliveryStatus::Pending | DeliveryStatus::Partial => State::Busy,
+            DeliveryStatus::Complete | DeliveryStatus::StaleIndex => State::Quiet,
         };
-        taken
+        self.say = if self.results.rows.is_empty() || state == State::Bad {
+            (say, state)
+        } else {
+            let many = if self.results.are_cut { "There are more. Type more of the name to see them. " } else { "" };
+            let beside = if has_more || self.wanted.is_plain { "Ctrl+Enter opens a file to the side." } else { "" };
+            (format!("{many}{beside}"), State::Quiet)
+        };
+        if self.note().is_none() && self.typed_at.is_some() {
+            self.writing.found(status, first)?;
+        }
+        Ok(())
     }
 
-    /// Opens the bar at this list.
-    fn open_at(&mut self, list: &str) -> Result<(), String> {
-        let prefix = self.lists.all().iter().find(|known| known.id == list).map(|known| known.prefix.clone());
-        let before = self.source(list).map(|source| source.opened(list)).unwrap_or_default();
-        self.wishes.extend([Wish::Show(SEARCH), Wish::Focus(TYPED.to_owned())]);
-        self.results.set_typed(prefix.unwrap_or_default() + &before)?;
-        self.find(false)
+    /// The text in the bar becomes the beginning of the note.
+    fn turn(&mut self, is_note: bool) -> Result<Turn, String> {
+        let Some(note) = self.note().filter(|_| is_note) else { return Ok(Turn::Search) };
+        let text = self.results.typed().to_owned();
+        self.typed_at = None;
+        self.results.set_typed(String::new())?;
+        self.find(false)?;
+        Ok(Turn::Note(note, text))
     }
 
-    /// Hands over when another part shows this list.
-    fn leave_for(&mut self) -> Result<(), String> {
-        let list = self.wanted.list.clone();
-        let Some(command) = self.source(&list).and_then(|source| source.elsewhere(&list)) else { return Ok(()) };
-        self.wishes.extend([Wish::Hide, Wish::Run(command)]);
+    /// The person changed the text in the bar. While a quick note is open this only searches.
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn set_typed(&mut self, text: String, now: Instant) -> Result<Turn, String> {
+        self.results.set_typed(text)?;
+        if self.note().is_some() {
+            return self.find(false).map(|()| Turn::Search);
+        }
+        let purpose = self.wanted().map_or(QueryPurpose::Commands, |wanted| wanted.purpose());
+        self.writing.typed(purpose)?;
+        self.typed_at = Some(now);
+        self.find(false)?;
+        let text = self.results.typed().to_owned();
+        let is_long = self.writing.is_long(&text)?;
+        self.turn(is_long)
+    }
+
+    /// The text does not fit in the bar.
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn overflows(&mut self) -> Result<Turn, String> {
+        if self.note().is_some() || self.typed_at.is_none() {
+            return Ok(Turn::Search);
+        }
+        let text = self.results.typed().to_owned();
+        let is_note = self.writing.overflows(&text)?;
+        self.turn(is_note)
+    }
+
+    /// Takes in what the sources found since, and turns into a note when they all found nothing. Call it before each
+    /// drawing, but not while an input method composes.
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn update(&mut self, now: Instant) -> Result<Turn, String> {
+        let mut is_other = false;
+        for list in self.lists_for(&self.wanted) {
+            is_other |= self.source(&list).is_some_and(|source| source.changed(&list));
+        }
+        if is_other {
+            self.find(true)?;
+        }
+        if self.note().is_some() || self.typed_at.is_none_or(|at| now < at + PAUSE) {
+            return Ok(Turn::Search);
+        }
+        let text = self.results.typed().to_owned();
+        let is_note = self.writing.is_note(&text)?;
+        if text.trim().is_empty() {
+            self.typed_at = None;
+        }
+        self.turn(is_note)
+    }
+
+    /// When [`SearchBar::update`] has to be called although nothing happens.
+    pub fn again(&self, now: Instant) -> Option<Duration> {
+        let at = self.typed_at.filter(|_| self.note().is_none())?;
+        (at + PAUSE).checked_duration_since(now).filter(|after| !after.is_zero())
+    }
+
+    /// Empties the bar, and searches nothing any more.
+    fn clear(&mut self) -> Result<(), String> {
+        if self.note().is_none() {
+            self.writing.close(false)?;
+        }
+        self.typed_at = None;
         self.results.set_typed(String::new())?;
         self.find(false)
     }
 
-    fn pick(&mut self, row: usize, beside: bool, by: Actor) -> Result<(), String> {
-        let Some(key) = self.results.key(row).map(str::to_owned) else { return Ok(()) };
-        if self.wanted.list == HELP {
-            self.results.complete(&key)?;
-            self.wishes.push(Wish::Focus(TYPED.to_owned()));
-            self.find(false)?;
-            return self.leave_for();
+    /// Opens the bar at the list of this command. `None`: it is not one of [`SearchBar::commands`].
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn run(&mut self, command: &str) -> Option<Result<(), String>> {
+        let found = self.sources.iter().flat_map(|source| source.commands()).find(|(name, _)| *name == command);
+        let (_, list) = found.copied()?;
+        let prefix = self.lists.all().iter().find(|known| known.id == list).map(|known| known.prefix.clone());
+        let before = self.source(list).map(|source| source.opened(list)).unwrap_or_default();
+        let text = prefix.unwrap_or_default() + &before;
+        Some(self.clear().and_then(|()| self.results.set_typed(text)).and_then(|()| self.find(false)))
+    }
+
+    /// The bar was pressed: names that are kept from before are read again.
+    pub fn opened(&mut self) {
+        if self.results.typed().is_empty() {
+            if let Some(source) = self.source(FILES) {
+                source.opened(FILES);
+            }
         }
-        let wanted = Wanted { list: self.wanted.list.clone(), text: self.wanted.text.clone(), ..self.wanted };
-        // What is chosen belongs where the person was before the bar.
-        let mut wishes = vec![Wish::Hide];
-        let done = self.source(&wanted.list).map_or(Ok(()), |source| match beside {
-            true => source.pick_beside(&key, wanted.query(), by, &mut wishes),
-            false => source.pick(&key, wanted.query(), by, &mut wishes),
-        });
-        self.wishes.append(&mut wishes);
+    }
+
+    /// Hands over when another part shows this list.
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn elsewhere(&mut self) -> Result<Done, String> {
+        let list = self.wanted.list.clone();
+        let Some(command) = self.source(&list).and_then(|source| source.elsewhere(&list)) else { return Ok(Done::default()) };
+        self.clear()?;
+        Ok(Done { closes: true, goals: vec![Goal::Command(command)] })
+    }
+
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn choose(&mut self, row: usize) -> Result<(), String> {
+        let done = self.results.choose(row);
+        self.chosen = self.results.chosen();
         done
     }
-}
 
-impl Page for SearchBar {
-    fn started(&mut self, waker: PartWaker) {
-        for source in &mut self.sources {
-            source.started(waker.clone());
+    /// Whether the chosen result can be opened to the side.
+    pub fn goes_beside(&mut self) -> bool {
+        let chosen = self.chosen.and_then(|row| self.results.at(row));
+        chosen.is_some_and(|Chosen { list, .. }| self.source(&list).is_some_and(|source| source.goes_beside(&list)))
+    }
+
+    /// This result was chosen. What has to be done comes also when something went wrong.
+    pub fn pick(&mut self, row: usize, beside: bool, by: Actor) -> (Done, Result<(), String>) {
+        let Some(Chosen { list, key }) = self.results.at(row) else { return (Done::default(), Ok(())) };
+        if list == HELP {
+            let done = self.results.complete(&key).and_then(|()| self.find(false)).and_then(|()| self.elsewhere());
+            return match done {
+                Ok(done) => (done, Ok(())),
+                Err(why) => (Done::default(), Err(why)),
+            };
         }
+        let mut goals = Vec::new();
+        let wanted = std::mem::replace(&mut self.wanted, Wanted::nothing());
+        let done = self.source(&list).map_or(Ok(()), |source| match beside {
+            true => source.pick_beside(&key, wanted.query(&list), by, &mut goals),
+            false => source.pick(&key, wanted.query(&list), by, &mut goals),
+        });
+        self.wanted = wanted;
+        let done = done.and(self.clear());
+        (Done { closes: true, goals }, done)
     }
 
-    fn blocks(&self) -> Vec<Block> {
-        let rows = Rc::clone(&self.results.rows);
-        let list = self.lists.all().iter().find(|list| list.id == self.wanted.list);
-        let hint = list.map_or("", |list| list.hint.as_str());
-        vec![
-            Block::Field(Field {
-                id: TYPED.to_owned(),
-                name: "Search".to_owned(),
-                value: self.results.typed().to_owned(),
-                hint: hint.to_owned(),
-                error: None,
-            }),
-            Block::Message { id: STATUS.to_owned(), words: self.say.clone() },
-            Block::List(Rows {
-                id: LIST.to_owned(),
-                name: list.map_or("Results", |list| list.title.as_str()).to_owned(),
-                rows: rows.len(),
-                selected: self.chosen,
-                shown: 0,
-                field: Some(TYPED.to_owned()),
-                row: Rc::new(move |row| rows.get(row).cloned().unwrap_or_default()),
-            }),
-        ]
+    /// The button behind this result was pressed.
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn press(&mut self, row: usize, by: Actor) -> Result<(), String> {
+        let Some(Chosen { list, key }) = self.results.at(row) else { return Ok(()) };
+        let done = self.source(&list).map_or(Ok(()), |source| source.press(&key, by));
+        done.and(self.find(true))
     }
 
-    fn act(&mut self, act: Act, by: Actor) -> Result<(), String> {
-        match act {
-            Act::Type(id, text) if id == TYPED => {
-                self.results.set_typed(text)?;
-                self.find(false)?;
-                self.leave_for()
-            }
-            Act::Move(id, row) if id == LIST => {
-                let done = self.results.choose(row);
-                self.chosen = self.results.chosen();
-                done
-            }
-            Act::Pick(id, row) if id == LIST => self.pick(row, false, by),
-            Act::Press(id) => {
-                let row = id.strip_prefix(BUTTON).and_then(|row| row.parse().ok());
-                let Some(key) = row.and_then(|row| self.results.key(row)).map(str::to_owned) else { return Ok(()) };
-                let list = self.wanted.list.clone();
-                let done = self.source(&list).map_or(Ok(()), |source| source.press(&key, by));
-                done.and(self.find(true))
-            }
-            _ => Ok(()),
+    /// Closes the card. `keeps`: the quick note that is open has text, and is pinned. Without one the bar is emptied.
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know; then the note is still open.
+    pub fn close(&mut self, keeps: bool) -> Result<(), String> {
+        if self.note().is_some() {
+            self.writing.close(keeps)?;
         }
+        self.clear()
     }
 
-    fn update(&mut self) {
-        let list = self.wanted.list.clone();
-        if self.source(&list).is_some_and(|source| source.changed(&list)) {
-            if let Err(why) = self.find(true) {
-                self.say = Words::new(why, Look::Bad);
-            }
-        }
+    /// The pin of this note was pressed: opens the note, after [`SearchBar::close`].
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn open_pin(&mut self, note: Note) -> Result<(), String> {
+        self.clear()?;
+        self.writing.open_pin(note)
     }
 
-    fn person_left(&mut self) {
+    /// Nothing of the person who left may stay. The texts of the notes go with whoever shows them.
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    pub fn person_left(&mut self) -> Result<(), String> {
         for source in &mut self.sources {
             source.person_left();
         }
-        self.wishes.clear();
-        if let Err(why) = self.results.set_typed(String::new()).and_then(|()| self.find(false)) {
-            self.say = Words::new(why, Look::Bad);
-        }
+        self.writing = Writing::new()?;
+        self.clear()
     }
-
-    fn runs(&self) -> &[&'static str] {
-        &self.runs
-    }
-
-    fn key_context(&self) -> Context {
-        let mut context = Context::default();
-        context.set("searchBarFocus", handshake_shell_part::shortcuts::Value::Yes);
-        context
-    }
-
-    fn run(&mut self, command: &'static Command, _args: Option<&Value>, by: Actor) -> bool {
-        if command.name == BESIDE {
-            let list = self.wanted.list.clone();
-            let goes = self.source(&list).is_some_and(|source| source.goes_beside(&list));
-            let Some(row) = self.chosen.filter(|_| goes) else { return false };
-            if let Err(why) = self.pick(row, true, by) {
-                self.say = Words::new(why, Look::Bad);
-            }
-            return true;
-        }
-        let list = self.sources.iter().flat_map(|source| source.commands()).find(|(name, _)| *name == command.name);
-        let Some((_, list)) = list.copied() else { return false };
-        if let Err(why) = self.open_at(list) {
-            self.say = Words::new(why, Look::Bad);
-        }
-        true
-    }
-
-    fn wishes(&mut self) -> Vec<Wish> {
-        std::mem::take(&mut self.wishes)
-    }
-}
-
-/// A button behind a result. Its id is given by the bar.
-pub fn button(label: &str, name: String, on: Option<bool>) -> Button {
-    Button { id: String::new(), label: label.to_owned(), name, ask: None, disabled: None, on }
 }

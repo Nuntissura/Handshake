@@ -1,0 +1,10 @@
+[package]
+name = "handshake_search_source"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What a part of Handshake gives to the search bar: results to find, and what choosing one does. It knows no window."
+
+[dependencies]
+document_state = { path = "../../handshake_code_editor/document_state" }
+handpick = { git = "https://github.com/Nuntissura/assets.git", rev = "944a306ff436e1aa53d67ac17f0680c423e7597a" }

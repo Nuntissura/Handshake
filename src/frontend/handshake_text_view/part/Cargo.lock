@@ -1060,7 +1060,7 @@ dependencies = [
  "handshake_code_editor_quick_open",
  "handshake_code_editor_snippets",
  "handshake_page_view",
- "handshake_search_bar",
+ "handshake_search_source",
  "handshake_shell_part",
  "serde_json",
 ]
@@ -1162,15 +1162,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "handshake_search_bar"
+name = "handshake_search_source"
 version = "0.1.0"
 dependencies = [
+ "document_state",
  "handpick",
- "handshake_code_editor_quick_open",
- "handshake_page_view",
- "handshake_shell_part",
- "serde_json",
- "unicode-normalization",
 ]
 
 [[package]]

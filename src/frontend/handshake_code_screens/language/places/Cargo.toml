@@ -16,7 +16,7 @@ handshake_code_editor_quick_open = { path = "../../../handshake_code_editor/quic
 handshake_code_editor_selection = { path = "../../../handshake_code_editor/selection" }
 handshake_code_language = { path = "../host" }
 handshake_page_view = { path = "../../../handshake_page_view" }
-handshake_search_bar = { path = "../../../handshake_workbench/search_bar" }
+handshake_search_source = { path = "../../../handshake_workbench/search_source" }
 handshake_shell_part = { path = "../../../handshake_shell/part" }
 handshake_text_view_session = { path = "../../../handshake_text_view/session" }
 lsp-types = "0.95"

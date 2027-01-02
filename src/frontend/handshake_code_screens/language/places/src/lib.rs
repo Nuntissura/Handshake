@@ -21,7 +21,7 @@ pub use outline::follow;
 pub use state::{How, Places, What};
 
 use handshake_page_view::Place;
-use handshake_search_bar::Source;
+use handshake_search_source::Source;
 use handshake_shell_part::Part;
 
 pub fn symbols(places: &Places) -> Box<dyn Source> {
