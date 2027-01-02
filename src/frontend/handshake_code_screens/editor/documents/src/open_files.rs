@@ -216,6 +216,27 @@ impl OpenFiles {
         self.0.changed();
     }
 
+    /// Nobody is signed in any more: no folder is open. Only files with unsaved text stay.
+    pub fn signed_out(&self) {
+        self.keep();
+        {
+            let mut inner = self.inner();
+            (inner.folders, inner.recent, inner.kept) = Default::default();
+            inner.place = None;
+            inner.files.retain(File::is_unsaved);
+            let Inner { files, front, asked, .. } = &mut *inner;
+            let is_open = |id: FileId| files.iter().any(|file| file.id == id);
+            *front = front.filter(|id| is_open(*id));
+            asked.retain(|asked| is_open(asked.id));
+        }
+        self.0.changed();
+    }
+
+    /// The folder with the lists of the account that is signed in; `None` while nobody is.
+    pub fn account_dir(&self) -> Option<PathBuf> {
+        self.inner().place.as_ref().map(|(dir, _)| dir.clone())
+    }
+
     /// The opened folders, in their order.
     pub fn folders(&self) -> Vec<PathBuf> {
         self.inner().folders.clone()
