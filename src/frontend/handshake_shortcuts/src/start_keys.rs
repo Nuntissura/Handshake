@@ -269,6 +269,7 @@ const CODE: Table = ("editorTextFocus", &[
     ("ctrl+f12", "go_to_implementation", ""),
     ("shift+f12", "show_references", ""),
     ("ctrl+shift+f12", "peek_implementation", ""),
+    ("shift+alt+f12", "find_references", ""),
     ("shift+alt+h", "show_calls", ""),
     ("f2", "rename_symbol", ""),
     ("ctrl+.", "quick_fix", ""),

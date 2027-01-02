@@ -193,6 +193,8 @@ commands! {
     "peek_implementation", "editor.action.peekImplementation", "Peek Implementations";
     "peek_references", "editor.action.referenceSearch.trigger", "Peek References";
     "peek_type_definition", "editor.action.peekTypeDefinition", "Peek Type Definition";
+    "find_references", "references-view.findReferences", "Find All References";
+    "find_implementations", "references-view.findImplementations", "Find All Implementations";
     "next_reference", "references-view.next", "Go to Next Reference";
     "previous_reference", "references-view.prev", "Go to Previous Reference";
     "close_peek", "closeReferenceSearch", "Close Peek";
