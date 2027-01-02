@@ -11,6 +11,8 @@ use std::{
 };
 
 use async_trait::async_trait;
+#[cfg(target_os = "windows")]
+use handshake_program_environment::{environment, Reader};
 
 #[cfg(target_os = "windows")]
 use super::{
@@ -696,7 +698,7 @@ fn launch_detached_child(
             exe,
             args,
             cwd: launch_cwd(spec),
-            env: launch_env(&spec.env),
+            env: launch_env(&spec.env)?,
             job_limits: job_limits(&spec.resource_limits),
             startup_timeout: Some(Duration::from_secs(10)),
             startup_cancellation: None,
@@ -1685,7 +1687,7 @@ fn spawn_windows_attached_process(
         "after security capability construction",
     )?;
     startup_stage.store(ATTACHED_STARTUP_STAGE_ENVIRONMENT, Ordering::Release);
-    let env = Some(exact_attached_env(&adapter_id, &spec.env)?);
+    let env = exact_attached_env(&adapter_id, &spec.env)?;
     ensure_attached_startup_active(
         &adapter_id,
         &cancellation,
@@ -1998,22 +2000,15 @@ fn launch_cwd(spec: &ProcessSpec) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "windows")]
-fn launch_env(env: &BTreeMap<String, String>) -> Option<Vec<(OsString, OsString)>> {
-    if env.is_empty() {
-        return None;
+fn launch_env(env: &BTreeMap<String, String>) -> Result<Vec<(OsString, OsString)>, SandboxAdapterError> {
+    let given = environment(Reader::Model)
+        .map_err(|error| spawn_failed(format!("the environment of the sandbox could not be read: {error}")))?;
+    // Windows wants the names in order, whatever their case. What the caller gives wins.
+    let mut merged = BTreeMap::new();
+    for (name, value) in given.iter().map(|(name, value)| (name, value)).chain(env) {
+        merged.insert(name.to_ascii_lowercase(), (OsString::from(name), OsString::from(value)));
     }
-    let mut merged = rappct::launch::merge_parent_env(
-        env.iter()
-            .map(|(key, value)| (OsString::from(key), OsString::from(value)))
-            .collect(),
-    );
-    merged.sort_by(|left, right| {
-        left.0
-            .to_string_lossy()
-            .to_ascii_lowercase()
-            .cmp(&right.0.to_string_lossy().to_ascii_lowercase())
-    });
-    Some(merged)
+    Ok(merged.into_values().collect())
 }
 
 #[cfg(target_os = "windows")]

@@ -142,7 +142,8 @@ pub(crate) struct WindowsNativeLaunchOptions {
     pub(crate) exe: PathBuf,
     pub(crate) args: Vec<String>,
     pub(crate) cwd: Option<PathBuf>,
-    pub(crate) env: Option<Vec<(OsString, OsString)>>,
+    /// The whole of it. Nothing is added from the environment of the backend.
+    pub(crate) env: Vec<(OsString, OsString)>,
     pub(crate) job_limits: WindowsNativeJobLimits,
     pub(crate) startup_timeout: Option<Duration>,
     pub(crate) startup_cancellation: Option<Arc<StartupCancellation>>,
@@ -274,7 +275,7 @@ pub(crate) fn launch_restricted_appcontainer_into(
     let cmdline = command_line_for_process(&options.exe, &options.args);
     let mut cmdline_w = to_wide(OsStr::new(&cmdline));
     let cwd_w = options.cwd.as_ref().map(|path| to_wide(path.as_os_str()));
-    let env_block = options.env.as_ref().map(|env| build_env_block(env));
+    let env_block = build_env_block(&options.env);
     let mut desktop_w = to_wide(OsStr::new("winsta0\\default"));
 
     let mut startup = STARTUPINFOEXW::default();
@@ -287,13 +288,11 @@ pub(crate) fn launch_restricted_appcontainer_into(
     startup.lpAttributeList = attr_list.as_mut_ptr();
 
     let mut process_info = PROCESS_INFORMATION::default();
-    let mut flags = EXTENDED_STARTUPINFO_PRESENT
+    let flags = EXTENDED_STARTUPINFO_PRESENT
         | CREATE_SUSPENDED
         | CREATE_NO_WINDOW
-        | CREATE_NEW_PROCESS_GROUP;
-    if env_block.is_some() {
-        flags |= CREATE_UNICODE_ENVIRONMENT;
-    }
+        | CREATE_NEW_PROCESS_GROUP
+        | CREATE_UNICODE_ENVIRONMENT;
 
     let ok = unsafe {
         CreateProcessAsUserW(
@@ -304,10 +303,7 @@ pub(crate) fn launch_restricted_appcontainer_into(
             null(),
             1,
             flags,
-            env_block
-                .as_ref()
-                .map(|block| block.as_ptr() as *const c_void)
-                .unwrap_or(null()),
+            env_block.as_ptr() as *const c_void,
             cwd_w.as_ref().map(|wide| wide.as_ptr()).unwrap_or(null()),
             &startup.StartupInfo,
             &mut process_info,
