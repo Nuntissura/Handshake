@@ -806,7 +806,7 @@ impl NotePane {
         true
     }
 
-    fn typed(&mut self, text: &str, context: &PartContext<'_>, with: impl FnOnce(&mut TextView) -> bool) {
+    pub(crate) fn typed(&mut self, text: &str, context: &PartContext<'_>, with: impl FnOnce(&mut TextView) -> bool) {
         self.still = Instant::now();
         self.at_line_end = None;
         if with(&mut self.view) {

@@ -1,0 +1,16 @@
+[package]
+name = "handshake_note_tools"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The row of buttons above a note: each runs a command that the note has, and shows whether it holds at the cursor. What does not fit stands in a menu."
+
+[dependencies]
+handshake_file_dialog = { path = "../../handshake_file_dialog" }
+handshake_shell_part = { path = "../../handshake_shell/part" }
+handshake_shell_window = { path = "../../handshake_shell/window" }
+handshake_shortcuts = { path = "../../handshake_shortcuts" }
+handshake_text_pane = { path = "../../handshake_text_view/pane" }
+handshake_text_view_session = { path = "../../handshake_text_view/session" }
+# The one Kumihimo revision of the product window.
+kumihimo-ui = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "4704a2ef516face00640423bf5ca45f6c518fc26", version = "=0.3.1", default-features = false }

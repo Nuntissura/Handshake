@@ -10,6 +10,7 @@ mod draw;
 mod embeds;
 mod line;
 mod links;
+mod on;
 mod pane;
 mod rows;
 
