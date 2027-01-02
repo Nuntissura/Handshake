@@ -5,7 +5,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-321",
   "created_at_utc": "2027-01-02T05:43:42Z",
-  "updated_at_utc": "2027-01-02T05:43:42Z",
+  "updated_at_utc": "2027-01-02T05:45:30Z",
   "identity": {
     "mt_id": "MT-321",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -44,7 +44,8 @@
       "AC321-5",
       "AC321-6",
       "AC321-7",
-      "AC321-8"
+      "AC321-8",
+      "AC321-9"
     ],
     "materialized_acceptance": [
       {
@@ -78,6 +79,10 @@
       {
         "id": "AC321-8",
         "text": "Behaviour matches the version in Handshake Portal, except where the Operator said otherwise; each difference is written down."
+      },
+      {
+        "id": "AC321-9",
+        "text": "What is typed in a quick note is kept in the database at once, without a button. The Save button gives it a name and a place among the notes of the workspace; the small menu beside it saves a copy as a Markdown file in a folder that the person chooses. The card shows which of the two has happened."
       }
     ]
   },
@@ -133,7 +138,8 @@
           "AC321-5",
           "AC321-6",
           "AC321-7",
-          "AC321-8"
+          "AC321-8",
+          "AC321-9"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -186,7 +192,8 @@
       "AC321-5: The quick note is the editor of Notes itself (MT-286), with links and with tags that Loom knows; a quick note is an ordinary note in the database, with who made it, and can be opened in full.",
       "AC321-6: Files and folders can be added to a quick note, by dragging and by choosing.",
       "AC321-7: Logic and screen code of Handpick live in separate crates; the logic needs no window. A module of Handshake adds its own sources and actions through one small interface.",
-      "AC321-8: Behaviour matches the version in Handshake Portal, except where the Operator said otherwise; each difference is written down."
+      "AC321-8: Behaviour matches the version in Handshake Portal, except where the Operator said otherwise; each difference is written down.",
+      "AC321-9: What is typed in a quick note is kept in the database at once, without a button. The Save button gives it a name and a place among the notes of the workspace; the small menu beside it saves a copy as a Markdown file in a folder that the person chooses. The card shows which of the two has happened."
     ],
     "non_goals": [
       "Payment or a link with Handshake Portal.",
@@ -203,7 +210,8 @@
       "perhaps send out and agent to inspec handshake portal code and the handpick asset and how it behaves and works and where it needs extending in logic to fit handshake. make sure if the gui logic is separate because i think thoses assets were created before i introduced that general rule for all projects.",
       "you can if you want create a new mt inside wp kernel 012 for this handpick update/refactor. and make sure to also hand it over to gpt codex. this is a core feature i want to persist in handshake and all its modules in the future and i really want it usable in wp kernel 012.",
       "the version on handshake portal work pretty much how i want it to behave. search first, notes if no search result is found. this expands in a beautuful motion a card that or shows the search results or the note editor with editor tools at the top (under the searchbar, typing inside the searchbar when the quicknote is showing, make it possible to add files and folders to a note).",
-      "the quicknote editor is just the notes editor (more specifically, like obsidian, so linking, tags for loom can be added)"
+      "the quicknote editor is just the notes editor (more specifically, like obsidian, so linking, tags for loom can be added)",
+      "ohyeah it also needs a save button otherwise it just a db entry and has no file, not sure what to do here to be honest. because it easy on handshake portal website, everything is in the db"
     ],
     "earlier": [
       "packet.json#/operator_vulkan_gui_refactor_20261125 Q7",
@@ -212,5 +220,11 @@
   },
   "open_points": [
     "Temporary branches for a change of the Handpick asset (as with Kumihimo, MT-213): not yet named and approved by the Operator."
-  ]
+  ],
+  "lead_decision_save_20270102": {
+    "recorded_at_utc": "2027-01-02T05:45:30Z",
+    "decision": "What is typed in a quick note is kept in the database at once, without a button. The Save button gives it a name and a place among the notes of the workspace; the small menu beside it saves a copy as a Markdown file in a folder that the person chooses. The card shows which of the two has happened.",
+    "reason": "The Operator left the choice open. It follows the standing direction: notes live in the database, export on demand. The file is a copy; the note in the database stays the one that counts.",
+    "operator_may_change_it": true
+  }
 }
