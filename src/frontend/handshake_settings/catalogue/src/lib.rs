@@ -7,6 +7,7 @@
 //! Languages have the names of VS Code here, so that its `settings.json` fits: see [`language_name`].
 
 pub mod app;
+pub mod editor;
 pub mod emmet;
 pub mod files;
 pub mod git;
@@ -29,6 +30,7 @@ pub fn registry() -> Result<Registry, String> {
     let mut registry = Registry::default();
     for settings in [
         app::settings(),
+        editor::settings(),
         typing::settings(),
         files::settings(),
         history::settings(),
