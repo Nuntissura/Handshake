@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["motion", "layout_state", "navigation", "document_lifecycle", "operations", "session", "settings", "background", "workspace", "newest", "tags", "sidebar", "folders", "wiki", "collections", "calendar", "graph", "start_page", "health", "debug_export", "atelier_item", "canvas", "memory_proposals", "rename", "model_launch", "search_hits", "quick_switcher", "cloud_access", "session_limit", "drawer_counts", "engine_profiles", "flight_recorder", "stage", "locus", "relevant_memory"]
+members = ["motion", "layout_state", "navigation", "document_lifecycle", "operations", "session", "settings", "background", "workspace", "newest", "tags", "sidebar", "folders", "wiki", "collections", "calendar", "graph", "start_page", "health", "debug_export", "atelier_item", "canvas", "memory_proposals", "rename", "model_launch", "search_hits", "quick_switcher", "cloud_access", "session_limit", "drawer_counts", "engine_profiles", "flight_recorder", "stage", "locus", "relevant_memory", "shared_find"]
 
 [profile.dev]
 debug = "line-tables-only"

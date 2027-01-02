@@ -988,95 +988,6 @@ fn visit_node(
     serde_json::Value::Object(next)
 }
 
-fn shared_find_block_field(hit: &Hit, field: &str) -> Option<String> {
-    hit.block
-        .get(field)
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-}
-
-/// Project raw MT-029 graph-search rows into the two typed editor result lanes carried by the shared
-/// InteractionBus. Classification is producer-backed: code files are `source_kind=file` or Loom blocks
-/// whose `content_type=file`; notes are rich-document rows or Loom blocks whose `content_type=note`.
-/// Unrelated graph entities remain in Find-in-Files but are intentionally absent from this editor bridge.
-pub fn shared_editor_find_entries(
-    hits: &[Hit],
-) -> (
-    Vec<crate::interop::SharedCodeFindEntry>,
-    Vec<crate::interop::SharedNoteFindEntry>,
-) {
-    let mut code: Vec<crate::interop::SharedCodeFindEntry> = Vec::new();
-    let mut note: Vec<crate::interop::SharedNoteFindEntry> = Vec::new();
-    let mut code_identities = std::collections::HashSet::new();
-    let mut note_identities = std::collections::HashMap::<String, usize>::new();
-    for hit in hits {
-        let content_type = shared_find_block_field(hit, "content_type").unwrap_or_else(|| {
-            if hit.source_kind == "file" {
-                "file".to_owned()
-            } else if hit.source_kind == "document" {
-                "knowledge_rich_document".to_owned()
-            } else {
-                String::new()
-            }
-        });
-        let block_id = shared_find_block_field(hit, "block_id");
-        if hit.source_kind == "file" || content_type == "file" || content_type == "code_file" {
-            let identity = block_id.clone().unwrap_or_else(|| hit.ref_id.clone());
-            if !code_identities.insert(identity) {
-                continue;
-            }
-            code.push(crate::interop::SharedCodeFindEntry {
-                source_kind: hit.source_kind.clone(),
-                result_kind: hit.result_kind.clone(),
-                ref_id: hit.ref_id.clone(),
-                block_id,
-                content_type,
-                title: hit.title.clone(),
-                excerpt: hit.excerpt.clone(),
-            });
-            continue;
-        }
-        let authority_table = hit
-            .metadata
-            .get("authority_table")
-            .and_then(serde_json::Value::as_str);
-        if hit.source_kind == "document"
-            || content_type == "note"
-            || content_type == "knowledge_rich_document"
-            || authority_table == Some("knowledge_rich_documents")
-        {
-            let document_id = hit.document_id().map(str::to_owned);
-            let identity = document_id
-                .clone()
-                .or_else(|| block_id.clone())
-                .unwrap_or_else(|| hit.ref_id.clone());
-            let entry = crate::interop::SharedNoteFindEntry {
-                source_kind: hit.source_kind.clone(),
-                result_kind: hit.result_kind.clone(),
-                ref_id: hit.ref_id.clone(),
-                block_id,
-                document_id,
-                content_type,
-                title: hit.title.clone(),
-                excerpt: hit.excerpt.clone(),
-            };
-            if let Some(index) = note_identities.get(&identity).copied() {
-                // Prefer the authority `document` row over its derived Loom-note projection while
-                // retaining one canonical note result on the shared editor lane.
-                if hit.source_kind == "document" && note[index].source_kind != "document" {
-                    note[index] = entry;
-                }
-            } else {
-                note_identities.insert(identity, note.len());
-                note.push(entry);
-            }
-        }
-    }
-    (code, note)
-}
-
 // ── Client-side option filter (mirrors the React hitMatchesClientOptions) ─────────────────────────────
 
 /// Whether a hit passes the client-side option filter, mirroring the React `hitMatchesClientOptions`
@@ -2313,13 +2224,6 @@ impl FindInFilesPanelState {
     /// The number of hits passing the client-side option filter, via the memoized cache (cheap — no clone).
     pub fn visible_result_count(&self) -> usize {
         self.with_visible_indices(<[usize]>::len)
-    }
-
-    /// Monotonic read-only result revision for host bridges. It advances on query/filter invalidation,
-    /// workspace rebind, and accepted backend delivery, allowing the shell to avoid cloning a large
-    /// paginated result set every frame.
-    pub fn results_generation(&self) -> u64 {
-        self.results_generation
     }
 
     /// `true` when a non-stale preview with plans exists (gates the Apply button — AC-8).

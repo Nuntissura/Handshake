@@ -112,14 +112,8 @@ fn standard_handler(id: &str) -> super::interaction_bus::CommandHandler {
                 ctx.request_repaint();
             }
         }),
-        // SelectAll remains a focused-surface intent.
-        CMD_SELECT_ALL => Arc::new(|ctx, _bus| {
-            ctx.request_repaint();
-        }),
-        // Find starts the single product-owned shared lifecycle. HandshakeApp then fans the one live query
-        // into the mounted code + note native engines and publishes their typed results on this same bus.
-        CMD_FIND => Arc::new(|ctx, bus| {
-            bus.request_shared_find();
+        // The focused pane answers these itself.
+        CMD_SELECT_ALL | CMD_FIND => Arc::new(|ctx, _bus| {
             ctx.request_repaint();
         }),
         // CommandPalette: open the shared palette modal (the bus owns the open flag; the existing modal

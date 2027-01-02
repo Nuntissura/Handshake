@@ -1,0 +1,6 @@
+[package]
+name = "handshake_app_state_shared_find"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "One search text for the code file and the note that are open side by side."

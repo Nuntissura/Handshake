@@ -1,0 +1,11 @@
+# Checks of the search text that a code file and a note share (MT-218). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_app_state_shared_find_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+handshake_app_state_shared_find = { path = "../../src/frontend/handshake_app_state/shared_find" }

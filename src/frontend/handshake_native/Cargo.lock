@@ -2015,6 +2015,7 @@ dependencies = [
  "handshake_app_state_session",
  "handshake_app_state_session_limit",
  "handshake_app_state_settings",
+ "handshake_app_state_shared_find",
  "handshake_app_state_sidebar",
  "handshake_app_state_stage",
  "handshake_app_state_tags",
@@ -2321,6 +2322,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "handshake_app_state_shared_find"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_app_state_sidebar"

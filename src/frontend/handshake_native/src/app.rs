@@ -34,6 +34,7 @@ mod flight_recorder;
 mod stage;
 mod locus;
 mod relevant_memory;
+mod shared_find;
 mod session_limit;
 mod settings_saving;
 mod backend_watch;
@@ -372,11 +373,7 @@ pub struct HandshakeApp {
     /// Exact MT-029 states keyed by mounted pane identity. The host observes the active pane's real
     /// query and accepted backend results to bridge global Find into the shared editor InteractionBus.
     find_in_files_state: Arc<Mutex<BTreeMap<PaneId, crate::find_in_files::FindInFilesPanelState>>>,
-    /// Revision key + typed projection cache for the shared global-Find bridge. MT-029 can return a
-    /// paginated workspace-sized result set, so raw rows are projected only when its revision changes.
-    shared_find_projection_key: Option<(u64, u64, String, bool)>,
-    shared_find_code_entries: Vec<crate::interop::SharedCodeFindEntry>,
-    shared_find_note_entries: Vec<crate::interop::SharedNoteFindEntry>,
+    shared_find: handshake_app_state_shared_find::SharedFind,
     /// MT-098: shared Runtime Chat panel state rendered by the `PaneType::RuntimeChat` factory. The shell
     /// pushes the live theme palette into it each frame; send attempts return a typed EndpointMissing
     /// blocker until a real native HTTP chat route exists.
@@ -1691,9 +1688,7 @@ impl HandshakeApp {
             loom_search_v2_shared,
             find_in_files_shared,
             find_in_files_state,
-            shared_find_projection_key: None,
-            shared_find_code_entries: Vec::new(),
-            shared_find_note_entries: Vec::new(),
+            shared_find: Default::default(),
             runtime_chat_panel,
             editor_mounts,
             local_account: crate::local_account::AccountUi::default(),
@@ -3034,7 +3029,7 @@ impl HandshakeApp {
     ///   and keyboard undo share one stack (AC-004 / MC-002 / RISK-002).
     /// - **Cut / Copy / Paste / Select All** dispatch the registered [`CMD_CUT`]/[`CMD_COPY`]/[`CMD_PASTE`]/
     ///   [`CMD_SELECT_ALL`] on the bus (the MT-031 shared clipboard + selection substrate).
-    /// - **Find** dispatches [`CMD_FIND`]; **Find/Replace in Files** opens the MT-029 `FindInFiles` surface
+    /// - **Find** opens the search of the editor in front; **Find/Replace in Files** opens the MT-029 `FindInFiles` surface
     ///   pane (the existing workspace-search route).
     /// - **Save / Save All / Save As / Export** route to the MT-020 editor save path via the mounted code
     ///   pane's command channel (`request_save_for_host`), recording `last_editor_command` so the dispatch
@@ -3179,7 +3174,7 @@ impl HandshakeApp {
                         return true;
                     }
                     (Some(target), cr::CMD_EDITOR_FIND_FIND) => {
-                        return self.dispatch_shared_find_command(ctx, target);
+                        return self.open_find(ctx, target);
                     }
                     (Some(ActiveEditorTarget::Rich), cr::CMD_EDITOR_EDIT_SELECT_ALL) => {
                         let rich_state = self.active_rich_state();
@@ -3228,7 +3223,7 @@ impl HandshakeApp {
             },
             cr::CMD_EDITOR_FIND_IN_FILES | cr::CMD_EDITOR_REPLACE_IN_FILES => {
                 let replace = command_id == cr::CMD_EDITOR_REPLACE_IN_FILES;
-                if !self.dispatch_shared_find_in_files_command(ctx, replace) {
+                if !self.open_find_in_files(ctx, replace) {
                     tracing::info!("editor command {command_id} could not open Find in Files; no-op");
                     return false;
                 }
@@ -5134,360 +5129,6 @@ impl HandshakeApp {
         (shows_default && self.editor_target_for_pane(&owner).is_some()).then_some(owner)
     }
 
-    /// Dispatch the one canonical shared Find command, then mount both native find engines while granting
-    /// keyboard focus only to the operator's active pane. No callbacks are registered here: the bus owns a
-    /// fixed lifecycle/query/result slot, so repeated commands and remounts cannot accumulate consumers.
-    fn dispatch_shared_find_command(
-        &mut self,
-        ctx: &egui::Context,
-        target: ActiveEditorTarget,
-    ) -> bool {
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let dispatched = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-            crate::interop::register_standard_commands(
-                bus,
-                crate::interop::EditorSurfaceKind::Code,
-            );
-            bus.dispatch_command(ctx, crate::interop::CMD_FIND)
-        })
-        .unwrap_or(false);
-        if !dispatched {
-            return false;
-        }
-
-        let code_panel = self.active_mounted_code_panel();
-        let pattern = match target {
-            ActiveEditorTarget::Code => {
-                code_panel.open_find(false);
-                let rich_state = self.active_rich_state();
-                if let Ok(mut rich) = rich_state.lock() {
-                    rich.open_find_replace_passive(false);
-                }
-                code_panel
-                    .find_state()
-                    .map(|find| find.query.pattern)
-                    .unwrap_or_default()
-            }
-            ActiveEditorTarget::Rich => {
-                code_panel.open_find_passive(false);
-                let rich_state = self.active_rich_state();
-                rich_state
-                    .lock()
-                    .ok()
-                    .map(|mut rich| {
-                        rich.open_find_replace_for_host(false);
-                        rich.find_replace
-                            .as_ref()
-                            .map(|find| find.query.pattern.clone())
-                            .unwrap_or_default()
-                    })
-                    .unwrap_or_default()
-            }
-        };
-        self.apply_shared_find_query(ctx, pattern);
-        ctx.request_repaint();
-        true
-    }
-
-    /// Open the real MT-029 global Find-in-Files surface and join it to the mounted rich-document find
-    /// lifecycle through the existing InteractionBus. The query remains owned by the rendered MT-029
-    /// panel; this host bridge only observes it and publishes accepted backend rows.
-    fn dispatch_shared_find_in_files_command(
-        &mut self,
-        ctx: &egui::Context,
-        replace: bool,
-    ) -> bool {
-        // It searches the whole workspace: without an editor to join to it, the search surface just opens.
-        if self.active_editor_target(ctx).is_none() {
-            ctx.request_repaint();
-            return self.open_content_on_active_pane(PaneType::FindInFiles, None);
-        }
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let dispatched = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-            crate::interop::register_standard_commands(
-                bus,
-                crate::interop::EditorSurfaceKind::Code,
-            );
-            bus.dispatch_command(ctx, crate::interop::CMD_FIND)
-        })
-        .unwrap_or(false);
-        if !dispatched {
-            ctx.request_repaint();
-            return false;
-        }
-        let rich_state = self.active_rich_state();
-        if let Ok(mut rich) = rich_state.lock() {
-            rich.open_find_replace_passive(replace);
-        }
-        let opened = self.open_content_on_active_pane(PaneType::FindInFiles, None);
-        if !opened {
-            let _ = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                bus.close_shared_find();
-            });
-            return false;
-        }
-        self.shared_find_projection_key = None;
-        ctx.request_repaint();
-        true
-    }
-
-    /// Run one query through both shipped native find state machines and publish the typed result pair on
-    /// the same InteractionBus. This is synchronous today, but the bus generation gate already rejects a
-    /// stale future asynchronous result after rapid query replacement.
-    fn apply_shared_find_query(&mut self, ctx: &egui::Context, pattern: String) {
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let Some(query) = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-            bus.update_shared_find_query(pattern)
-        }) else {
-            ctx.request_repaint();
-            return;
-        };
-
-        let code_panel = self.active_mounted_code_panel();
-        if !code_panel.is_find_open() {
-            code_panel.open_find_passive(false);
-        }
-        if code_panel
-            .find_state()
-            .is_some_and(|find| find.query.pattern != query.pattern)
-        {
-            code_panel.set_find_query(query.pattern.clone());
-        }
-        let code_hits = code_panel
-            .find_state()
-            .map(|find| find.matches.len())
-            .unwrap_or_default();
-
-        let rich_state = self.active_rich_state();
-        let Some(note_hits) = rich_state.lock().ok().and_then(|mut rich| {
-            let document = rich.with_document(Clone::clone).ok()?;
-            if rich.find_replace.is_none() {
-                rich.open_find_replace_passive(false);
-            }
-            if let Some(mut find) = rich.find_replace.take() {
-                if find.query.pattern != query.pattern {
-                    find.query.pattern = query.pattern.clone();
-                }
-                // Rescan even when the text is unchanged so document edits are reflected in the typed
-                // result pair without waiting for another query edit.
-                find.rescan(&document);
-                let hits = find.scan.len();
-                rich.find_replace = Some(find);
-                Some(hits)
-            } else {
-                Some(0)
-            }
-        }) else {
-            // A concurrent rich-editor operation owns the state this frame. Keep the current typed result
-            // provisional and retry; never publish a fabricated zero-note result for lock contention.
-            ctx.request_repaint();
-            return;
-        };
-
-        let published = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-            bus.publish_shared_find_results(
-                &query,
-                crate::interop::SharedCodeFindResults {
-                    entries: Vec::new(),
-                    mounted_match_count: code_hits,
-                },
-                crate::interop::SharedNoteFindResults {
-                    entries: Vec::new(),
-                    mounted_match_count: note_hits,
-                },
-            )
-        })
-        .unwrap_or(false);
-        if !published {
-            ctx.request_repaint();
-        }
-    }
-
-    /// Observe the rendered MT-029 state after the pane frame, project only current backend rows into
-    /// typed code/note lanes, and run the same query through the mounted rich-document find engine.
-    fn drive_shared_find_in_files(&mut self, ctx: &egui::Context) {
-        let workspace_generation = self
-            .find_in_files_shared
-            .lock()
-            .map(|shared| shared.workspace_generation)
-            .unwrap_or_default();
-        let state_handle = Arc::clone(&self.find_in_files_state);
-        let active_pane = self.active_pane.clone();
-        let Some((pattern, projection_key, projection)) =
-            state_handle.lock().ok().and_then(|states| {
-                let state = active_pane
-                    .as_ref()
-                    .and_then(|pane_id| states.get(pane_id))
-                    .or_else(|| states.values().next())?;
-                let pattern = state.query.clone();
-                let current_search_key = state.current_search_key();
-                let results_are_current = !pattern.trim().is_empty()
-                    && !state.search_in_flight()
-                    && state.result_set_key.as_deref() == Some(current_search_key.as_str());
-                let projection_key = (
-                    workspace_generation,
-                    state.results_generation(),
-                    pattern.clone(),
-                    results_are_current,
-                );
-                let projection = (self.shared_find_projection_key.as_ref()
-                    != Some(&projection_key))
-                .then(|| {
-                    if results_are_current {
-                        crate::find_in_files::shared_editor_find_entries(&state.results)
-                    } else {
-                        (Vec::new(), Vec::new())
-                    }
-                });
-                Some((pattern, projection_key, projection))
-            })
-        else {
-            ctx.request_repaint();
-            return;
-        };
-        let projection_changed = projection.is_some();
-        if let Some((code, note)) = projection {
-            self.shared_find_projection_key = Some(projection_key);
-            self.shared_find_code_entries = code;
-            self.shared_find_note_entries = note;
-        }
-
-        let rich_state = self.active_rich_state();
-        let Some(note_hits) = rich_state.lock().ok().and_then(|mut rich| {
-            let document = rich.with_document(Clone::clone).ok()?;
-            if rich.find_replace.is_none() {
-                rich.open_find_replace_passive(false);
-            }
-            if let Some(mut find) = rich.find_replace.take() {
-                if find.query.pattern != pattern {
-                    find.query.pattern = pattern.clone();
-                }
-                find.rescan(&document);
-                let hits = find.scan.len();
-                rich.find_replace = Some(find);
-                Some(hits)
-            } else {
-                Some(0)
-            }
-        }) else {
-            ctx.request_repaint();
-            return;
-        };
-
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let published = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-            let query = bus.update_shared_find_query(pattern);
-            if !projection_changed
-                && bus.shared_find_results().query == query
-                && bus.shared_find_results().note.mounted_match_count == note_hits
-            {
-                return true;
-            }
-            bus.publish_shared_find_results(
-                &query,
-                crate::interop::SharedCodeFindResults {
-                    entries: self.shared_find_code_entries.clone(),
-                    mounted_match_count: 0,
-                },
-                crate::interop::SharedNoteFindResults {
-                    entries: self.shared_find_note_entries.clone(),
-                    mounted_match_count: note_hits,
-                },
-            )
-        })
-        .unwrap_or(false);
-        if !published {
-            ctx.request_repaint();
-        }
-    }
-
-    /// Post-render shared Find driver. Reading after pane rendering captures a query typed this frame. If
-    /// the active pane closed its native find UI, the shared lifecycle closes instead of reopening it on
-    /// the next frame (Escape remains lifecycle-safe).
-    fn drive_shared_find(&mut self, ctx: &egui::Context) {
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let Some(active) =
-            crate::interop::InteractionBus::with_try_lock(&bus, |bus| bus.shared_find_is_active())
-        else {
-            ctx.request_repaint();
-            return;
-        };
-        let global_find_active = self
-            .active_pane
-            .as_ref()
-            .and_then(|pane_id| self.pane_type_for(pane_id))
-            == Some(PaneType::FindInFiles);
-        if active && global_find_active {
-            self.drive_shared_find_in_files(ctx);
-            return;
-        }
-        let Some(target) = self.active_editor_target(ctx) else {
-            return;
-        };
-        let active_pattern = match target {
-            ActiveEditorTarget::Code => self
-                .active_mounted_code_panel()
-                .find_state()
-                .map(|find| find.query.pattern),
-            ActiveEditorTarget::Rich => {
-                let rich_state = self.active_rich_state();
-                rich_state.lock().ok().and_then(|rich| {
-                    rich.find_replace
-                        .as_ref()
-                        .map(|find| find.query.pattern.clone())
-                })
-            }
-        };
-        if !active {
-            // A pane-local Ctrl+F is also an operator-facing Find entry. Detect the native panel opened by
-            // that real shortcut, dispatch the same canonical bus command exactly once, and mount only the
-            // inactive half passively. Menu/palette Find already activated the bus before reaching here.
-            let Some(pattern) = active_pattern else {
-                return;
-            };
-            let dispatched = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                crate::interop::register_standard_commands(
-                    bus,
-                    crate::interop::EditorSurfaceKind::Code,
-                );
-                bus.dispatch_command(ctx, crate::interop::CMD_FIND)
-            })
-            .unwrap_or(false);
-            if !dispatched {
-                ctx.request_repaint();
-                return;
-            }
-            match target {
-                ActiveEditorTarget::Code => {
-                    let rich_state = self.active_rich_state();
-                    if let Ok(mut rich) = rich_state.lock() {
-                        rich.open_find_replace_passive(false);
-                    };
-                }
-                ActiveEditorTarget::Rich => {
-                    self.active_mounted_code_panel().open_find_passive(false);
-                }
-            }
-            self.apply_shared_find_query(ctx, pattern);
-            return;
-        }
-
-        if let Some(pattern) = active_pattern {
-            self.apply_shared_find_query(ctx, pattern);
-        } else {
-            // Shared Find closes as one lifecycle: Escape in the active pane must not leave the passive
-            // half open, nor may that passive half auto-reactivate the command after focus changes.
-            self.active_mounted_code_panel().close_find();
-            let rich_state = self.active_rich_state();
-            if let Ok(mut rich) = rich_state.lock() {
-                rich.find_replace = None;
-            }
-            let _ = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                bus.close_shared_find();
-            });
-        }
-    }
-
     fn dispatch_clipboard_editor_command(
         &mut self,
         ctx: &egui::Context,
@@ -5903,9 +5544,7 @@ impl HandshakeApp {
             Arc::clone(&self.find_in_files_shared),
         );
         self.find_in_files_state = find_in_files_factory.states_handle();
-        self.shared_find_projection_key = None;
-        self.shared_find_code_entries.clear();
-        self.shared_find_note_entries.clear();
+        self.shared_find = Default::default();
         self.factories
             .insert(PaneType::FindInFiles, Box::new(find_in_files_factory));
         // MT-034/MT-065: Quick Switcher search and the follow-up code-symbol resolver are one
@@ -11425,8 +11064,6 @@ impl HandshakeApp {
         // Drained AFTER the pane host so a Save/Undo/Redo/OpenCommandPalette keypress or a wikilink/
         // backlink/tag chip click handled THIS frame is dispatched THIS frame.
         self.drive_editor_mounts(ctx);
-        // MT-046 IC-08: after both mounted editors have rendered, fan the one live operator query through
-        // both native find engines and publish their typed result pair on the shared InteractionBus.
         self.drive_shared_find(ctx);
 
         // MT-064 FEMS "Propose to Memory": mounted editors publish their current focus, selection, and

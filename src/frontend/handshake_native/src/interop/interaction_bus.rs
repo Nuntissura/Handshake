@@ -121,67 +121,6 @@ pub const CMD_REDO: &str = "interop.redo";
 /// route-to-stage, canvas placement), regardless of which pane is focused.
 pub const CMD_UNDO_CROSS_PANE: &str = "interop.undo-cross-pane";
 
-/// One generation of the operator's shared native-editor Find query. The generation advances only when
-/// the query text changes, so a consumer can reject a late result produced for an older rapid edit.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SharedFindQuery {
-    pub generation: u64,
-    pub pattern: String,
-}
-
-/// One code-file result produced by the MT-029 workspace search backend. The backend identity is kept
-/// intact so another pane/agent can route the entry without reconstructing it from display text.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SharedCodeFindEntry {
-    pub source_kind: String,
-    pub result_kind: String,
-    pub ref_id: String,
-    pub block_id: Option<String>,
-    pub content_type: String,
-    pub title: String,
-    pub excerpt: String,
-}
-
-/// Typed code side of the shared query. `entries` are authoritative global MT-029 backend rows;
-/// `mounted_match_count` is the current local editor scan and is deliberately separate so a local
-/// Ctrl+F match can never be misrepresented as a workspace search result.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SharedCodeFindResults {
-    pub entries: Vec<SharedCodeFindEntry>,
-    pub mounted_match_count: usize,
-}
-
-/// One note result produced by the MT-029 workspace search backend. Rich-document and Loom-note rows
-/// share this typed projection while retaining their producer ids.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SharedNoteFindEntry {
-    pub source_kind: String,
-    pub result_kind: String,
-    pub ref_id: String,
-    pub block_id: Option<String>,
-    pub document_id: Option<String>,
-    pub content_type: String,
-    pub title: String,
-    pub excerpt: String,
-}
-
-/// Typed note side of the shared query. Backend entries and the mounted rich-document scan remain
-/// distinct evidence rather than being collapsed into an unverifiable count.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SharedNoteFindResults {
-    pub entries: Vec<SharedNoteFindEntry>,
-    pub mounted_match_count: usize,
-}
-
-/// The latest accepted result pair for one shared query. Code and note results remain separate typed
-/// fields because they route to different editor surfaces and carry different producer identities.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SharedFindResults {
-    pub query: SharedFindQuery,
-    pub code: SharedCodeFindResults,
-    pub note: SharedNoteFindResults,
-}
-
 // ── AccessKit author_ids for the cross-pane command surface (the contract's named ids) ───────────────
 /// AccessKit author_id for the command-palette trigger button (Role::Button).
 pub const COMMAND_PALETTE_TRIGGER_AUTHOR_ID: &str = "command-palette-trigger";
@@ -535,14 +474,6 @@ pub struct InteractionBus {
     focus_owner_cross_only: bool,
     /// The cross-pane command registry (WRAP-not-fork: runtime melt-together commands only).
     commands: CommandBus,
-    /// Whether the product-owned shared Find lifecycle is active. This is fixed bus state rather than a
-    /// list of surface callbacks, so repeated pane mounts/command registration cannot duplicate fan-out.
-    shared_find_active: bool,
-    /// Monotonic count of actual canonical `CMD_FIND` dispatches (the CTRL-1 observable).
-    shared_find_dispatch_generation: u64,
-    /// Latest shared query and its accepted typed code/note result pair.
-    shared_find_query: SharedFindQuery,
-    shared_find_results: SharedFindResults,
     /// The in-memory richest-variant clipboard cache: the cross-pane Paste reads THIS first so a
     /// `LoomBlockRef`/`AtelierRef` survives a round-trip the plain-text OS clipboard would flatten.
     clipboard_cache: Option<ClipboardPayload>,
@@ -639,10 +570,6 @@ impl InteractionBus {
             focus_owner: None,
             focus_owner_cross_only: false,
             commands: CommandBus::default(),
-            shared_find_active: false,
-            shared_find_dispatch_generation: 0,
-            shared_find_query: SharedFindQuery::default(),
-            shared_find_results: SharedFindResults::default(),
             clipboard_cache: None,
             pending_clipboard_command: None,
             command_palette_open: false,
@@ -818,10 +745,6 @@ impl InteractionBus {
         self.pending_code_symbol = None;
         self.pending_locus_ref = None;
         self.pending_memory_proposal_request = None;
-        self.shared_find_active = false;
-        self.shared_find_dispatch_generation = 0;
-        self.shared_find_query = SharedFindQuery::default();
-        self.shared_find_results = SharedFindResults::default();
         // Pane ids are reused by the shell across workspace mounts, while undo closures capture the
         // state that was live when the action was recorded. Reset the whole scope so neither ordinary
         // history nor a provisional async compensation can cross the workspace boundary. A late
@@ -1013,73 +936,6 @@ impl InteractionBus {
     /// commands (Copy/Cut/Paste/SelectAll/Find/CommandPalette) into the one shared surface.
     pub fn register_command(&mut self, descriptor: CommandDescriptor) {
         self.commands.register(descriptor);
-    }
-
-    /// Start/refocus the product-owned shared Find lifecycle. Called only by the canonical `CMD_FIND`
-    /// handler, making this generation the exact count of real command dispatches.
-    pub fn request_shared_find(&mut self) {
-        self.shared_find_active = true;
-        self.shared_find_dispatch_generation = self.shared_find_dispatch_generation.wrapping_add(1);
-    }
-
-    pub fn shared_find_is_active(&self) -> bool {
-        self.shared_find_active
-    }
-
-    pub fn shared_find_dispatch_generation(&self) -> u64 {
-        self.shared_find_dispatch_generation
-    }
-
-    /// Publish the newest operator query. Re-publishing the same text is a deduplicated no-op; a rapid
-    /// replacement advances once for each text actually observed by the product driver.
-    pub fn update_shared_find_query(&mut self, pattern: impl Into<String>) -> SharedFindQuery {
-        let pattern = pattern.into();
-        if self.shared_find_query.pattern != pattern {
-            self.shared_find_query.generation = self.shared_find_query.generation.wrapping_add(1);
-            self.shared_find_query.pattern = pattern;
-            self.shared_find_results = SharedFindResults {
-                query: self.shared_find_query.clone(),
-                ..SharedFindResults::default()
-            };
-        }
-        self.shared_find_query.clone()
-    }
-
-    pub fn shared_find_query(&self) -> &SharedFindQuery {
-        &self.shared_find_query
-    }
-
-    /// Accept typed results only for the current query generation. This prevents a late MT-029 backend
-    /// completion from overwriting a rapid replacement or workspace rebind.
-    pub fn publish_shared_find_results(
-        &mut self,
-        query: &SharedFindQuery,
-        code: SharedCodeFindResults,
-        note: SharedNoteFindResults,
-    ) -> bool {
-        if query != &self.shared_find_query || !self.shared_find_active {
-            return false;
-        }
-        self.shared_find_results = SharedFindResults {
-            query: query.clone(),
-            code,
-            note,
-        };
-        true
-    }
-
-    pub fn shared_find_results(&self) -> &SharedFindResults {
-        &self.shared_find_results
-    }
-
-    /// Close the shared lifecycle after the active surface closes its find UI (Escape). The last query is
-    /// retained for a refocus, but no stale hits remain exposed while Find is closed.
-    pub fn close_shared_find(&mut self) {
-        self.shared_find_active = false;
-        self.shared_find_results = SharedFindResults {
-            query: self.shared_find_query.clone(),
-            ..SharedFindResults::default()
-        };
     }
 
     /// Borrow the command registry (for the palette listing / tests).
