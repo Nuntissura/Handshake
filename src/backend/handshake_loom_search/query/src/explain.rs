@@ -1,6 +1,12 @@
 use crate::term::{Kind, Term};
-use crate::wire::Line;
 use crate::{Node, Part, Query, Value};
+
+/// A line of [`Query::explain`]. What belongs to the line above it is deeper.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub depth: usize,
+    pub text: String,
+}
 
 impl Query {
     /// What is looked for, in words, a line for each part of it.

@@ -13,6 +13,7 @@ mod term;
 pub mod wire;
 
 pub use excluded::Excluded;
+pub use explain::Line;
 pub use find::Found;
 pub use note::Note;
 

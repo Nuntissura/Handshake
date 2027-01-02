@@ -20,6 +20,10 @@ pub fn look(notes: &[Kept], query: &Query, excluded: &Excluded, ask: &Ask) -> An
     let (mut fits, cut_short) = find(notes, query, excluded);
     sort(&mut fits, ask.sort);
     let places = fits.iter().map(|(_, found)| found.text.len()).sum();
+    let answer = Answer { notes: fits.len(), places, cut_short, ..Answer::default() };
+    if ask.only_paths {
+        return Answer { paths: fits.iter().map(|(kept, _)| kept.note.path().to_owned()).collect(), ..answer };
+    }
     let hits = fits.iter().skip(ask.from).take(ask.notes.min(MOST_NOTES));
     let hits = hits.map(|(kept, found)| Hit {
         note: kept.id.0.clone(),
@@ -30,7 +34,7 @@ pub fn look(notes: &[Kept], query: &Query, excluded: &Excluded, ask: &Ask) -> An
         places: found.text.len(),
         excerpts: excerpts(kept.note.text(), &found.text, ask.more_context),
     });
-    Answer { explained: query.explain(), hits: hits.collect(), notes: fits.len(), places, loading: false, cut_short }
+    Answer { hits: hits.collect(), ..answer }
 }
 
 /// The notes that fit, and whether there was not enough time for all.

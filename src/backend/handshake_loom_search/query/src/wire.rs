@@ -29,13 +29,14 @@ pub struct Ask {
     /// The first note to give, and how many.
     pub from: usize,
     pub notes: usize,
+    /// Give only the paths of all notes that fit, for a list of them.
+    pub only_paths: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Answer {
-    /// What is looked for, in words.
-    pub explained: Vec<Line>,
     pub hits: Vec<Hit>,
+    pub paths: Vec<String>,
     /// All notes that fit, also those that are not in `hits`.
     pub notes: usize,
     /// All places in them.
@@ -44,12 +45,6 @@ pub struct Answer {
     pub loading: bool,
     /// Looking took too long and was ended, so there may be more.
     pub cut_short: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Line {
-    pub depth: usize,
-    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
