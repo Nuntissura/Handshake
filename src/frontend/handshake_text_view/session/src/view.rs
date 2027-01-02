@@ -10,6 +10,7 @@ use handshake_code_editor_view_model::caret_view::{scroll_to_show, CaretView};
 use handshake_code_editor_view_model::row_moves::{page, RowMove, RowMoves};
 use handshake_code_editor_view_model::visual_rows::{RowInputs, VisualRowIndex};
 use handshake_code_structure::folding::{FoldRegion, FoldSet};
+use handshake_text_heights::{Heights, Special};
 use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::{Cursor, MoveDir};
 use handshake_text_mechanics::word_wrap::WrapConfig;
@@ -62,6 +63,12 @@ pub struct TextView {
     glyph: f32,
     line: f32,
     scroll_y: f32,
+    /// Lines with room above them, in order, and that room.
+    rooms: Vec<(usize, f32)>,
+    room_below: f32,
+    heights: Heights,
+    /// What the heights were made for; `None`: make them again.
+    placed: Option<(u64, Option<usize>, f32)>,
 }
 
 impl TextView {
@@ -74,6 +81,7 @@ impl TextView {
             glyph_width: 1.0,
         };
         let rows = VisualRowIndex::build(inputs, &text, folds.set());
+        let heights = Heights::new(1.0, rows.total_rows(), &[], 0.0);
         Self {
             document,
             seen,
@@ -95,6 +103,10 @@ impl TextView {
             glyph: 1.0,
             line: 1.0,
             scroll_y: 0.0,
+            rooms: Vec::new(),
+            room_below: 0.0,
+            heights,
+            placed: None,
         }
     }
 
@@ -118,7 +130,51 @@ impl TextView {
         };
         self.rows.update(inputs, &buffer, self.folds.set());
         self.laid_out = buffer.clone();
+        let now = Some((self.seen, inputs.columns(), self.line));
+        if self.placed != now {
+            self.placed = now;
+            self.place_rows(&buffer);
+        }
         buffer
+    }
+
+    fn folds_changed(&mut self) {
+        self.rows.folds_changed();
+        self.placed = None;
+    }
+
+    fn place_rows(&mut self, buffer: &TextBuffer) {
+        // A folded line is not there, so its room is not either.
+        let shown = self.rooms.iter().filter(|(line, _)| *line < buffer.len_lines() && self.folds.shown_line(*line) == *line);
+        let special: Vec<Special> = shown
+            .map(|(line, room)| Special {
+                row: self.rows.row_of(line_start(*line, buffer), buffer),
+                room_above: *room,
+                height: self.line,
+            })
+            .collect();
+        self.heights = Heights::new(self.line, self.rows.total_rows(), &special, self.room_below);
+    }
+
+    /// Room above lines, each with its height, for what is no text: old lines, a message. A line has one room, with the
+    /// height of all that stands there. They stay with their lines until other ones are given.
+    pub fn set_rooms(&mut self, mut rooms: Vec<(usize, f32)>, room_below: f32) {
+        rooms.sort_by_key(|(line, _)| *line);
+        rooms.dedup_by(|next, kept| {
+            let same = next.0 == kept.0;
+            if same {
+                kept.1 += next.1;
+            }
+            same
+        });
+        if (&self.rooms, self.room_below) != (&rooms, room_below) {
+            (self.rooms, self.room_below, self.placed) = (rooms, room_below, None);
+        }
+    }
+
+    /// Where the rows stand, as of the last [`Self::lay_out`] or [`Self::rows`].
+    pub fn heights(&self) -> &Heights {
+        &self.heights
     }
 
     fn wrap_config(&self) -> WrapConfig {
@@ -139,8 +195,12 @@ impl TextView {
         let changes = self.document.changes_since(before).unwrap_or_default();
         let first = changes.iter().flat_map(|change| change.edits.iter()).map(|edit| edit.start).min().unwrap_or(0);
         let line = line_of(first.min(self.laid_out.len_bytes()), &self.laid_out);
-        self.folds.lines_moved(line, new as isize - old as isize);
-        self.rows.folds_changed();
+        let by = new as isize - old as isize;
+        self.folds.lines_moved(line, by);
+        for room in self.rooms.iter_mut().filter(|room| room.0 > line) {
+            room.0 = room.0.saturating_add_signed(by).max(line);
+        }
+        self.folds_changed();
     }
 
     /// Looks for what can be folded in the text of now.
@@ -150,7 +210,7 @@ impl TextView {
         }
         let Some((language, tree)) = self.document.structure(self.seen) else { return };
         if self.folds.find(self.seen, buffer, language, tree) {
-            self.rows.folds_changed();
+            self.folds_changed();
         }
     }
 
@@ -169,11 +229,11 @@ impl TextView {
         self.find_folds(&buffer);
         let shows = self.caret_view.take(self.caret());
         if shows && self.folds.reveal(line_of(self.caret(), &buffer)) {
-            self.rows.folds_changed();
+            self.folds_changed();
         }
         self.sync();
         if shows {
-            let top = self.row_of(self.caret(), &buffer) as f32 * self.line;
+            let top = self.heights.place(self.row_of(self.caret(), &buffer)).1 as f32;
             if let Some(to) = scroll_to_show(self.scroll_y, self.size.1, top, top + self.line, 0.0) {
                 self.scroll_y = to;
             }
@@ -186,12 +246,12 @@ impl TextView {
         self.rows.total_rows()
     }
 
-    /// The rows in sight, with one more at the end, and where the first one begins: 0 or a little above the area.
+    /// The rows in sight, and where the first one begins: 0, a little above the area, or below the room above it.
     pub fn rows(&mut self) -> (Vec<Row>, f32) {
         let buffer = self.sync();
-        let first = (self.scroll_y / self.line) as usize;
-        let many = (self.size.1 / self.line).ceil() as usize + 1;
-        let window = self.rows.window(first..first + many, &buffer);
+        let shown = self.heights.in_view(f64::from(self.scroll_y), self.size.1);
+        let first = self.heights.place(shown.start).1 - f64::from(self.scroll_y);
+        let window = self.rows.window(shown, &buffer);
         let rows = window.rows.iter().enumerate().map(|(index, row)| {
             let end = line_end(row.logical_line, &buffer);
             let range = row.byte_start..end.clamp(row.byte_start, row.byte_end);
@@ -207,7 +267,7 @@ impl TextView {
                 fold,
             }
         });
-        (rows.collect(), first as f32 * self.line - self.scroll_y)
+        (rows.collect(), first as f32)
     }
 
     fn row_of(&self, at: usize, buffer: &TextBuffer) -> usize {
@@ -221,10 +281,9 @@ impl TextView {
 
     /// How far the text is scrolled, and how far it can be.
     pub fn scrolled(&self) -> (f32, f32) {
-        let rows = self.rows.total_rows();
         let furthest = match self.scroll_beyond {
-            true => rows.saturating_sub(1) as f32 * self.line,
-            false => (rows as f32 * self.line - self.size.1).max(0.0),
+            true => self.heights.place(self.heights.rows().saturating_sub(1)).0 as f32,
+            false => (self.heights.total() as f32 - self.size.1).max(0.0),
         };
         (self.scroll_y, furthest)
     }
@@ -300,7 +359,7 @@ impl TextView {
     /// are not looked for here. One that was folded and begins at the same line stays so.
     pub fn set_folds(&mut self, regions: Vec<FoldRegion>) {
         self.folds.give(regions);
-        self.rows.folds_changed();
+        self.folds_changed();
     }
 
     pub fn folds(&self) -> &FoldSet {
@@ -316,7 +375,7 @@ impl TextView {
 
     /// A cursor in lines that were folded goes to the end of the line that is left of them.
     fn leave_folded(&mut self) {
-        self.rows.folds_changed();
+        self.folds_changed();
         let buffer = self.sync();
         let place = |at: usize| {
             let line = line_of(at, &buffer);

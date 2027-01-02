@@ -25,7 +25,7 @@ pub struct RowInputs {
 impl RowInputs {
     /// The characters that fit in a row, or `None` without word wrap. The rows depend on nothing else, so a change of
     /// the width by less than a character keeps them.
-    fn columns(&self) -> Option<usize> {
+    pub fn columns(&self) -> Option<usize> {
         self.wrap.wrap_columns(self.glyph_width)
     }
 

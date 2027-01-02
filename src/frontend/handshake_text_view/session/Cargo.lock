@@ -284,6 +284,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_text_heights"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_text_mechanics"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=cd2acf846766b3af8ab36b2538369c269047ea28#cd2acf846766b3af8ab36b2538369c269047ea28"
@@ -305,6 +309,7 @@ dependencies = [
  "handshake_code_editor_typing",
  "handshake_code_editor_view_model",
  "handshake_code_structure",
+ "handshake_text_heights",
  "handshake_text_mechanics",
  "tree-sitter",
 ]
