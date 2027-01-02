@@ -469,6 +469,10 @@ impl Part for NotesPart {
         self.follow(context);
         self.add_file();
         self.take_arrived();
+        // A note that arrived is taken over while drawing.
+        if self.book.is_opening() {
+            context.redraw();
+        }
         for note in &self.book.notes {
             note.pane.document().take_incoming();
         }
