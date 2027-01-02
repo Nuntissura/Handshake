@@ -3,13 +3,16 @@
 //! [`Surface`] takes the rows in view as plain data ([`Row`]), with the carets and selections as bytes of the document.
 //! Each row is one paragraph of Kumihimo, so drawing, the caret, the selection, the pointer and the text for a screen
 //! reader agree, also from right to left. It knows no document: what is typed, folded, coloured or hidden is decided by
-//! who gives the rows. [`Heights`] places rows of different height and leaves room between them, which its owner fills.
+//! who gives the rows. [`LaidRow`] is one row alone, which can wrap inside itself, for a view that places its rows itself.
+//! [`Heights`] places rows of different height and leaves room between them, which its owner fills.
 
 mod heights;
+mod laid;
 mod paint;
 mod row;
 mod surface;
 
 pub use heights::{Heights, Special};
+pub use laid::{Blanks, LaidRow, RowLook};
 pub use row::{Instead, Mark, MarkLook, Row, Sign};
-pub use surface::{Blanks, Caret, CaretShape, Hit, Look, Numbers, Shot, Surface, Zone};
+pub use surface::{Caret, CaretShape, Hit, Look, Numbers, Shot, Surface, Zone};

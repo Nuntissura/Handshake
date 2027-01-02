@@ -1,15 +1,15 @@
 //! The rows in view, laid out, and the questions about places in them.
 
 use std::ops::Range;
-use std::sync::Arc;
 
-use kumihimo_ui::composition::{CompositionState, Overlay};
+use kumihimo_ui::composition::CompositionState;
 use kumihimo_ui::geom::{Point, Rect};
-use kumihimo_ui::paragraph::{Affinity, Caret as Between, Paragraph, ParagraphRequest, RunStyle, Span, TextRunData};
+use kumihimo_ui::paragraph::{ParagraphRequest, RunStyle, TextRunData};
 use kumihimo_ui::text::Text;
 
 use crate::heights::Heights;
-use crate::row::{Row, Shown};
+use crate::laid::{Blanks, LaidRow, RowLook};
+use crate::row::Row;
 
 /// The numbers in the margin.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,18 +19,6 @@ pub enum Numbers {
     On,
     /// The distance to the line of the caret.
     Relative,
-}
-
-/// Which blanks are visible.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Blanks {
-    None,
-    /// All but a single space between two words.
-    Boundary,
-    #[default]
-    Selection,
-    Trailing,
-    All,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -116,10 +104,7 @@ pub struct Hit {
 }
 
 pub(crate) struct Placed {
-    pub row: Row,
-    shown: Shown,
-    overlay: Option<Overlay>,
-    pub paragraph: Arc<Paragraph>,
+    pub laid: LaidRow,
     /// In the part: the left edge of the text without scrolling sideways, and the top of the row.
     pub x: f32,
     pub top: f32,
@@ -128,34 +113,12 @@ pub(crate) struct Placed {
 }
 
 impl Placed {
-    /// A byte of the row in its paragraph. `start`: the start of a range, which stands behind composed text.
-    pub fn inside(&self, at: usize, start: bool) -> usize {
-        let at = self.shown.at(at);
-        match &self.overlay {
-            Some(over) if start && at >= over.preedit.start => at + over.preedit.len(),
-            Some(over) => over.from_document(at),
-            None => at,
-        }
-    }
-
-    pub fn range(&self, range: &Range<usize>) -> Range<usize> {
-        let from = self.inside(range.start, true);
-        from..self.inside(range.end, false).max(from)
-    }
-
-    /// The part of `range`, bytes of the document, that is in this row.
-    pub fn own(&self, range: &Range<usize>) -> Option<Range<usize>> {
-        let (start, end) = (self.row.start, self.end());
-        (range.start <= end && range.end >= start).then(|| range.start.max(start) - start..range.end.min(end) - start)
+    pub fn row(&self) -> &Row {
+        self.laid.row()
     }
 
     pub fn end(&self) -> usize {
-        self.row.start + self.row.text.len()
-    }
-
-    /// The text of its paragraph.
-    pub fn words(&self) -> &str {
-        self.overlay.as_ref().map_or(&self.shown.text, |overlay| &overlay.text)
+        self.row().start + self.row().text.len()
     }
 }
 
@@ -216,6 +179,11 @@ impl Surface {
         self.widest + 2.0 * self.glyph
     }
 
+    /// Scrolls what is laid out sideways, to bring a caret into view that was not known before.
+    pub fn scroll_to_x(&mut self, x: f32) {
+        self.scroll_x = x;
+    }
+
     /// Takes the rows of `shot`.
     pub fn lay_out(&mut self, text: &mut Text, shot: &mut Shot<'_>) {
         let look = shot.look;
@@ -227,7 +195,6 @@ impl Surface {
         let last_row = shot.heights.rows().saturating_sub(1);
         let primary = shot.carets.last().copied().filter(|_| shot.composed.composing());
         for row in rows {
-            let shown = Shown::of(&row);
             let holds = |caret: &Caret| {
                 let end = row.start + row.text.len();
                 // The end of a row that goes on is the start of the next one, unless the caret says otherwise.
@@ -236,84 +203,66 @@ impl Surface {
                     || caret.at == end && here
             };
             let composed = primary.filter(holds).filter(|_| self.composing.is_none());
-            let overlay = composed.and_then(|caret| shot.composed.overlay(&shown.text, shown.at(caret.at - row.start)).ok());
-            if overlay.is_some() {
+            if composed.is_some() {
                 self.composing = Some(self.placed.len());
             }
             let (room_top, top, height) = shot.heights.place(row.number);
             let y = |at: f64| shot.area.y0 + (at - shot.scroll.1) as f32;
-            let mut placed = Placed {
-                shown,
-                overlay,
-                paragraph: Arc::default(),
-                x: shot.area.x0 + self.margin,
-                top: y(top),
-                height: height as f32,
-                room_top: y(room_top),
-                row,
-            };
-            let styles = placed.row.styles.iter();
-            let spans: Vec<Span> = styles.map(|(range, style)| Span { range: placed.range(range), style: *style }).collect();
-            let request = ParagraphRequest {
-                spans: &spans,
+            let row_look = RowLook {
+                style: look.style,
+                line_height: look.line_height,
+                width: None,
+                indent: 0.0,
                 tab_width: self.glyph * look.tab.max(1) as f32,
-                ..ParagraphRequest::new(placed.words(), look.style, look.line_height)
+                blanks: look.blanks,
             };
-            // A refusal is kept in the diagnostics of `Text`. The row then has no text, but keeps its place.
-            let paragraph = text.paragraph(&request).unwrap_or_default();
-            if look.wraps && paragraph.lines.first().is_some_and(|line| line.rtl) {
-                placed.x += (self.room() - paragraph.width).max(0.0);
-            }
-            self.widest = self.widest.max(paragraph.width);
-            placed.paragraph = paragraph;
-            self.placed.push(placed);
+            let composed = composed.map(|caret| (caret.at - row.start, shot.composed));
+            let laid = LaidRow::lay_out(row, &row_look, composed, text);
+            let right = if look.wraps && laid.is_rtl() { (self.room() - laid.width()).max(0.0) } else { 0.0 };
+            self.widest = self.widest.max(laid.width());
+            let x = shot.area.x0 + self.margin + right;
+            self.placed.push(Placed { laid, x, top: y(top), height: height as f32, room_top: y(room_top) });
         }
     }
 
     /// The row in view that shows this caret, as an index of `placed`.
     pub(crate) fn row_of(&self, caret: Caret) -> Option<usize> {
-        let at = self.placed.partition_point(|placed| placed.row.start <= caret.at).checked_sub(1)?;
+        let at = self.placed.partition_point(|placed| placed.row().start <= caret.at).checked_sub(1)?;
         let before = at.checked_sub(1).filter(|before| caret.ends_row && self.placed[*before].end() == caret.at);
         let at = before.unwrap_or(at);
         (caret.at <= self.placed[at].end()).then_some(at)
     }
 
-    /// The x in the part of a byte of a paragraph.
-    pub(crate) fn x_of(&self, at: usize, inside: usize, upstream: bool) -> Option<f32> {
-        let placed = &self.placed[at];
-        let between = if upstream { Between::after(inside) } else { Between::before(inside) };
-        Some(placed.x - self.scroll_x + placed.paragraph.caret(between)?.x)
+    /// A place of a row, in the part. What stands on the line is as high as the row.
+    pub(crate) fn in_part(&self, placed: &Placed, rect: Rect) -> Rect {
+        let left = placed.x - self.scroll_x;
+        Rect::new(left + rect.x0, placed.top, left + rect.x1, placed.top + placed.height)
     }
 
     /// Where a caret is drawn, in the part; it can lie beside the area. `None`: its row is not in view.
     pub fn caret(&self, caret: Caret) -> Option<Rect> {
-        let at = self.row_of(caret)?;
-        let placed = &self.placed[at];
-        let x = self.x_of(at, placed.inside(caret.at - placed.row.start, false), caret.ends_row)?;
-        Some(Rect::xywh(x, placed.top, 1.0, placed.height))
+        let placed = &self.placed[self.row_of(caret)?];
+        Some(self.in_part(placed, placed.laid.caret(caret.at - placed.row().start, caret.ends_row)?))
     }
 
     /// Where the input method shows its choices: at the clause it works on, or at the primary caret.
     pub fn typing_place(&self, primary: Caret) -> Option<Rect> {
-        let Some((at, preedit, clause)) = self.composing() else {
+        let Some(placed) = self.composing() else {
             return self.caret(primary);
         };
-        let x = self.x_of(at, clause.map_or(preedit.end, |clause| clause.start), false)?;
-        Some(Rect::xywh(x, self.placed[at].top, 1.0, self.placed[at].height))
+        Some(self.in_part(placed, placed.laid.composing()?))
     }
 
-    /// The row with composed text, where that is in its paragraph, and the clause or caret in it.
-    pub(crate) fn composing(&self) -> Option<(usize, &Range<usize>, Option<&Range<usize>>)> {
-        let at = self.composing?;
-        let overlay = self.placed[at].overlay.as_ref()?;
-        Some((at, &overlay.preedit, overlay.cursor.as_ref()))
+    /// The row with composed text.
+    pub(crate) fn composing(&self) -> Option<&Placed> {
+        self.composing.map(|at| &self.placed[at]).filter(|placed| placed.laid.is_composing())
     }
 
     /// The room above a row in view that [`Heights`] left there, for who fills it: the row and the place.
     pub fn rooms(&self) -> impl Iterator<Item = (usize, Rect)> + '_ {
         let (x, width) = (self.area.x0 + self.margin, self.area.w() - self.margin);
         self.placed.iter().filter(|placed| placed.top > placed.room_top).map(move |placed| {
-            (placed.row.number, Rect::xywh(x, placed.room_top, width, placed.top - placed.room_top))
+            (placed.row().number, Rect::xywh(x, placed.room_top, width, placed.top - placed.room_top))
         })
     }
 
@@ -322,27 +271,26 @@ impl Surface {
         let last = self.placed.len().checked_sub(1)?;
         let at = self.placed.partition_point(|placed| placed.top + placed.height <= point.y).min(last);
         let placed = &self.placed[at];
-        let found = placed.paragraph.hit(Point::new(point.x - placed.x + self.scroll_x, 0.0))?;
-        let upstream = found.caret.affinity == Affinity::Upstream;
-        let shown = placed.overlay.as_ref().map_or(found.caret.offset, |over| over.to_document(found.caret.offset));
-        let inside = placed.shown.back(shown, upstream);
-        let ends_row = upstream && inside == placed.row.text.len() && !placed.row.breaks;
+        // A row has one line, so the height in it does not matter.
+        let ((inside, _), on_letter) = placed.laid.hit_letter(Point::new(point.x - placed.x + self.scroll_x, 0.0));
+        let ends_row = inside > 0 && inside == placed.row().text.len() && !placed.row().breaks;
+        let ends_row = ends_row && self.placed.get(at + 1).is_some_and(|next| next.row().start == placed.end());
         let margin = self.area.x0 + self.margin;
         let in_row = point.y >= placed.top && point.y < placed.top + placed.height;
         let zone = if point.y >= placed.room_top && point.y < placed.top {
             Zone::Above
         } else if point.x >= margin - GAP {
-            if found.inside && in_row { Zone::Text } else { Zone::Beside }
-        } else if point.x >= margin - GAP - LANE && placed.row.fold.is_some() && in_row {
+            if on_letter && in_row { Zone::Text } else { Zone::Beside }
+        } else if point.x >= margin - GAP - LANE && placed.row().fold.is_some() && in_row {
             Zone::Fold
         } else {
             Zone::Margin
         };
         Some(Hit {
             zone,
-            row: placed.row.number,
-            line: placed.row.line,
-            caret: Caret { at: placed.row.start + inside, ends_row },
+            row: placed.row().number,
+            line: placed.row().line,
+            caret: Caret { at: placed.row().start + inside, ends_row },
             column: ((point.x - margin + self.scroll_x) / self.glyph.max(1.0)).round().max(0.0) as usize,
         })
     }
@@ -356,15 +304,15 @@ impl Surface {
         for (line, placed) in self.placed.iter().enumerate() {
             let from = text.len();
             starts.push(from);
-            text.push_str(placed.words());
+            text.push_str(placed.laid.text());
             let (x, y) = (placed.x - self.scroll_x - self.area.x0, placed.top - self.area.y0);
-            for mut run in placed.paragraph.text_runs() {
+            for mut run in placed.laid.runs() {
                 run.line = line;
                 run.range = run.range.start + from..run.range.end + from;
                 run.bounds = run.bounds.translate(x, y);
                 runs.push(run);
             }
-            if !placed.row.breaks {
+            if !placed.row().breaks {
                 continue;
             }
             text.push('\n');
@@ -382,7 +330,7 @@ impl Surface {
         let place = |caret: Caret| {
             let at = self.row_of(caret)?;
             let placed = &self.placed[at];
-            Some(starts[at] + placed.inside(caret.at - placed.row.start, false))
+            Some(starts[at] + placed.laid.to_shown(caret.at - placed.row().start))
         };
         // A selection that begins out of view is told from the edge of the view.
         let edge = if anchor < caret.at { 0 } else { text.len() };
@@ -394,12 +342,11 @@ impl Surface {
     /// The byte of the document at a byte of the text that [`Surface::accessible`] gave.
     pub fn from_accessible(&self, mut at: usize) -> Option<usize> {
         for placed in &self.placed {
-            let length = placed.words().len();
+            let length = placed.laid.text().len();
             if at <= length {
-                let shown = placed.overlay.as_ref().map_or(at, |over| over.to_document(at));
-                return Some(placed.row.start + placed.shown.back(shown, false));
+                return Some(placed.row().start + placed.laid.from_shown(at));
             }
-            at -= length + usize::from(placed.row.breaks);
+            at -= length + usize::from(placed.row().breaks);
         }
         None
     }
