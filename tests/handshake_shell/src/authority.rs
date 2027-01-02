@@ -1,11 +1,9 @@
-//! In place of the product's `authority.rs`: the same issuer's generation without the published registry entry, which does
-//! not exist yet, and a quota for the checks. It can refuse and be revoked as the product's can.
+//! In place of the product's `authority.rs`: the same issuer's generation without the published registry entry, and an
+//! installation of its own. It can refuse and be revoked as the product's can.
 
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 use handshake_kernel_authority::{Attribution, Denial, ProcessRoot, Revoker, ShellGeneration};
-use handshake_shell_surface::DEFAULT_RESERVE_PER_WINDOW;
-use handshake_vulkan_renderer::{PolicyRevision, QuotaPolicy};
 
 static RELEASED: AtomicBool = AtomicBool::new(false);
 
@@ -28,14 +26,9 @@ impl IssuedAuthority {
         self.generation.revoker()
     }
 
-    /// Four windows at once.
-    pub fn quota_policy(&self) -> QuotaPolicy {
-        QuotaPolicy::Configured {
-            revision: PolicyRevision(1),
-            limit_bytes: 4 * DEFAULT_RESERVE_PER_WINDOW,
-            max_claims: 4,
-            max_in_flight_per_claim: 16,
-        }
+    /// An installation of its own for each run, so that two runs at once do not share its four windows.
+    pub fn installation(&self) -> Option<String> {
+        Some(format!("checks-{}", std::process::id()))
     }
 
     /// Whether the program let go of the authority of this process.

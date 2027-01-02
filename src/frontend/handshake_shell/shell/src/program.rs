@@ -69,8 +69,8 @@
 //!
 //! # Not here yet
 //!
-//! The product's quota comes from Core's installation-wide ledger, which does not exist, so the GPU owner denies every
-//! claim of the product binary. The UI layer's requests to detach and close are not published; [`ProgramConfig::plan`] stands in.
+//! The windows run on the start allowance (GPU-QUOTA-017): four windows over all processes of the installation. The limit
+//! of the installation replaces it after sign-in, once the backend serves it. The UI layer's requests to detach and close are not published; [`ProgramConfig::plan`] stands in.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
@@ -93,13 +93,14 @@ use handshake_shell_window::{
     CommandSource, Control, DispatchedWake, Event, LogicalSize, LoopConfig, LoopError, Placement,
     Refusal, RunReport, WakeLane, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
 };
-use handshake_vulkan_renderer::{LedgerCounters, ModuleId};
+use handshake_vulkan_renderer::{LedgerCounters, ModuleId, QuotaPolicy};
 
 use crate::argus::Argus;
 use crate::authority::IssuedAuthority;
 use crate::gpu_diagnostics::{GpuDiagnostics, Observation};
 use crate::heartbeat::{DeviceLossRing, RingHeartbeat, ShellHeartbeat};
 use crate::outcome::{conclude, may_acknowledge, shutdown_settled, ExitKind};
+use crate::quota::WindowQuota;
 use crate::shutdown::{ShutdownWatcher, WatcherAck};
 use crate::unavailable::{unavailable_after, UnavailableState};
 use crate::windows::{survivors_presented, Action, DetachedSpec, KindCounts, WindowBook, WindowKind};
@@ -327,11 +328,13 @@ pub fn run_program(
     watcher: Box<dyn ShutdownWatcher>,
 ) -> ProgramOutcome {
     let launched_by_operator = config.launched_by_operator && config.class == WindowClass::Operator;
-    let present = PresentConfig::new(authority.quota_policy(), MODULE);
     if let Err(denied) = permission(Some(&authority)) {
         return ProgramOutcome::without_loop(ExitKind::NoDeviceAuthority, Some(denied));
     }
-    let app = Rc::new(ProgramApp::new(config, authority, watcher));
+    let mut quota = authority.installation().map(|installation| WindowQuota::of(&installation));
+    let policy = quota.as_mut().map_or(QuotaPolicy::Unavailable, |quota| quota.for_windows(1));
+    let present = PresentConfig::new(policy, MODULE);
+    let app = Rc::new(ProgramApp::new(config, authority, quota, watcher));
     let host = match PresentHost::open(present, app.gpu.sink(), app.clone()) {
         Ok(host) => host,
         Err(reason) => {
@@ -395,6 +398,8 @@ struct ProgramApp {
     config: Config,
     /// Let go, and so revoked, when the shutdown begins.
     authority: RefCell<Option<IssuedAuthority>>,
+    /// Kept until the GPU owner is gone: its memory lives as long as that.
+    quota: RefCell<Option<WindowQuota>>,
     origin: Instant,
     watcher: Box<dyn ShutdownWatcher>,
     ring: RefCell<Option<DiagRingWriterV2>>,
@@ -445,7 +450,12 @@ struct Config {
 }
 
 impl ProgramApp {
-    fn new(config: ProgramConfig, authority: IssuedAuthority, watcher: Box<dyn ShutdownWatcher>) -> Self {
+    fn new(
+        config: ProgramConfig,
+        authority: IssuedAuthority,
+        quota: Option<WindowQuota>,
+        watcher: Box<dyn ShutdownWatcher>,
+    ) -> Self {
         let ProgramConfig {
             title,
             size,
@@ -469,6 +479,7 @@ impl ProgramApp {
                 end_after,
             },
             authority: RefCell::new(Some(authority)),
+            quota: RefCell::new(quota),
             origin,
             watcher,
             ring: RefCell::new(ring),
@@ -652,6 +663,10 @@ impl ProgramApp {
     /// Open a window of `kind` through the presenter, and enter it in the book: a key used twice ends the program.
     fn open_window(&self, shell: &Shell<'_>, kind: WindowKind, spec: WindowSpec) -> Option<WindowKey> {
         let title = spec.title.clone();
+        if let Some(quota) = self.quota.borrow_mut().as_mut() {
+            let windows = u32::try_from(self.book.borrow().live_keys().len()).unwrap_or(u32::MAX);
+            shell.owner().set_policy(quota.for_windows(windows.saturating_add(1)));
+        }
         match shell.open_window(&self.source(), spec) {
             Ok(window) => {
                 if self.book.borrow_mut().opened(window, kind) {

@@ -14,6 +14,8 @@ pub mod outcome;
 pub mod palmistry;
 #[path = "../../../src/frontend/handshake_shell/shell/src/program.rs"]
 pub mod program;
+#[path = "../../../src/frontend/handshake_shell/shell/src/quota.rs"]
+mod quota;
 #[path = "../../../src/frontend/handshake_shell/shell/src/shutdown.rs"]
 pub mod shutdown;
 #[path = "../../../src/frontend/handshake_shell/shell/src/unavailable.rs"]

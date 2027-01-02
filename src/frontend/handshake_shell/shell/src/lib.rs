@@ -48,6 +48,8 @@ mod watches;
 pub mod heartbeat;
 #[cfg(windows)]
 pub mod program;
+#[cfg(windows)]
+mod quota;
 
 #[cfg(windows)]
 pub use argus::{Argus, ArgusContent};

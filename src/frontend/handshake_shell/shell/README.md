@@ -43,8 +43,9 @@ no canonical product name is verified). Its checks: `node tests/run.mjs handshak
 Exit codes: 0 clean, 2 usage, 3 unsupported, 4 device unavailable, 5 no window, 6 loop failed, 7 no device authority, 8
 shutdown unsettled, 9 watcher not acknowledged, 10 heartbeat refused (`ExitKind`).
 
-Missing from other MTs (nothing was invented): Core's installation-wide quota ledger, so the
-GPU owner denies every claim of the product binary (the checks use their own policy).
+Graphics memory: before the limit of the installation can be read, all running shells of one
+program folder together have 1 GiB, which is four windows (`src/quota.rs`, MT-278). A fifth window is
+refused. The limit of the installation (`src/backend/handshake_gpu_quota`) is not connected yet.
 
 ## The Palmistry session (MT-214 S7, AC214-11)
 

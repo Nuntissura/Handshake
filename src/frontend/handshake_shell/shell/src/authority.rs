@@ -13,7 +13,6 @@
 use handshake_kernel_authority::{
     Attribution, Denial, IssueRefusal, ProcessRoot, RegistryRefusal, Revoker, ShellAuthority,
 };
-use handshake_vulkan_renderer::QuotaPolicy;
 
 /// The registered full capability the pre-account shell needs (NATIVE-RENDER-REG-001).
 pub const CAPABILITY: &str = handshake_kernel_authority::CAPABILITY;
@@ -45,10 +44,11 @@ impl IssuedAuthority {
         self.authority.revoker()
     }
 
-    /// The product's quota. It comes from Core's installation-wide ledger, which does not exist, so the GPU owner denies
-    /// every claim.
-    pub fn quota_policy(&self) -> QuotaPolicy {
-        QuotaPolicy::Unavailable
+    /// The installation this process belongs to, for its graphics memory: the folder of the program. `None` when the
+    /// system does not say, and then there is no memory.
+    pub fn installation(&self) -> Option<String> {
+        let program = std::env::current_exe().ok()?.canonicalize().ok()?;
+        Some(program.parent()?.to_string_lossy().into_owned())
     }
 
     /// The first line the product prints: what it runs under.

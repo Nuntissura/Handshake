@@ -874,6 +874,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_gpu_start_allowance"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "sha2 0.10.9",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "handshake_internal_diagnostics"
 version = "0.1.0"
 dependencies = [
@@ -923,6 +932,7 @@ dependencies = [
  "frame_capture",
  "handshake-diag-ring",
  "handshake-vulkan-renderer",
+ "handshake_gpu_start_allowance",
  "handshake_internal_diagnostics",
  "handshake_kernel_authority",
  "handshake_runtime_instance",

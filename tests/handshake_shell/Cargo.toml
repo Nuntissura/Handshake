@@ -32,6 +32,7 @@ name = "vulkan_layer"
 crate-type = ["cdylib"]
 
 [dependencies]
+handshake_gpu_start_allowance = { path = "../../src/frontend/handshake_gpu_start_allowance" }
 handshake_kernel_authority = { path = "../../src/frontend/handshake_kernel_authority" }
 handshake_runtime_instance = { path = "../../src/backend/handshake_runtime_instance" }
 handshake_internal_diagnostics = { path = "../../src/frontend/handshake_internal_diagnostics" }

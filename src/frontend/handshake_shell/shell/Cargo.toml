@@ -13,6 +13,8 @@ description = "Composition of the kernel-owned shell: the shell program (startup
 
 [dependencies]
 handshake_kernel_authority = { path = "../../handshake_kernel_authority" }
+# MT-278: the windows' graphics memory before the limit of the installation can be read.
+handshake_gpu_start_allowance = { path = "../../handshake_gpu_start_allowance" }
 handshake_shell_window = { path = "../window" }
 handshake_shell_surface = { path = "../surface" }
 handshake_shell_input = { path = "../input" }
