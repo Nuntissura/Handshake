@@ -25,7 +25,7 @@ pub(crate) enum Line {
 
 pub(crate) fn lines(explorer: &mut Explorer, around: &Around, open_shown: bool) -> Vec<Line> {
     let mut lines = Vec::new();
-    if !around.open.is_empty() {
+    if !around.open.is_empty() && explorer.choices().lists_open {
         lines.push(Line::OpenHead);
         if open_shown {
             lines.extend((0..around.open.len()).map(Line::Open));

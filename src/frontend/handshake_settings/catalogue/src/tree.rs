@@ -1,6 +1,6 @@
 //! For the file tree of `handshake_code_editor_explorer`; what it hides and groups is in `files`.
 
-use handshake_code_editor_explorer::{Choices, Order, Separator};
+use handshake_code_editor_explorer::{Choices, Names, OpenOrder, Order, Separator};
 use handshake_settings_registry::{Kind, Place, Setting};
 use handshake_settings_values::Settings;
 use serde_json::json;
@@ -11,6 +11,13 @@ const ORDERS: [(&str, &str); 4] = [
     ("mixed", "Folders and files together, by name"),
     ("type", "Folders first, files by the ending of their names"),
 ];
+const NAMES: [(&str, &str); 4] = [
+    ("default", "Capitals make no difference"),
+    ("upper", "Names with a capital first"),
+    ("lower", "Names without a capital first"),
+    ("unicode", "By the numbers of the characters"),
+];
+const OPEN: [(&str, &str); 3] = [("editorOrder", "As their tabs"), ("alphabetical", "By name"), ("fullPath", "By path")];
 const SEPARATORS: [(&str, &str); 3] = [("auto", "As this computer writes it"), ("/", "/"), ("\\", "\\")];
 
 pub fn settings() -> Vec<Setting> {
@@ -36,6 +43,39 @@ pub fn settings() -> Vec<Setting> {
             "What would be last comes first, also of folders and files.",
         )
         .other_words("sort reverse descending"),
+        new(
+            "explorer.sortOrderLexicographicOptions",
+            Kind::Choice(&NAMES),
+            json!("default"),
+            "Capitals in the order of the file tree",
+            "How names are compared.",
+        )
+        .advanced()
+        .other_words("sort upper lower case unicode"),
+        new(
+            "handshake.explorer.openFiles",
+            Kind::OnOff,
+            json!(start.lists_open),
+            "List the open files above the file tree",
+            "With a sign for what is not saved.",
+        )
+        .other_words("open editors visible"),
+        new(
+            "explorer.openEditors.sortOrder",
+            Kind::Choice(&OPEN),
+            json!("editorOrder"),
+            "Order of the open files above the file tree",
+            "The tabs themselves stay where they are.",
+        )
+        .other_words("open editors sort"),
+        new(
+            "explorer.enableDragAndDrop",
+            Kind::OnOff,
+            json!(start.drags),
+            "Drag files and folders in the file tree",
+            "To another folder, a note or a text. Without this nothing is moved by accident with the mouse.",
+        )
+        .other_words("drag and drop move"),
         new(
             "explorer.autoReveal",
             Kind::OnOff,
@@ -97,6 +137,19 @@ pub fn choices(settings: &Settings) -> Result<Choices, String> {
             "type" => Order::Ending,
             _ => Order::FoldersFirst,
         },
+        names: match settings.get::<String>("explorer.sortOrderLexicographicOptions", None)?.as_str() {
+            "upper" => Names::CapitalsFirst,
+            "lower" => Names::SmallFirst,
+            "unicode" => Names::Unicode,
+            _ => Names::Alike,
+        },
+        lists_open: is_on("handshake.explorer.openFiles")?,
+        open_order: match settings.get::<String>("explorer.openEditors.sortOrder", None)?.as_str() {
+            "alphabetical" => OpenOrder::Name,
+            "fullPath" => OpenOrder::Path,
+            _ => OpenOrder::Tabs,
+        },
+        drags: is_on("explorer.enableDragAndDrop")?,
         is_reversed: is_on("explorer.sortOrderReverse")?,
         follows_front: is_on("explorer.autoReveal")?,
         colors: is_on("explorer.decorations.colors")?,

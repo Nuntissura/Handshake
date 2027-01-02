@@ -22,7 +22,7 @@ mod tree;
 mod undo;
 mod work;
 
-pub use choices::{Choices, Order, Separator};
+pub use choices::{Choices, Names, OpenOrder, Order, Separator};
 pub use marks::{Mark, Marks};
 pub use picked::Keys;
 pub use place::{Entry, Place};

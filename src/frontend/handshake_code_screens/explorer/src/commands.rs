@@ -403,7 +403,7 @@ impl ExplorerPart {
 
     /// Whether this line can be dragged.
     pub(crate) fn can_drag(&self, kind: Kind) -> bool {
-        matches!(kind, Kind::File { .. } | Kind::Folder { .. }) && self.name.is_none() && self.question.is_none()
+        self.explorer.choices().drags && matches!(kind, Kind::File { .. } | Kind::Folder { .. }) && self.name.is_none() && self.question.is_none()
     }
 }
 

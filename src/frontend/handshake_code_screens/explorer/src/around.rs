@@ -10,7 +10,7 @@ pub(crate) struct Around {
     pub folders: Vec<PathBuf>,
     /// Shown while no folder is open, the last one first.
     pub recent_folders: Vec<PathBuf>,
-    /// In the order of the tabs.
+    /// In the order that the person chose.
     pub open: Vec<FileInfo>,
     pub front: Option<FileId>,
 }

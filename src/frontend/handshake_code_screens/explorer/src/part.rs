@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use handshake_code_documents::{Actor, OpenFiles};
-use handshake_code_editor_explorer::{Edit, Explorer, Keys, Kind, Marks, Place, Row, View};
+use handshake_code_editor_explorer::{Edit, Explorer, Keys, Kind, Marks, OpenOrder, Place, Row, View};
 use handshake_shell_part::accessibility::accesskit::Action;
 use handshake_shell_part::accessibility::RequestData;
 use handshake_shell_part::shortcuts::{Command, Context};
@@ -159,10 +159,16 @@ impl ExplorerPart {
             self.explorer.set_choices(self.signs.choices());
             self.take_places();
         }
+        let mut open = self.files.files();
+        match self.explorer.choices().open_order {
+            OpenOrder::Tabs => {}
+            OpenOrder::Name => open.sort_by_cached_key(|file| file.name.to_lowercase()),
+            OpenOrder::Path => open.sort_by_cached_key(|file| file.path.as_ref().map(|path| path.to_string_lossy().to_lowercase())),
+        }
         let around = Around {
             folders: self.files.folders(),
             recent_folders: self.files.recent_folders(),
-            open: self.files.files(),
+            open,
             front: self.files.front(),
         };
         self.explorer.set_roots(&around.folders);
