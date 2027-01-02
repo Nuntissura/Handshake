@@ -958,6 +958,7 @@ impl Part for TextPart {
         if let Some((_, picker)) = &mut self.picker {
             picker.draw(Rect::new(0.0, top, area.x1, foot), focused && self.focus == Focus::Picker, frame);
         }
+        self.tabs.draw_tip(frame);
     }
 
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {

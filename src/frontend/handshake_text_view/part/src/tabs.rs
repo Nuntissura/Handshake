@@ -1,6 +1,7 @@
 //! A tab for each open file, above the text. Tabs that do not fit are reached with the wheel and the two arrows.
 
 use std::ops::Range;
+use std::time::{Duration, Instant};
 
 use handshake_code_documents::{FileId, FileInfo};
 use handshake_shell_part::accessibility::accesskit::Action;
@@ -23,6 +24,8 @@ const DESCRIBED: usize = 2048;
 /// How far a pressed tab is moved before it is dragged.
 const DRAG: f32 = 6.0;
 const ACTIVE_WEIGHT: u16 = 600;
+/// So long the pointer rests on a tab before its whole name shows.
+const REST: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabAct {
@@ -62,6 +65,12 @@ pub(crate) struct Tabs {
     dragged: Option<FileId>,
     /// The left edges of the tabs from `first` on, and the right one of the last that is seen.
     edges: Vec<f32>,
+    /// The names as they are drawn.
+    names: Vec<String>,
+    /// The tab under the pointer, and since when.
+    over: Option<(FileId, Instant)>,
+    tip: Panel,
+    tip_is_shown: bool,
 }
 
 fn author(id: FileId) -> String {
@@ -151,6 +160,7 @@ impl Tabs {
         self.area = area;
         if self.tabs.is_empty() || area.w() <= 0.0 {
             self.area = Rect::default();
+            self.tip_is_shown = false;
             return;
         }
         let metric = |token| frame.design.metric(token);
@@ -167,6 +177,14 @@ impl Tabs {
         }
         let all_fit = widths.iter().sum::<f32>() <= area.w();
         let room = if all_fit { area.w() } else { (area.w() - 2.0 * ARROW).max(1.0) };
+        // A tab that is wider than the room keeps the place for its sign; its name gets what is left.
+        for (at, tab) in self.tabs.iter().enumerate().filter(|(at, _)| widths[*at] > room) {
+            let weight = if self.front == Some(tab.id) { ACTIVE_WEIGHT } else { 0 };
+            let left = room - around - if tab.unsaved { dot } else { 0.0 };
+            // Three dots need a few pixels themselves.
+            let fits = left >= frame.text.measure("\u{2026}", TextToken::Tab, weight);
+            names[at] = if fits { frame.text.ellipsize(&tab.name, TextToken::Tab, weight, left) } else { String::new() };
+        }
         let before = self.first;
         self.first = if all_fit { 0 } else { self.first.min(self.tabs.len() - 1) };
         // No empty place at the end while there are tabs before the first.
@@ -229,6 +247,72 @@ impl Tabs {
         // Only an id that is used twice is refused; then the last good drawing stays.
         debug_assert!(built.is_ok(), "{built:?}");
         frame.list.items.extend_from_slice(&self.panel.display_list().items);
+        self.names = names;
+    }
+
+    /// The whole name of the tab on which the pointer rests, when the tab shows only a part of it. Call it after
+    /// everything under the tabs was drawn.
+    pub fn draw_tip(&mut self, frame: &mut PartFrame<'_>) {
+        self.tip_is_shown = false;
+        let Some((over, since)) = self.over.filter(|_| self.area.w() > 0.0) else { return };
+        let Some(at) = self.tabs.iter().position(|tab| tab.id == over) else { return };
+        let name = &self.tabs[at].name;
+        if self.names.get(at) == Some(name) {
+            return;
+        }
+        let rested = since.elapsed();
+        if rested < REST {
+            let after = REST - rested;
+            frame.again = Some(frame.again.map_or(after, |again| again.min(after)));
+            return;
+        }
+        let metric = |token| frame.design.metric(token);
+        let (pad, gap) = (metric(M::ComponentTipPadX), metric(M::SpacingS2));
+        let (line, radius) = (frame.design.text_style(TextToken::Body).line, metric(M::RadiusR3Popup));
+        // In a narrow side the name takes several lines.
+        let room = (self.area.w() - 2.0 * pad).max(1.0);
+        let mut lines = vec![String::new()];
+        let mut wide = 0.0_f32;
+        for letter in name.chars() {
+            let last = lines.last().cloned().unwrap_or_default();
+            let longer = format!("{last}{letter}");
+            let measured = frame.text.measure(&longer, TextToken::Body, 0);
+            if measured > room && !last.is_empty() {
+                lines.push(letter.to_string());
+            } else {
+                wide = wide.max(measured);
+                lines.pop();
+                lines.push(longer);
+            }
+        }
+        let (w, h) = ((wide.ceil() + 1.0 + 2.0 * pad).min(self.area.w()), lines.len() as f32 * line + 2.0 * gap);
+        let edge = at.checked_sub(self.first).and_then(|at| self.edges.get(at)).copied().unwrap_or(self.area.x0);
+        let x = edge.min(self.area.x1 - w).max(self.area.x0);
+        let ui = Interaction::default();
+        // The name, the place and the width make it another picture.
+        self.revision += 1;
+        let inputs = PanelInputs {
+            state_rev: self.revision,
+            ui: &ui,
+            viewport: Rect::xywh(x, self.area.y1 + gap, w, h),
+            scale: frame.scale,
+            design: frame.design,
+            author_ids: None,
+        };
+        let built = self.tip.update_with(inputs, frame.text, |b| {
+            let column = LayoutSpec { axis: Axis::Column, w: Size::Fixed(w), h: Size::Fixed(h), pad: [pad, gap, pad, gap], ..LayoutSpec::default() };
+            let face = Paint::Round { fill: Some(ColorToken::SurfaceRaised), radius, border: Some(ColorToken::EdgeSubtle) };
+            let label: String = name.chars().take(MAX_LABEL_BYTES / 4).collect();
+            b.begin(Node::new("text.tabs.name", Role::Tooltip).label(&label).layout(column).paint(face));
+            for text in lines {
+                let text = Paint::Label { text, token: TextToken::Body, weight: 0, color: Some(ColorToken::TextPrimary), align: Align::Start, ellipsis: false };
+                b.leaf(Node::deco().paint(text).size(Size::Fill, Size::Fixed(line)));
+            }
+            b.end();
+        });
+        debug_assert!(built.is_ok(), "{built:?}");
+        frame.list.items.extend_from_slice(&self.tip.display_list().items);
+        self.tip_is_shown = true;
     }
 
     pub fn contains(&self, at: Point) -> bool {
@@ -294,6 +378,10 @@ impl Tabs {
         match input {
             PartInput::PointerMoved { at, .. } => {
                 self.interaction.pointer_move(self.panel.tree(), *at);
+                let over = self.under(*at).filter(|_| self.pressed.is_none());
+                if over != self.over.map(|(file, _)| file) {
+                    self.over = over.map(|file| (file, Instant::now()));
+                }
                 let far = |from: Point| (at.x - from.x).abs().max((at.y - from.y).abs()) > DRAG;
                 if let Some((file, _)) = self.pressed.filter(|(_, from)| far(*from)) {
                     self.dragged = Some(file);
@@ -303,6 +391,7 @@ impl Tabs {
             PartInput::PointerDown { at, button: PointerButton::Primary, clicks, .. } => {
                 self.interaction.pointer_down(self.panel.tree(), *at);
                 self.pressed = self.under(*at).map(|file| (file, *at));
+                self.over = None;
                 let twice = self.pressed.filter(|_| *clicks == 2).map(|(file, _)| file);
                 return twice.filter(|file| self.tabs.iter().any(|tab| tab.id == *file && tab.preview)).map(TabAct::Keep);
             }
@@ -328,13 +417,16 @@ impl Tabs {
 
     /// The pointer is somewhere else.
     pub fn leave(&mut self) {
-        (self.pressed, self.dragged) = (None, None);
+        (self.pressed, self.dragged, self.over) = (None, None, None);
         self.interaction.hovered = None;
     }
 
     pub fn accessibility(&self, tree: &mut PartTree) {
         if !self.tabs.is_empty() {
             tree.panel(&self.panel.semantic(DESCRIBED));
+        }
+        if self.tip_is_shown {
+            tree.panel(&self.tip.semantic(DESCRIBED));
         }
     }
 
