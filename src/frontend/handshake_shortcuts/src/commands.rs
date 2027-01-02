@@ -304,6 +304,7 @@ commands! {
     "show_explorer", "workbench.view.explorer", "Show Explorer";
     "show_search", "workbench.action.findInFiles", "Search in Files and Notes";
     "replace_in_files", "workbench.action.replaceInFiles", "Replace in Files";
+    "show_note_search", "", "Search in Notes";
     "quick_search", "workbench.action.quickTextSearch", "Search in Files While Typing";
     "show_todos", "", "Show TODO Comments";
     "show_source_control", "workbench.view.scm", "Show Source Control";

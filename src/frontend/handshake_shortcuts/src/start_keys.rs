@@ -306,6 +306,7 @@ const FIELDS: Table = ("", &[
     ("alt+up", "history_previous", "findInputFocussed || searchInputBoxFocus"),
     ("alt+down", "history_next", "findInputFocussed || searchInputBoxFocus"),
     ("enter", "accept_rename", "renameInputVisible"),
+    ("ctrl+shift+f", "show_note_search", "noteSearchFocus"),
 ]);
 
 const TERMINAL: Table = ("terminalFocus", &[
@@ -376,6 +377,7 @@ const NOTES: Table = ("(noteFocus || noteReading)", &[
     ("ctrl+d", "delete_paragraph", "noteFocus"),
     ("ctrl+/", "toggle_note_comment", "noteFocus"),
     ("ctrl+;", "add_property", ""),
+    ("ctrl+shift+f", "show_note_search", ""),
     ("ctrl+shift+v", "paste_plain", "noteFocus"),
 ]);
 

@@ -44,6 +44,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("graphFocus", "the keyboard is on a graph"),
     ("findInputFocussed", "the cursor is in the find or replace field"),
     ("replaceInputFocussed", "the cursor is in the replace field"),
+    ("noteSearchFocus", "the keyboard is in the search of the notes"),
     ("searchInputBoxFocus", "the cursor is in the field for searching the folder"),
     ("textInputFocus", "the cursor is in a text"),
     ("inputFocus", "the cursor is in a text or a field"),
