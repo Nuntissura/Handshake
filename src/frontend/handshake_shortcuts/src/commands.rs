@@ -234,6 +234,14 @@ commands! {
     "copy_path", "workbench.action.files.copyPathOfActiveFile", "Copy Path of Active File";
     "reveal_in_explorer", "workbench.action.files.revealActiveFileInWindows", "Reveal Active File in File Explorer";
     "compare_with_saved", "workbench.files.action.compareWithSaved", "Compare Active File with Saved";
+    "next_change", "workbench.action.compareEditor.nextChange", "Go to Next Change";
+    "previous_change", "workbench.action.compareEditor.previousChange", "Go to Previous Change";
+    "compare_inline", "toggle.diff.renderSideBySide", "Toggle Inline View";
+    "compare_hide_unchanged", "diffEditor.toggleCollapseUnchangedRegions", "Toggle Collapse Unchanged Regions";
+    "compare_blanks", "diffEditor.toggleIgnoreTrimWhitespace", "Toggle Ignore Leading and Trailing Whitespace";
+    "compare_with_clipboard", "workbench.files.action.compareWithClipboard", "Compare Active File with Clipboard";
+    "compare_files", "workbench.files.action.compareFileWith", "Compare Active File With...";
+    "show_timeline", "timeline.focus", "Show Timeline";
 
     // The tree of files
     "explorer_new_file", "explorer.newFile", "New File…";

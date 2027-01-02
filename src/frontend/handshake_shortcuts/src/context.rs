@@ -58,6 +58,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("parameterHintsVisible", "the parameters of a call are shown"),
     ("referenceSearchVisible", "code is peeked at inside the editor"),
     ("reference-list.hasResult", "there is a list of references"),
+    ("inCompare", "two versions of a text are compared"),
     ("breadcrumbsVisible", "the path stands above the editor"),
     ("renameInputVisible", "the field for a new name is open"),
     ("inSnippetMode", "a snippet is being filled in"),
