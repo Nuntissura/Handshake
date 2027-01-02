@@ -168,6 +168,17 @@ impl Highlighting {
         }
     }
 
+    /// Whether [`Self::tree`] answers at once. A small text is given the moment that it takes.
+    pub fn is_parsed(&self) -> bool {
+        let (Some(worker), Some(_)) = (&self.worker, self.language.grammar()) else {
+            return true;
+        };
+        let inner = self.lock();
+        let (revision, waiting, small) = (inner.revision, inner.waiting, inner.length <= SMALL);
+        drop(inner);
+        !waiting || worker.is_parsed(revision, if small { PATIENCE } else { Duration::ZERO })
+    }
+
     /// The syntax tree of exactly the text of `revision`, or nothing while that text is still being parsed.
     pub fn tree_at(&self, revision: u64) -> Option<Tree> {
         self.worker.as_ref()?.tree_at(revision)
@@ -181,15 +192,20 @@ impl Highlighting {
         self.lock().all.len()
     }
 
-    /// Asks for the colours of the text of `revision`, which came from the last one by `edits`, each made after the one
-    /// before it. This is for typing: `source` runs on the other thread, so the call is as quick in a large document.
+    /// Asks for the colours of the text of `revision`, which came from that of `before` by `edits`, each made after the
+    /// one before it. This is for typing: `source` runs on the other thread, so the call is as quick in a large document.
     pub fn typed(
         &self,
+        before: u64,
         revision: u64,
         edits: &[Edit],
         source: impl FnOnce() -> Vec<u8> + Send + 'static,
     ) {
         let mut inner = self.lock();
+        if inner.revision != before {
+            drop(inner);
+            return self.ensure(revision, source);
+        }
         for edit in edits {
             inner.edit(*edit);
         }

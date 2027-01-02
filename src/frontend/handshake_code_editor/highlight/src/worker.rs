@@ -114,6 +114,21 @@ impl Worker {
         state.tree.as_ref().map(|(_, tree)| tree.clone())
     }
 
+    /// Whether [`Self::tree`] has its answer for `revision`, after at most `limit`.
+    pub fn is_parsed(&self, revision: u64, limit: Duration) -> bool {
+        let waits = |state: &mut State| {
+            state.failure.is_none() && !state.tree.as_ref().is_some_and(|held| held.0 >= revision)
+        };
+        let waited = self
+            .desk
+            .news
+            .wait_timeout_while(self.desk.lock(), limit, waits);
+        !waited
+            .unwrap_or_else(|error| error.into_inner())
+            .1
+            .timed_out()
+    }
+
     /// Waits until all colours of `revision` are there, but not longer than `limit`.
     pub fn wait_for_all(&self, revision: u64, limit: Duration) {
         let waits = |state: &mut State| {

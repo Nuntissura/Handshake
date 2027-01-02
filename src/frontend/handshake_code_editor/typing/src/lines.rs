@@ -1,7 +1,7 @@
 //! Commands on whole lines: move, copy, delete, join, sort, indent and trim.
 
 use handshake_code_editor_selection::lines::{
-    indent_of, line_and_break, line_break, line_end, line_of, line_start, line_text, seen_column,
+    indent_of, line_and_break, line_end, line_of, line_start, line_text, seen_column,
 };
 use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::Cursor;
@@ -220,7 +220,7 @@ impl Typing {
     /// Shift+Alt+Up and Shift+Alt+Down: the cursors stay on the copy above or below.
     pub(crate) fn copy_lines(&mut self, up: bool, place: &mut Place) -> usize {
         let blocks = blocks(place);
-        let new_line = line_break(place.buffer);
+        let new_line = place.line_break;
         let edits: Vec<Replace> = blocks
             .iter()
             .map(|&Block { first, last }| {

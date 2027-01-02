@@ -99,6 +99,36 @@ impl Folds {
         self.set = FoldSet::from_regions(regions.collect());
     }
 
+    /// Until the next [`Self::update`]: behind `line` there are `by` more lines now, or fewer. So what is folded stays
+    /// hidden at its place while that update is still being made.
+    pub fn lines_moved(&mut self, line: usize, by: isize) {
+        let behind = (line + 1).min(self.lines.len());
+        match usize::try_from(by) {
+            Ok(more) => drop(
+                self.lines
+                    .splice(behind..behind, std::iter::repeat_n(0, more)),
+            ),
+            Err(_) => {
+                let end = (behind + by.unsigned_abs()).min(self.lines.len());
+                self.lines.drain(behind..end);
+            }
+        }
+        let moved = |at: usize| match at > line {
+            true => at.saturating_add_signed(by).max(line),
+            false => at,
+        };
+        let mut regions = std::mem::take(&mut self.set.regions);
+        for region in &mut regions {
+            region.start_line = moved(region.start_line);
+            region.end_line = moved(region.end_line);
+        }
+        for region in &mut self.manual {
+            region.start = moved(region.start);
+            region.end = moved(region.end);
+        }
+        self.set = FoldSet::from_regions(regions);
+    }
+
     fn region(&self, index: usize) -> Region {
         let region = &self.set.regions[index];
         Region {

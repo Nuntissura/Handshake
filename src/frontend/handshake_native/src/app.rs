@@ -5225,22 +5225,7 @@ impl HandshakeApp {
             return copied;
         }
 
-        let before = panel.buffer();
-        let deleted = panel.delete_text();
-        if deleted > 0 {
-            let after = panel.buffer();
-            let pane_id_for_undo = pane_id.clone();
-            crate::interop::InteractionBus::with_try_lock(&bus, |b| {
-                crate::code_editor::interop_adapter::push_code_edit_undo(
-                    b,
-                    pane_id_for_undo,
-                    &panel,
-                    before,
-                    after,
-                    "code: cut",
-                );
-            });
-        }
+        panel.run_command(handshake_code_editor_typing::Command::Cut);
         copied
     }
 
@@ -5251,27 +5236,11 @@ impl HandshakeApp {
         system_text: Option<&str>,
     ) -> bool {
         let panel = self.code_panel_in(Some(pane_id)).1;
-        let before = panel.buffer();
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
         crate::interop::InteractionBus::with_try_lock(
             &bus, crate::code_editor::interop_adapter::register);
-        let applied = crate::interop::InteractionBus::text_to_paste(&bus, system_text)
-            .map_or(0, |text| panel.insert_text(&text));
-        if applied == 0 {
-            return false;
-        }
-        let after = panel.buffer();
-        crate::interop::InteractionBus::with_try_lock(&bus, |b| {
-            crate::code_editor::interop_adapter::push_code_edit_undo(
-                b,
-                pane_id.clone(),
-                &panel,
-                before,
-                after,
-                "code: paste",
-            );
-        });
-        true
+        crate::interop::InteractionBus::text_to_paste(&bus, system_text)
+            .is_some_and(|text| panel.paste(&text) > 0)
     }
 
     fn note_takes_edits(&self, view: Option<RichDocumentViewKey>) -> bool {

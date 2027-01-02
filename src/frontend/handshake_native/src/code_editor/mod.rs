@@ -273,6 +273,7 @@ pub fn diff_panel_handle(factory: &DiffEditorPaneFactory) -> Arc<DiffEditorPanel
 /// state — the contract's "no per-pane ad-hoc clipboard" rule (AC-7). The functions here are the
 /// concrete `bus.register_command` + `bus.clipboard_write` call sites for the code surface.
 pub mod interop_adapter {
+    use handshake_code_editor_typing::Command;
     use crate::code_editor::panel::CodeEditorPanel;
     use crate::interop::adapters::{
         copy_selection_to_clipboard, register_standard_commands, text_range_selection,
@@ -342,8 +343,19 @@ pub mod interop_adapter {
         pane_id: PaneId,
         sink: &dyn ClipboardSink,
     ) -> bool {
-        let selection = selection_for(panel, pane_id);
-        copy_selection_to_clipboard(bus, &selection, sink)
+        // Also for one selection: a later paste has to know that no whole lines were copied.
+        let Some(text) = panel.copy_text() else {
+            return false;
+        };
+        let one = panel.cursor_count() == 1;
+        if one && copy_selection_to_clipboard(bus, &selection_for(panel, pane_id), sink) {
+            return true;
+        }
+        bus.clipboard_write(
+            crate::interop::interaction_bus::ClipboardPayload::PlainText(text),
+            sink,
+        );
+        true
     }
 
     /// MT-046: write a staged `[[code:…]]` note reference to the SHARED clipboard through the bus —
@@ -370,7 +382,7 @@ pub mod interop_adapter {
     /// number of insertions applied.
     pub fn paste_from_bus(bus: &InteractionBus, panel: &CodeEditorPanel) -> usize {
         match bus.clipboard_read_text() {
-            Some(text) if !text.is_empty() => panel.insert_text(&text),
+            Some(text) if !text.is_empty() => panel.paste(&text),
             _ => 0,
         }
     }
@@ -433,45 +445,16 @@ pub mod interop_adapter {
                     if !copied {
                         return false;
                     }
-                    let before = panel.buffer();
-                    let deleted = panel.delete_text();
-                    if deleted > 0 {
-                        let after = panel.buffer();
-                        InteractionBus::with_try_lock(bus, |b| {
-                            push_code_edit_undo(
-                                b,
-                                pane_id.clone(),
-                                panel,
-                                before,
-                                after,
-                                "code: cut",
-                            );
-                        });
-                    }
+                    panel.run_command(Command::Cut);
                     return true;
                 }
                 ClipboardCommand::Paste => {
-                    let before = panel.buffer();
-                    let applied = InteractionBus::with_try_lock(bus, |b| {
+                    let pasted = InteractionBus::with_try_lock(bus, |b| {
                         register(b);
                         paste_from_bus(b, panel)
                     })
                     .unwrap_or(0);
-                    if applied == 0 {
-                        return false;
-                    }
-                    let after = panel.buffer();
-                    InteractionBus::with_try_lock(bus, |b| {
-                        push_code_edit_undo(
-                            b,
-                            pane_id.clone(),
-                            panel,
-                            before,
-                            after,
-                            "code: paste",
-                        );
-                    });
-                    return true;
+                    return pasted > 0;
                 }
             }
         }
@@ -500,31 +483,15 @@ pub mod interop_adapter {
             if !copied {
                 return false;
             }
-            let before = panel.buffer();
-            let deleted = panel.delete_text();
-            if deleted > 0 {
-                let after = panel.buffer();
-                InteractionBus::with_try_lock(bus, |b| {
-                    push_code_edit_undo(b, pane_id, panel, before, after, "code: cut");
-                });
-            }
+            panel.run_command(Command::Cut);
             return true;
         }
 
         if asked(ClipboardCommand::Paste, CMD_PASTE) {
-            let before = panel.buffer();
             InteractionBus::with_try_lock(bus, register);
             let system_text = system.as_ref().and_then(|(_, text)| text.as_deref());
-            let applied = InteractionBus::text_to_paste(bus, system_text)
-                .map_or(0, |text| panel.insert_text(&text));
-            if applied == 0 {
-                return false;
-            }
-            let after = panel.buffer();
-            InteractionBus::with_try_lock(bus, |b| {
-                push_code_edit_undo(b, pane_id, panel, before, after, "code: paste");
-            });
-            return true;
+            return InteractionBus::text_to_paste(bus, system_text)
+                .is_some_and(|text| panel.paste(&text) > 0);
         }
 
         false

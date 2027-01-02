@@ -2,7 +2,7 @@
 
 use document_state::{EditKind, UndoQueue};
 use handshake_code_editor_highlight::{HighlightSpan, Highlighter, Highlighting, Language, Poll};
-use handshake_code_editor_selection::Selections;
+use handshake_code_editor_selection::{lines::line_break, Selections};
 use handshake_code_editor_typing::{Applied, Command, Indent, Place, Typing};
 use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::Cursor;
@@ -42,6 +42,7 @@ impl Editor {
     }
 
     fn with(&mut self, act: impl FnOnce(&mut Typing, &mut Place) -> Applied) -> &mut Self {
+        let line_break = line_break(&self.buffer);
         let mut place = Place {
             buffer: &mut self.buffer,
             selections: &mut self.selections,
@@ -50,6 +51,7 @@ impl Editor {
                 width: 4,
                 spaces: true,
             },
+            line_break,
             tree: self.tree.as_ref(),
         };
         let old = place.buffer.to_bytes();

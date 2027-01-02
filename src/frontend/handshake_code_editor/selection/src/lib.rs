@@ -104,10 +104,4 @@ impl Selections {
         self.cursors
             .set_primary(start.min(buffer.len_bytes()), buffer);
     }
-
-    /// Deletes the word beside each bare caret, and each selection. Returns the number of deletions.
-    pub fn delete_word(&mut self, to_left: bool, buffer: &mut TextBuffer) -> usize {
-        self.cursors.select_word_for_bare_carets(to_left, buffer);
-        self.cursors.delete_at_all(buffer)
-    }
 }

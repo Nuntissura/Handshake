@@ -3,9 +3,7 @@
 use std::ops::Range;
 
 use handshake_code_editor_highlight::Deeper;
-use handshake_code_editor_selection::lines::{
-    indent_of, line_break, line_end, line_of, line_start, line_text,
-};
+use handshake_code_editor_selection::lines::{indent_of, line_end, line_of, line_start, line_text};
 use handshake_text_mechanics::cursor::Cursor;
 
 use crate::apply::Change;
@@ -58,7 +56,7 @@ impl Typing {
         let first = line_start(line_of(first, place.buffer), place.buffer);
         let changes = match self.rules.indent {
             AutoIndent::None => {
-                let new_line = line_break(place.buffer);
+                let new_line = place.line_break;
                 let bare = |range| Change::typed(range, new_line);
                 ranges.into_iter().map(bare).collect()
             }
@@ -66,7 +64,7 @@ impl Typing {
                 .into_iter()
                 .map(|range| {
                     let (_, before, _) = around(range.start, place);
-                    let text = format!("{}{}", line_break(place.buffer), indent_of(&before));
+                    let text = format!("{}{}", place.line_break, indent_of(&before));
                     Change::typed(range, text)
                 })
                 .collect(),
@@ -81,7 +79,7 @@ impl Typing {
 
     /// Ctrl+Shift+Enter: a new line above each line with a cursor, with its indent.
     pub(crate) fn line_above(&mut self, place: &mut Place) -> usize {
-        let new_line = line_break(place.buffer);
+        let new_line = place.line_break;
         let changes = self
             .head_lines(place)
             .into_iter()
@@ -109,7 +107,7 @@ impl Typing {
 }
 
 fn enter(range: Range<usize>, source: &Code, place: &Place) -> Change {
-    let new_line = line_break(place.buffer);
+    let new_line = place.line_break;
     let (start, before, _) = around(range.start, place);
     let (_, _, after) = around(range.end, place);
     let mut indent = indent_of(&before).to_owned();

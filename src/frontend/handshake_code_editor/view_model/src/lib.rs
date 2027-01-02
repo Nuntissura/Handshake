@@ -8,6 +8,7 @@ pub mod caret_view;
 pub mod diff;
 pub mod find;
 pub mod folding;
+pub mod late;
 pub mod merge;
 pub mod minimap;
 pub mod outline;

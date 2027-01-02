@@ -122,7 +122,7 @@ fn fitted_lines(
     let mut result = String::new();
     for (index, (line, fixed)) in lines.into_iter().enumerate() {
         if index > 0 {
-            result.push_str(line_break(place.buffer));
+            result.push_str(place.line_break);
         }
         match index {
             0 if blank => result.push_str(&(place.indent.to_column(wanted) + line.trim_start())),
@@ -159,7 +159,7 @@ impl Typing {
 
     pub(crate) fn paste_text(&mut self, text: &str, place: &mut Place) -> usize {
         let unix = text.replace("\r\n", "\n");
-        let fitted = unix.replace('\n', line_break(place.buffer));
+        let fitted = unix.replace('\n', place.line_break);
         let cursors = place.selections.cursors.cursors();
         if cursors.len() > 1 {
             let lines: Vec<&str> = unix

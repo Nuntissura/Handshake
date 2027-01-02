@@ -92,7 +92,7 @@ pub use handshake_code_editor_panels_model::GotoLineState;
 use handshake_code_editor_panels_model::{
     find_enclosing_open_paren, identifier_before, normalized_path_key, path_from_lsp_uri,
 };
-use handshake_code_editor_selection::{BoxBounds, DragModifiers, LineColumn, Selections};
+use handshake_code_editor_selection::{BoxBounds, ClickStreak, DragModifiers, LineColumn, Selections};
 pub use handshake_code_editor_view_model::find::FindState;
 use handshake_code_editor_text_input::{Composition, Preedit};
 use handshake_code_editor_view_model::outline::OutlineState;
@@ -136,6 +136,9 @@ pub struct CodeEditorHostCommand {
     pub pane_id: Option<PaneId>,
 }
 
+/// The folds and symbols of a text above this size in bytes are made on another thread.
+const LARGE_TEXT: usize = 256 * 1024;
+
 static CODE_PANEL_INCARNATION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 fn composition_from_egui(event: &egui::ImeEvent) -> Composition {
@@ -148,6 +151,14 @@ fn composition_from_egui(event: &egui::ImeEvent) -> Composition {
     }
 }
 
+/// A mouse that drags over the code selects it. A finger scrolls.
+fn scroll_source(ui: &egui::Ui) -> egui::scroll_area::ScrollSource {
+    egui::scroll_area::ScrollSource {
+        drag: ui.input(|input| input.any_touches()),
+        ..Default::default()
+    }
+}
+
 fn drag_modifiers(modifiers: egui::Modifiers) -> DragModifiers {
     DragModifiers {
         alt: modifiers.alt,
@@ -155,12 +166,12 @@ fn drag_modifiers(modifiers: egui::Modifiers) -> DragModifiers {
     }
 }
 
-// MT-051 line-edit buffer transforms: the dispatch arms for ToggleComment / DuplicateLine / MoveLine /
-// DeleteLine / Indent / Dedent / InsertTab call into this module (pure TextBuffer + CursorSet transforms).
 use super::breakpoints::{BreakpointAction, BreakpointEvent, BreakpointSet};
 use super::code_actions::{self, AppliedAction, CodeActionController, MenuAction};
 use super::cursor::MoveDir;
-use super::folding::{FoldProvider, FoldSet};
+use super::folding::FoldSet;
+use handshake_code_editor_view_model::folding::Folds;
+use handshake_code_editor_view_model::late::Late;
 use super::gutter::{
     DiagnosticSeverity, Gutter, GutterConfig, GutterGeometry, GutterMarker, GutterMarkerKind,
     GutterPaintRow, GutterResponse,
@@ -169,7 +180,7 @@ use super::highlight::{HighlightScope, HighlightSpan};
 use handshake_text_mechanics::jump_history::{JumpEntry, JumpHistory};
 use super::keyboard_target::{hold_back, KeyboardState, KeyboardTarget};
 use super::keymap::{chord_from_egui, CodeEditorAction, KeyChord, Keymap};
-use handshake_code_editor_typing::{Command, Indent, Place as TypingPlace, Typing};
+use handshake_code_editor_typing::{copy_text, Applied, Command, Indent, Place as TypingPlace, Typing};
 use crate::code_editor::{keymap_settings_path, KeymapSettings};
 use super::lsp_client::{LspClient, PublishedDiagnostics, MAX_LSP_CONTENT_BYTES};
 use super::minimap::Minimap;
@@ -611,15 +622,13 @@ pub struct CodeEditorPanel {
     /// The boxes that were on screen after the last frame, so that their text field exists.
     boxes_drawn: Mutex<std::collections::HashSet<KeyboardTarget>>,
     held_keys: Mutex<HeldKeys>,
-    /// MT-005 code-folding state: the fold regions derived from the tree-sitter parse tree plus their
-    /// folded flags. Recomputed only when `buffer_version` changes (MT impl note 3 — tracked by
-    /// `fold_version`), then carried across frames so a user's collapsed regions stay collapsed. Behind
-    /// a `Mutex` for the same `Sync` reason as the buffer.
-    fold_set: Mutex<FoldSet>,
-    /// The `buffer_version` the fold regions were last computed for. When it lags `buffer_version` the
-    /// next `show` recomputes the regions from the highlighter's current tree (MT impl note 3); on a
-    /// match the fold regions are reused (no re-walk every frame). `0` until the first computation.
+    /// The folds of the text of revision `fold_version`, or the ones before it while new ones are being made.
+    folds: Mutex<Folds>,
     fold_version: AtomicU64,
+    /// Counts what was folded and unfolded, so that folds made from an older state are not taken.
+    fold_choices: AtomicU64,
+    late_folds: Mutex<Late<(u64, u64), Folds>>,
+    late_outline: Mutex<Late<u64, Vec<OutlineItem>>>,
     extension: String,
     outline: Mutex<OutlineState>,
     /// MT-006: whether the minimap side panel is shown (RISK-001 / MC-001 — hideable). Default ON; the
@@ -878,15 +887,13 @@ pub struct CodeEditorPanel {
     context_menu_open_generation: AtomicU64,
     snapshot_capture_mode: std::sync::atomic::AtomicBool,
 
-    // ── MT-051 line-edit buffer transforms ────────────────────────────────────────────────────────
-    /// MT-051 the queued single-undo snapshot `(description, before_text, after_text)` for a just-applied
-    /// line transform (ToggleComment / DuplicateLine / MoveLine / DeleteLine / Indent / Dedent / InsertTab).
-    /// Each line command snapshots the whole buffer before + after and queues ONE entry here; the
-    /// factory render drains it into `interop_adapter::push_code_edit_undo` so a single Ctrl+Z reverts the
-    /// whole transform (RISK-003 / AC-007) — the SAME bus boundary every code edit's undo is recorded at
-    /// (the MT-035/050 wrap-not-fork pattern; no parallel undo stack). Only the latest is kept (a second
-    /// transform before the drain supersedes; the host applies them in order so the newest pair is correct).
-    pending_line_op_undo: Mutex<Option<(&'static str, String, String)>>,
+    /// Typing and the editing commands. It is locked after the selections.
+    typing: Mutex<Typing>,
+    /// The cursors after the last typed edit. Typing from other cursors starts a new undo step.
+    typed_cursors: Mutex<Option<CursorSet>>,
+    clicks: Mutex<ClickStreak>,
+    /// What takes the clicks on the code. Under the pointer it means that no bar or box is in front of the code.
+    click_surface: Mutex<Option<egui::Id>>,
     /// The undo steps that the factory still has to put on the shared history.
     undo: Mutex<UndoQueue<TextBuffer>>,
     /// MT-036/MT-069 code-edit producer receipt. Every successful product mutation adds its exact line
@@ -1291,8 +1298,6 @@ impl CodeEditorPanel {
         let buffer = TextBuffer::new(text);
         let len_lines = buffer.len_lines();
         let highlighting = Highlighting::new(text, extension, MAX_LSP_CONTENT_BYTES);
-        let fold_set = FoldSet::new();
-        let outline_opens_by_itself = highlighting.tree().is_some();
         // MT-007 breakpoint publish channel: unbounded so `send` never blocks; the receiver is parked
         // until a future DAP client subscribes (RISK-003 non-blocking discard-on-disconnect publish).
         let (breakpoint_sender, breakpoint_receiver) = mpsc::channel::<BreakpointEvent>();
@@ -1342,12 +1347,15 @@ impl CodeEditorPanel {
             row_geometry: Mutex::new(None),
             last_gutter_paint_rows: Mutex::new(Vec::new()),
             find_state: Mutex::new(None),
-            fold_set: Mutex::new(fold_set),
+            folds: Mutex::default(),
+            fold_choices: AtomicU64::new(0),
+            late_folds: Mutex::default(),
+            late_outline: Mutex::default(),
             // Fold/outline projections are intentionally deferred until first use; version 0 forces a
             // tree walk against the already-parsed version-1 tree without a second parse.
             fold_version: AtomicU64::new(0),
             extension: extension.to_ascii_lowercase(),
-            outline: Mutex::new(OutlineState::new(outline_opens_by_itself)),
+            outline: Mutex::new(OutlineState::new(true)),
             show_minimap: std::sync::atomic::AtomicBool::new(true),
             goto_line_state: Mutex::new(None),
             // MT-053: the in-file symbol palette starts closed; sticky scroll uses the VS Code default
@@ -1434,7 +1442,10 @@ impl CodeEditorPanel {
             // MT-051 line-edit transforms: undo snapshot empty; tab settings default to VS Code's 4 spaces
             // (insert_spaces=true). The host overrides them from the operator's editor settings via
             // set_indent_settings; the dispatch reads them each time (MC-006).
-            pending_line_op_undo: Mutex::new(None),
+            typing: Mutex::default(),
+            typed_cursors: Mutex::new(None),
+            clicks: Mutex::default(),
+            click_surface: Mutex::default(),
             // MT-046 copy-as-note-reference + MT-070 create-note-from-link: nothing staged until the
             // context-menu entry / command dispatch fires.
             pending_copy_note_reference: Mutex::new(None),
@@ -1564,11 +1575,14 @@ impl CodeEditorPanel {
     /// Replace the whole cursor set with one caret at `byte_offset` (a plain, non-Alt click). Clamped
     /// + char-snapped to the buffer.
     pub fn set_single_cursor(&self, byte_offset: usize) {
+        self.select(|selections, buffer| selections.cursors.set_primary(byte_offset, buffer));
+    }
+
+    /// Changes the cursors; what belongs to the old caret closes when it moved.
+    fn select(&self, change: impl FnOnce(&mut Selections, &TextBuffer)) {
         let before = self.primary_cursor_offset();
         let buffer = self.document.lock_buffer();
-        self.lock_selections()
-            .cursors
-            .set_primary(byte_offset, &buffer);
+        change(&mut self.lock_selections(), &buffer);
         drop(buffer);
         if self.primary_cursor_offset() != before {
             self.cancel_automatic_completion();
@@ -1618,37 +1632,110 @@ impl CodeEditorPanel {
         self.lock_selections().select_next_occurrence(&buffer)
     }
 
-    /// Insert `text` at every cursor (replacing selections), then re-highlight. Returns the number of
-    /// insertions applied. The MT step-7 text-input entry point.
-    pub fn insert_text(&self, text: &str) -> usize {
+    /// Everything that the person or a model types, and every editing command: one change of the text, its colours and
+    /// one undo step. Returns how many places of the text changed.
+    fn edit(
+        &self,
+        description: &'static str,
+        act: impl FnOnce(&mut Typing, &mut TypingPlace) -> Applied,
+    ) -> usize {
+        let (width, spaces) = self.indent_settings();
+        let language = self.resolved_language().detected.language();
+        let line_break = self.eol().as_str();
+        let mut done = None;
+        let places = self.change_buffer(|buffer| {
+            let revision = self.document.revision();
+            let tree = (self.highlighting.language().id == language.id)
+                .then(|| self.highlighting.tree_at(revision))
+                .flatten();
+            let before = buffer.clone();
+            let mut selections = self.lock_selections();
+            let here = selections.cursors.clone();
+            let mut place = TypingPlace {
+                buffer,
+                selections: &mut selections,
+                language,
+                indent: Indent { width, spaces },
+                line_break,
+                tree: tree.as_ref(),
+            };
+            let mut typing = self.typing.lock().unwrap_or_else(|e| e.into_inner());
+            let applied = act(&mut typing, &mut place);
+            let places = applied.places;
+            if places > 0 {
+                let after = place.buffer.clone();
+                done = Some((revision, before, after, applied, here, selections.cursors.clone()));
+            }
+            places
+        });
+        let Some((revision, before, after, applied, here, cursors)) = done else {
+            return places;
+        };
+        let text = after.clone();
+        self.highlighting
+            .typed(revision, revision + 1, &applied.edits, move || text.to_bytes());
+        let (old_lines, new_lines) = (before.len_lines(), after.len_lines());
+        if let Some(first) = applied.edits.iter().map(|edit| edit.start).min() {
+            let line = before.byte_to_line(first).unwrap_or(0);
+            if old_lines != new_lines {
+                self.lock_folds().lines_moved(line, new_lines as isize - old_lines as isize);
+                self.rows_follow_folds();
+            }
+        }
+        self.refresh();
+        self.record_code_edit_line_delta(old_lines, new_lines);
+        let mut typed = self.typed_cursors.lock().unwrap_or_else(|e| e.into_inner());
+        let mut undo = self.undo_queue();
+        if typed.replace(cursors) != Some(here) {
+            undo.break_batch();
+        }
+        undo.record_kind(before, after, description, applied.kind);
+        places
+    }
+
+    pub fn run_command(&self, command: Command) -> usize {
+        self.edit(command.label(), |typing, place| typing.run(command, place))
+    }
+
+    /// Text from the keyboard or the input method, with the marks, tags and indent that come with it.
+    pub fn type_text(&self, text: &str) -> usize {
         // A trigger-character request remains anchored while the operator continues ordinary typing
         // at that exact caret during the debounce window (`.a`, `::na`, `_id`). Cursor movement,
         // selection replacement, deletion, file/workspace changes, and every non-insertion refresh
         // still cancel it through the existing invalidation paths.
-        let automatic_continuation = {
-            let (start, end) = self.primary_selection_bytes();
-            start == end
-                && self
-                    .lock_completion_trigger()
-                    .is_automatic_at(self.primary_cursor_offset())
-        };
-        let applied =
-            self.change_buffer(|buffer| self.lock_selections().cursors.insert_at_all(text, buffer));
-        if applied > 0 {
-            self.refresh();
-            if automatic_continuation {
+        let (start, end) = self.primary_selection_bytes();
+        let goes_on = start == end
+            && self.lock_completion_trigger().is_automatic_at(self.primary_cursor_offset());
+        let places = self.edit("code: typing", |typing, place| typing.type_text(text, place));
+        if places > 0 {
+            self.mark_edit_now();
+            if goes_on {
                 let cursor = self.primary_cursor_offset();
                 self.lock_completion_trigger().arm_automatic(cursor);
             }
         }
-        applied
+        places
+    }
+
+    /// Text from a completion or a model, at every cursor and just as it is.
+    pub fn insert_text(&self, text: &str) -> usize {
+        self.edit("code: insert text", |typing, place| typing.insert_text(text, place))
+    }
+
+    pub fn paste(&self, text: &str) -> usize {
+        self.edit("code: paste", |typing, place| typing.paste(text, place))
+    }
+
+    /// What Copy and Cut put on the clipboard: the selections, or the lines of the carets.
+    pub fn copy_text(&self) -> Option<String> {
+        self.with_buffer(|buffer| copy_text(&self.lock_selections(), buffer))
     }
 
     /// Follows the composition of the input method. The composed text is only shown at the caret; a commit
     /// inserts it at every cursor. Returns whether the text changed.
     pub fn compose(&self, step: Composition) -> bool {
         let committed = self.preedit.lock().unwrap_or_else(|e| e.into_inner()).apply(step);
-        committed.is_some_and(|text| self.insert_text(&text) > 0)
+        committed.is_some_and(|text| self.type_text(&text) > 0)
     }
 
     /// The composed text that is shown at the caret, empty without a composition.
@@ -1683,6 +1770,7 @@ impl CodeEditorPanel {
     /// Returns 1, the number of changed places: the whole text.
     fn replace_buffer(&self, buffer: &mut TextBuffer, next: TextBuffer) -> usize {
         *buffer = next;
+        self.typing.lock().unwrap_or_else(|e| e.into_inner()).forget();
         // A shorter document must not keep a cursor past its end.
         self.lock_selections().collapse_into(buffer);
         1
@@ -1717,22 +1805,10 @@ impl CodeEditorPanel {
     /// Take the content of the file as the text of this tab, as one step that Undo takes back.
     pub fn replace_text_from_disk(&self, text: &str) {
         *self.eol.lock().unwrap_or_else(|e| e.into_inner()) = file_meta::Eol::detect(text);
-        self.apply_text_edit_undoable("code: take the file's version", |panel| {
-            panel.set_text(text);
-            1
-        });
+        let before = self.buffer();
+        self.set_text(text);
+        self.record_discrete_text_edit_undo(before, self.buffer(), "code: take the file's version");
         self.mark_buffer_version_saved(self.buffer_version());
-    }
-
-    /// Delete at every cursor (selection, else the char before the caret — Backspace), then
-    /// re-highlight. Returns the number of deletions applied.
-    pub fn delete_text(&self) -> usize {
-        let applied =
-            self.change_buffer(|buffer| self.lock_selections().cursors.delete_at_all(buffer));
-        if applied > 0 {
-            self.refresh();
-        }
-        applied
     }
 
     /// Build a box/column selection across `line_a..=line_b` (inclusive in either order) selecting
@@ -2104,33 +2180,47 @@ impl CodeEditorPanel {
         self.highlighting.ensure(self.document.revision(), || self.with_buffer(|buffer| buffer.to_bytes()));
     }
 
-    /// Recompute the fold regions iff the buffer version moved since they were last computed (MT-005
-    /// impl note 3: do NOT re-walk the tree every frame). Reuses the highlighter's CURRENT parse tree
-    /// (the same tree `ensure_highlight_cache` just parsed), so there is no second parse. The recomputed
-    /// regions are merged into the existing [`FoldSet`] via [`FoldSet::set_regions`], which preserves
-    /// the folded flag of any region whose start line survives the edit (a user's collapsed regions
-    /// stay collapsed across edits). A no-op highlighter / no-language document leaves the fold set
-    /// empty. Call AFTER [`ensure_highlight_cache`] so the tree reflects the current buffer.
+    fn lock_folds(&self) -> std::sync::MutexGuard<'_, Folds> {
+        self.folds.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The folds follow the text. Those of a large text are made on another thread; until then the old ones stand.
+    /// Call it after [`Self::ensure_highlight_cache`].
     fn ensure_fold_regions(&self) {
         let version = self.document.revision();
-        if self.fold_version.load(Ordering::Relaxed) == version {
-            return; // fold regions already current for this buffer version (MT impl note 3).
+        if self.fold_version.load(Ordering::Relaxed) == version || !self.highlighting.is_parsed() {
+            return;
         }
-        // Recompute from the highlighter's current tree (no second parse).
-        let regions = {
-            match self.highlighting.tree() {
-                Some(tree) => {
-                    let buffer = self.document.lock_buffer();
-                    FoldProvider::new().compute(&tree, &buffer, self.highlighting.language_id())
-                }
-                None => Vec::new(),
-            }
+        let text = self.buffer();
+        let tree = self.highlighting.tree();
+        let language = self.highlighting.language();
+        let mut folds = self.lock_folds().clone();
+        let large = text.len_bytes() > LARGE_TEXT;
+        let make = move || {
+            folds.update(&text.to_string(), language, tree.as_ref());
+            folds
         };
-        self.fold_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .set_regions(regions);
+        let made = if large {
+            let key = (version, self.fold_choices.load(Ordering::Relaxed));
+            let mut late = self.late_folds.lock().unwrap_or_else(|e| e.into_inner());
+            match late.take_or_start(key, make) {
+                Some(made) => made.ok(),
+                None => return,
+            }
+        } else {
+            Some(make())
+        };
+        if let Some(folds) = made {
+            *self.lock_folds() = folds;
+        }
         self.fold_version.store(version, Ordering::Relaxed);
+        self.rows_follow_folds();
+    }
+
+    /// Whether folds or symbols are still being made, so that the next frame has to ask again.
+    fn awaits_structure(&self) -> bool {
+        let version = self.document.revision();
+        self.fold_version.load(Ordering::Relaxed) != version || !self.lock_outline().is_current(version)
     }
 
     // ── MT-005 code-folding API (the deterministic surface AC-001..AC-006 + the render/keymap drive) ──
@@ -2139,10 +2229,7 @@ impl CodeEditorPanel {
     /// (MT-007) / later MTs. Recomputes the regions first if the buffer version moved.
     pub fn fold_set(&self) -> FoldSet {
         self.ensure_fold_regions();
-        self.fold_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.lock_folds().set.clone()
     }
 
     /// Toggle the fold whose region starts on buffer line `start_line`. Returns `true` when a region
@@ -2151,11 +2238,7 @@ impl CodeEditorPanel {
     /// (AC-006: two toggles return to the original state).
     pub fn toggle_fold(&self, start_line: usize) -> bool {
         self.ensure_fold_regions();
-        let changed = self
-            .fold_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .toggle(start_line);
+        let changed = self.lock_folds().set.toggle(start_line);
         if changed {
             self.fold_state_changed();
         }
@@ -2166,11 +2249,7 @@ impl CodeEditorPanel {
     /// target used by AccessKit `Expand`/`Collapse` requests on `code_editor_fold_{start_line}`.
     pub fn set_fold_state(&self, start_line: usize, folded: bool) -> bool {
         self.ensure_fold_regions();
-        let changed = self
-            .fold_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .set_folded(start_line, folded);
+        let changed = self.lock_folds().set.set_folded(start_line, folded);
         if changed {
             self.fold_state_changed();
         }
@@ -2194,37 +2273,22 @@ impl CodeEditorPanel {
     /// matching region's state changed.
     fn set_fold_at_line(&self, line: usize, folded: bool) -> bool {
         self.ensure_fold_regions();
-        let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
-        // The innermost region containing `line` is the one with the largest start_line that still
-        // covers it (regions are sorted enclosing-first, so the LAST match in iteration order is the
-        // innermost).
-        let target = set
-            .regions
-            .iter()
-            .filter(|r| r.start_line <= line && line <= r.end_line)
-            .map(|r| r.start_line)
-            .max();
-        match target {
-            Some(start_line) => {
-                let changed = set.set_folded(start_line, folded);
-                drop(set);
-                if changed {
-                    self.fold_state_changed();
-                }
-                changed
-            }
-            None => false,
+        let changed = self.lock_folds().fold_at(line, folded);
+        if changed {
+            self.fold_state_changed();
         }
+        changed
     }
 
-    /// The wrapped rows follow the folds.
+    /// Something was folded or unfolded.
     fn fold_state_changed(&self) {
-        if let Some(index) = self
-            .wrap_row_index
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_mut()
-        {
+        self.fold_choices.fetch_add(1, Ordering::Relaxed);
+        self.rows_follow_folds();
+    }
+
+    fn rows_follow_folds(&self) {
+        let mut index = self.wrap_row_index.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(index) = index.as_mut() {
             index.folds_changed();
         }
     }
@@ -2254,15 +2318,25 @@ impl CodeEditorPanel {
     /// The symbols follow the text. They come from the tree that the highlighter already built.
     fn ensure_outline(&self) {
         let revision = self.document.revision();
-        if self.lock_outline().is_current(revision) {
+        if self.lock_outline().is_current(revision) || !self.highlighting.is_parsed() {
             return;
         }
-        let items = match self.highlighting.tree() {
-            Some(tree) => {
-                let buffer = self.document.lock_buffer();
-                OutlineProvider::compute(&tree, &buffer, self.highlighting.language_id())
-            }
+        let buffer = self.buffer();
+        let tree = self.highlighting.tree();
+        let language = self.highlighting.language_id();
+        let large = buffer.len_bytes() > LARGE_TEXT;
+        let make = move || match tree {
+            Some(tree) => OutlineProvider::compute(&tree, &buffer, language),
             None => Vec::new(),
+        };
+        let items = if large {
+            let mut late = self.late_outline.lock().unwrap_or_else(|e| e.into_inner());
+            match late.take_or_start(revision, make) {
+                Some(made) => made.unwrap_or_default(),
+                None => return,
+            }
+        } else {
+            make()
         };
         self.lock_outline().set_items(revision, items);
     }
@@ -2271,7 +2345,7 @@ impl CodeEditorPanel {
         self.outline.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The symbols of the document as it is now.
+    /// The symbols of the document. For a large text they follow a moment after an edit.
     pub fn outline_items(&self) -> Vec<OutlineItem> {
         self.ensure_outline();
         self.lock_outline().items().to_vec()
@@ -2368,7 +2442,7 @@ impl CodeEditorPanel {
     /// fold-state change.
     fn buffer_line_to_visible_line(&self, buffer_line: usize) -> usize {
         let total = self.with_buffer(|b| b.len_lines());
-        let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+        let set = &mut self.lock_folds().set;
         let visible = set.rebuild_visible_map_for(total);
         // visible_line_to_buffer_line is monotonic non-decreasing; find the largest visible index whose
         // buffer line is <= buffer_line (the nearest visible row at/above the target).
@@ -2950,23 +3024,11 @@ impl CodeEditorPanel {
         }
     }
 
-    /// MT-047: the LSP `Position` (0-based line + UTF-16 code-unit character) for `byte_offset` in the
-    /// buffer. LSP positions count UTF-16 units rather than UTF-8 bytes or Unicode scalar values, so an
-    /// astral character before the caret contributes two. Never panics (clamps/snaps to the buffer).
+    /// `byte_offset` as the language server counts it.
     fn lsp_position_at(&self, byte_offset: usize) -> lsp_types::Position {
-        self.with_buffer(|buffer| {
-            let offset = byte_offset.min(buffer.len_bytes());
-            let line = buffer.byte_to_line(offset).unwrap_or(0);
-            let line_start = buffer.line_to_byte(line).unwrap_or(0);
-            let utf16_units = buffer
-                .byte_slice_to_string(line_start..offset)
-                .encode_utf16()
-                .count();
-            lsp_types::Position {
-                line: line as u32,
-                character: utf16_units as u32,
-            }
-        })
+        self.with_buffer(|buffer| formatting::byte_to_lsp_position(buffer, byte_offset.min(buffer.len_bytes())))
+            .map(|position| position.to_lsp())
+            .unwrap_or_default()
     }
 
     /// Reset the gutter's per-file state when a new file is loaded into this panel (RISK-004): clears
@@ -3176,10 +3238,7 @@ impl CodeEditorPanel {
             if range.is_empty() {
                 String::new()
             } else {
-                b.to_string()
-                    .get(range)
-                    .map(|s| s.to_owned())
-                    .unwrap_or_default()
+                b.byte_slice_to_string(range)
             }
         })
     }
@@ -3433,9 +3492,7 @@ impl CodeEditorPanel {
         };
         match insert {
             Some(text) => {
-                self.apply_text_edit_undoable("code: accept completion", |panel| {
-                    panel.insert_text(&text)
-                });
+                self.insert_text(&text);
                 self.close_completion();
                 true
             }
@@ -3456,9 +3513,7 @@ impl CodeEditorPanel {
         };
         match insert {
             Some(text) => {
-                self.apply_text_edit_undoable("code: accept completion", |panel| {
-                    panel.insert_text(&text)
-                });
+                self.insert_text(&text);
                 self.close_completion();
                 true
             }
@@ -3878,7 +3933,7 @@ impl CodeEditorPanel {
                         stale();
                         return None;
                     }
-                    self.record_code_edit_mutation_text(&buffer_text, &text);
+                    self.record_discrete_text_edit_undo(TextBuffer::new(&buffer_text), self.buffer(), "Rename Symbol");
                 }
                 *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()) = RenameState::Idle;
                 Some(report)
@@ -3998,24 +4053,14 @@ impl CodeEditorPanel {
             .collect()
     }
 
-    /// The LSP `Range` covering the whole of buffer `line` (the code-action request range + the
-    /// per-diagnostic range). 0-based start of `line` to the start of `line + 1` (clamped at EOF).
+    /// The whole of `line` with its line break, as the language server counts it.
     fn line_lsp_range(&self, line: usize) -> lsp_types::Range {
-        let (start_char, end_char) = self.with_buffer(|b| {
-            let start = b.line_to_byte(line).unwrap_or(0);
-            let end = b.line_to_byte(line + 1).unwrap_or_else(|| b.len_bytes());
-            (0u32, end.saturating_sub(start) as u32)
-        });
-        lsp_types::Range {
-            start: lsp_types::Position {
-                line: line as u32,
-                character: start_char,
-            },
-            end: lsp_types::Position {
-                line: line as u32,
-                character: end_char,
-            },
-        }
+        self.with_buffer(|buffer| {
+            let end = buffer.line_to_byte(line + 1).unwrap_or(buffer.len_bytes());
+            formatting::selection_range_for(buffer, buffer.line_to_byte(line)?, end)
+        })
+        .map(|range| range.to_lsp())
+        .unwrap_or_default()
     }
 
     /// MT-049: spawn the off-thread `textDocument/codeAction` request for `line` and deliver the normalized
@@ -4224,9 +4269,9 @@ impl CodeEditorPanel {
         match &applied {
             AppliedAction::Edit { cross_file, .. } => {
                 // Install the in-file result back into the panel buffer + re-highlight (AC-002).
-                let before = self.buffer().to_string();
+                let before = self.buffer();
                 self.set_text_for(&edit, &new_text).ok()?;
-                self.record_code_edit_mutation_text(&before, &new_text);
+                self.record_discrete_text_edit_undo(before, self.buffer(), "Quick Fix");
                 // Route any cross-file edits through MT-048's multi-file/atomic apply (RISK-005 / MC-005).
                 // The result MUST be surfaced, NEVER discarded: the in-file edit already committed via
                 // `set_text` above, so a cross-file to-disk write that fails (missing/locked file, a stale
@@ -4582,17 +4627,6 @@ impl CodeEditorPanel {
         }
     }
 
-    fn record_text_edit_undo(
-        &self,
-        before: TextBuffer,
-        after: TextBuffer,
-        description: &'static str,
-    ) {
-        if self.record_code_edit_mutation(&before, &after) {
-            self.undo_queue().record(before, after, description, Instant::now());
-        }
-    }
-
     /// Record one successful code-buffer mutation for the MT-036 Flight Recorder producer. The return
     /// value is `false` for a byte-for-byte no-op, allowing callers that share this gate with undo staging
     /// to reject no-op receipts and no-op undo entries together.
@@ -4603,21 +4637,6 @@ impl CodeEditorPanel {
             return false;
         }
         self.record_code_edit_line_delta(before.len_lines(), after.len_lines());
-        true
-    }
-
-    fn record_code_edit_mutation_text(&self, before: &str, after: &str) -> bool {
-        if before == after {
-            return false;
-        }
-        let line_count = |text: &str| {
-            text.as_bytes()
-                .iter()
-                .filter(|byte| **byte == b'\n')
-                .count()
-                .saturating_add(1)
-        };
-        self.record_code_edit_line_delta(line_count(before), line_count(after));
         true
     }
 
@@ -4658,19 +4677,6 @@ impl CodeEditorPanel {
             .unwrap_or_else(|error| error.into_inner())
             .drain(..)
             .collect()
-    }
-
-    fn apply_text_edit_undoable(
-        &self,
-        description: &'static str,
-        edit: impl FnOnce(&Self) -> usize,
-    ) -> usize {
-        let before = self.buffer();
-        let applied = edit(self);
-        if applied > 0 {
-            self.record_text_edit_undo(before, self.buffer(), description);
-        }
-        applied
     }
 
     fn has_pending_text_edit_undo(&self) -> bool {
@@ -4785,14 +4791,8 @@ impl CodeEditorPanel {
         if after == before {
             return false;
         }
-        // ONE whole-buffer replace = one undo step. Queue the before/after snapshot so the factory render
-        // records it as a SINGLE unified-undo entry (the MT-035/051 single-undo bus boundary).
         self.set_text(&after);
-        self.record_code_edit_mutation_text(&before, &after);
-        *self
-            .pending_line_op_undo
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(("Convert Line Endings", before, after));
+        self.record_discrete_text_edit_undo(TextBuffer::new(&before), TextBuffer::new(&after), "Convert Line Endings");
         true
     }
 
@@ -4887,7 +4887,11 @@ impl CodeEditorPanel {
         &self,
         override_id: Option<language_mode::LanguageId>,
     ) -> language_mode::LanguageDetection {
-        let full_text = self.buffer().to_string();
+        // The start says enough, and this runs after every edit.
+        let full_text = self.with_buffer(|buffer| {
+            let end = buffer.line_to_byte(buffer.byte_to_line(buffer.len_bytes().min(64 * 1024)).unwrap_or(0) + 1);
+            buffer.byte_slice_to_string(0..end.unwrap_or(buffer.len_bytes()))
+        });
         // The first line is enough for the shebang sniff; cap the bytes so a huge buffer does not copy
         // its whole head needlessly (the detector only reads the first line of `first_bytes`).
         let first_bytes: Vec<u8> = full_text.as_bytes().iter().take(256).copied().collect();
@@ -5253,59 +5257,6 @@ impl CodeEditorPanel {
         } else {
             egui::Id::new(self.wrap_toggle_author_id())
         }
-    }
-
-    /// MT-051: run a line command with single-undo coalescing (AC-007 / RISK-003). Snapshots the
-    /// whole buffer BEFORE, runs the command (which keeps the line ending of the file), and — iff
-    /// the buffer text actually changed — snapshots AFTER and queues ONE `(description, before, after)`
-    /// undo entry (drained by the factory render into `interop_adapter::push_code_edit_undo`, the SAME bus
-    /// boundary every code edit's undo is recorded at) and refreshes the highlight cache. No parallel undo
-    /// stack is created. Returns whether the buffer changed.
-    fn apply_line_transform(
-        &self,
-        description: &'static str,
-        command: Command,
-    ) -> bool {
-        let (width, spaces) = self.indent_settings();
-        let language = self.resolved_language().detected.language();
-        // Snapshot BEFORE (ropey clone is O(1) — the MT-035 single-undo pattern).
-        let before = self.with_buffer(|b| b.to_string());
-        let changed = self.change_buffer(|buffer| {
-            let mut place = TypingPlace {
-                buffer,
-                selections: &mut self.lock_selections(),
-                language,
-                indent: Indent { width, spaces },
-                tree: None,
-            };
-            Typing::default().run(command, &mut place).places
-        });
-        if changed == 0 {
-            return false;
-        }
-        let after = self.with_buffer(|b| b.to_string());
-        if after == before {
-            // The transform reported a change but the text is identical (defensive): nothing to undo.
-            return false;
-        }
-        *self
-            .pending_line_op_undo
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) =
-            Some((description, before.clone(), after.clone()));
-        self.record_code_edit_mutation_text(&before, &after);
-        self.refresh();
-        true
-    }
-
-    /// MT-051: take the queued line-transform undo snapshot `(description, before, after)` the factory
-    /// render pushes onto the shared unified-undo bus as ONE entry. `None` when no transform applied since
-    /// the last drain.
-    pub fn take_pending_line_op_undo(&self) -> Option<(&'static str, String, String)> {
-        self.pending_line_op_undo
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
     }
 
     /// MT-049: the screen position to anchor the quick-fix lightbulb / menu for `line` — the start of the
@@ -5696,11 +5647,14 @@ impl CodeEditorPanel {
         let glyph_width = self.glyph_width(ui);
         self.ensure_highlight_cache();
         self.ensure_fold_regions();
+        if self.fold_version.load(Ordering::Relaxed) != self.document.revision() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+        }
         let total_lines = self.with_buffer(|buffer| buffer.len_lines());
-        let visible_lines = self.fold_set.lock().unwrap_or_else(|e| e.into_inner())
-            .rebuild_visible_map_for(total_lines);
+        let visible_lines = self.lock_folds().set.rebuild_visible_map_for(total_lines);
         let scroll = egui::ScrollArea::vertical()
             .id_salt(("local-code", self.scroll_id()))
+            .scroll_source(scroll_source(ui))
             .auto_shrink([false, false])
             .show_rows(ui, line_height, visible_lines, |ui, rows| {
                 *self.last_visible_range.lock().unwrap_or_else(|e| e.into_inner()) = rows.clone();
@@ -5732,7 +5686,7 @@ impl CodeEditorPanel {
         self.sort_keys(ui);
         let by_model = crate::app::model_is_acting(ui.ctx()) || self.lock_held_keys().given == Some(true);
         self.model_acts.store(by_model, Ordering::Relaxed);
-        if self.poll_initial_highlight() {
+        if self.poll_initial_highlight() || self.awaits_structure() {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(16));
         }
@@ -5811,11 +5765,7 @@ impl CodeEditorPanel {
         // closure maps each visible row index back to a buffer line via the FoldSet. Rebuild the
         // visible->buffer map against the LIVE buffer line count once here (cheap on a fold-state cache
         // hit) so the per-row lookups in the closure are O(1) (RISK-001 / MC-001).
-        let visible_lines = self
-            .fold_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .rebuild_visible_map_for(total_lines);
+        let visible_lines = self.lock_folds().set.rebuild_visible_map_for(total_lines);
 
         // Ensure the outline is current (MC-002 — reuse the highlighter's tree; recompute only on a
         // version change) before the three-panel layout reads it.
@@ -6115,6 +6065,7 @@ impl CodeEditorPanel {
 
                 let mut scroll_area = egui::ScrollArea::vertical()
                     .id_salt(("code-editor-scroll", scroll_id))
+                    .scroll_source(scroll_source(ui))
                     .auto_shrink([false, false]);
                 if let Some(offset) = pending {
                     scroll_area = scroll_area.vertical_scroll_offset(offset);
@@ -6856,6 +6807,7 @@ impl CodeEditorPanel {
             ui.id().with(("code-editor-ctx-menu", &self.instance)),
             egui::Sense::click(),
         );
+        *self.click_surface.lock().unwrap_or_else(|e| e.into_inner()) = Some(resp.id);
         let context_author = self.suffixed(CODE_EDITOR_CONTEXT_SURFACE_AUTHOR_ID);
         ui.ctx().accesskit_node_builder(resp.id, move |node| {
             node.set_role(accesskit::Role::GenericContainer);
@@ -7841,7 +7793,7 @@ impl CodeEditorPanel {
         // `show` rebuilt the fold visible-map against the live line count earlier THIS frame, so the map
         // is already current — just look up the two ends (no extra O(total_lines) rebuild here, which
         // would double the per-frame fold-map cost on a 100k-line file — MT-002 frame budget).
-        let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+        let set = &mut self.lock_folds().set;
         let start = set.visible_line_to_buffer_line(visible.start);
         let end = set.visible_line_to_buffer_line(visible.end.saturating_sub(1)) + 1;
         start..end.min(total_lines)
@@ -8252,7 +8204,7 @@ impl CodeEditorPanel {
                 // visible rows means the buffer window can be WIDER than the visible window — that is fine,
                 // the per-row loop skips the hidden lines).
                 let (first_buffer_line, last_buffer_line) = {
-                    let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+                    let set = &mut self.lock_folds().set;
                     let first = set.visible_line_to_buffer_line(row_range.start);
                     // The buffer line of the last painted visible row (inclusive), for the span byte window.
                     let last = if visible_end > row_range.start {
@@ -8265,7 +8217,7 @@ impl CodeEditorPanel {
                 // Buffer-line exclusive end for the span byte window: one past the last folded region's end
                 // if the last visible row is a folded region start, else last+1.
                 let buffer_end = {
-                    let set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+                    let set = &self.lock_folds().set;
                     match set.region_starting_at(last_buffer_line) {
                         Some(r) if r.folded => r.end_line + 1,
                         _ => last_buffer_line + 1,
@@ -8295,12 +8247,12 @@ impl CodeEditorPanel {
                     Vec::with_capacity(visible_end - row_range.start);
                 for visible_idx in row_range.start..visible_end {
                     let buffer_line = {
-                        let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+                        let set = &mut self.lock_folds().set;
                         set.visible_line_to_buffer_line(visible_idx)
                     };
                     painted_lines.push(buffer_line);
                     let folded_label = {
-                        let set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+                        let set = &self.lock_folds().set;
                         match set.region_starting_at(buffer_line) {
                             Some(r) if r.folded => Some(r.label.clone()),
                             _ => None,
@@ -8441,7 +8393,7 @@ impl CodeEditorPanel {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let buffer = self.document.lock_buffer();
-        let folds = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+        let folds = &self.lock_folds().set;
         match index.as_mut() {
             Some(index) => {
                 index.update(inputs, &buffer, &folds);
@@ -8526,7 +8478,7 @@ impl CodeEditorPanel {
                 // Paint each visual-row fragment as its own row (the fragment's byte slice, syntax-colored).
                 for row in window_rows {
                     let folded_label = {
-                        let set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+                        let set = &self.lock_folds().set;
                         match set.region_starting_at(row.logical_line) {
                             Some(r) if r.folded && row.wrap_index == 0 => Some(r.label.clone()),
                             _ => None,
@@ -9074,7 +9026,7 @@ impl CodeEditorPanel {
     /// suffixed author_id (RISK-004), the same scheme the cursor nodes use.
     fn emit_fold_nodes(&self, ui: &egui::Ui, painted_lines: &[usize]) {
         let regions: Vec<(usize, usize, bool)> = {
-            let set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+            let set = &self.lock_folds().set;
             painted_lines
                 .iter()
                 .filter_map(|&line| set.region_starting_at(line))
@@ -9225,7 +9177,7 @@ impl CodeEditorPanel {
         // whether it is OPEN (not folded). `Some(true)` = region start, expanded; `Some(false)` = region
         // start, collapsed; `None` = not a region start (no triangle).
         let fold_open_for = |line: usize| -> Option<bool> {
-            let set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+            let set = &self.lock_folds().set;
             set.region_starting_at(line).map(|r| !r.folded)
         };
 
@@ -10313,7 +10265,7 @@ impl CodeEditorPanel {
         // or off-window line returns `None` — there is no on-screen pixel for it).
         let visible_range = self.last_visible_range();
         let row_offset = {
-            let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+            let set = &mut self.lock_folds().set;
             (visible_range.start..visible_range.end)
                 .position(|v| set.visible_line_to_buffer_line(v) == line)?
         };
@@ -10356,7 +10308,7 @@ impl CodeEditorPanel {
         let row = (rel_y / geometry.line_height).floor() as usize;
         let visible_idx = self.last_visible_range().start + row;
         let line = {
-            let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+            let set = &mut self.lock_folds().set;
             set.visible_line_to_buffer_line(visible_idx)
         }
         .min(total_lines.saturating_sub(1));
@@ -11282,7 +11234,7 @@ impl CodeEditorPanel {
             A::MoveCursorDown => self.move_cursors(MoveDir::Down, false),
             A::MoveCursorWordLeft => self.move_cursors(MoveDir::WordLeft, false),
             A::MoveCursorWordRight => self.move_cursors(MoveDir::WordRight, false),
-            A::MoveCursorLineStart => self.move_cursors(MoveDir::LineStart, false),
+            A::MoveCursorLineStart => _ = self.run_command(Command::Home),
             A::MoveCursorLineEnd => self.move_cursors(MoveDir::LineEnd, false),
             A::MoveCursorDocStart => self.move_cursor_doc_edge(true),
             A::MoveCursorDocEnd => self.move_cursor_doc_edge(false),
@@ -11293,69 +11245,23 @@ impl CodeEditorPanel {
             A::SelectDown => self.move_cursors(MoveDir::Down, true),
             A::SelectWordLeft => self.move_cursors(MoveDir::WordLeft, true),
             A::SelectWordRight => self.move_cursors(MoveDir::WordRight, true),
-            A::SelectLineStart => self.move_cursors(MoveDir::LineStart, true),
+            A::SelectLineStart => _ = self.run_command(Command::SelectHome),
             A::SelectLineEnd => self.move_cursors(MoveDir::LineEnd, true),
             A::SelectAll => self.select_all(),
             // ── Deletion ──
-            A::DeleteLeft => {
-                self.apply_text_edit_undoable("code: delete left", |panel| panel.delete_text());
-            }
-            A::DeleteRight => {
-                self.apply_text_edit_undoable("code: delete right", |panel| panel.delete_forward());
-            }
-            A::DeleteWordLeft => {
-                self.apply_text_edit_undoable("code: delete word left", |panel| {
-                    panel.delete_word(true)
-                });
-            }
-            A::DeleteWordRight => {
-                self.apply_text_edit_undoable("code: delete word right", |panel| {
-                    panel.delete_word(false)
-                });
-            }
-            // MT-051: DeleteLine deletes every affected whole row (incl. trailing newline; the preceding
-            // newline too on the last row so no empty trailing line remains) as ONE undo entry.
-            A::DeleteLine => {
-                self.apply_line_transform("Delete Line", Command::DeleteLines);
-            }
-            // ── Insertion / line edits ──
-            A::InsertNewline => {
-                let line_break = match self.eol() {
-                    file_meta::Eol::Crlf => "\r\n",
-                    file_meta::Eol::Lf => "\n",
-                };
-                self.apply_text_edit_undoable("code: newline", |panel| panel.insert_text(line_break));
-            }
-            // MT-051: InsertTab inserts one indent unit (tab or tab_size spaces per the operator setting —
-            // MC-006) at every collapsed cursor, OR block-indents when any cursor has a multi-line selection
-            // (VS Code parity, AC-005). One undo entry.
-            A::InsertTab => {
-                self.apply_line_transform("Insert Tab", Command::Tab);
-            }
-            // MT-051: Indent/Dedent add/remove one indent unit at each affected line's start (MC-006).
-            A::IndentLine => {
-                self.apply_line_transform("Indent Line", Command::IndentLines);
-            }
-            A::DedentLine => {
-                self.apply_line_transform("Dedent Line", Command::OutdentLines);
-            }
-            // MT-051: ToggleComment = VS Code all-or-nothing (MC-004) over the affected lines, language-aware
-            // (RISK-007; a no-token language is a safe no-op, AC-008). One undo entry.
-            A::ToggleComment => {
-                self.apply_line_transform("Toggle Comment", Command::ToggleLineComment);
-            }
-            // MT-051: DuplicateLine copies each affected line below it; the cursor follows to the duplicate.
-            A::DuplicateLine => {
-                self.apply_line_transform("Duplicate Line", Command::CopyLinesDown);
-            }
-            // MT-051: MoveLineUp/Down swap the affected line(s) with the neighbor (no-op at the doc edge,
-            // MC-005); the cursors travel with their line. One undo entry.
-            A::MoveLineUp => {
-                self.apply_line_transform("Move Line Up", Command::MoveLinesUp);
-            }
-            A::MoveLineDown => {
-                self.apply_line_transform("Move Line Down", Command::MoveLinesDown);
-            }
+            A::DeleteLeft => _ = self.run_command(Command::DeleteLeft),
+            A::DeleteRight => _ = self.run_command(Command::DeleteRight),
+            A::DeleteWordLeft => _ = self.run_command(Command::DeleteWordLeft),
+            A::DeleteWordRight => _ = self.run_command(Command::DeleteWordRight),
+            A::DeleteLine => _ = self.run_command(Command::DeleteLines),
+            A::InsertNewline => _ = self.run_command(Command::NewLine),
+            A::InsertTab => _ = self.run_command(Command::Tab),
+            A::IndentLine => _ = self.run_command(Command::IndentLines),
+            A::DedentLine => _ = self.run_command(Command::OutdentLines),
+            A::ToggleComment => _ = self.run_command(Command::ToggleLineComment),
+            A::DuplicateLine => _ = self.run_command(Command::CopyLinesDown),
+            A::MoveLineUp => _ = self.run_command(Command::MoveLinesUp),
+            A::MoveLineDown => _ = self.run_command(Command::MoveLinesDown),
             // ── Multi-cursor (existing MT-003 handlers) ──
             A::AddCursorAbove => self.add_cursor_above(),
             A::AddCursorBelow => self.add_cursor_below(),
@@ -11468,31 +11374,6 @@ impl CodeEditorPanel {
         self.lock_selections().select_all(&buffer);
     }
 
-    /// Forward-delete (Delete key / DeleteRight): delete the selection at each cursor, else the char
-    /// AFTER each bare caret. A bare caret at end-of-buffer is a no-op (VS Code Delete-at-EOF does NOT
-    /// delete the preceding char). Routed through [`CursorSet::delete_forward_at_all`] so EOF carets
-    /// never fall into Backspace semantics — the prior compose-and-delete path ate the preceding char
-    /// at EOF (fixed per adversarial review).
-    fn delete_forward(&self) -> usize {
-        let applied = self
-            .change_buffer(|buffer| self.lock_selections().cursors.delete_forward_at_all(buffer));
-        if applied > 0 {
-            self.refresh();
-        }
-        applied
-    }
-
-    /// Delete the word to the left (`to_left`) or right of each cursor (Ctrl+Backspace / Ctrl+Delete):
-    /// extend each bare caret over the adjacent word, then delete.
-    fn delete_word(&self, to_left: bool) -> usize {
-        let applied =
-            self.change_buffer(|buffer| self.lock_selections().delete_word(to_left, buffer));
-        if applied > 0 {
-            self.refresh();
-        }
-        applied
-    }
-
     /// Collapse the cursor set to a single caret at the primary head (Escape with a multi-cursor —
     /// existing MT-003 intent, now named).
     fn cancel_multi_cursor(&self) {
@@ -11503,9 +11384,9 @@ impl CodeEditorPanel {
     /// Fold (`fold`) or unfold ALL foldable regions (Ctrl+K Ctrl+0 / Ctrl+K Ctrl+J). Sets every region's
     /// folded flag, then invalidates the visible map so the next render re-lays the rows.
     fn fold_all(&self, fold: bool) {
-        let mut set = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
-        if set.set_all_folded(fold) {
-            drop(set);
+        self.ensure_fold_regions();
+        let changed = self.lock_folds().set.set_all_folded(fold);
+        if changed {
             self.fold_state_changed();
         }
     }
@@ -11971,6 +11852,12 @@ impl CodeEditorPanel {
                 )
             });
 
+        let surface = *self.click_surface.lock().unwrap_or_else(|e| e.into_inner());
+        let hit = ui.ctx().viewport(|viewport| viewport.hits.click.map(|widget| widget.id));
+        let on_code = local_only || surface.is_none() || hit.is_none() || hit == surface;
+        let selects = ui.input(|input| {
+            (input.pointer.primary_down() || input.pointer.primary_released()) && !input.any_touches()
+        });
         for event in &events {
             match event {
                 // POINTER: Alt+Click adds a cursor; plain Primary click sets a single cursor. Box drag
@@ -11983,7 +11870,7 @@ impl CodeEditorPanel {
                 } => {
                     // Only react when the press is inside the editor row region (avoid hijacking shell
                     // clicks).
-                    if region_rect.map(|r| r.contains(*pos)).unwrap_or(false) {
+                    if on_code && region_rect.map(|r| r.contains(*pos)).unwrap_or(false) {
                         let drag = drag_modifiers(*modifiers);
                         if drag.selects_box() {
                             let hit = self.pointer_to_line_column(*pos, glyph_width, total_lines);
@@ -11994,13 +11881,23 @@ impl CodeEditorPanel {
                                 self.add_cursor_at(byte);
                             }
                         } else {
-                            // Plain click: single caret + clear any box drag.
+                            // A click, two for a word, three for a line, and with Shift up to here.
                             self.lock_selections().box_drag.press(drag, None);
                             if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines)
                             {
-                                self.set_single_cursor(byte);
+                                let time = ui.input(|input| input.time);
+                                let clicks = self.clicks.lock().unwrap_or_else(|e| e.into_inner())
+                                    .press(time, pos.x, pos.y);
+                                self.select(|selections, buffer| {
+                                    selections.pointer_press(byte, clicks, modifiers.shift, buffer)
+                                });
                             }
                         }
+                    }
+                }
+                egui::Event::PointerMoved(pos) if selects && self.lock_selections().is_dragging() => {
+                    if let Some(byte) = self.pointer_to_byte(*pos, glyph_width, total_lines) {
+                        self.select(|selections, buffer| _ = selections.pointer_drag(byte, buffer));
                     }
                 }
                 // POINTER RELEASE: finish an Alt+Shift box-selection drag.
@@ -12010,6 +11907,7 @@ impl CodeEditorPanel {
                     pos,
                     modifiers,
                 } => {
+                    self.lock_selections().pointer_release();
                     let start = self
                         .lock_selections()
                         .box_drag
@@ -12022,29 +11920,12 @@ impl CodeEditorPanel {
                         }
                     }
                 }
-                // LIVE TYPING (carried forward from MT-003 step 7): a typed character is inserted at
-                // EVERY cursor (the core editor typing loop — Event::Text -> CursorSet::insert_at_all
-                // via `insert_text`, which bumps buffer_version for the MT-002 highlight-cache
-                // invalidation). The keymap deliberately does NOT bind printable typing, so this is the
-                // ONE place text production happens. It also marks the MT-008 completion-debounce clock
-                // and, on a completion TRIGGER character (`.`/`:`/`_`), arms a completion request for
-                // this frame's pump. The completion popup is non-focus-stealing (RISK-005), so the
-                // character still lands. egui never emits an Event::Text for a chord (Ctrl+C etc.), so a
-                // shortcut does not also type a character.
+                // Typed text. The shortcuts are keys and never come here.
                 egui::Event::Text(text) if !text.is_empty() => {
                     if !takes_keys() {
                         continue;
                     }
-                    // Skip while a completion popup is open AND the text would be consumed by an accept —
-                    // but the popup is non-focus-stealing, so normal typing still flows; only the explicit
-                    // Tab/Enter accept (handled in process_key) consumes. Insert the text at all
-                    // cursors.
-                    if self
-                        .apply_text_edit_undoable("code: typing", |panel| panel.insert_text(text))
-                        > 0
-                    {
-                        self.mark_edit_now();
-                    }
+                    self.type_text(text);
                     if local_only { continue; }
                     if text.chars().any(|c| matches!(c, '.' | ':' | '_')) {
                         let cursor = self.primary_cursor_offset();
@@ -12075,13 +11956,7 @@ impl CodeEditorPanel {
                     if !takes_keys() {
                         continue;
                     }
-                    let before = self.buffer();
-                    if self.compose(composition_from_egui(ime)) {
-                        // A non-empty commit mutated the buffer — mark the edit (debounce clock) so the
-                        // MT-008 completion + MT-035 dirty/draft tracking treat it like typed text.
-                        self.record_text_edit_undo(before, self.buffer(), "code: ime commit");
-                        self.mark_edit_now();
-                    }
+                    self.compose(composition_from_egui(ime));
                 }
                 // Text and keys in the order in which they came: "ab", Backspace, "c" is "ac".
                 egui::Event::Key { key, pressed: true, modifiers, .. } if !popup_open => {
@@ -12175,14 +12050,12 @@ impl CodeEditorPanel {
         if let Some(value) = set_value {
             let before = self.buffer();
             self.set_text(&value);
-            self.record_text_edit_undo(before, self.buffer(), "code: swarm set value");
+            self.record_discrete_text_edit_undo(before, self.buffer(), "code: swarm set value");
             ui.ctx().request_repaint();
         }
         for value in replace_values {
             if !value.is_empty() {
-                self.apply_text_edit_undoable("code: swarm replace selected text", |panel| {
-                    panel.insert_text(&value)
-                });
+                self.insert_text(&value);
                 ui.ctx().request_repaint();
             }
         }
@@ -12483,25 +12356,6 @@ impl PaneFactory for CodeEditorPaneFactory {
             && !self.drain_text_edit_undo(&bus, Arc::from(ctx.record.pane_id.as_ref()))
         {
             ui.ctx().request_repaint();
-        }
-
-        // MT-051 (AC-007): record the SINGLE undo entry for a just-applied line transform (ToggleComment /
-        // DuplicateLine / MoveLine / DeleteLine / Indent / Dedent / InsertTab) at the SAME bus boundary
-        // every code edit's undo is recorded at. The panel queued the (before, after) snapshot during the
-        // transform; push it as ONE `UndoAction` so a single Ctrl+Z reverts the whole transform across all
-        // affected lines + cursors. `with_try_lock` so it never blocks the egui frame thread (RISK-1).
-        if let Some((description, before, after)) = self.panel.take_pending_line_op_undo() {
-            let pane_id3: PaneId = Arc::from(ctx.record.pane_id.as_ref());
-            crate::interop::interaction_bus::InteractionBus::with_try_lock(&bus, |b| {
-                super::interop_adapter::push_code_edit_undo(
-                    b,
-                    pane_id3.clone(),
-                    &self.panel,
-                    TextBuffer::new(&before),
-                    TextBuffer::new(&after),
-                    description,
-                );
-            });
         }
 
         // MT-036/MT-069: every successful buffer mutation records exactly one lightweight receipt on

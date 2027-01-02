@@ -60,6 +60,8 @@ pub struct Place<'a> {
     pub selections: &'a mut Selections,
     pub language: &'a Language,
     pub indent: Indent,
+    /// What a new line starts with here: `\n` or `\r\n`.
+    pub line_break: &'static str,
     /// The syntax tree of exactly this text, if there is one. It tells strings and comments from code better than
     /// the marks of the language do, and growing a selection follows it.
     pub tree: Option<&'a Tree>,
@@ -115,6 +117,13 @@ impl Typing {
             EditKind::Typing
         };
         self.applied(places, kind)
+    }
+
+    /// Text from a completion or a model, just as it is.
+    pub fn insert_text(&mut self, text: &str, place: &mut Place) -> Applied {
+        self.check(place);
+        let places = self.insert(text, place);
+        self.applied(places, EditKind::Other)
     }
 
     pub fn paste(&mut self, text: &str, place: &mut Place) -> Applied {
