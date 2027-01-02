@@ -1,0 +1,28 @@
+//! An open text and the views of it, without a screen.
+//!
+//! - [`TextDocument`]: the text with its undo, colours, marks and form. One for each open file or note, in an `Arc` that
+//!   all its views share; every method may be called from any thread.
+//! - [`TextView`]: the cursors of one pane, and which rows it shows.
+//! - [`Assist`]: what snippets, completion, spelling and notes implement to take part in the typing.
+
+mod assist;
+mod document;
+mod history;
+mod marks;
+mod rows;
+mod view;
+
+pub use assist::{Assist, List, ListEntry};
+pub use document::{Change, Refused, TextDocument};
+pub use marks::{Mark, MarkKind};
+pub use rows::Row;
+pub use view::TextView;
+
+pub use document_state::file_meta::Eol;
+pub use document_state::Actor;
+pub use handshake_code_editor_highlight::{Edit, HighlightScope, HighlightSpan, Language};
+pub use handshake_code_editor_text_input::Composition;
+pub use handshake_code_editor_typing::{Indent, Rules};
+pub use handshake_shortcuts::{Chord, Key};
+pub use handshake_text_mechanics::buffer::TextBuffer;
+pub use handshake_text_mechanics::cursor::{Cursor, CursorSet};

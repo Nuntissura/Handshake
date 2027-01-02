@@ -18,7 +18,7 @@ pub struct Edit {
 
 impl Edit {
     /// The one stretch in which two texts differ, or `None` for equal texts. The ends are on characters in both.
-    pub(crate) fn between(old: &[u8], new: &[u8]) -> Option<Self> {
+    pub fn between(old: &[u8], new: &[u8]) -> Option<Self> {
         let inside = |text: &[u8], at: usize| text.get(at).is_some_and(|byte| byte & 0xC0 == 0x80);
         let mut start = same_start(old, new);
         if start == old.len() && start == new.len() {
@@ -52,7 +52,7 @@ impl Edit {
     }
 
     /// Where a span is after the edit. One that the edit lies in grows or shrinks; the edited text itself has none.
-    pub(crate) fn moved(&self, range: &Range<usize>) -> Range<usize> {
+    pub fn moved(&self, range: &Range<usize>) -> Range<usize> {
         let start = if range.start >= self.old_end {
             range.start - self.old_end + self.new_end
         } else if range.start > self.start {

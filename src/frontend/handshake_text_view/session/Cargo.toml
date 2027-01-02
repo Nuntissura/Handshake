@@ -1,0 +1,24 @@
+# WP-KERNEL-012 MT-285: the one text surface for code and notes in the new window, without a screen.
+[workspace]
+
+[package]
+name = "handshake_text_view_session"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "An open text and the views of it, without a screen: edits, undo, colours, marks, cursors and visible rows."
+
+[dependencies]
+document_state = { path = "../../handshake_code_editor/document_state" }
+handshake_code_editor_highlight = { path = "../../handshake_code_editor/highlight" }
+handshake_code_editor_selection = { path = "../../handshake_code_editor/selection" }
+handshake_code_editor_text_input = { path = "../../handshake_code_editor/text_input" }
+handshake_code_editor_typing = { path = "../../handshake_code_editor/typing" }
+handshake_code_editor_view_model = { path = "../../handshake_code_editor/view_model" }
+handshake_code_structure = { git = "https://github.com/Nuntissura/assets.git", rev = "a7938150463bf4d62e2830fb3c2fa08eb63a4875" }
+handshake_shortcuts = { path = "../../handshake_shortcuts" }
+handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28", default-features = false }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
