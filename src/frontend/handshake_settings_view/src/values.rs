@@ -38,7 +38,7 @@ pub(crate) fn value_id(key: &str) -> String {
 const LEVEL: &str = "settings.for";
 const LANGUAGE: &str = "settings.language";
 const AGAIN: &str = "settings.load-again";
-const GO: &str = "settings.go:";
+const GO: &str = "settings.go.";
 /// This one has a page of its own, with a row for every command.
 const SHORTCUTS: &str = "handshake.shortcuts";
 /// So many are shown of what was found.
