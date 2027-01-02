@@ -1,0 +1,16 @@
+# WP-KERNEL-012: the windows of Windows in which a person chooses a file. Only open one after a person asked for it.
+[workspace]
+
+[package]
+name = "handshake_file_dialog"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Lets a person choose a file to open, or a place to save one, with the dialogs of Windows."
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
