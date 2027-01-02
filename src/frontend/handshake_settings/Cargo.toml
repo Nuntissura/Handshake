@@ -1,0 +1,12 @@
+# WP-KERNEL-012 MT-299: the settings of Handshake without drawing code, as small crates.
+#
+# registry says what a setting is, and every part of Handshake registers its own there. values holds what a person chose
+# and finds the value that counts. saving keeps it with the account, and backend carries out its requests. catalogue
+# registers the settings of the crates that exist and turns the values into the options of those crates.
+[workspace]
+resolver = "2"
+members = ["registry", "values", "saving", "backend", "catalogue"]
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

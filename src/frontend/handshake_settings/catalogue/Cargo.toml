@@ -1,0 +1,31 @@
+[package]
+name = "handshake_settings_catalogue"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The settings of the parts of Handshake that exist, and their values as the options of those parts."
+
+[dependencies]
+document_state = { path = "../../handshake_code_editor/document_state" }
+handshake_app_state_start_page = { path = "../../handshake_app_state/start_page" }
+handshake_code_editor_builtin_languages = { path = "../../handshake_code_editor/builtin_languages" }
+handshake_code_editor_editor_config = { path = "../../handshake_code_editor/editor_config" }
+handshake_code_editor_emmet = { path = "../../handshake_code_editor/emmet" }
+handshake_code_editor_explorer_rules = { path = "../../handshake_code_editor/explorer_rules" }
+handshake_code_editor_file_history = { path = "../../handshake_code_editor/file_history" }
+handshake_code_editor_file_patterns = { path = "../../handshake_code_editor/file_patterns" }
+handshake_code_editor_folder_search = { path = "../../handshake_code_editor/folder_search" }
+handshake_code_editor_highlight = { path = "../../handshake_code_editor/highlight" }
+handshake_code_editor_run_tasks = { path = "../../handshake_code_editor/run_tasks" }
+handshake_code_editor_spelling = { path = "../../handshake_code_editor/spelling" }
+handshake_code_editor_text_encoding = { path = "../../handshake_code_editor/text_encoding" }
+handshake_code_editor_todo_comments = { path = "../../handshake_code_editor/todo_comments" }
+handshake_code_editor_typing = { path = "../../handshake_code_editor/typing" }
+handshake_dependencies = { path = "../../handshake_dependencies" }
+# Only its types, not the part that starts Git.
+handshake_git = { path = "../../../backend/handshake_git", default-features = false }
+handshake_settings_registry = { path = "../registry" }
+handshake_settings_values = { path = "../values" }
+handshake_terminal_panel = { path = "../../handshake_terminal/panel" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,10 @@
+[package]
+name = "handshake_settings_saving"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Keeps the settings of Handshake with the signed-in account, also when two devices change them."
+
+[dependencies]
+handshake_settings_values = { path = "../values" }
+serde_json = "1"

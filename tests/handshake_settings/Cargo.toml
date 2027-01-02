@@ -1,0 +1,16 @@
+# Checks of handshake_settings (MT-299). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_settings_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+handshake_settings_catalogue = { path = "../../src/frontend/handshake_settings/catalogue" }
+handshake_settings_registry = { path = "../../src/frontend/handshake_settings/registry" }
+handshake_settings_saving = { path = "../../src/frontend/handshake_settings/saving" }
+handshake_settings_values = { path = "../../src/frontend/handshake_settings/values" }
+handshake_terminal_panel = { path = "../../src/frontend/handshake_terminal/panel" }
+serde_json = "1"

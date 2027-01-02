@@ -1,0 +1,13 @@
+[package]
+name = "handshake_settings_values"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What a person chose in the settings of Handshake: which value counts, editing as JSON, profiles and search."
+
+[dependencies]
+handshake_settings_registry = { path = "../registry" }
+jsonc-parser = { version = "0.35", features = ["cst", "serde_json"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
