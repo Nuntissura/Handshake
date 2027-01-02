@@ -7946,7 +7946,9 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  look at \"Crash records\" (`diagnostics_palmistry`), the first part of that section. Its first \
                  line (`diagnostics_palmistry_connection`) \
                  says whether the watcher is connected and, if not, why. It connects only after a login, in a \
-                 workspace with a work profile, and Handshake has no screen for choosing one yet. If the first \
+                 workspace with a work profile. A person makes and chooses one in Settings -> Work profiles \
+                 (`settings.work-profiles`); a model can only read that page. The watcher takes the choice that \
+                 was there when Handshake started, so start Handshake again after choosing. If the first \
                  workspace has no fitting work profile, or the login has no right there, the app tries again in \
                  the next workspace that you open. The watcher then belongs to the login and to the workspace in \
                  which it was registered. When only the backend starts again, or when you open another workspace \
