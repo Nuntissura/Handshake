@@ -462,6 +462,11 @@ impl Part for NotesPart {
         if OWN.contains(&command.name) {
             return self.do_own(command.name);
         }
+        // Delete in a field of a page never takes something out of the note: the key goes on to the field.
+        let in_page = matches!(self.focus, Focus::Head | Focus::Footnotes);
+        if in_page && command.is_for_cursor() && self.key_context().holds("textInputFocus") {
+            return false;
+        }
         // The view beside it is always for reading.
         if matches!(command.name, "toggle_reading_view" | "toggle_source_view") {
             self.focus = Focus::Text;
