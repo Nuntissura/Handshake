@@ -154,6 +154,16 @@ impl VisualRowIndex {
         self.folds_current = true;
     }
 
+    /// The revision of the text that the rows belong to.
+    pub fn revision(&self) -> u64 {
+        self.inputs.buffer_revision
+    }
+
+    /// The row with this number, or `None` behind the last one. `buffer` is the text of the last update.
+    pub fn row(&self, number: usize, buffer: &TextBuffer) -> Option<VisualRow> {
+        self.window(number..number + 1, buffer).rows.pop()
+    }
+
     pub fn total_rows(&self) -> usize {
         self.lines.total() - self.folded.last().map_or(0, |fold| fold.hidden_rows)
     }

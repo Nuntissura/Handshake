@@ -556,6 +556,7 @@ name = "handshake_code_editor_view_model"
 version = "0.1.0"
 dependencies = [
  "handshake_code_editor_highlight",
+ "handshake_code_editor_selection",
  "handshake_code_structure",
  "handshake_diff_merge",
  "handshake_find_replace",

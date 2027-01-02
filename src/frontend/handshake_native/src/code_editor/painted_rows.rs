@@ -51,8 +51,9 @@ impl PaintedRows {
         }
     }
 
-    /// The place in the text that is nearest to `pos`. Above, below and beside the rows it is the nearest row.
-    pub fn byte_at(&self, pos: egui::Pos2, buffer: &TextBuffer) -> Option<usize> {
+    /// The place in the text that is nearest to `pos`, and whether that is the end of a row that goes on in the next one.
+    /// Above, below and beside the rows it is the nearest row.
+    pub fn byte_at(&self, pos: egui::Pos2, buffer: &TextBuffer) -> Option<(usize, bool)> {
         if self.line_height <= 0.0 || self.glyph_width <= 0.0 {
             return None;
         }
@@ -68,7 +69,9 @@ impl PaintedRows {
         let row = &painted.row;
         let first = buffer.byte_to_char(row.byte_start)?;
         let last = buffer.byte_to_char(content_end(row, buffer))?;
-        buffer.char_to_byte((first + column).min(last))
+        let byte = buffer.char_to_byte((first + column).min(last))?;
+        let goes_on = row.byte_end < line_col_to_byte(row.logical_line, usize::MAX, buffer);
+        Some((byte, goes_on && byte == row.byte_end))
     }
 
     /// The row and the top left corner of the character at `byte`, or `None` when it is not on the screen.
@@ -83,6 +86,17 @@ impl PaintedRows {
             return None;
         }
         Some((index, egui::pos2(self.x(index, column(row, byte, buffer)), self.y(index))))
+    }
+
+    /// The top left corner of a caret at `byte`. With `ends_row` it stands at the end of its row, and not at the start of
+    /// the next row.
+    pub fn caret(&self, byte: usize, ends_row: bool, buffer: &TextBuffer) -> Option<egui::Pos2> {
+        if !ends_row {
+            return self.place(byte, buffer).map(|(_, place)| place);
+        }
+        let index = self.rows.iter().position(|painted| painted.row.byte_end == byte)?;
+        let column = column(&self.rows[index].row, byte, buffer);
+        Some(egui::pos2(self.x(index, column), self.y(index)))
     }
 
     /// One rectangle for each row that shows a part of `range`. A selected line end is as wide as a character.

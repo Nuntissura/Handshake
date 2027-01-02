@@ -49,6 +49,18 @@ pub fn line_end(line: usize, buffer: &TextBuffer) -> usize {
     line_start(line, buffer) + line_text(line, buffer).len()
 }
 
+/// Where Home goes from `at`: to the first character behind the indent, and from there to the start of the line.
+pub fn home_of(at: usize, buffer: &TextBuffer) -> usize {
+    let line = line_of(at, buffer);
+    let start = line_start(line, buffer);
+    let first = start + indent_of(&line_text(line, buffer)).len();
+    if at == first {
+        start
+    } else {
+        first
+    }
+}
+
 /// The line break of this text: that of its first line.
 pub fn line_break(buffer: &TextBuffer) -> &'static str {
     if line_and_break(0, buffer).1 == "\r\n" {

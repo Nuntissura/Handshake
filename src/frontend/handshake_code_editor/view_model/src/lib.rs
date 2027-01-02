@@ -12,4 +12,5 @@ pub mod late;
 pub mod merge;
 pub mod minimap;
 pub mod outline;
+pub mod row_moves;
 pub mod visual_rows;

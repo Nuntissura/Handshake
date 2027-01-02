@@ -97,6 +97,7 @@ pub use handshake_code_editor_view_model::find::FindState;
 use handshake_code_editor_text_input::{Composition, Preedit};
 use handshake_code_editor_view_model::outline::OutlineState;
 use handshake_code_editor_view_model::caret_view::{scroll_to_show, CaretView};
+use handshake_code_editor_view_model::row_moves::{self, RowMove, RowMoves};
 use handshake_code_editor_view_model::visual_rows::{RowInputs, RowWindow, VisualRowIndex};
 
 use crate::accessibility::editor_action_registry::{
@@ -1000,8 +1001,10 @@ pub struct CodeEditorPanel {
     /// Set by [`toggle_minimap`](Self::toggle_minimap) so the host writes the choice to the preference, as
     /// for the wrap toggle.
     minimap_toggled_by_user: std::sync::atomic::AtomicBool,
-    /// The rows of the wrapped document; None until it is shown wrapped.
-    wrap_row_index: Mutex<Option<VisualRowIndex>>,
+    /// The rows of the document with its folds and its word wrap; `None` before the first use.
+    row_index: Mutex<Option<VisualRowIndex>>,
+    /// What moving by rows remembers of the cursors.
+    row_moves: Mutex<RowMoves>,
 
     // ── MT-010 Monaco-parity keymap (the SINGLE key dispatch authority) ───────────────────────────
     /// MT-010 the active keymap: the VS Code default binding table merged with any operator overrides
@@ -1514,7 +1517,8 @@ impl CodeEditorPanel {
             // editor-wrap-toggle node flips it (a prefs->panel push never sets this).
             wrap_toggled_by_user: std::sync::atomic::AtomicBool::new(false),
             minimap_toggled_by_user: std::sync::atomic::AtomicBool::new(false),
-            wrap_row_index: Mutex::new(None),
+            row_index: Mutex::new(None),
+            row_moves: Mutex::default(),
             live_text_node_id: Mutex::new(None),
             // MT-010 keymap: load any operator overrides from ~/.handshake/keymap.json (a missing file /
             // unresolvable home -> pure VS Code defaults), then merge them over the default table. The
@@ -2288,7 +2292,7 @@ impl CodeEditorPanel {
     }
 
     fn rows_follow_folds(&self) {
-        let mut index = self.wrap_row_index.lock().unwrap_or_else(|e| e.into_inner());
+        let mut index = self.row_index.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(index) = index.as_mut() {
             index.folds_changed();
         }
@@ -2432,31 +2436,21 @@ impl CodeEditorPanel {
         self.set_single_cursor(byte_offset);
     }
 
-    /// The row that shows `line` without word wrap. A line in a folded region shows as the row of that region.
-    fn buffer_line_to_visible_line(&self, line: usize) -> usize {
-        let total = self.with_buffer(|b| b.len_lines());
-        let set = &mut self.lock_folds().set;
-        let (mut low, mut high) = (0, set.rebuild_visible_map_for(total));
-        while low < high {
-            let middle = (low + high) / 2;
-            if set.visible_line_to_buffer_line(middle) <= line {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-        low.saturating_sub(1)
+    /// The row that shows `byte`, from the rows that this frame has laid out.
+    fn row_of_byte(&self, byte: usize) -> usize {
+        let index = self.row_index.lock().unwrap_or_else(|e| e.into_inner());
+        index.as_ref().map_or(0, |index| index.row_of(byte, &self.document.lock_buffer()))
     }
 
-    /// The row that shows `byte`. With word wrap it reads the rows that this frame has laid out.
-    fn row_of_byte(&self, byte: usize) -> usize {
-        if !self.wrap_config().enabled {
-            return self.buffer_line_to_visible_line(
-                self.with_buffer(|b| b.byte_to_line(byte.min(b.len_bytes())).unwrap_or(0)),
-            );
-        }
-        let index = self.wrap_row_index.lock().unwrap_or_else(|e| e.into_inner());
-        index.as_ref().map_or(0, |index| index.row_of(byte, &self.document.lock_buffer()))
+    /// Whether the caret at `head` is shown at the end of its row, and not at the start of the next one.
+    fn ends_row(&self, head: usize, cursors: &CursorSet) -> bool {
+        let moves = self.row_moves.lock().unwrap_or_else(|e| e.into_inner());
+        moves.ends_row(head, cursors, self.document.revision())
+    }
+
+    fn primary_ends_row(&self) -> bool {
+        let cursors = self.lock_selections().cursors.clone();
+        self.ends_row(cursors.primary().head, &cursors)
     }
 
     fn lock_pending_scroll(&self) -> std::sync::MutexGuard<'_, Option<ScrollTo>> {
@@ -2484,7 +2478,8 @@ impl CodeEditorPanel {
                 Some((self.row_of_byte(byte) as f32 * line_height - below).max(0.0))
             }
             None if follow => {
-                let top = self.row_of_byte(head) as f32 * line_height;
+                let row = self.row_of_byte(head).saturating_sub(usize::from(self.primary_ends_row()));
+                let top = row as f32 * line_height;
                 let (offset, height) = (self.last_scroll_offset_px(), ui.available_height());
                 scroll_to_show(offset, height, top, top + line_height, 0.0)
             }
@@ -3714,7 +3709,7 @@ impl CodeEditorPanel {
     /// The place of the primary cursor's head on the most recent frame, a touch below the caret so that a popup does not
     /// cover the line. `None` before the first frame and off the screen.
     pub fn cursor_screen_pos(&self) -> Option<egui::Pos2> {
-        let pos = self.screen_pos_of_byte(self.primary_cursor_offset())?;
+        let pos = self.screen_pos_of_caret(self.primary_cursor_offset(), self.primary_ends_row())?;
         Some(pos + egui::vec2(0.0, 14.0))
     }
 
@@ -5550,14 +5545,15 @@ impl CodeEditorPanel {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
         }
         let total_lines = self.with_buffer(|buffer| buffer.len_lines());
-        let visible_lines = self.lock_folds().set.rebuild_visible_map_for(total_lines);
+        self.fit_wrap_to(ui);
+        let rows = self.update_rows();
         let scroll = egui::ScrollArea::vertical()
             .id_salt(("local-code", self.scroll_id()))
             .scroll_source(scroll_source(ui))
             .auto_shrink([false, false])
-            .show_rows(ui, line_height, visible_lines, |ui, rows| {
+            .show_rows(ui, line_height, rows, |ui, rows| {
                 *self.last_visible_range.lock().unwrap_or_else(|e| e.into_inner()) = rows.clone();
-                self.render_rows(ui, &self.unwrapped_rows(rows), &syntax, total_lines,
+                self.render_rows(ui, &self.rows_in(rows).rows, &syntax, total_lines,
                     self.text_id(), &self.text_author_id(), line_height, glyph_width);
             });
         let popup = egui::Popup::is_any_open(ui.ctx());
@@ -5647,13 +5643,6 @@ impl CodeEditorPanel {
         // Cache the document line count BEFORE the ScrollArea so it is not re-queried inside the row
         // closure (implementation note).
         let total_lines = self.with_buffer(|b| b.len_lines());
-
-        // MT-005 step 6: the VISIBLE line count is the buffer line count minus the lines collapsed by
-        // folded regions. `show_rows` is driven over the visible count (NOT `total_lines`), and the row
-        // closure maps each visible row index back to a buffer line via the FoldSet. Rebuild the
-        // visible->buffer map against the LIVE buffer line count once here (cheap on a fold-state cache
-        // hit) so the per-row lookups in the closure are O(1) (RISK-001 / MC-001).
-        let visible_lines = self.lock_folds().set.rebuild_visible_map_for(total_lines);
 
         // Ensure the outline is current (MC-002 — reuse the highlighter's tree; recompute only on a
         // version change) before the three-panel layout reads it.
@@ -5956,29 +5945,11 @@ impl CodeEditorPanel {
                 // off. A perf test asserts it never approaches the document size on a large wrapped file.
                 let mut frame_lines_wrapped: usize = 0;
 
-                // MT-054: refresh the wrap config's viewport width from the LIVE editor-row width (the
-                // scroll-area inner width minus a small scrollbar allowance) so `wordWrap: on` wraps at
-                // the real visible edge. A no-op for the 1:1 fast path (wrap off ignores the width).
-                let editor_row_width = (ui.available_width() - 16.0).max(1.0);
-                {
-                    let mut cfg = self.wrap_config.lock().unwrap_or_else(|e| e.into_inner());
-                    cfg.viewport_width_px = editor_row_width;
-                }
-                let wrap_cfg = self.wrap_config();
-                let wrap_enabled = wrap_cfg.enabled;
-                // MT-054 PERF CAP (adversarial-review hardening): the `show_rows` row count under wrap
-                // comes from the CACHED prefix-sum wrap-row index — NOT from eagerly building every
-                // VisualRow in the document every frame (the O(document)/frame regression the review
-                // caught). `ensure_wrap_row_index` lays out the changed lines after an edit and all
-                // lines after a resize or metric change; a scroll / hover / idle repaint lays out none. The per-row paint inside the closure then materializes ONLY the painted window's
-                // lines (RISK-001 / MC-001 — paint + scrollbar still share ONE source of truth, the index;
-                // RISK-006 / MC-006 — wrap OFF skips the index entirely so the MT-002 baseline is
-                // unchanged).
-                let scroll_row_count = if wrap_enabled {
-                    self.ensure_wrap_row_index(&wrap_cfg, glyph_width)
-                } else {
-                    visible_lines
-                };
+                // The same rows give the scroll bar, the painting and the cursor moves. After an edit only the changed lines
+                // are laid out, and nothing for a scroll or an idle frame.
+                self.fit_wrap_to(ui);
+                let wrap_enabled = self.wrap_config().enabled;
+                let scroll_row_count = self.update_rows();
                 let mut scroll_area = egui::ScrollArea::vertical()
                     .id_salt(("code-editor-scroll", scroll_id))
                     .scroll_source(scroll_source(ui))
@@ -5987,27 +5958,18 @@ impl CodeEditorPanel {
                     scroll_area = scroll_area.vertical_scroll_offset(offset);
                 }
 
-                // MT-005: drive `show_rows` over the VISIBLE (post-fold) line count, so a folded region
-                // collapses the scroll content (the scrollbar reflects the folded document). The
-                // `row_range` egui hands the closure is therefore in VISIBLE-line space; `render_rows`
-                // maps each visible row back to a buffer line via the FoldSet (MT step 4/6). Under wrap
-                // (MT-054) the range is in VISUAL-row space and `render_wrapped_rows` maps each visual row
-                // back to its logical buffer line + byte fragment.
                 let scroll_output =
                     scroll_area.show_rows(ui, line_height, scroll_row_count, |ui, row_range| {
                         // Record egui's actual painted window before painting.
                         painted_range = row_range.clone();
-                        let rows = if wrap_enabled {
-                            // Only the lines on the screen are laid out, not the whole document.
-                            let window = self.wrap_rows_for_window(row_range);
+                        // Only the lines on the screen are laid out, not the whole document.
+                        let window = self.rows_in(row_range);
+                        if wrap_enabled {
                             frame_lines_wrapped = window.lines_laid_out;
-                            window.rows
-                        } else {
-                            self.unwrapped_rows(row_range)
-                        };
+                        }
                         self.render_rows(
                             ui,
-                            &rows,
+                            &window.rows,
                             &syntax,
                             total_lines,
                             text_id,
@@ -8152,58 +8114,46 @@ impl CodeEditorPanel {
         );
     }
 
-    // ── MT-054 word-wrap rendering ────────────────────────────────────────────────────────────────
+    // ── The rows, with and without word wrap and folds ───────────────────────────────────────────
 
-    /// The number of wrapped rows. After an edit only the changed lines are laid out; scroll, hover and idle
-    /// frames lay out nothing.
-    fn ensure_wrap_row_index(&self, cfg: &WrapConfig, glyph_width: f32) -> usize {
+    /// Lines wrap at the width that the code has here, less the scroll bar.
+    fn fit_wrap_to(&self, ui: &egui::Ui) {
+        let mut wrap = self.wrap_config.lock().unwrap_or_else(|e| e.into_inner());
+        wrap.viewport_width_px = (ui.available_width() - 16.0).max(1.0);
+    }
+
+    /// Brings the rows up to date with the text, the folds and the width. Returns how many there are.
+    fn update_rows(&self) -> usize {
+        let mut wrap = self.wrap_config();
+        if !wrap.enabled {
+            // Another width then changes no row.
+            wrap.viewport_width_px = 0.0;
+        }
+        let glyph_width = *self.glyph_width_px.lock().unwrap_or_else(|e| e.into_inner());
         let inputs = RowInputs {
             buffer_revision: self.document.revision(),
-            wrap: *cfg,
-            glyph_width,
+            wrap,
+            glyph_width: glyph_width.unwrap_or(0.0),
         };
-        let mut index = self
-            .wrap_row_index
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut index = self.row_index.lock().unwrap_or_else(|e| e.into_inner());
         let buffer = self.document.lock_buffer();
         let folds = &self.lock_folds().set;
         match index.as_mut() {
             Some(index) => {
-                index.update(inputs, &buffer, &folds);
+                index.update(inputs, &buffer, folds);
                 index.total_rows()
             }
-            None => index
-                .insert(VisualRowIndex::build(inputs, &buffer, &folds))
-                .total_rows(),
+            None => index.insert(VisualRowIndex::build(inputs, &buffer, folds)).total_rows(),
         }
     }
 
-    /// The painted rows of a wrapped document. Lays out only the lines on screen, from the index that
-    /// [`ensure_wrap_row_index`](Self::ensure_wrap_row_index) brought up to date this frame.
-    fn wrap_rows_for_window(&self, row_range: std::ops::Range<usize>) -> RowWindow {
-        let index = self
-            .wrap_row_index
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+    /// The rows with these numbers, from the last [`update_rows`](Self::update_rows).
+    fn rows_in(&self, rows: std::ops::Range<usize>) -> RowWindow {
+        let index = self.row_index.lock().unwrap_or_else(|e| e.into_inner());
         let Some(index) = index.as_ref() else {
             return RowWindow::default();
         };
-        index.window(row_range, &self.document.lock_buffer())
-    }
-
-    /// The rows without word wrap: one for each line that no fold hides.
-    fn unwrapped_rows(&self, rows: std::ops::Range<usize>) -> Vec<VisualRow> {
-        let buffer = self.document.lock_buffer();
-        let set = &mut self.lock_folds().set;
-        rows.map(|row| set.visible_line_to_buffer_line(row))
-            .map(|line| VisualRow {
-                logical_line: line,
-                byte_start: buffer.line_to_byte(line).unwrap_or_else(|| buffer.len_bytes()),
-                byte_end: buffer.line_to_byte(line + 1).unwrap_or_else(|| buffer.len_bytes()),
-                wrap_index: 0,
-            })
-            .collect()
+        index.window(rows, &self.document.lock_buffer())
     }
 
     /// MT-054: paint the editor-chrome decorations over the painted row window — vertical indent guides,
@@ -9283,7 +9233,7 @@ impl CodeEditorPanel {
                 }
             }
             // Draw the caret (the moving head) as a 2px vertical bar.
-            if let Some((_, place)) = painted.place(cursor.head, &buffer) {
+            if let Some(place) = painted.caret(cursor.head, self.ends_row(cursor.head, &cursors), &buffer) {
                 let caret = egui::Rect::from_min_size(place, egui::vec2(2.0, painted.line_height));
                 painter.rect_filled(caret, 0.0, caret_color);
             }
@@ -9299,7 +9249,8 @@ impl CodeEditorPanel {
         let preedit = self.preedit();
         if !preedit.is_empty() {
             let primary = cursors.primary();
-            if let Some((_, egui::Pos2 { x, y })) = painted.place(primary.head, &buffer) {
+            let ends_row = self.ends_row(primary.head, &cursors);
+            if let Some(egui::Pos2 { x, y }) = painted.caret(primary.head, ends_row, &buffer) {
                 // Lay out the preedit in the editor's monospace font so it matches the code glyphs.
                 let font = self.mono_font();
                 let galley = painter.layout_no_wrap(preedit.clone(), font, caret_color);
@@ -9387,20 +9338,36 @@ impl CodeEditorPanel {
 
     /// The middle of the row at `byte`, just inside its character, or `None` when it is not on the screen.
     fn screen_pos_of_byte(&self, byte: usize) -> Option<egui::Pos2> {
+        self.screen_pos_of_caret(byte, false)
+    }
+
+    fn screen_pos_of_caret(&self, byte: usize, ends_row: bool) -> Option<egui::Pos2> {
         let painted = self.lock_painted_rows();
-        let (_, place) = painted.place(byte, &self.document.lock_buffer())?;
+        let place = painted.caret(byte, ends_row, &self.document.lock_buffer())?;
         Some(place + egui::vec2(painted.glyph_width * 0.25, painted.line_height * 0.5))
     }
 
     fn pointer_to_line_column(&self, pos: egui::Pos2) -> Option<LineColumn> {
-        let byte = self.pointer_to_byte(pos)?;
+        let (byte, _) = self.pointer_to_byte(pos)?;
         let (line, column) = self.with_buffer(|b| byte_to_line_col(byte, b));
         Some(LineColumn { line, column })
     }
 
-    /// The place in the text below the pointer, for every click and drag.
-    fn pointer_to_byte(&self, pos: egui::Pos2) -> Option<usize> {
+    /// The place in the text below the pointer, for every click and drag, and whether it is the end of a row that goes
+    /// on in the next one.
+    fn pointer_to_byte(&self, pos: egui::Pos2) -> Option<(usize, bool)> {
         self.lock_painted_rows().byte_at(pos, &self.document.lock_buffer())
+    }
+
+    /// The pointer has put the primary cursor at the end of a row: it is shown there.
+    fn stay_at_row_end(&self, byte: usize) {
+        let cursors = self.lock_selections().cursors.clone();
+        if cursors.primary().head == byte {
+            self.row_moves
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .stay_at_row_end(&cursors, self.document.revision());
+        }
     }
 
     // ── MT-010 Monaco-parity keymap: the SINGLE key dispatch authority ────────────────────────────
@@ -10102,6 +10069,8 @@ impl CodeEditorPanel {
                     A::MoveCursorLeft | A::MoveCursorRight | A::MoveCursorUp | A::MoveCursorDown
                     | A::MoveCursorWordLeft | A::MoveCursorWordRight | A::MoveCursorLineStart
                     | A::MoveCursorLineEnd | A::MoveCursorDocStart | A::MoveCursorDocEnd
+                    | A::MoveCursorPageUp | A::MoveCursorPageDown | A::SelectPageUp | A::SelectPageDown
+                    | A::SelectLineStart | A::SelectLineEnd
                     | A::SelectLeft | A::SelectRight | A::SelectUp | A::SelectDown | A::SelectAll
                     | A::DeleteLeft | A::DeleteRight | A::DeleteWordLeft | A::DeleteWordRight
                     | A::InsertNewline | A::InsertTab
@@ -10313,23 +10282,27 @@ impl CodeEditorPanel {
             // ── Caret movement ──
             A::MoveCursorLeft => self.move_cursors(MoveDir::Left, false),
             A::MoveCursorRight => self.move_cursors(MoveDir::Right, false),
-            A::MoveCursorUp => self.move_cursors(MoveDir::Up, false),
-            A::MoveCursorDown => self.move_cursors(MoveDir::Down, false),
+            A::MoveCursorUp => self.move_by_rows(RowMove::Up(1), false),
+            A::MoveCursorDown => self.move_by_rows(RowMove::Down(1), false),
             A::MoveCursorWordLeft => self.move_cursors(MoveDir::WordLeft, false),
             A::MoveCursorWordRight => self.move_cursors(MoveDir::WordRight, false),
-            A::MoveCursorLineStart => _ = self.run_command(Command::Home),
-            A::MoveCursorLineEnd => self.move_cursors(MoveDir::LineEnd, false),
+            A::MoveCursorLineStart => self.move_by_rows(RowMove::Home, false),
+            A::MoveCursorLineEnd => self.move_by_rows(RowMove::End, false),
             A::MoveCursorDocStart => self.move_cursor_doc_edge(true),
             A::MoveCursorDocEnd => self.move_cursor_doc_edge(false),
+            A::MoveCursorPageUp => self.move_by_rows(RowMove::Up(self.page_rows()), false),
+            A::MoveCursorPageDown => self.move_by_rows(RowMove::Down(self.page_rows()), false),
             // ── Selection (extend) ──
             A::SelectLeft => self.move_cursors(MoveDir::Left, true),
             A::SelectRight => self.move_cursors(MoveDir::Right, true),
-            A::SelectUp => self.move_cursors(MoveDir::Up, true),
-            A::SelectDown => self.move_cursors(MoveDir::Down, true),
+            A::SelectUp => self.move_by_rows(RowMove::Up(1), true),
+            A::SelectDown => self.move_by_rows(RowMove::Down(1), true),
             A::SelectWordLeft => self.move_cursors(MoveDir::WordLeft, true),
             A::SelectWordRight => self.move_cursors(MoveDir::WordRight, true),
-            A::SelectLineStart => _ = self.run_command(Command::SelectHome),
-            A::SelectLineEnd => self.move_cursors(MoveDir::LineEnd, true),
+            A::SelectLineStart => self.move_by_rows(RowMove::Home, true),
+            A::SelectLineEnd => self.move_by_rows(RowMove::End, true),
+            A::SelectPageUp => self.move_by_rows(RowMove::Up(self.page_rows()), true),
+            A::SelectPageDown => self.move_by_rows(RowMove::Down(self.page_rows()), true),
             A::SelectAll => self.select_all(),
             // ── Deletion ──
             A::DeleteLeft => _ = self.run_command(Command::DeleteLeft),
@@ -10438,6 +10411,26 @@ impl CodeEditorPanel {
     fn move_cursors(&self, direction: MoveDir, extend: bool) {
         let buffer = self.document.lock_buffer();
         self.lock_selections().move_all(direction, extend, &buffer);
+    }
+
+    /// Up, Down, the pages, Home and End, by the rows that are on the screen.
+    fn move_by_rows(&self, step: RowMove, extend: bool) {
+        let (tab, _) = self.indent_settings();
+        self.update_rows();
+        let index = self.row_index.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(rows) = index.as_ref() else {
+            return;
+        };
+        let buffer = self.document.lock_buffer();
+        let mut selections = self.lock_selections();
+        let mut moves = self.row_moves.lock().unwrap_or_else(|e| e.into_inner());
+        moves.apply(step, extend, tab, &mut selections, rows, &buffer);
+        drop((moves, selections, buffer, index));
+        self.lock_caret_view().ask();
+    }
+
+    fn page_rows(&self) -> usize {
+        row_moves::page(self.last_visible_range().len())
     }
 
     /// Move the primary caret to the document start (`to_start`) or end (single caret there — VS Code
@@ -10956,14 +10949,14 @@ impl CodeEditorPanel {
                             let hit = self.pointer_to_line_column(*pos);
                             self.lock_selections().box_drag.press(drag, hit);
                         } else if modifiers.alt {
-                            if let Some(byte) = self.pointer_to_byte(*pos)
+                            if let Some((byte, _)) = self.pointer_to_byte(*pos)
                             {
                                 self.add_cursor_at(byte);
                             }
                         } else {
                             // A click, two for a word, three for a line, and with Shift up to here.
                             self.lock_selections().box_drag.press(drag, None);
-                            if let Some(byte) = self.pointer_to_byte(*pos)
+                            if let Some((byte, ends_row)) = self.pointer_to_byte(*pos)
                             {
                                 let time = ui.input(|input| input.time);
                                 let clicks = self.clicks.lock().unwrap_or_else(|e| e.into_inner())
@@ -10971,13 +10964,19 @@ impl CodeEditorPanel {
                                 self.select(|selections, buffer| {
                                     selections.pointer_press(byte, clicks, modifiers.shift, buffer)
                                 });
+                                if ends_row {
+                                    self.stay_at_row_end(byte);
+                                }
                             }
                         }
                     }
                 }
                 egui::Event::PointerMoved(pos) if selects && self.lock_selections().is_dragging() => {
-                    if let Some(byte) = self.pointer_to_byte(*pos) {
+                    if let Some((byte, ends_row)) = self.pointer_to_byte(*pos) {
                         self.select(|selections, buffer| _ = selections.pointer_drag(byte, buffer));
+                        if ends_row {
+                            self.stay_at_row_end(byte);
+                        }
                     }
                 }
                 // POINTER RELEASE: finish an Alt+Shift box-selection drag.

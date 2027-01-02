@@ -4,22 +4,13 @@ use handshake_text_mechanics::buffer::TextBuffer;
 use handshake_text_mechanics::cursor::Cursor;
 use handshake_text_mechanics::render_decorations::find_matching_bracket;
 
-use crate::lines::{indent_of, line_of, line_start, line_text};
+use crate::lines::{home_of, line_of, line_start};
 use crate::Selections;
 
 impl Selections {
     /// Home: to the first character behind the indent, and from there to the start of the line.
     pub fn move_home(&mut self, extend: bool, buffer: &TextBuffer) {
-        self.move_heads(extend, buffer, |cursor| {
-            let line = line_of(cursor.head, buffer);
-            let start = line_start(line, buffer);
-            let first = start + indent_of(&line_text(line, buffer)).len();
-            if cursor.head == first {
-                start
-            } else {
-                first
-            }
-        });
+        self.move_heads(extend, buffer, |cursor| home_of(cursor.head, buffer));
     }
 
     /// Ctrl+L: every selection grows to whole lines, and once more by the next line.
