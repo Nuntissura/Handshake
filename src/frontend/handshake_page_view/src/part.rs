@@ -3,7 +3,7 @@
 use handshake_shell_input::KeyInput;
 use handshake_shell_part::{Part, PartAction, PartContext, PartFrame, PartInput, PartText, PartTree, PartWaker, Place};
 use handshake_shell_window::Modifiers;
-use handshake_shortcuts::Chord;
+use handshake_shortcuts::{Chord, Context};
 use kumihimo_ui::controls::Mods;
 
 use crate::block::Page;
@@ -40,6 +40,14 @@ impl Part for PagePart {
 
     fn draw(&mut self, frame: &mut PartFrame<'_>) {
         self.view.draw(frame.area(), frame.focused, frame);
+    }
+
+    fn key_context(&self) -> Context {
+        self.view.key_context()
+    }
+
+    fn records(&self) -> bool {
+        self.view.records()
     }
 
     fn input(&mut self, input: &PartInput<'_>, context: &mut PartContext<'_>) {

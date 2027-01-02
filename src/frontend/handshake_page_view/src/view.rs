@@ -52,6 +52,10 @@ pub struct PageView {
     offset: f64,
     /// Bring the focus into view at the next drawing.
     reveal: bool,
+    /// Bring this into view as soon as the page has it.
+    seek: Option<String>,
+    /// Tab at the end goes to another page of the part, not to the start.
+    beside: bool,
     drag: ScrollDrag,
     /// The field that the pointer selects in.
     selecting: Option<String>,
@@ -78,6 +82,8 @@ impl PageView {
             refused: None,
             offset: 0.0,
             reveal: false,
+            seek: None,
+            beside: false,
             drag: ScrollDrag::default(),
             selecting: None,
             typing: None,
@@ -85,6 +91,23 @@ impl PageView {
             lane: 0.0,
             revision: 0,
         }
+    }
+
+    /// For a part with more than one page: [`PageView::input`] gives back Tab at the end of this one, and the part goes
+    /// to the other with [`PageView::enter`].
+    pub fn beside_another(self) -> Self {
+        Self { beside: true, ..self }
+    }
+
+    /// Tab came here from the page beside it; `back` with Shift.
+    pub fn enter(&mut self, back: bool) {
+        self.interaction.focused = None;
+        self.step(back);
+    }
+
+    /// Brings the block with this id into view, now or when the page has it.
+    pub fn show(&mut self, id: &str) {
+        self.seek = Some(id.to_owned());
     }
 
     /// Call it once, before the first drawing.
@@ -116,6 +139,9 @@ impl PageView {
             self.build(&blocks, focused, frame);
         }
         self.reveal = false;
+        if self.seek.as_deref().is_some_and(|id| self.bounds(id).is_some()) {
+            self.seek = None;
+        }
         self.typing = self.typing_place(frame.design);
         frame.list.items.extend_from_slice(&self.panel.display_list().items);
     }
@@ -160,6 +186,14 @@ impl PageView {
                         }
                     }
                 }
+                Block::Secret(field) => {
+                    // Made anew and not changed, so that nothing of the old one stays in it.
+                    if self.held.edits.get(&field.id).is_none_or(|edit| edit.text() != field.value) {
+                        if let Some(edit) = TextEdit::new(EditKind::Password, &field.value, TextToken::Body) {
+                            self.held.edits.insert(field.id.clone(), edit);
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -184,6 +218,9 @@ impl PageView {
             } else if bounds.y1 > end {
                 offset += f64::from(bounds.y1 - end);
             }
+        }
+        if let Some(bounds) = self.seek.as_deref().and_then(|id| self.bounds(id)) {
+            offset += f64::from(bounds.y0 - self.area.y0 - design.metric(M::SpacingS6));
         }
         scroll.clamp(offset)
     }
@@ -255,6 +292,16 @@ impl PageView {
         });
         // Only an id that is used twice or badly written is refused; then the last good drawing stays.
         debug_assert!(built.is_ok(), "{own}: {built:?}");
+    }
+
+    /// Where the person works on it, for the shortcuts of the window.
+    pub fn key_context(&self) -> Context {
+        Context::of(if self.text_focus().is_some() { &["inputFocus", "textInputFocus"] } else { &[] })
+    }
+
+    /// A shortcut is being recorded: the page gets every key.
+    pub fn records(&self) -> bool {
+        self.page.records()
     }
 
     /// Takes the input of the part. True: it was for the page.
@@ -433,8 +480,7 @@ impl PageView {
             return true;
         }
         if key == Key::Tab && !mods.command && !mods.alt {
-            self.step(mods.shift);
-            return true;
+            return self.step(mods.shift);
         }
         if key == Key::Escape && self.question.is_some() {
             self.answer(false, by);
@@ -474,7 +520,8 @@ impl PageView {
     }
 
     fn typing_place(&mut self, design: &Design) -> Option<PartText> {
-        let (id, _) = self.focused_edit()?;
+        let (id, edit) = self.focused_edit()?;
+        let accepts_ime = edit.kind() != EditKind::Password;
         let field = self.bounds(&id)?;
         let caret = self.edit(&id)?.caret_rect(design, (field.w(), field.h()))?.translate(field.x0, field.y0);
         let rect = |rect: Rect| LogicalRect {
@@ -486,7 +533,7 @@ impl PageView {
         // The caret is given where it is shown, so as content that is scrolled by the place of the field.
         let (scroll_x, scroll_y) = (f64::from(field.x0), f64::from(field.y0));
         let caret = CaretPlace { viewport: rect(field), caret: rect(caret), scroll_x, scroll_y };
-        Some(PartText { field: node_key(&id), accepts_ime: true, caret })
+        Some(PartText { field: node_key(&id), accepts_ime, caret })
     }
 
     pub fn accessibility(&self, tree: &mut PartTree) {
@@ -624,7 +671,9 @@ impl PageView {
         }
         if outcome.changed {
             let value = self.held.edits.get(id).map(|edit| edit.text().to_owned()).unwrap_or_default();
-            self.given.insert(id.to_owned(), value.clone());
+            if self.given.contains_key(id) {
+                self.given.insert(id.to_owned(), value.clone());
+            }
             self.act(Act::Type(id.to_owned(), value), by);
         }
         if outcome.submit {
@@ -664,12 +713,18 @@ impl PageView {
     }
 
     /// To the next thing with a focus, also when it is not in view yet.
-    fn step(&mut self, back: bool) {
+    /// False: it was the last one and the page beside this one is next.
+    fn step(&mut self, back: bool) -> bool {
         let stops = stops(self.panel.tree());
         if stops.is_empty() {
-            return;
+            return !self.beside;
         }
         let at = self.interaction.focused.as_ref().and_then(|focused| stops.iter().position(|stop| stop == focused));
+        let last = if back { 0 } else { stops.len() - 1 };
+        if self.beside && self.question.is_none() && at == Some(last) {
+            self.interaction.focused = None;
+            return false;
+        }
         let next = match (at, back) {
             (None, false) => 0,
             (None, true) => stops.len() - 1,
@@ -679,6 +734,7 @@ impl PageView {
         self.interaction.focused = stops.into_iter().nth(next);
         self.interaction.focus_visible = true;
         self.reveal = true;
+        true
     }
 }
 

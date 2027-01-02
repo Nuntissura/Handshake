@@ -119,7 +119,7 @@ pub(crate) fn lay_out(blocks: Vec<Block>, width: f32, design: &Design, text: &mu
             Part::Buttons(lines)
         }
         Block::Bar(bar) => Part::Bar(bar),
-        Block::Field(field) => {
+        Block::Field(field) | Block::Secret(field) => {
             if let Some(edit) = held.edits.get_mut(&field.id) {
                 // As above: refused text is in the diagnostics.
                 let _ = edit.lay_out(design, text, (field_width, design.metric(M::SizeFieldH)));

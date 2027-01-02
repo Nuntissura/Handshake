@@ -83,6 +83,9 @@ pub enum Block {
     Buttons(Vec<Button>),
     Bar(Bar),
     Field(Field),
+    /// For a password: drawn and read aloud as dots, not copied, not undone, without an input method. The page keeps what
+    /// it got in [`Act::Type`] and gives the same as the value; an empty value empties the field.
+    Secret(Field),
     Switch { id: String, name: String, on: bool },
     Choice(Choice),
     List(List),
