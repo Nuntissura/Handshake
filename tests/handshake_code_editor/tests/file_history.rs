@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use handshake_code_editor_file_history::{Fault, FileKey, History, Limits, Rules, Store, Version, Why};
+use handshake_code_editor_file_history::{Fault, FileKey, FileLeft, History, Limits, Rules, Store, Version, Why};
 
 #[derive(Default)]
 struct Memory {
@@ -66,7 +66,7 @@ fn history(limits: Limits) -> History {
 }
 
 fn done(history: &History) {
-    assert_eq!(history.finish(Duration::from_secs(20)), 0);
+    assert!(!history.finish(Duration::from_secs(20)).can_wait());
 }
 
 fn key(name: &str) -> FileKey {
@@ -133,13 +133,18 @@ fn a_store_that_is_away_holds_nothing_up_and_leaves_a_gap_that_shows() {
     // This does not fit beside the other in what may wait.
     history.saved(&file, &vec![b'x'; 64 << 20], 2 * MINUTE);
     history.moved(&file, &key("b.txt"));
-    assert_eq!(history.finish(Duration::from_secs(20)), 3);
-    let state = history.state(&file);
+    let started = std::time::Instant::now();
+    let left = history.finish(Duration::from_secs(1));
+    assert!(started.elapsed() < Duration::from_secs(3));
+    // The rename goes first now, so what waits has the new name.
+    assert_eq!(left.renames, [(file.clone(), key("b.txt"))]);
+    assert_eq!(left.files, [FileLeft { file: key("b.txt"), waiting: 2, missed: 0 }]);
+    let state = history.state(&key("b.txt"));
     assert_eq!((state.waiting, state.trouble.as_deref()), (2, Some("The backend is away.")));
     store.is_away.store(false, Ordering::SeqCst);
     done(&history);
     let moved = key("b.txt");
-    assert_eq!(history.state(&moved).missed, 1);
+    assert_eq!(history.finish(Duration::ZERO).files, [FileLeft { file: moved.clone(), waiting: 0, missed: 1 }]);
     history.saved(&moved, b"three", 3 * MINUTE);
     done(&history);
     assert_eq!(contents(&history, &moved), ["three", "two", "one"]);

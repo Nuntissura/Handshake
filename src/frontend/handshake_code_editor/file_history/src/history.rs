@@ -1,6 +1,6 @@
 //! The queue between saving and the store, and what the person sees of the history.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -28,6 +28,39 @@ pub struct State {
     pub trouble: Option<String>,
     /// The file is left out by a rule; the reason goes after "not kept: ".
     pub left_out: Option<&'static str>,
+}
+
+/// How long the closing window gives [`History::finish`] before it asks the person.
+pub const CLOSING: Duration = Duration::from_secs(3);
+/// Between two tries while the app closes.
+const SOON: Duration = Duration::from_millis(200);
+
+/// What a closing app would lose.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Left {
+    pub files: Vec<FileLeft>,
+    /// The old and the new name. Without this, the history stays with the old one.
+    pub renames: Vec<(FileKey, FileKey)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileLeft {
+    pub file: FileKey,
+    /// Versions that can still be kept when the person waits.
+    pub waiting: usize,
+    /// Versions that could not be kept, and that no later version tells of. Waiting does not help them.
+    pub missed: u32,
+}
+
+impl Left {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.renames.is_empty()
+    }
+
+    /// Whether waiting can make it less.
+    pub fn can_wait(&self) -> bool {
+        !self.renames.is_empty() || self.files.iter().any(|file| file.waiting > 0)
+    }
 }
 
 enum Job {
@@ -80,6 +113,8 @@ impl Job {
 struct Queue {
     /// The first is being done. It stays here until it is done.
     jobs: VecDeque<Arc<Job>>,
+    /// The first job is with the store now, so it keeps its place.
+    is_running: bool,
     bytes: usize,
     files: HashMap<FileKey, Known>,
     /// How often the store was away, for those who wait for the queue.
@@ -202,9 +237,20 @@ impl History {
         self.0.versions.clean(now).map_err(|error| error.to_string())
     }
 
-    /// Before the app closes: waits at most this long for the queue, and says how much is still in it. That is lost.
-    pub fn finish(&self, most: Duration) -> usize {
-        self.0.wait(Some(Instant::now() + most)).jobs.len()
+    /// Before the app closes: sends what waits, the renames first, and says after at most this long what is left. That
+    /// is lost when the app closes now. The person may also wait: then it is called again.
+    pub fn finish(&self, most: Duration) -> Left {
+        let until = Instant::now() + most;
+        lock(&self.0.queue).renames_first();
+        loop {
+            let queue = self.0.wait(Some(until));
+            let now = Instant::now();
+            if queue.jobs.is_empty() || now >= until {
+                return queue.left();
+            }
+            drop(queue);
+            std::thread::sleep(SOON.min(until - now));
+        }
     }
 
     /// Everything that was saved before counts first.
@@ -277,6 +323,7 @@ impl Shared {
                 Job::Keep { file, hash, .. } => queue.files.get(file).map_or(0, |known| known.gap_before(*hash)),
                 Job::Move { .. } => 0,
             };
+            queue.is_running = true;
             drop(queue);
             let result = match &*job {
                 Job::Keep { bytes: Err(error), .. } => Err(Fault::Refused(error.clone())),
@@ -284,7 +331,10 @@ impl Shared {
                 Job::Move { from, to } => self.versions.change(|store| store.moved(from, to)).map(|()| Kept::Same),
             };
             queue = lock(&self.queue);
+            queue.is_running = false;
             let is_done = queue.note(&job, gap, result);
+            // Let go under the lock: a job that waits can then get another name.
+            drop(job);
             drop(queue);
             self.done.notify_all();
             (self.changed)();
@@ -297,6 +347,43 @@ impl Shared {
 }
 
 impl Queue {
+    /// The renames go before the versions. A version that was saved before a rename then has the new name already.
+    fn renames_first(&mut self) {
+        let first = usize::from(self.is_running);
+        let (mut renames, mut keeps) = (Vec::new(), Vec::new());
+        // Nobody else holds a job that is not running, so each can change.
+        for job in self.jobs.split_off(first.min(self.jobs.len())) {
+            if let Job::Move { from, to } = &*job {
+                for keep in &mut keeps {
+                    if let Some(Job::Keep { file, .. }) = Arc::get_mut(keep) {
+                        *file = renamed(file, from, to).unwrap_or_else(|| file.clone());
+                    }
+                }
+                renames.push(job);
+            } else {
+                keeps.push(job);
+            }
+        }
+        self.jobs.extend(renames);
+        self.jobs.extend(keeps);
+    }
+
+    fn left(&self) -> Left {
+        let mut files: BTreeMap<&FileKey, (usize, u32)> = BTreeMap::new();
+        let mut renames = Vec::new();
+        for (file, known) in self.files.iter().filter(|(_, known)| known.state.missed > 0) {
+            files.entry(file).or_default().1 = known.state.missed;
+        }
+        for job in &self.jobs {
+            match &**job {
+                Job::Keep { file, .. } => files.entry(file).or_default().0 += 1,
+                Job::Move { from, to } => renames.push((from.clone(), to.clone())),
+            }
+        }
+        let left = |(file, (waiting, missed)): (&FileKey, _)| FileLeft { file: file.clone(), waiting, missed };
+        Left { files: files.into_iter().map(left).collect(), renames }
+    }
+
     /// Whether the job is done, also when it came to nothing.
     fn note(&mut self, job: &Job, gap: u32, result: Result<Kept, Fault>) -> bool {
         let file = match job {
@@ -329,14 +416,16 @@ impl Queue {
     }
 
     fn moved(&mut self, from: &FileKey, to: &FileKey) {
-        let inside = |file: &FileKey| {
-            let rest = file.name.strip_prefix(&from.name).filter(|_| file.project == from.project)?;
-            let is_in = from.name.is_empty() || rest.is_empty() || rest.starts_with('/');
-            let rest = rest.trim_start_matches('/');
-            let between = if to.name.is_empty() || rest.is_empty() { "" } else { "/" };
-            is_in.then(|| FileKey { project: to.project.clone(), name: format!("{}{between}{rest}", to.name) })
-        };
         let known = std::mem::take(&mut self.files);
-        self.files = known.into_iter().map(|(file, known)| (inside(&file).unwrap_or(file), known)).collect();
+        self.files = known.into_iter().map(|(file, known)| (renamed(&file, from, to).unwrap_or(file), known)).collect();
     }
+}
+
+/// The new name of a file that is `from`, or lies in it.
+fn renamed(file: &FileKey, from: &FileKey, to: &FileKey) -> Option<FileKey> {
+    let rest = file.name.strip_prefix(&from.name).filter(|_| file.project == from.project)?;
+    let is_in = from.name.is_empty() || rest.is_empty() || rest.starts_with('/');
+    let rest = rest.trim_start_matches('/');
+    let between = if to.name.is_empty() || rest.is_empty() { "" } else { "/" };
+    is_in.then(|| FileKey { project: to.project.clone(), name: format!("{}{between}{rest}", to.name) })
 }

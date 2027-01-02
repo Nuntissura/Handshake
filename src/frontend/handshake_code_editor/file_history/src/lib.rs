@@ -9,6 +9,6 @@ mod rules;
 mod store;
 mod versions;
 
-pub use history::{History, State};
+pub use history::{FileLeft, History, Left, State, CLOSING};
 pub use rules::{Limits, Rules, ALWAYS_LEFT_OUT};
 pub use store::{Fault, FileKey, Store, Version, Why};
