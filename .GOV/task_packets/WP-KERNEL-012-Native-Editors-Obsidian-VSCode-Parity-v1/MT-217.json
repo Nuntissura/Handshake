@@ -1448,13 +1448,15 @@
     "next": "Repair, then repeat the open steps on the next release build"
   },
   "progress_20270102": {
-    "recorded_at_utc": "2027-01-02T03:53:37Z",
+    "recorded_at_utc": "2027-01-02T04:19:54Z",
     "commits": [
       "bd3d31c18",
-      "e77b03e2b"
+      "e77b03e2b",
+      "be0fd259c",
+      "eb916316c"
     ],
     "done": "Logic of the note editor in crates without a screen.",
-    "open": "AC217-2, 3, 4, 6: to be seen in the running app. AC217-5: with MT-285. AC217-7: embeds in the new window. AC217-8: review of the earlier slices. Independent check."
+    "open": "AC217-2, 3, 4, 6: to be seen in the running app. AC217-5: with MT-285. AC217-7: embeds written and compiled; to be placed by MT-286, note text by name from MT-284, and the view published in the asset repository (KG-10); the criterion is not changed. AC217-8: gaps recorded as KG-10 and KG-14 to KG-18. Independent check."
   },
   "lead_decision_20270102_layout": {
     "recorded_at_utc": "2027-01-02T03:53:37Z",

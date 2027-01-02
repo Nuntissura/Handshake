@@ -1043,7 +1043,8 @@
           "MT-212"
         ],
         "state": "OPEN",
-        "next_actor": "asset dev leader"
+        "next_actor": "asset dev leader",
+        "note_20270102": "Written in the product and compiled at eb916316c: toolkit-free model handshake_embed_views/model and Kumihimo view handshake_embed_views/kumihimo. Still to be published in the asset repository; AC217-7 needs that."
       },
       {
         "id": "KG-11",
@@ -1089,6 +1090,81 @@
         "next_actor": "asset owner; temporary asset branch needs the Operator's yes",
         "closure_ref": null,
         "recorded_at_utc": "2027-01-02T03:43:49Z"
+      },
+      {
+        "id": "KG-14",
+        "asset": "handshake_find_replace",
+        "gap": "No state of a search (next, previous, active match, count) and no replace on a rich document",
+        "required": "Serves the old block form of notes, which the note on Markdown text (MT-284, MT-286) replaces; decide on publishing only when something still needs it.",
+        "evidence": "found by the MT-217 agent, handover/MT-217.md, product: handshake_rich_editor/find_replace",
+        "priority": 3,
+        "blocks": [
+          "MT-217 AC217-8 (record only)"
+        ],
+        "state": "OPEN",
+        "next_actor": "asset owner; temporary asset branch needs the Operator's yes",
+        "closure_ref": null,
+        "recorded_at_utc": "2027-01-02T04:19:54Z"
+      },
+      {
+        "id": "KG-15",
+        "asset": "handshake_wikilink_semantics",
+        "gap": "No inline tags and no ranked suggestions for a link; its tags take only ASCII letters",
+        "required": "Serves the old block form of notes, which the note on Markdown text (MT-284, MT-286) replaces; decide on publishing only when something still needs it.",
+        "evidence": "found by the MT-217 agent, handover/MT-217.md, product: handshake_rich_editor/links, tags.rs and autocomplete.rs",
+        "priority": 3,
+        "blocks": [
+          "MT-217 AC217-8 (record only)"
+        ],
+        "state": "OPEN",
+        "next_actor": "asset owner; temporary asset branch needs the Operator's yes",
+        "closure_ref": null,
+        "recorded_at_utc": "2027-01-02T04:19:54Z"
+      },
+      {
+        "id": "KG-16",
+        "asset": "handshake_rich_document_model",
+        "gap": "No text points, word steps and selected text over blocks",
+        "required": "Serves the old block form of notes, which the note on Markdown text (MT-284, MT-286) replaces; decide on publishing only when something still needs it.",
+        "evidence": "found by the MT-217 agent, handover/MT-217.md, product: handshake_rich_editor/selection",
+        "priority": 3,
+        "blocks": [
+          "MT-217 AC217-8 (record only)"
+        ],
+        "state": "OPEN",
+        "next_actor": "asset owner; temporary asset branch needs the Operator's yes",
+        "closure_ref": null,
+        "recorded_at_utc": "2027-01-02T04:19:54Z"
+      },
+      {
+        "id": "KG-17",
+        "asset": "handshake_rich_formatting",
+        "gap": "No insert of an inline node at the selection",
+        "required": "Serves the old block form of notes, which the note on Markdown text (MT-284, MT-286) replaces; decide on publishing only when something still needs it.",
+        "evidence": "found by the MT-217 agent, handover/MT-217.md, product: handshake_rich_editor/session/src/insert.rs",
+        "priority": 3,
+        "blocks": [
+          "MT-217 AC217-8 (record only)"
+        ],
+        "state": "OPEN",
+        "next_actor": "asset owner; temporary asset branch needs the Operator's yes",
+        "closure_ref": null,
+        "recorded_at_utc": "2027-01-02T04:19:54Z"
+      },
+      {
+        "id": "KG-18",
+        "asset": "kumihimo-ui",
+        "gap": "RunStyle has no italic",
+        "required": "Italic text can be drawn slanted; notes need it (MT-286)",
+        "evidence": "found by the MT-217 agent, handover/MT-217.md, handshake_embed_views/kumihimo draws italic in another colour",
+        "priority": 2,
+        "blocks": [
+          "MT-217 AC217-8 (record only)"
+        ],
+        "state": "OPEN",
+        "next_actor": "asset owner; temporary asset branch needs the Operator's yes",
+        "closure_ref": null,
+        "recorded_at_utc": "2027-01-02T04:19:54Z"
       }
     ],
     "no_gap_evidenced": "HANDPICK-ASSET-001 core is toolkit-free; MT-201 owns its native presentation and records a gap only if one is found.",
