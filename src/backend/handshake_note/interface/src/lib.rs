@@ -1,0 +1,157 @@
+//! The text of a note, as screens and models use it. How it is stored and how the changes of several people come
+//! together stays behind this interface. Places are byte offsets in the exact Markdown text, on character boundaries.
+//!
+//! What is only shown (suggestions, spelling marks, results) is never given to this interface, so it can reach
+//! neither the store nor the search. A suggestion becomes a [`Edit`] at the moment that a person accepts it.
+use serde::{Deserialize, Serialize};
+use std::ops::Range;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct NoteId(pub String);
+
+/// A person or a model, by the id that the backend knows.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Actor {
+    Person(String),
+    Model(String),
+}
+
+/// Who made a change. Text that a model wrote and a person accepted names both.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct By {
+    pub author: Actor,
+    /// The person who accepted the text of a model.
+    pub accepted_by: Option<String>,
+}
+
+impl By {
+    pub fn person(id: impl Into<String>) -> Self {
+        By { author: Actor::Person(id.into()), accepted_by: None }
+    }
+    pub fn model(id: impl Into<String>) -> Self {
+        By { author: Actor::Model(id.into()), accepted_by: None }
+    }
+    pub fn model_accepted(model: impl Into<String>, person: impl Into<String>) -> Self {
+        By { author: Actor::Model(model.into()), accepted_by: Some(person.into()) }
+    }
+}
+
+/// Replaces the bytes of `range` by `text`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    pub range: Range<usize>,
+    pub text: String,
+}
+
+/// What one action does to the text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edit {
+    /// Each change counts in the text as the changes before it in this list left it.
+    pub changes: Vec<Change>,
+    pub by: By,
+    /// What was done, in the words of the history, for example "Typing" or "Bold".
+    pub what: String,
+    /// Belongs to the undo step of the edit before it, as the letters of one word do.
+    pub continues: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Refused {
+    /// A range lies outside the text or cuts a character.
+    Place,
+    /// Model text must name the model; only a person can accept it.
+    Actor,
+    /// The passage that the edit was made for has changed since.
+    Outdated,
+    /// This person or model may only read the note.
+    ReadOnly,
+}
+
+/// What came into the text without [`NoteText::change`]: edits of others, and the result of undo and redo.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Incoming {
+    /// In order, each in the text as the one before it left it. Move cursors and marks along with these.
+    pub changes: Vec<Change>,
+    /// Empty when several entries came together.
+    pub by: Option<By>,
+}
+
+/// Shown apart from typing, which never waits for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Saved {
+    /// Everything typed here survives the end of the program.
+    Yes,
+    /// So many own edits are still on their way.
+    Waiting(usize),
+    /// Saving has stopped; the text stays on the screen. The reason is for the person.
+    Failed(String),
+}
+
+/// One note, open in one window for one person or model. No function here waits for a disk, a parser or a network, so
+/// the thread of a window may call all of them. Every window opens its own.
+pub trait NoteText: Send {
+    fn id(&self) -> &NoteId;
+    fn text(&self) -> &str;
+    /// Goes up with every change of the text, own or of others.
+    fn revision(&self) -> u64;
+    /// Changes the text at once. Saving and sending follow by themselves.
+    fn change(&mut self, edit: Edit) -> Result<(), Refused>;
+    /// Takes back the last own step, also one from before a restart; what others wrote stays. The result comes
+    /// through [`NoteText::take_incoming`].
+    fn undo(&mut self);
+    fn redo(&mut self);
+    /// Takes over what came in since the last call. Call it once per frame.
+    fn take_incoming(&mut self) -> Vec<Incoming>;
+    fn saved(&self) -> Saved;
+    /// Called from another thread when [`NoteText::take_incoming`] or [`NoteText::saved`] has something new.
+    fn on_news(&mut self, wake: Box<dyn Fn() + Send + Sync>);
+}
+
+/// One entry of the history of a note. Entries are never changed or removed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    pub number: u64,
+    /// Milliseconds since 1970, UTC.
+    pub at: i64,
+    pub by: By,
+    pub what: String,
+    /// The action over several notes that this entry is part of.
+    pub action: Option<String>,
+    pub changes: Vec<Replaced>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Replaced {
+    pub start: usize,
+    pub removed: String,
+    pub inserted: String,
+}
+
+/// Something in the history is not as it was written.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tampered {
+    pub note: NoteId,
+    /// The first entry that is wrong or missing.
+    pub entry: u64,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NoteError {
+    NotFound,
+    NotAllowed,
+    /// The store or the connection to it; the text is for the person.
+    Unavailable(String),
+}
+
+/// All notes that one person or model may see. These functions may take a moment: call them outside the thread of a window.
+pub trait Notes: Send + Sync {
+    fn open(&self, note: &NoteId, who: &Actor) -> Result<Box<dyn NoteText>, NoteError>;
+    fn create(&self, title: &str, text: &str, by: &By) -> Result<NoteId, NoteError>;
+    /// Newest first; `before` is the number of the last entry of the page that is already shown.
+    fn history(&self, note: &NoteId, before: Option<u64>, limit: usize) -> Result<Vec<Entry>, NoteError>;
+    /// The exact text right after an entry.
+    fn text_at(&self, note: &NoteId, entry: u64) -> Result<String, NoteError>;
+    /// Reads the whole history of a note and compares it with what was seen before.
+    fn check_history(&self, note: &NoteId) -> Result<Option<Tampered>, NoteError>;
+}

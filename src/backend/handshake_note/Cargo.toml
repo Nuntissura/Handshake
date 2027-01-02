@@ -1,0 +1,9 @@
+# WP-KERNEL-012 MT-284: a note is exact Markdown text, with every change, its author and its history.
+# interface: what screens and models use; parse: blocks, links, tags and properties of a text.
+[workspace]
+resolver = "2"
+members = ["interface", "parse"]
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
