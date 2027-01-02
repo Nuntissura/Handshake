@@ -83,6 +83,10 @@ fn line<'a>(state: &State, row: &Row, id: String, others: impl Iterator<Item = &
         value.push_str(", set by you");
         small.push(Words::new("Set by you", Look::Small));
     }
+    if let Some(keys) = state.start_keys(row) {
+        value.push_str(&format!(", at the start {keys}"));
+        small.push(Words::new(format!("At the start: {keys}"), Look::Small));
+    }
     if !small.is_empty() {
         blocks.push(Block::Line(small, None));
     }

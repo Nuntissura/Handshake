@@ -44,7 +44,9 @@ impl AppPages {
         let settings = self.settings.clone();
         // The page lets only a person change something.
         let save = move |text: &str| keep(&settings, "handshake.shortcuts", text, By::Person);
-        Box::new(ShortcutsPage::new(self.shortcuts.clone(), Box::new(save)))
+        let settings = self.settings.clone();
+        let shows = move || settings.borrow().options().settings_screen.start_keys;
+        Box::new(ShortcutsPage::new(self.shortcuts.clone(), Box::new(save)).with_start_keys(Box::new(shows)))
     }
 
     /// For Settings > Updates and safety.

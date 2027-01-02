@@ -24,6 +24,12 @@ impl ShortcutsPage {
     pub fn new(shortcuts: Rc<RefCell<Shortcuts>>, save: Save) -> Self {
         Self(State::new(shortcuts, save))
     }
+
+    /// `shows`: whether a command with other keys also shows those of the start.
+    pub fn with_start_keys(mut self, shows: Box<dyn Fn() -> bool>) -> Self {
+        self.0.shows_start = shows;
+        self
+    }
 }
 
 impl Page for ShortcutsPage {

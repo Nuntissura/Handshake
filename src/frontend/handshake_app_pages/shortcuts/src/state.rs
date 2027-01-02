@@ -41,8 +41,12 @@ impl Open {
 pub(crate) struct State {
     shortcuts: Rc<RefCell<Shortcuts>>,
     save: Save,
-    /// The person's text when the lines were found.
-    seen: String,
+    /// Whether the start keys of a changed command are shown too.
+    pub shows_start: Box<dyn Fn() -> bool>,
+    /// Every command with its start keys.
+    starts: Vec<Row>,
+    /// The person's text, and how many lines there were in all, when the lines were found.
+    seen: (String, usize),
     pub search: String,
     pub rows: Vec<Row>,
     pub open: Option<Open>,
@@ -51,7 +55,17 @@ pub(crate) struct State {
 
 impl State {
     pub fn new(shortcuts: Rc<RefCell<Shortcuts>>, save: Save) -> Self {
-        let mut state = Self { shortcuts, save, seen: String::new(), search: String::new(), rows: Vec::new(), open: None, pressing: None };
+        let mut state = Self {
+            shortcuts,
+            save,
+            shows_start: Box::new(|| false),
+            starts: Vec::new(),
+            seen: Default::default(),
+            search: String::new(),
+            rows: Vec::new(),
+            open: None,
+            pressing: None,
+        };
         state.find();
         state
     }
@@ -60,13 +74,19 @@ impl State {
     pub fn find(&mut self) {
         let shortcuts = self.shortcuts.borrow();
         self.rows = shortcuts.search(&self.search);
-        self.seen = shortcuts.text().to_owned();
+        self.seen = (shortcuts.text().to_owned(), shortcuts.rows().len());
+        let mut at_start = shortcuts.clone();
+        at_start.read("");
+        self.starts = at_start.rows();
     }
 
-    /// Follows shortcuts that were changed elsewhere, as by signing in.
+    /// Follows shortcuts that were changed elsewhere, as by signing in, and commands that came with another part.
     pub fn look_again(&mut self) {
-        let text = self.shortcuts.borrow().text().to_owned();
-        if text != self.seen {
+        let is_same = {
+            let shortcuts = self.shortcuts.borrow();
+            shortcuts.text() == self.seen.0 && shortcuts.rows().len() == self.seen.1
+        };
+        if !is_same {
             self.close();
             self.find();
         }
@@ -173,6 +193,16 @@ impl State {
         let shortcuts = self.shortcuts.borrow();
         let mut as_at_start = shortcuts.clone();
         as_at_start.reset(row.command.name, false).is_ok() && as_at_start.text() != shortcuts.text()
+    }
+
+    /// The start keys of the command of this line, when the person chose others and wants to see them.
+    pub fn start_keys(&self, row: &Row) -> Option<String> {
+        if !(self.shows_start)() || !self.changed(row) {
+            return None;
+        }
+        let of_command = self.starts.iter().filter(|start| start.command == row.command);
+        let keys: Vec<String> = of_command.filter_map(|start| start.keys.as_ref()).map(ToString::to_string).collect();
+        Some(if keys.is_empty() { "no keys".to_owned() } else { keys.join(", ") })
     }
 
     /// The commands that the pressed keys belong to already, where the open line works.
