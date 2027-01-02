@@ -4,6 +4,7 @@
 //! All but [`Media::folder`] and [`Media::set_folder`] reads the disk; copying and moving belong on a thread that may wait.
 
 mod moving;
+mod uses;
 
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -13,6 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use handshake_code_editor_files::{copy_as, plain};
 
 pub use moving::move_files;
+pub use uses::{uses, USES};
 
 /// One copy at a time, so that the same file that comes twice at once is kept once.
 static COPYING: Mutex<()> = Mutex::new(());

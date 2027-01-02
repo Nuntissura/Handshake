@@ -37,7 +37,8 @@ fn named(id: String, label: &str, name: String) -> Option<Button> {
     Some(Button { name, ..button(&id, label, None) })
 }
 
-pub(crate) fn rows(groups: &[Group], view: &View) -> (Vec<Row>, Vec<At>) {
+/// `is_file`: the lists are about a file, which has only its uses.
+pub(crate) fn rows(groups: &[Group], view: &View, is_file: bool) -> (Vec<Row>, Vec<At>) {
     let words: Vec<String> = view.filter.split_whitespace().map(str::to_lowercase).collect();
     let fits = |text: &str| {
         let small = text.to_lowercase();
@@ -45,6 +46,9 @@ pub(crate) fn rows(groups: &[Group], view: &View) -> (Vec<Row>, Vec<At>) {
     };
     let (mut rows, mut at) = (Vec::new(), Vec::new());
     for (number, (section, title)) in SECTIONS.iter().enumerate() {
+        if (*section == Section::Uses) != is_file {
+            continue;
+        }
         let own = groups.iter().enumerate().filter(|(_, group)| group.section == *section);
         let own = own.filter_map(|(index, group)| {
             let whole = fits(&group.title);

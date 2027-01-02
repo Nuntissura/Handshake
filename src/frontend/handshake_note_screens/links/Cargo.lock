@@ -1230,6 +1230,7 @@ dependencies = [
  "handshake_note_link_finding",
  "handshake_note_link_typing",
  "handshake_note_links",
+ "handshake_note_media",
  "handshake_note_parse",
  "handshake_note_part",
  "handshake_note_place",
@@ -1247,6 +1248,9 @@ name = "handshake_note_media"
 version = "0.1.0"
 dependencies = [
  "handshake_code_editor_files",
+ "handshake_note_interface",
+ "handshake_note_links",
+ "handshake_note_parse",
 ]
 
 [[package]]

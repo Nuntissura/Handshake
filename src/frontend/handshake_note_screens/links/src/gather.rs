@@ -6,6 +6,7 @@ use std::ops::Range;
 use handshake_loom_search_query::Excluded;
 use handshake_note_interface::{AllNotes, NoteId, NoteInfo, Notes as _};
 use handshake_note_links::{around, blocks, links, mentions, FromNote, LinkedNotes, Mention, Place};
+use handshake_note_media::uses;
 use handshake_note_parse::Derived;
 
 use crate::desk::{why, Notes};
@@ -13,13 +14,15 @@ use crate::desk::{why, Notes};
 /// What a list is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Section {
+    Uses,
     LinksHere,
     MentionsHere,
     LinksAway,
     MentionsAway,
 }
 
-pub(crate) const SECTIONS: [(Section, &str); 4] = [
+pub(crate) const SECTIONS: [(Section, &str); 5] = [
+    (Section::Uses, "Notes that use this file"),
     (Section::LinksHere, "Links to this note"),
     (Section::MentionsHere, "Names of this note without a link"),
     (Section::LinksAway, "Links in this note"),
@@ -53,7 +56,7 @@ impl Group {
         let to = match self.section {
             Section::MentionsHere => subject.clone(),
             Section::MentionsAway => self.note.clone()?,
-            Section::LinksHere | Section::LinksAway => return None,
+            Section::Uses | Section::LinksHere | Section::LinksAway => return None,
         };
         let place = self.places.get(place)?;
         let words = place.around.get(place.inside.clone())?.to_owned();
@@ -75,12 +78,8 @@ fn text_of(notes: &Notes, note: &NoteId) -> Result<String, String> {
     }
 }
 
-/// Waits for the backend.
-pub(crate) fn gather(notes: &Notes, question: Question) -> Result<Vec<Group>, String> {
-    let Question { note, text, excluded } = question;
-    let excluded = Excluded::read(excluded)?;
-    let text = text.map_or_else(|| text_of(notes, &note), Ok)?;
-    let here = |section, from: FromNote| Group {
+fn from_note(section: Section, from: FromNote) -> Group {
+    Group {
         section,
         inside: from.note.id.clone(),
         note: Some(from.note.id),
@@ -89,15 +88,27 @@ pub(crate) fn gather(notes: &Notes, question: Question) -> Result<Vec<Group>, St
         made_at: from.note.made_at,
         changed_at: from.note.changed_at,
         places: from.places,
-    };
+    }
+}
+
+/// The notes that use a file of Notes Media. Waits for the backend.
+pub(crate) fn gather_uses(notes: &Notes, file: &str) -> Result<Vec<Group>, String> {
+    Ok(uses(&notes.client, file).map_err(why)?.into_iter().map(|from| from_note(Section::Uses, from)).collect())
+}
+
+/// Waits for the backend.
+pub(crate) fn gather(notes: &Notes, question: Question) -> Result<Vec<Group>, String> {
+    let Question { note, text, excluded } = question;
+    let excluded = Excluded::read(excluded)?;
+    let text = text.map_or_else(|| text_of(notes, &note), Ok)?;
     let is_left_out = |folder: &str, title: &str| {
         excluded.has(&if folder.is_empty() { format!("{title}.md") } else { format!("{folder}/{title}.md") })
     };
     let links_here = notes.client.links_to(&note).map_err(why)?;
-    let mut groups: Vec<Group> = links_here.into_iter().map(|from| here(Section::LinksHere, from)).collect();
+    let mut groups: Vec<Group> = links_here.into_iter().map(|from| from_note(Section::LinksHere, from)).collect();
     let mentions_here = notes.client.mentions_of(&note).map_err(why)?;
     let mentions_here = mentions_here.into_iter().filter(|from| !is_left_out(&from.note.folder, &from.note.title));
-    groups.extend(mentions_here.map(|from| here(Section::MentionsHere, from)));
+    groups.extend(mentions_here.map(|from| from_note(Section::MentionsHere, from)));
 
     let names = notes.finder.names()?;
     let times: HashMap<String, NoteInfo> =

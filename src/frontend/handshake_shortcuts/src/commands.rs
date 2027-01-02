@@ -268,6 +268,7 @@ commands! {
     "explorer_copy_path", "copyFilePath", "Copy Path";
     "explorer_copy_relative_path", "copyRelativeFilePath", "Copy Relative Path";
     "explorer_reveal", "revealFileInOS", "Reveal in File Explorer";
+    "explorer_show_uses", "", "Show Notes That Use It";
     "explorer_terminal", "openInIntegratedTerminal", "Open in Integrated Terminal";
     "explorer_select_to_compare", "selectForCompare", "Select for Compare";
     "explorer_compare_with_selected", "compareFiles", "Compare with Selected";

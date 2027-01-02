@@ -164,7 +164,7 @@ pub(crate) fn spot(spot: Spot) -> &'static [Entry] {
         ],
         Spot::FileTree => &[
             C("explorer_new_file"), C("explorer_new_folder"), C("explorer_open_to_side"), C("explorer_reveal"),
-            C("explorer_terminal"), Line,
+            C("explorer_show_uses"), C("explorer_terminal"), Line,
             C("add_folder"), C("remove_folder"), Line,
             C("explorer_find_in_folder"), Line,
             C("explorer_select_to_compare"), C("explorer_compare_with_selected"), C("explorer_compare_selected"), Line,

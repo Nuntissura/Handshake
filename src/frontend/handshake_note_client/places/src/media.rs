@@ -8,9 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use handshake_code_editor_explorer::{Back, Done, Entry, Place, Work};
 use handshake_code_editor_files::{recycle, rename, restore};
 use handshake_note_interface::AllNotes;
-use handshake_note_links::{links, LinkedNotes, SpotKind, Spots};
-use handshake_note_media::Media;
-use handshake_note_parse::Derived;
+use handshake_note_links::LinkedNotes;
+use handshake_note_media::{uses, Media, USES};
 
 use crate::{order, why};
 
@@ -18,8 +17,10 @@ use crate::{order, why};
 const ROOT: &str = "notes-media:";
 /// So many notes are named before the rest is only counted.
 const NAMED: usize = 6;
-/// More than a workspace has.
-const ALL: usize = 1 << 30;
+/// The notes of the open workspace: they say which of them use a file.
+pub trait Using: AllNotes + LinkedNotes {}
+
+impl<N: AllNotes + LinkedNotes> Using for N {}
 
 /// How something is taken back.
 enum Step {
@@ -29,27 +30,13 @@ enum Step {
 
 pub struct MediaPlace {
     media: Media,
-    notes: Arc<dyn AllNotes>,
-    links: Arc<dyn LinkedNotes>,
+    notes: Arc<dyn Using>,
     /// By the action that the tree knows.
     back: Mutex<HashMap<String, Vec<Step>>>,
 }
 
 fn name_of(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
-fn last(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path).trim()
-}
-
-/// Whether this passage of a note names the file.
-fn names_it(passage: &str, file: &str) -> bool {
-    let file = file.to_lowercase();
-    // The path of a link has no `.md`.
-    let without = file.strip_suffix(".md").unwrap_or(&file);
-    let same = |path: &str| [file.as_str(), without].contains(&last(path).to_lowercase().as_str());
-    links(passage, &Derived::full(passage)).iter().any(|link| !link.path.is_empty() && same(&link.path))
 }
 
 /// `“A”, “B” and 3 more`.
@@ -65,9 +52,8 @@ fn listed(mut names: Vec<String>) -> String {
 }
 
 impl MediaPlace {
-    /// `notes` and `links` are those of the open workspace: they say which notes use a file.
-    pub fn new(media: Media, notes: Arc<dyn AllNotes>, links: Arc<dyn LinkedNotes>) -> Self {
-        Self { media, notes, links, back: Mutex::default() }
+    pub fn new(media: Media, notes: Arc<dyn Using>) -> Self {
+        Self { media, notes, back: Mutex::default() }
     }
 
     pub fn root() -> PathBuf {
@@ -88,18 +74,7 @@ impl MediaPlace {
 
     /// The titles of the notes that show this file or link to it. It asks the backend.
     fn users(&self, file: &str) -> Result<Vec<String>, String> {
-        let wanted = Spots { kind: SpotKind::Block, note: None, words: file.to_lowercase(), limit: ALL };
-        let mut using: Vec<_> = self.links.spots(&wanted).map_err(why)?;
-        using.retain(|spot| names_it(&spot.text, file));
-        if using.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut titles: Vec<String> = self.notes.list().map_err(why)?.into_iter()
-            .filter(|note| using.iter().any(|spot| spot.note == note.id))
-            .map(|note| note.title)
-            .collect();
-        titles.sort_by(|one, other| order::compare(one, other));
-        Ok(titles)
+        Ok(uses(&*self.notes, file).map_err(why)?.into_iter().map(|from| from.note.title).collect())
     }
 
     fn names_there(&self) -> Result<Vec<String>, String> {
@@ -251,6 +226,10 @@ impl Place for MediaPlace {
         let mut hasher = DefaultHasher::new();
         (folder, changed).hash(&mut hasher);
         hasher.finish()
+    }
+
+    fn uses(&self, path: &Path) -> Option<(String, String)> {
+        self.on_disk(path).map(|_| (USES.to_owned(), name_of(path)))
     }
 
     /// It is a file on the disk for the rest of the app: see [`Place::on_disk`].

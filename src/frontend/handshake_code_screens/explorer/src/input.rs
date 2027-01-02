@@ -467,6 +467,9 @@ impl ExplorerPart {
             }
             without.extend(["explorer_terminal", "explorer_find_in_folder", "remove_folder"]);
         }
+        if !self.explorer.focus().is_some_and(|path| self.explorer.uses(path).is_some()) {
+            without.push("explorer_show_uses");
+        }
         let file = self.file_to_compare();
         if self.to_compare.is_none() || file.is_none() || self.to_compare == file {
             without.push("explorer_compare_with_selected");

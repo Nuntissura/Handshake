@@ -637,6 +637,11 @@ impl Explorer {
         self.place_of(path).map_or_else(|| Some(path.to_owned()), |place| place.on_disk(path))
     }
 
+    /// The record that stands for the list of what uses this file, when its place knows that.
+    pub fn uses(&self, path: &Path) -> Option<(String, String)> {
+        self.place_of(path)?.uses(path)
+    }
+
     /// Whether one of them is in a place and the other is not in the same one. Such files are copied, never moved.
     pub fn crosses(&self, path: &Path, into: &Path) -> bool {
         (self.is_in_place(path) || self.is_in_place(into)) && self.root_of(path) != self.root_of(into)

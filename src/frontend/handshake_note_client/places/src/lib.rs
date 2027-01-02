@@ -12,7 +12,7 @@ use handshake_code_editor_explorer::{Back, Done, Entry, Place, Work};
 use handshake_note_media::Media;
 use handshake_note_interface::{Acted, AllNotes, Arrange, NoteError, NoteId, NoteInfo};
 
-pub use media::MediaPlace;
+pub use media::{MediaPlace, Using};
 pub use order::Order;
 
 /// The kind of a note for the rest of the app.

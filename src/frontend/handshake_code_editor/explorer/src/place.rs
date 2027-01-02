@@ -49,6 +49,11 @@ pub trait Place: Send + Sync {
         None
     }
 
+    /// The record that stands for the list of what uses this file, for a place that knows that. This does not wait.
+    fn uses(&self, _path: &Path) -> Option<(String, String)> {
+        None
+    }
+
     /// Takes back work whose [`Done`] had [`Back::InPlace`](crate::Back::InPlace) with this action.
     fn take_back(&self, action: &str) -> Done;
 

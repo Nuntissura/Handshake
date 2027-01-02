@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use handshake_note_interface::{Acted, AllNotes, NoteId};
 use handshake_note_links::{LinkMentions, LinkedNotes, Mention};
+use handshake_note_media::USES;
 use handshake_note_place::target;
 use handshake_page_view::{Act, Actor, Block, Choice, Command, Look, Page, Row, Wish, Words};
 use handshake_shell_part::OpenTarget;
@@ -14,7 +15,7 @@ use handshake_search_rows::{button, field, list, many, toggle};
 use serde_json::Value;
 
 use crate::desk::{why, Desk};
-use crate::gather::{gather, Group, Question, SECTIONS};
+use crate::gather::{gather, gather_uses, Group, Question, SECTIONS};
 use crate::rows::{rows, At, View, FOLD, LINK, SECTION};
 use crate::ID;
 
@@ -48,10 +49,18 @@ const SORTS: [(Sort, &str); 6] = [
     (Sort::MadeFirst, "Made, oldest first"),
 ];
 
+/// What the lists are about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Subject {
+    Note(NoteId),
+    /// A file of Notes Media, by its name.
+    File(String),
+}
+
 /// What the lists were made from. With another one they are made anew.
 #[derive(Clone, PartialEq, Eq)]
 struct Made {
-    note: NoteId,
+    subject: Subject,
     /// The revision of its open text.
     text: Option<u64>,
     /// The revision of all notes.
@@ -61,7 +70,7 @@ struct Made {
 
 enum Came {
     /// None: nothing changed.
-    Lists(NoteId, Result<Option<(Made, Vec<Group>)>, String>),
+    Lists(Subject, Result<Option<(Made, Vec<Group>)>, String>),
     /// What was done, and whether it can be taken back.
     Done(Result<Acted, String>, bool),
 }
@@ -74,8 +83,8 @@ pub(crate) fn told(what: String, acted: &Acted) -> Words {
 
 pub(crate) struct LinksPage {
     desk: Desk,
-    /// The note that the lists are about, and its title.
-    subject: Option<(NoteId, String)>,
+    /// With its title.
+    subject: Option<(Subject, String)>,
     stays: bool,
     made: Option<Made>,
     groups: Vec<Group>,
@@ -116,7 +125,7 @@ impl LinksPage {
         }
     }
 
-    fn about(&mut self, subject: Option<(NoteId, String)>) {
+    fn about(&mut self, subject: Option<(Subject, String)>) {
         let is_same = subject.as_ref().map(|subject| &subject.0) == self.subject.as_ref().map(|subject| &subject.0);
         self.subject = subject;
         if !is_same {
@@ -128,24 +137,29 @@ impl LinksPage {
     }
 
     fn ask(&mut self) {
-        let (Some((note, _)), Some(notes)) = (self.subject.clone(), self.desk.notes()) else { return };
+        let (Some((subject, _)), Some(notes)) = (self.subject.clone(), self.desk.notes()) else { return };
         self.due = Instant::now() + EVERY;
-        let open = self.desk.given().in_front.note().filter(|front| front.id == note).map(|front| front.document.text());
+        let open = self.desk.given().in_front.note().filter(|front| subject == Subject::Note(front.id.clone())).map(|front| front.document.text());
         let excluded = (self.desk.given().choices)().excluded;
         let before = self.made.clone();
         let asked = self.desk.work(&self.came.0, move || {
             let (text, revision) = open.unzip();
             let look = || {
                 let all = notes.client.revision().map_err(why)?;
-                let made = Made { note: note.clone(), text: revision, notes: all, excluded: excluded.clone() };
+                let made = Made { subject: subject.clone(), text: revision, notes: all, excluded: excluded.clone() };
                 if before.as_ref() == Some(&made) {
                     return Ok(None);
                 }
-                let question = Question { note: note.clone(), text: text.map(|text| text.to_string()), excluded };
-                gather(&notes, question).map(|groups| Some((made, groups)))
+                let groups = match &subject {
+                    Subject::Note(note) => {
+                        gather(&notes, Question { note: note.clone(), text: text.map(|text| text.to_string()), excluded })
+                    }
+                    Subject::File(name) => gather_uses(&notes, name),
+                };
+                groups.map(|groups| Some((made, groups)))
             };
             let lists = look();
-            Came::Lists(note, lists)
+            Came::Lists(subject, lists)
         });
         match asked {
             Ok(()) => self.is_asking = true,
@@ -163,15 +177,16 @@ impl LinksPage {
             Sort::MadeLast => self.groups.sort_by_key(|group| Reverse(group.made_at)),
             Sort::MadeFirst => self.groups.sort_by_key(|group| group.made_at),
         }
-        let (rows, at) = rows(&self.groups, &self.view);
+        let is_file = matches!(self.subject, Some((Subject::File(_), _)));
+        let (rows, at) = rows(&self.groups, &self.view, is_file);
         (self.rows, self.at) = (Rc::new(rows), at);
     }
 
     fn take(&mut self, came: Came) {
         match came {
-            Came::Lists(note, lists) => {
+            Came::Lists(about, lists) => {
                 self.is_asking = false;
-                if self.subject.as_ref().is_none_or(|subject| subject.0 != note) {
+                if self.subject.as_ref().is_none_or(|subject| subject.0 != about) {
                     self.due = Instant::now();
                     return;
                 }
@@ -231,7 +246,7 @@ impl LinksPage {
                     }
                 } else if let Some((group, place)) = id.strip_prefix(LINK).and_then(|at| at.split_once('.')) {
                     let (Ok(group), Ok(place)) = (group.parse::<usize>(), place.parse::<usize>()) else { return Ok(()) };
-                    let Some((subject, _)) = &self.subject else { return Ok(()) };
+                    let Some((Subject::Note(subject), _)) = &self.subject else { return Ok(()) };
                     let mention = self.groups.get(group).and_then(|group| group.mention(place, subject));
                     return mention.map_or(Ok(()), |(to, mention)| self.link(to, mention));
                 }
@@ -253,7 +268,7 @@ impl Page for LinksPage {
             return;
         }
         if !self.stays || self.subject.is_none() {
-            let front = self.desk.given().in_front.note().map(|front| (front.id, front.title));
+            let front = self.desk.given().in_front.note().map(|front| (Subject::Note(front.id), front.title));
             // While another part is in front the lists stay with the note that was there.
             if front.is_some() {
                 self.about(front);
@@ -274,7 +289,7 @@ impl Page for LinksPage {
             return vec![Block::Text(Words::new(text, Look::Quiet))];
         };
         let mut buttons = vec![
-            toggle(STAY, "Stay", "Stay with this note when another one is opened", self.stays),
+            toggle(STAY, "Stay", "Keep these lists when another note is opened", self.stays),
             toggle(MORE, "More context", "Show more of the text around each place", self.view.more_context),
             toggle(FOLD_ALL, "Fold all", "Fold the places of all notes", self.view.fold_all),
         ];
@@ -349,6 +364,18 @@ impl Page for LinksPage {
             self.wishes.push(Wish::Show(ID));
         }
         is_it
+    }
+
+    /// The notes that use a file of Notes Media. The list stays while the person opens one after the other.
+    fn open(&mut self, target: &OpenTarget, _by: Actor) -> bool {
+        let OpenTarget::Record { kind, id } = target else { return false };
+        if kind != USES {
+            return false;
+        }
+        self.about(Some((Subject::File(id.clone()), id.clone())));
+        self.stays = true;
+        self.wishes.push(Wish::Show(ID));
+        true
     }
 
     fn person_left(&mut self) {

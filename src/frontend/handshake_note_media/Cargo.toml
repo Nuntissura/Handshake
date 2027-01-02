@@ -6,10 +6,13 @@ name = "handshake_note_media"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Copies files into the folder Notes Media, finds them there by name, and moves the folder. No screen and no settings."
+description = "Copies files into the folder Notes Media, finds them there by name, says which notes use one, and moves the folder. No screen and no settings."
 
 [dependencies]
 handshake_code_editor_files = { path = "../handshake_code_editor/files" }
+handshake_note_interface = { path = "../../backend/handshake_note/interface" }
+handshake_note_links = { path = "../../backend/handshake_note/links" }
+handshake_note_parse = { path = "../../backend/handshake_note/parse" }
 
 [profile.dev]
 debug = "line-tables-only"

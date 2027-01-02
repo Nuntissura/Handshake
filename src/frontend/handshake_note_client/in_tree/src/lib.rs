@@ -63,7 +63,7 @@ impl NotesInTree {
         let notes = Arc::new(client.clone());
         let files = media.clone().map(|media| Files { media, naming });
         let place = Arc::new(NotePlace::new(Arc::clone(&notes) as _, Order::default(), self.quick_notes, files));
-        let media = media.map(|media| Arc::new(MediaPlace::new(media, Arc::clone(&notes) as _, notes)));
+        let media = media.map(|media| Arc::new(MediaPlace::new(media, notes)));
         self.open = Some(Open { account: id, workspace: workspace.to_owned(), session, client, place, media });
         self.show(true);
     }

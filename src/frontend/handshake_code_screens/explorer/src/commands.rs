@@ -35,6 +35,7 @@ pub(crate) const RUNS: &[&str] = &[
     "explorer_find_in_folder",
     "explorer_open_to_side",
     "explorer_select_to_compare",
+    "explorer_show_uses",
     "explorer_compare_with_selected",
     "explorer_compare_selected",
     "explorer_collapse_all",
@@ -98,6 +99,10 @@ impl ExplorerPart {
                     OpenTarget::Search { folder }
                 }),
                 _ => return false,
+            },
+            "explorer_show_uses" => match focus.and_then(|path| self.explorer.uses(&path)) {
+                Some((kind, id)) => context.open(OpenTarget::Record { kind, id }),
+                None => return false,
             },
             "explorer_open_to_side" => return self.open_to_side(context),
             "explorer_select_to_compare" => match self.file_to_compare() {
