@@ -14,6 +14,7 @@ handshake_code_editor_emmet = { path = "../../handshake_code_editor/emmet" }
 handshake_code_editor_explorer_rules = { path = "../../handshake_code_editor/explorer_rules" }
 handshake_code_editor_file_history = { path = "../../handshake_code_editor/file_history" }
 handshake_code_editor_files = { path = "../../handshake_code_editor/files" }
+handshake_code_editor_folder_search = { path = "../../handshake_code_editor/folder_search" }
 handshake_code_editor_language_server = { path = "../../handshake_code_editor/language_server" }
 handshake_code_editor_run_tasks = { path = "../../handshake_code_editor/run_tasks" }
 handshake_code_editor_spelling = { path = "../../handshake_code_editor/spelling" }

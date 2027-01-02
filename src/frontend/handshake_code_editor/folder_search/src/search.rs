@@ -2,6 +2,7 @@
 
 use std::ops::{ControlFlow, Range};
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use handshake_code_editor_files::Hash;
 use sha2::{Digest, Sha256};
@@ -9,7 +10,7 @@ use sha2::{Digest, Sha256};
 use crate::pattern::Pattern;
 use crate::read::Kind;
 
-/// A search stops after this many places.
+/// A search stops after this many places, when nothing else was chosen.
 pub const MAX_PLACES: usize = 20_000;
 /// The letters shown before and after the start of a match.
 const SHOWN_BEFORE: usize = 60;
@@ -39,6 +40,8 @@ pub struct FileFound {
     pub name: String,
     pub(crate) hash: Hash,
     pub(crate) kind: Kind,
+    /// When the file was written last, as far as the disk tells.
+    pub(crate) changed: Option<SystemTime>,
     pub places: Vec<Place>,
 }
 

@@ -100,8 +100,16 @@ pub struct FolderSearch {
     error: Option<String>,
 }
 
-fn search(scope: &Files, pattern: &Pattern, other: Encoding, stop: &AtomicBool, looked: &AtomicUsize, report: &Report) {
-    let room = AtomicUsize::new(MAX_PLACES);
+/// What a walk through the files looks for, and where it ends.
+struct Wanted {
+    pattern: Pattern,
+    other: Encoding,
+    most: usize,
+}
+
+fn search(scope: &Files, wanted: &Wanted, stop: &AtomicBool, looked: &AtomicUsize, report: &Report) {
+    let Wanted { pattern, other, most } = wanted;
+    let room = AtomicUsize::new(*most);
     let full = AtomicBool::new(false);
     let go_on = || {
         if stop.load(Ordering::Relaxed) {
@@ -133,11 +141,12 @@ fn search(scope: &Files, pattern: &Pattern, other: Encoding, stop: &AtomicBool, 
             };
             looked.fetch_add(1, Ordering::Relaxed);
             let path = entry.path();
-            match search_file(path, pattern, other, go_on, &stopped) {
+            match search_file(path, pattern, *other, go_on, &stopped) {
                 Ok(Some(found)) if !found.places.is_empty() => {
+                    let changed = entry.metadata().ok().and_then(|data| data.modified().ok());
                     let (path, name) = (path.to_owned(), scope.name(path));
                     let (hash, kind, places) = (found.hash, found.kind, found.places);
-                    report.send(News::Found(FileFound { path, name, hash, kind, places }));
+                    report.send(News::Found(FileFound { path, name, hash, kind, changed, places }));
                 }
                 Ok(_) => {}
                 Err(why) => report.send(left(path, why)),
@@ -258,12 +267,13 @@ impl FolderSearch {
         self.clear();
         let pattern = Pattern::new(query)?;
         let files = Files::of(scope)?;
-        let other = scope.other_encoding;
+        let (other, most) = (scope.other_encoding, scope.most.unwrap_or(MAX_PLACES));
+        let wanted = Wanted { pattern: pattern.clone(), other, most };
         self.searched = Some((scope.clone(), query.clone(), pattern.clone()));
         self.looked = Arc::default();
         let looked = Arc::clone(&self.looked);
         self.run(Work::Search, move |stop, report| {
-            search(&files, &pattern, other, stop, &looked, report);
+            search(&files, &wanted, stop, &looked, report);
         });
         Ok(())
     }
@@ -375,7 +385,7 @@ impl FolderSearch {
         &self.passed_by
     }
 
-    /// The search was stopped or reached [`MAX_PLACES`], so there may be more.
+    /// The search was stopped or reached its largest number of places, so there may be more.
     pub fn unfinished(&self) -> bool {
         self.unfinished
     }
@@ -536,7 +546,7 @@ impl FolderSearch {
                     Err(why) => return Some(left(why)),
                 };
                 keep_ticks(&old.places, at, &mut places);
-                Some(News::Again(FileFound { path: old.path.clone(), name: old.name.clone(), hash, kind, places }))
+                Some(News::Again(FileFound { hash, kind, places, ..old.clone() }))
             });
         });
         true

@@ -53,6 +53,21 @@ fn with_line_breaks(text: &str) -> (String, bool) {
     (out, any)
 }
 
+impl Query {
+    /// Capitals count when the text has one. What stands behind a backslash in an expression is no letter to search for.
+    pub fn with_smart_case(mut self) -> Self {
+        let mut letters = self.text.chars();
+        while let Some(letter) = letters.next() {
+            if self.is_regex && letter == '\\' {
+                letters.next();
+            } else if letter.is_uppercase() {
+                self.case_sensitive = true;
+            }
+        }
+        self
+    }
+}
+
 fn is_word(ch: Option<char>) -> bool {
     ch.is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
 }

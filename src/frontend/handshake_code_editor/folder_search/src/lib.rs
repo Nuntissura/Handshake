@@ -5,6 +5,7 @@
 //! results go the same way.
 
 mod change;
+mod choices;
 mod names;
 mod pattern;
 mod read;
@@ -15,6 +16,7 @@ mod scope;
 mod search;
 
 pub use change::{Edit, FileChange, LeftAlone};
+pub use choices::{Choices, Order, Walk};
 pub use names::{split_place, Names, NameFound};
 pub use pattern::{Pattern, Query};
 pub use replacement::Replacement;

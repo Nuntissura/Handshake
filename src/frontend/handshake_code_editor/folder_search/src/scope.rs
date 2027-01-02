@@ -7,6 +7,8 @@ use handshake_code_editor_file_patterns::Patterns;
 use handshake_code_editor_text_encoding::Encoding;
 use ignore::{WalkBuilder, WalkParallel};
 
+use crate::choices::Walk;
+
 /// Files that VS Code never shows (`files.exclude`).
 pub const ALWAYS_HIDDEN: &[&str] = &["**/.git", "**/.svn", "**/.hg", "**/.DS_Store", "**/Thumbs.db"];
 /// Files that VS Code shows but does not search (`search.exclude`).
@@ -27,6 +29,9 @@ pub struct Scope {
     pub only: Option<Vec<PathBuf>>,
     /// How a text file that is not Unicode is read.
     pub other_encoding: Encoding,
+    pub walk: Walk,
+    /// The search ends after this many places. `None`: after [`MAX_PLACES`](crate::MAX_PLACES).
+    pub most: Option<usize>,
 }
 
 struct Globs {
@@ -78,12 +83,15 @@ impl Files {
             }
             None => WalkBuilder::new(&scope.root),
         };
-        let follow = !scope.also_hidden;
-        // Names that start with a dot are searched. Rule files above the folder do not count, as in VS Code.
+        let rules = &scope.walk;
+        let follow = rules.ignore_files && !scope.also_hidden;
+        // Names that start with a dot are searched.
         walk.hidden(false)
-            .parents(false)
+            .parents(follow && rules.ignore_files_above)
             .require_git(false)
-            .git_global(false)
+            .git_global(follow && rules.global_ignore_file)
+            .follow_links(rules.linked_folders)
+            .threads(rules.threads)
             .ignore(follow)
             .git_ignore(follow)
             .git_exclude(follow);
@@ -97,8 +105,7 @@ impl Files {
     }
 
     pub fn wanted(&self, entry: &ignore::DirEntry) -> bool {
-        // Links are not followed.
-        entry.file_type().is_some_and(|kind| kind.is_file()) && self.globs.wanted(entry.path())
+        !entry.path_is_symlink() && entry.file_type().is_some_and(|kind| kind.is_file()) && self.globs.wanted(entry.path())
     }
 
     /// The path inside the folder, with `/`.

@@ -16,6 +16,7 @@ pub mod media;
 pub mod notes;
 pub mod remarks;
 pub mod saving;
+pub mod search;
 pub mod snippets;
 pub mod spelling;
 pub mod tasks;
@@ -40,6 +41,7 @@ pub fn registry() -> Result<Registry, String> {
         emmet::settings(),
         snippets::settings(),
         spelling::settings(),
+        search::settings(),
         todo::settings(),
         terminal::settings(),
         tasks::settings(),

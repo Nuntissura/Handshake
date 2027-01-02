@@ -15,16 +15,16 @@ fn flat(text: &str) -> String {
     text.replace("\r\n", "\u{23ce}").replace('\n', "\u{23ce}").replace('\t', "    ")
 }
 
-/// A line of a text with a match in it: its number, counted from 1, the shown text, the bytes of the match in that, and
+/// A line of a text with a match in it: its number, counted from 1, when that is shown, the shown text, the bytes of the match in that, and
 /// what comes instead of it.
-pub fn match_words(line: usize, shown: &str, found: Range<usize>, new: Option<&str>) -> Vec<Words> {
+pub fn match_words(line: Option<usize>, shown: &str, found: Range<usize>, new: Option<&str>) -> Vec<Words> {
     let (before, rest) = shown.split_at(found.start);
     let (matched, after) = rest.split_at(found.len());
-    let mut words = vec![
-        Words::new(format!("{line}  "), Look::Quiet),
+    let mut words: Vec<_> = line.map(|line| Words::new(format!("{line}  "), Look::Quiet)).into_iter().collect();
+    words.extend([
         Words::new(flat(before.trim_start()), Look::Code),
         Words::new(flat(matched), if new.is_some() { Look::Old } else { Look::Found }),
-    ];
+    ]);
     words.extend(new.map(|new| Words::new(flat(new), Look::New)));
     words.push(Words::new(flat(after.trim_end()), Look::Code));
     words

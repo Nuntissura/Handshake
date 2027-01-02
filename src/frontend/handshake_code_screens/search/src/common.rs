@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use handshake_code_editor_folder_search::{FileFound, Place, Scope, ALWAYS_HIDDEN, HIDDEN_FROM_SEARCH};
+use handshake_code_editor_folder_search::{Choices, FileFound, Place, Scope, ALWAYS_HIDDEN, HIDDEN_FROM_SEARCH};
 use handshake_code_editor_text_encoding::Encoding;
 use handshake_code_editor_todo_comments::Tags;
 use handshake_page_view::{Block, Choice, Words};
@@ -18,6 +18,7 @@ pub struct SearchRules {
     pub other_encoding: Encoding,
     /// The words that mark a comment for the list.
     pub tags: Tags,
+    pub choices: Choices,
 }
 
 /// Gives the settings that count now. Asked at the start of each search.
@@ -26,19 +27,20 @@ pub type Rules = Rc<dyn Fn() -> SearchRules>;
 impl Default for SearchRules {
     fn default() -> Self {
         let hidden = ALWAYS_HIDDEN.iter().chain(HIDDEN_FROM_SEARCH).map(|hidden| (*hidden).to_owned()).collect();
-        Self { hidden, other_encoding: Encoding::default(), tags: Tags::default() }
+        Self { hidden, other_encoding: Encoding::default(), tags: Tags::default(), choices: Choices::default() }
     }
 }
 
 impl SearchRules {
     pub fn scope(self, root: PathBuf) -> Scope {
-        Scope { root, hidden: self.hidden, other_encoding: self.other_encoding, ..Scope::default() }
+        let Choices { walk, most, .. } = self.choices;
+        Scope { root, hidden: self.hidden, other_encoding: self.other_encoding, walk, most: Some(most), ..Scope::default() }
     }
 }
 
 /// A place in a file, as a row of a list shows it.
-pub fn place_words(place: &Place, new: Option<&str>) -> Vec<Words> {
-    match_words(place.line + 1, &place.shown, place.shown_match.clone(), new)
+pub fn place_words(place: &Place, new: Option<&str>, numbered: bool) -> Vec<Words> {
+    match_words(numbered.then_some(place.line + 1), &place.shown, place.shown_match.clone(), new)
 }
 
 /// A file, at a place in it.

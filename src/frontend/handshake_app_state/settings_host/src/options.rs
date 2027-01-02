@@ -15,7 +15,7 @@ use handshake_menus::Bar;
 use handshake_messages::Quiet;
 use handshake_note_links::Style;
 use handshake_note_presentation::{CalloutType, View};
-use handshake_settings_catalogue::{app, emmet, files, git, history, media, notes, remarks, spelling, tasks, todo, typing, workbench};
+use handshake_settings_catalogue::{app, emmet, files, git, history, media, notes, remarks, search, spelling, tasks, todo, typing, workbench};
 use handshake_settings_values::Settings;
 
 /// The settings as the options of each part. What also depends on a document or on the colours is asked with
@@ -38,6 +38,8 @@ pub struct Options {
     pub other_encoding: Encoding,
     pub hidden: Hidden,
     pub hidden_from_search: Vec<String>,
+    /// For the search in files.
+    pub search: handshake_code_editor_folder_search::Choices,
     pub nesting: Nesting,
     /// For the `View` of the explorer.
     pub compact_folders: bool,
@@ -82,6 +84,7 @@ impl Options {
             other_encoding: files::other_encoding(settings)?,
             hidden: files::hidden(settings)?,
             hidden_from_search: files::hidden_from_search(settings)?,
+            search: search::choices(settings)?,
             nesting: files::nesting(settings)?,
             compact_folders: files::compact_folders(settings)?,
             hide_ignored: files::hide_ignored(settings)?,

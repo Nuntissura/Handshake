@@ -57,7 +57,10 @@ impl QuickSearch {
         self.error = None;
         self.selected = 0;
         if !self.typed.is_empty() {
-            let query = Query { text: self.typed.clone(), ..Query::default() };
+            let mut query = Query { text: self.typed.clone(), ..Query::default() };
+            if (self.rules)().choices.smart_case {
+                query = query.with_smart_case();
+            }
             for root in self.files.folders() {
                 let wake = self.wake.clone();
                 let mut search = FolderSearch::new(Arc::new(move || wake.wake()));
@@ -71,11 +74,12 @@ impl QuickSearch {
     }
 
     fn list(&mut self) {
+        let numbered = (self.rules)().choices.line_numbers;
         let found = self.searches.iter().flat_map(FolderSearch::found);
         let places = found.flat_map(|file| file.places.iter().map(move |place| (file, place))).take(MOST);
         let (rows, targets) = places
             .map(|(file, place)| {
-                let mut words = place_words(place, None);
+                let mut words = place_words(place, None, numbered);
                 words.push(Words::new(format!("   {}", file.name), Look::Quiet));
                 (Row { words, ..Row::default() }, target(file, Some(place)))
             })
@@ -151,6 +155,9 @@ impl Page for QuickSearch {
     fn run(&mut self, command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
         let is_own = command.name == "quick_search";
         if is_own {
+            if !(self.rules)().choices.keeps_quick {
+                self.typed.clear();
+            }
             // The files can have changed since the last time.
             self.search();
             self.wishes.extend([Wish::Show(PART), Wish::Focus(TEXT.to_owned())]);

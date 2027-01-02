@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use handshake_code_documents::{FileId, OpenFiles};
 use handshake_code_editor_folder_search::{
@@ -60,8 +61,10 @@ pub struct SearchView {
     planned: bool,
     /// The list goes to this row.
     selected: Option<usize>,
-    /// How many lines around a place are in the results in a tab.
-    context: usize,
+    /// How many lines around a place are in the results in a tab, when the person typed a number.
+    context: Option<usize>,
+    /// The search begins by itself then, after typing.
+    due: Option<Instant>,
     /// The results as text, for a new tab that is being made.
     for_tab: Option<(FileId, String, Actor)>,
     /// Who asked for the results in a tab, while they are being written as text.
@@ -74,8 +77,8 @@ pub struct SearchView {
     wishes: Vec<Wish>,
 }
 
-fn place_row(place: &Place, edit: Option<&Edit>, can_change: bool, button: Option<Button>) -> Row {
-    let words = place_words(place, edit.map(|edit| edit.new.as_str()));
+fn place_row(place: &Place, edit: Option<&Edit>, can_change: bool, button: Option<Button>, numbered: bool) -> Row {
+    let words = place_words(place, edit.map(|edit| edit.new.as_str()), numbered);
     Row { words, tick: can_change.then_some(place.ticked), level: 1, button, ..Row::default() }
 }
 
@@ -121,7 +124,8 @@ impl SearchView {
             searched: false,
             planned: false,
             selected: None,
-            context: 2,
+            context: None,
+            due: None,
             for_tab: None,
             tab_for: None,
             error: None,
@@ -133,17 +137,20 @@ impl SearchView {
     }
 
     fn start(&mut self) -> Result<(), String> {
+        self.due = None;
         if self.query.text.is_empty() {
             self.search.clear();
             self.searched = false;
         } else {
             let folders = self.files.folders();
             let root = folders.get(self.folder).or(folders.first()).cloned().ok_or("Open a folder first.")?;
-            let mut scope = (self.rules)().scope(root);
+            let rules = (self.rules)();
+            let query = if rules.choices.smart_case { self.query.clone().with_smart_case() } else { self.query.clone() };
+            let mut scope = rules.scope(root);
             scope.include.clone_from(&self.include);
             scope.exclude.clone_from(&self.exclude);
             scope.also_hidden = self.also_hidden;
-            self.search.search(&scope, &self.query)?;
+            self.search.search(&scope, &query)?;
             self.searched = true;
         }
         self.planned = false;
@@ -192,7 +199,11 @@ impl SearchView {
         let changes: HashMap<&Path, (usize, &[Edit])> =
             changes.iter().enumerate().map(|(at, change)| (change.path.as_path(), (at, &change.edits[..]))).collect();
         let (mut rows, mut places) = (Vec::new(), Vec::new());
-        for (number, file) in self.search.found().iter().enumerate() {
+        let choices = (self.rules)().choices;
+        // The numbers stay those of the search; only the rows have another order.
+        let mut files: Vec<_> = self.search.found().iter().enumerate().collect();
+        files.sort_by(|(_, one), (_, other)| choices.order.compare(one, other));
+        for (number, file) in files {
             let change = changes.get(file.path.as_path()).copied();
             let button = change.and_then(|(at, edits)| {
                 let places = many(edits.len(), "place", "places");
@@ -210,7 +221,7 @@ impl SearchView {
                     row_button(format!("{ONE}{at}.{edit}"), name)
                 });
                 let can_change = self.replaces && !file.is_large();
-                rows.push(place_row(place, edit.map(|(_, edit)| edit), can_change, button));
+                rows.push(place_row(place, edit.map(|(_, edit)| edit), can_change, button, choices.line_numbers));
                 places.push((number, Some(index)));
             }
         }
@@ -335,9 +346,18 @@ impl SearchView {
         Ok(())
     }
 
+    fn context(&self) -> usize {
+        self.context.unwrap_or_else(|| (self.rules)().choices.context)
+    }
+
+    /// After typing, when the person wants that.
+    fn start_soon(&mut self) {
+        self.due = (self.rules)().choices.on_type.map(|pause| Instant::now() + pause);
+    }
+
     /// Writes the results as text, for a tab of their own.
     fn to_tab(&mut self, by: Actor) -> Result<(), String> {
-        if !self.search.write_text(self.context) {
+        if !self.search.write_text(self.context()) {
             return Err("The results are not complete yet. Try again.".to_owned());
         }
         self.tab_for = Some(by);
@@ -438,7 +458,7 @@ impl Page for SearchView {
         blocks.push(Block::Buttons(buttons));
         if self.searched && !self.rows.is_empty() && !self.search.busy() {
             blocks.push(Block::Buttons(vec![button(IN_TAB, "Open the results in a tab", None)]));
-            let lines = self.context.to_string();
+            let lines = self.context().to_string();
             let words = Words::new("Lines around each place, in the tab", Look::Quiet);
             blocks.push(Block::Message { id: "search.context-words".to_owned(), words });
             blocks.push(field(CONTEXT, "Lines around each place, in the tab", &lines, "Lines around each place"));
@@ -458,10 +478,19 @@ impl Page for SearchView {
     fn act(&mut self, act: Act, by: Actor) -> Result<(), String> {
         match act {
             Act::Type(id, text) => match id.as_str() {
-                FIND => self.query.text = text,
-                INCLUDE => self.include = text,
-                EXCLUDE => self.exclude = text,
-                CONTEXT => self.context = text.trim().parse().unwrap_or(0).min(50),
+                FIND => {
+                    self.query.text = text;
+                    self.start_soon();
+                }
+                INCLUDE => {
+                    self.include = text;
+                    self.start_soon();
+                }
+                EXCLUDE => {
+                    self.exclude = text;
+                    self.start_soon();
+                }
+                CONTEXT => self.context = Some(text.trim().parse().unwrap_or(0).min(50)),
                 WITH => {
                     self.replacement.text = text;
                     self.outcome = None;
@@ -542,7 +571,16 @@ impl Page for SearchView {
         is_own
     }
 
+    fn again(&self) -> Option<Duration> {
+        self.due.map(|due| due.saturating_duration_since(Instant::now()))
+    }
+
     fn update(&mut self) {
+        if self.due.is_some_and(|due| due <= Instant::now()) {
+            if let Err(problem) = self.start() {
+                self.error = Some(problem);
+            }
+        }
         let news = self.search.poll();
         self.fill_tab();
         if !news {
