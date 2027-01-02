@@ -1,5 +1,6 @@
 //! One view of a text on the screen.
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,14 +15,14 @@ use handshake_text_view_session::{Actor, Assist, Composition, Cursor, ListEntry,
 use kumihimo_ui::composition::{CompositionEvent, CompositionState};
 use kumihimo_ui::controls::Key;
 use kumihimo_ui::display::Prim;
-use kumihimo_ui::geom::{Point, Rect};
+use kumihimo_ui::geom::{Point, Rect, Rgba8};
 use kumihimo_ui::paragraph::RunStyle;
 use kumihimo_ui::tokens::ColorToken;
 use kumihimo_ui::tree::Axis;
 
 use crate::bars::Bar;
 use crate::popup::Popup;
-use crate::rows;
+use crate::rows::{self, Added, LineLook};
 
 const BLINK: Duration = Duration::from_millis(530);
 /// While colours are made on another thread, and while the pointer is held beside the text.
@@ -79,6 +80,9 @@ pub struct TextPane {
     scroll_x: f32,
     down: Bar,
     across: Bar,
+    added: Added,
+    /// There is a bar for scrolling up and down.
+    has_bar: bool,
     drag: Option<Drag>,
     /// Since when the caret stands still.
     still: Instant,
@@ -108,6 +112,8 @@ impl TextPane {
             scroll_x: 0.0,
             down: Bar::new(Axis::Column),
             across: Bar::new(Axis::Row),
+            added: Added::default(),
+            has_bar: true,
             drag: None,
             still: Instant::now(),
             popup: Popup::default(),
@@ -139,6 +145,21 @@ impl TextPane {
     pub fn set_zoom(&mut self, zoom: f32) {
         self.zoom = zoom.clamp(SIZES.start() - self.options.size, SIZES.end() - self.options.size);
         self.look = look_of(&self.options, self.zoom);
+    }
+
+    /// What some lines show beside their text, in the order of the lines. They do not move when the text changes.
+    pub fn set_lines(&mut self, lines: Vec<LineLook>) {
+        self.added.lines = lines;
+    }
+
+    /// Grounds behind letters, as bytes of the document. They do not move when the text changes.
+    pub fn set_fills(&mut self, fills: Vec<(Range<usize>, Rgba8)>) {
+        self.added.fills = fills;
+    }
+
+    /// Without its own bar something else scrolls the view.
+    pub fn set_bar(&mut self, has_bar: bool) {
+        self.has_bar = has_bar;
     }
 
     /// Takes part in the typing from now on.
@@ -197,7 +218,8 @@ impl TextPane {
         self.look.tab = document.indent().width;
         // Lines that go on behind a column can be wider than the view.
         self.look.wraps = self.view.wraps() && !matches!(self.options.wrap, Wrap::Column(_));
-        let words = Rect::new(area.x0, area.y0, (area.x1 - LANE).max(area.x0), area.y1);
+        let right = if self.has_bar { LANE } else { 0.0 };
+        let words = Rect::new(area.x0, area.y0, (area.x1 - right).max(area.x0), area.y1);
         let lines = document.text().0.len_lines();
         let (glyph, room) = self.surface.measure(frame.text, &self.look, words, lines);
         let line = self.look.line_height;
@@ -209,7 +231,7 @@ impl TextPane {
             frame.again = Some(SOON);
         }
         let (scrolled, furthest) = self.view.scrolled();
-        let (rows, more) = rows::drawn(&mut self.view, &self.options, self.look.tab, frame.design);
+        let (rows, more) = rows::drawn(&mut self.view, &self.options, &self.added, self.look.tab, frame.design);
         if more || self.view.is_waiting() {
             frame.again = Some(SOON);
         }

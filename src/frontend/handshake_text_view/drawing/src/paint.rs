@@ -16,6 +16,12 @@ impl Surface {
     /// between two blinks).
     pub fn draw(&self, design: &Design, text: &mut Text, shot: &Shot<'_>, carets: Option<CaretShape>, list: &mut DisplayList) {
         list.push(Prim::PushScissor(self.area));
+        for placed in &self.placed {
+            if let Some(color) = placed.row().ground {
+                let rect = Rect::xywh(self.area.x0, placed.top, self.area.w(), placed.height);
+                list.push(Prim::Rect { rect, color });
+            }
+        }
         let edge = self.area.x0 + self.margin - GAP / 2.0;
         let ground = match shot.look.current_line {
             CurrentLine::None => None,

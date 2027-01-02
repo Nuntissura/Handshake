@@ -64,6 +64,8 @@ pub struct Row {
     pub instead: Vec<Instead>,
     pub marks: Vec<Mark>,
     pub signs: Vec<Sign>,
+    /// Behind the whole row.
+    pub ground: Option<Rgba8>,
     /// Whether lines can be folded here, and whether they are.
     pub fold: Option<bool>,
     /// Vertical lines at the indents before the text, and the one that the caret is in.

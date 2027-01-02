@@ -5,7 +5,8 @@ use kumihimo_ui::design::Design;
 use kumihimo_ui::geom::Rgba8;
 use kumihimo_ui::tokens::{ColorToken, Theme};
 
-pub(crate) fn of_scope(design: &Design, scope: HighlightScope) -> Rgba8 {
+/// The colour of a part of code.
+pub fn code_color(design: &Design, scope: HighlightScope) -> Rgba8 {
     let (dark, light) = match scope {
         HighlightScope::Keyword => (0x56_9c_d6, 0x00_00_ff),
         HighlightScope::String => (0xce_91_78, 0xa3_15_15),

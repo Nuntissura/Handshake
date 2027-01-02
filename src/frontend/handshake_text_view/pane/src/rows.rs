@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use handshake_text_drawing::{Instead, Mark, MarkLook, Row};
+use handshake_text_drawing::{Instead, Mark, MarkLook, Row, Sign};
 use handshake_text_look::{Options, Pairs};
 use handshake_text_view_session::{Row as Given, TextView};
 use kumihimo_ui::design::Design;
@@ -12,8 +12,29 @@ use kumihimo_ui::tokens::ColorToken;
 
 use crate::colors;
 
+/// How a line looks beside what its text asks for: in a comparison, or beside what Git has.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LineLook {
+    /// Counted from 0.
+    pub line: usize,
+    /// Empty room above it, in rows.
+    pub room_above: f32,
+    /// Behind the whole line.
+    pub ground: Option<Rgba8>,
+    pub sign: Option<Sign>,
+}
+
+/// What a view adds to its text.
+#[derive(Default)]
+pub(crate) struct Added {
+    /// In the order of the lines.
+    pub lines: Vec<LineLook>,
+    /// Grounds behind letters, by bytes of the document.
+    pub fills: Vec<(Range<usize>, Rgba8)>,
+}
+
 /// The rows of `view` that are in sight. Also says whether more colours come soon.
-pub(crate) fn drawn(view: &mut TextView, options: &Options, tab: usize, design: &Design) -> (Vec<Row>, bool) {
+pub(crate) fn drawn(view: &mut TextView, options: &Options, added: &Added, tab: usize, design: &Design) -> (Vec<Row>, bool) {
     let document = Arc::clone(view.document());
     let length = document.text().0.len_bytes();
     let mut rows: Vec<Row> = view.rows().0.into_iter().map(|row| plain(row, length)).collect();
@@ -22,6 +43,11 @@ pub(crate) fn drawn(view: &mut TextView, options: &Options, tab: usize, design: 
     }
     if options.active_guide {
         active_guide(&mut rows, view.caret());
+    }
+    for row in &mut rows {
+        let Ok(look) = added.lines.binary_search_by_key(&row.line, |look| look.line) else { continue };
+        row.ground = added.lines[look].ground;
+        row.signs.extend(added.lines[look].sign);
     }
     let pair = match options.pairs {
         Pairs::Never => None,
@@ -39,10 +65,15 @@ pub(crate) fn drawn(view: &mut TextView, options: &Options, tab: usize, design: 
         }
         let range = rows[at].start..end(&rows[last]);
         let rows = &mut rows[at..=last];
+        for (place, color) in &added.fills {
+            if place.start < range.end && range.start < place.end {
+                each(rows, place, |row, own| row.marks.push(Mark { range: own, look: MarkLook::Fill(*color) }));
+            }
+        }
         let (spans, coming) = document.colours(range.clone());
         more |= coming;
         for span in spans {
-            let color = colors::of_scope(design, span.scope);
+            let color = colors::code_color(design, span.scope);
             each(rows, &span.byte_range, |row, own| {
                 if !own.is_empty() {
                     row.colors.push((own, color));
