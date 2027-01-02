@@ -1734,7 +1734,7 @@ impl CodeEditorPanel {
         places
     }
 
-    /// Text from a completion or a model, at every cursor and just as it is.
+    /// Text from a model, at every cursor and just as it is.
     pub fn insert_text(&self, text: &str) -> usize {
         self.edit("code: insert text", |typing, place| typing.insert_text(text, place))
     }
@@ -3520,7 +3520,7 @@ impl CodeEditorPanel {
         };
         match insert {
             Some(text) => {
-                self.insert_text(&text);
+                self.edit("code: completion", |typing, place| typing.complete(&text, place));
                 self.close_completion();
                 true
             }
@@ -3541,7 +3541,7 @@ impl CodeEditorPanel {
         };
         match insert {
             Some(text) => {
-                self.insert_text(&text);
+                self.edit("code: completion", |typing, place| typing.complete(&text, place));
                 self.close_completion();
                 true
             }
@@ -7987,6 +7987,15 @@ impl CodeEditorPanel {
                 .sense(egui::Sense::focusable_noninteractive()),
             |ui| {
                 let text_node_id = ui.unique_id();
+                // Without this egui moves the focus to another control on every arrow key, and that may be a text field.
+                ui.memory_mut(|memory| {
+                    memory.set_focus_lock_filter(text_node_id, egui::EventFilter {
+                        tab: true,
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        escape: true,
+                    });
+                });
                 // WP-KERNEL-012 MT-080: record the LIVE text-node egui id so `consume_swarm_text_actions` reads
                 // swarm SetValue/ReplaceSelectedText requests at the EXACT node the tree emitted (AC-080-6).
                 *self
@@ -8832,7 +8841,7 @@ impl CodeEditorPanel {
     }
 
     fn code_static_label(ui: &mut egui::Ui, text: egui::RichText) -> egui::Response {
-        let resp = ui.label(text);
+        let resp = ui.add(egui::Label::new(text).selectable(false));
         ui.ctx().accesskit_node_builder(resp.id, |node| {
             node.set_role(accesskit::Role::Label);
         });
@@ -8840,10 +8849,11 @@ impl CodeEditorPanel {
     }
 
     /// One label for a whole row of code, with the colours of its parts. Returns the text as it was drawn. One label per
-    /// row, and not one per colour, keeps a frame of a long file within its time.
+    /// row, and not one per colour, keeps a frame of a long file within its time. It takes no clicks: a label whose text
+    /// can be selected would keep them from the caret.
     fn code_static_label_job(ui: &mut egui::Ui, job: egui::text::LayoutJob) -> DrawnText {
         let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-        let resp = ui.label(Arc::clone(&galley));
+        let resp = ui.add(egui::Label::new(Arc::clone(&galley)).selectable(false));
         ui.ctx().accesskit_node_builder(resp.id, |node| {
             node.set_role(accesskit::Role::Label);
         });
@@ -10944,6 +10954,9 @@ impl CodeEditorPanel {
                     // Only react when the press is inside the editor row region (avoid hijacking shell
                     // clicks).
                     if on_code && region_rect.map(|r| r.contains(*pos)).unwrap_or(false) {
+                        if let Some(id) = *self.live_text_node_id.lock().unwrap_or_else(|e| e.into_inner()) {
+                            ui.ctx().memory_mut(|memory| memory.request_focus(id));
+                        }
                         let drag = drag_modifiers(*modifiers);
                         if drag.selects_box() {
                             let hit = self.pointer_to_line_column(*pos);

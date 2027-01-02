@@ -5,8 +5,9 @@ use std::cell::LazyCell;
 
 use handshake_code_editor_highlight::Language;
 use handshake_code_editor_selection::lines::{
-    indent_of, line_of, line_start, line_text, seen_column,
+    indent_of, is_word, line_of, line_start, line_text, seen_column,
 };
+use handshake_text_mechanics::cursor::Cursor;
 use handshake_text_mechanics::text_intl::grapheme::{
     next_grapheme_boundary, prev_grapheme_boundary,
 };
@@ -95,6 +96,24 @@ impl Typing {
                 Change::typed(range, text)
             })
             .collect();
+        self.change_all(changes, place)
+    }
+
+    pub(crate) fn insert_for_word(&mut self, text: &str, place: &mut Place) -> usize {
+        let before = |at: usize| line_text(line_of(at, place.buffer), place.buffer)
+            .get(..at - line_start(line_of(at, place.buffer), place.buffer))
+            .unwrap_or_default()
+            .to_owned();
+        let line = before(place.selections.cursors.primary().head);
+        let word = &line[line.trim_end_matches(is_word).len()..];
+        let change = |cursor: &Cursor| {
+            let mut range = cursor.range();
+            if !cursor.is_selection() && before(cursor.head).ends_with(word) {
+                range.start -= word.len();
+            }
+            Change::typed(range, text)
+        };
+        let changes = place.selections.cursors.cursors().iter().map(change).collect();
         self.change_all(changes, place)
     }
 

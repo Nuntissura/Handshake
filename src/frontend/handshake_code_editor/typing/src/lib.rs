@@ -119,7 +119,15 @@ impl Typing {
         self.applied(places, kind)
     }
 
-    /// Text from a completion or a model, just as it is.
+    /// The chosen completion `text`, in place of the word that stands before the caret. Other cursors take it in
+    /// place of the same letters; without them it is added there.
+    pub fn complete(&mut self, text: &str, place: &mut Place) -> Applied {
+        self.check(place);
+        let places = self.insert_for_word(text, place);
+        self.applied(places, EditKind::Other)
+    }
+
+    /// Text from a model, just as it is.
     pub fn insert_text(&mut self, text: &str, place: &mut Place) -> Applied {
         self.check(place);
         let places = self.insert(text, place);
