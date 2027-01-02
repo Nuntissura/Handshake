@@ -676,7 +676,7 @@ dependencies = [
 [[package]]
 name = "handshake_text_mechanics"
 version = "0.1.1"
-source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=2b2648da1c1a552cecc45f57d839856bd9c28a8c#2b2648da1c1a552cecc45f57d839856bd9c28a8c"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=4704a2ef516face00640423bf5ca45f6c518fc26#4704a2ef516face00640423bf5ca45f6c518fc26"
 dependencies = [
  "ropey",
  "unicode-bidi",
@@ -1056,9 +1056,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kumihimo-composition"
+version = "0.1.0"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=4704a2ef516face00640423bf5ca45f6c518fc26#4704a2ef516face00640423bf5ca45f6c518fc26"
+
+[[package]]
 name = "kumihimo-text"
 version = "0.1.0"
-source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=2b2648da1c1a552cecc45f57d839856bd9c28a8c#2b2648da1c1a552cecc45f57d839856bd9c28a8c"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=4704a2ef516face00640423bf5ca45f6c518fc26#4704a2ef516face00640423bf5ca45f6c518fc26"
 dependencies = [
  "handshake_text_mechanics",
  "harfrust",
@@ -1069,8 +1074,11 @@ dependencies = [
 
 [[package]]
 name = "kumihimo-ui"
-version = "0.3.0"
-source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=2b2648da1c1a552cecc45f57d839856bd9c28a8c#2b2648da1c1a552cecc45f57d839856bd9c28a8c"
+version = "0.3.1"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=4704a2ef516face00640423bf5ca45f6c518fc26#4704a2ef516face00640423bf5ca45f6c518fc26"
+dependencies = [
+ "kumihimo-composition",
+]
 
 [[package]]
 name = "libc"

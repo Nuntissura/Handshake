@@ -235,6 +235,11 @@ impl Slot {
         !self.content_pending
     }
 
+    /// The content also gives back what it keeps between frames.
+    pub(crate) fn let_content_go(&mut self) -> bool {
+        self.retire_content() && self.content.as_mut().is_none_or(|content| content.let_go())
+    }
+
     /// Proof frames neither invoke application drawing nor fulfill an application capture.
     pub(crate) fn draw_proof(&mut self, frame: &ClearFrame) -> Tried {
         self.draw_frame(frame, true)
@@ -310,6 +315,9 @@ impl Slot {
         });
         match presented {
             Ok(Presented { submission, result }) => {
+                if let Some(draw) = self.content.as_mut().filter(|_| !proof) {
+                    draw.submitted();
+                }
                 let shown = matches!(
                     result,
                     PresentResult::Presented | PresentResult::Suboptimal
@@ -421,7 +429,7 @@ impl Slot {
     /// Settle the window's claim once, with what the owner observed, and release what it retains. Only after the
     /// surface was released.
     pub(crate) fn settle(&mut self) -> Settled {
-        if self.surface.is_some() || !self.retire_content() {
+        if self.surface.is_some() || !self.let_content_go() {
             return Settled::Waiting;
         }
         let Some(claim) = self.claim.as_ref() else {

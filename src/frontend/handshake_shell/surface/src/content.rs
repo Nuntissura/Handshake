@@ -63,7 +63,18 @@ pub trait WindowContent {
         end: ImageLayout,
     ) -> Result<(), RecordAborted>;
 
+    /// The frame recorded last was handed to the graphics card. Without this call before [`Self::retire`] it was not
+    /// drawn, as far as the presenter knows.
+    fn submitted(&mut self) {}
+
     /// Release the last preparation when safe, including after a failed handover.
     /// Return false to retry on a later look. Retain unresolved work even on shutdown.
     fn retire(&mut self) -> bool;
+
+    /// Give back everything that stays between frames, the lease too: the device was lost or the window goes. Called
+    /// after [`Self::retire`] agreed; return false to be asked again. The device is replaced, and the claim settled,
+    /// only after this.
+    fn let_go(&mut self) -> bool {
+        true
+    }
 }

@@ -4,13 +4,14 @@ use std::time::Duration;
 
 use handshake_shell_part::PartFrame;
 use handshake_vulkan_renderer::RecordAborted;
-use handshake_window_painter::PreparedFrame;
+use handshake_window_painter::KeptFrame;
 use kumihimo_ui::display::{DisplayList, IconId, ImageId, Prim};
 use kumihimo_ui::geom::{Point, Rect, Scale};
 use kumihimo_ui::icons::IconSet;
 use kumihimo_ui::paint::{IconMask, ImageRef, Resources};
 use kumihimo_ui::tokens::{ColorToken, TextToken};
-use kumihimo_vulkan::prepare::{prepare_frame, FrameCaps};
+use kumihimo_vulkan::kept::{KeptFrames, KeptLimits};
+use kumihimo_vulkan::prepare::FrameCaps;
 use kumihimo_vulkan::UiLimits;
 
 use crate::state::{Slot, State, FOOT};
@@ -20,6 +21,10 @@ const PICTURE: u32 = 24;
 /// Memory of the window's claim that is left alone: what the driver rounds up.
 const SPARE: u64 = 24 << 20;
 const INSTANCES: u64 = 16 << 20;
+/// Pictures that are not shown now stay on the card up to this size together.
+const UNSEEN: usize = 48 << 20;
+/// The largest side of the page with the letters and of the one with the icons. A full one starts over.
+const PAGE: u32 = 2048;
 const TOO_MUCH: &str = "This part shows more than fits in the window's graphics memory. Close something in it.";
 
 struct Pictures<'a> {
@@ -38,24 +43,30 @@ impl Resources for Pictures<'_> {
     }
 }
 
-/// What a frame may take: the picture itself, and everything else twice, once to send it and once on the card.
-fn allowance(reserved: u64, (width, height): (u32, u32)) -> FrameCaps {
-    let target = u64::from(width) * u64::from(height) * 4;
-    let rest = reserved.saturating_sub(target + INSTANCES + SPARE) / 2;
-    let rest = usize::try_from(rest).unwrap_or(usize::MAX);
-    let all = FrameCaps::default();
-    FrameCaps {
-        max_upload_bytes: rest.min(all.max_upload_bytes),
-        max_instance_bytes: INSTANCES as usize,
-        max_image_bytes: rest.min(all.max_image_bytes),
-        max_page_bytes: rest.min(all.max_page_bytes),
-        ..all
-    }
+pub(crate) fn kept_frames() -> KeptFrames {
+    KeptFrames::new(KeptLimits {
+        ui: UiLimits { glyph_max_side: PAGE, icon_max_side: PAGE, ..UiLimits::default() },
+        frame: FrameCaps { max_instance_bytes: INSTANCES as usize, ..FrameCaps::default() },
+        max_image_bytes: UNSEEN,
+        ..KeptLimits::default()
+    })
+}
+
+/// Whether the window's memory holds the frame: the picture itself, and the pages and pictures twice, once to send them
+/// and once on the card.
+fn fits(reserved: u64, frame: &KeptFrame) -> bool {
+    let size = |width: u32, height: u32| u64::from(width) * u64::from(height) * 4;
+    let (width, height) = frame.extent();
+    let textures: u64 = frame.textures().iter().map(|texture| size(texture.width, texture.height)).sum();
+    size(width, height) + INSTANCES + SPARE + 2 * textures <= reserved
 }
 
 impl State {
-    /// Draw every shown part into a frame of `extent` pixels.
-    pub(crate) fn frame(&mut self, reserved: u64, extent: (u32, u32)) -> Result<(PreparedFrame, [u8; 4]), RecordAborted> {
+    /// Draw every shown part into a frame of `extent` pixels. `anew` when the card has nothing of the frame before.
+    pub(crate) fn frame(&mut self, reserved: u64, extent: (u32, u32), anew: bool) -> Result<(KeptFrame, [u8; 4]), RecordAborted> {
+        if anew {
+            self.frames.invalidate();
+        }
         let scale = Scale::new(self.scale as f32).unwrap_or(Scale::ONE);
         self.lay_out((extent.0 as f32 / scale.get(), extent.1 as f32 / scale.get()));
         let ground = self.design.color(ColorToken::SurfacePanel);
@@ -69,9 +80,8 @@ impl State {
             }
         }
         let around = self.around();
-        let caps = allowance(reserved, extent);
         let all: Vec<&DisplayList> = lists.iter().chain([&around]).collect();
-        let frame = match self.prepared(extent, &all, scale, caps) {
+        let frame = match self.prepared(extent, &all, scale, reserved) {
             Some(frame) => frame,
             None => {
                 // One part is too much: the others are shown, and in its place it is said.
@@ -79,22 +89,32 @@ impl State {
                 for (list, part) in lists.into_iter().zip(self.shown()) {
                     kept.push(list);
                     let all: Vec<&DisplayList> = kept.iter().chain([&around]).collect();
-                    if self.prepared(extent, &all, scale, caps).is_none() {
+                    if self.prepared(extent, &all, scale, reserved).is_none() {
                         kept.pop();
                         kept.push(self.too_much(part));
                     }
+                    // That was a trial: it is not drawn.
+                    self.frames.invalidate();
                 }
                 let all: Vec<&DisplayList> = kept.iter().chain([&around]).collect();
-                self.prepared(extent, &all, scale, caps).ok_or(RecordAborted)?
+                self.prepared(extent, &all, scale, reserved).ok_or(RecordAborted)?
             }
         };
         self.drawn = true;
         Ok((frame, [ground.r, ground.g, ground.b, 255]))
     }
 
-    fn prepared(&mut self, extent: (u32, u32), lists: &[&DisplayList], scale: Scale, caps: FrameCaps) -> Option<PreparedFrame> {
+    fn prepared(&mut self, extent: (u32, u32), lists: &[&DisplayList], scale: Scale, reserved: u64) -> Option<KeptFrame> {
         let mut pictures = Pictures { icons: &mut self.icons, slots: &self.slots };
-        prepare_frame(extent, lists, scale, &mut self.text, &mut pictures, UiLimits::default(), caps, false).ok()
+        for _ in 0..2 {
+            let frame = self.frames.prepare(extent, lists, scale, &mut self.text, &mut pictures, false);
+            if let Some(frame) = frame.ok().filter(|frame| fits(reserved, frame)) {
+                return Some(frame);
+            }
+            // Once more with small pages and only the pictures that are shown.
+            self.frames = kept_frames();
+        }
+        None
     }
 
     /// What a part draws, moved to its place and cut off at its edges.

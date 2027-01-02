@@ -6,8 +6,7 @@ use kumihimo_vulkan::borrowed::{BorrowedDevice, BorrowedLimits};
 use kumihimo_vulkan::prepare::FrameCaps;
 
 /// What the asset needs to know of the leased device, as the driver answers it.
-#[derive(Clone, Copy)]
-pub(crate) struct Capabilities {
+struct Capabilities {
     rgba8_recipe_supported: bool,
     limits: BorrowedLimits,
 }
@@ -26,7 +25,7 @@ pub(crate) unsafe fn load_instance(handles: &DeviceHandles) -> ash::Instance {
     }
 }
 
-pub(crate) fn capabilities(handles: &DeviceHandles) -> Capabilities {
+fn capabilities(handles: &DeviceHandles) -> Capabilities {
     let physical = vk::PhysicalDevice::from_raw(handles.physical_device);
     // SAFETY: the caller's lease keeps the instance and device alive, the address is the loader's
     // `vkGetInstanceProcAddr`, and both calls only read properties.
@@ -65,7 +64,8 @@ pub(crate) fn capabilities(handles: &DeviceHandles) -> Capabilities {
     }
 }
 
-pub(crate) fn borrowed_device(handles: &DeviceHandles, capabilities: Capabilities) -> BorrowedDevice {
+pub(crate) fn borrowed_device(handles: &DeviceHandles) -> BorrowedDevice {
+    let capabilities = capabilities(handles);
     BorrowedDevice {
         get_instance_proc_addr: handles.get_instance_proc_addr,
         instance: handles.instance,

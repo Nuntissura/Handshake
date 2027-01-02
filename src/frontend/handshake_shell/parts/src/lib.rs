@@ -101,8 +101,8 @@ impl PartHost {
         }
         let state = Rc::new(RefCell::new(state));
         let drawn = state.clone();
-        let content = painter(move |info, extent| match drawn.try_borrow_mut() {
-            Ok(mut state) => state.frame(info.reserved_bytes, (extent.width, extent.height)),
+        let content = painter(move |info, extent, anew| match drawn.try_borrow_mut() {
+            Ok(mut state) => state.frame(info.reserved_bytes, (extent.width, extent.height), anew),
             Err(_) => Err(RecordAborted),
         });
         shell.set_content(window, content).map_err(|refusal| match refusal {

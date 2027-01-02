@@ -155,7 +155,7 @@ impl Core {
         let mut waiting = false;
         for entry in self.all_slots() {
             let mut slot = entry.borrow_mut();
-            waiting |= waiting_on_lost_content(slot.lost, || slot.retire_content());
+            waiting |= waiting_on_lost_content(slot.lost, || slot.let_content_go());
         }
         if waiting {
             return self.retry("content_retirement");

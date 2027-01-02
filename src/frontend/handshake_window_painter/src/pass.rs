@@ -1,109 +1,200 @@
-//! One frame: its images, buffers and pipeline, from preparation to release.
+//! What stays on the graphics card between the frames of one window: the pipeline, pages, pictures, buffers and the
+//! image that is drawn into. Kumihimo says what it needs; the graphics owner makes it, and gets it back here.
 
 use std::time::Duration;
 
+use ash::vk::{self, Handle};
 use handshake_shell_surface::WindowResources;
 use handshake_vulkan_renderer::{
     AttachmentFormat, AuthorizeRefusal, BufferMemory, BufferRequest, BufferUsage, DeviceLease, Extent, ImageLayout,
     ImageRequest, ImageUsage, OwnerBuffer, OwnerImage, RecordAborted, Recording,
 };
-use kumihimo_vulkan::borrowed::{
-    Bindings, BorrowedDevice, BufferBinding, ImageBinding, ImageFormat, PassObjects, ReleaseAuthorization,
-    TextureBinding,
-};
-use kumihimo_vulkan::prepare::PreparedFrame;
+use kumihimo_vulkan::borrowed::{BorrowedDevice, BufferBinding, ImageBinding, ImageFormat, ReleaseAuthorization};
+use kumihimo_vulkan::kept::{KeptFrame, KeptObjects, KeptResource};
 
-use crate::device::{borrowed_device, capabilities, Capabilities};
+use crate::device::{borrowed_device, load_instance};
 
-pub(crate) struct Pass {
-    objects: PassObjects,
-    pub(crate) target: OwnerImage,
-    textures: Vec<OwnerImage>,
-    upload: OwnerBuffer,
-    instances: OwnerBuffer,
-    capabilities: Capabilities,
+/// The shell has one frame of a window on the card at a time.
+const SLOT: usize = 0;
+/// Above this a buffer gets no room to grow: the memory of a window is small.
+const ROOMY: usize = 8 << 20;
+
+pub(crate) struct Kept {
+    objects: KeptObjects,
+    device: BorrowedDevice,
+    pub(crate) gpu: ash::Device,
+    /// The frame recorded last, until its work is over.
+    serial: Option<u64>,
+    target: Option<OwnerImage>,
+    /// Pages and pictures.
+    images: Vec<OwnerImage>,
+    buffers: Vec<OwnerBuffer>,
     // The last to go, after everything that was made on the device.
-    pub(crate) lease: DeviceLease,
+    lease: DeviceLease,
 }
 
-impl Pass {
-    pub(crate) fn prepare(
-        resources: &WindowResources<'_>,
-        lease: DeviceLease,
-        frame: PreparedFrame,
-    ) -> Result<Box<Self>, RecordAborted> {
-        let capabilities = capabilities(lease.handles().map_err(refused)?);
-        let usage = ImageUsage { color_attachment: true, transfer_src: true, ..ImageUsage::default() };
-        let target = image(resources, frame.extent(), usage)?;
-        let usage = ImageUsage { sampled: true, transfer_dst: true, ..ImageUsage::default() };
-        let textures = frame
-            .textures()
-            .iter()
-            .map(|texture| image(resources, (texture.width, texture.height), usage))
-            .collect::<Result<Vec<_>, _>>()?;
-        let usage = BufferUsage { transfer_src: true, ..BufferUsage::default() };
-        let upload = filled_buffer(resources, frame.upload_bytes(), usage)?;
-        let usage = BufferUsage { vertex: true, ..BufferUsage::default() };
-        let instances = filled_buffer(resources, frame.instance_bytes(), usage)?;
-
-        let device = borrowed_device(lease.handles().map_err(refused)?, capabilities);
-        let bindings = Bindings {
-            target: image_binding(&target, device).map_err(refused)?,
-            upload: buffer_binding(&upload, device).map_err(refused)?,
-            instances: buffer_binding(&instances, device).map_err(refused)?,
-            textures: frame
-                .textures()
-                .iter()
-                .zip(&textures)
-                .map(|(wanted, made)| {
-                    let image = image_binding(made, device).map_err(refused)?;
-                    Ok(TextureBinding { kind: wanted.kind, image })
-                })
-                .collect::<Result<_, RecordAborted>>()?,
-        };
-        // SAFETY: a live lease, images and buffers of the owner that fit this frame, and the frame's own bytes. All of
-        // them stay in this pass for as long as its objects exist.
-        let objects = unsafe { PassObjects::create(device, frame, bindings) }.map_err(refused)?;
-        Ok(Box::new(Self { objects, target, textures, upload, instances, capabilities, lease }))
+impl Kept {
+    pub(crate) fn new(lease: DeviceLease) -> Result<Self, RecordAborted> {
+        let handles = lease.handles().map_err(refused)?;
+        let device = borrowed_device(handles);
+        // SAFETY: the lease, which stays here to the end, holds the loader, the instance and the device.
+        let gpu = unsafe { ash::Device::load(load_instance(handles).fp_v1_0(), vk::Device::from_raw(handles.device)) };
+        // SAFETY: a live lease, and only the window's thread uses the objects.
+        let objects = unsafe { KeptObjects::create(device, SLOT + 1) }.map_err(refused)?;
+        Ok(Self { objects, device, gpu, serial: None, target: None, images: Vec::new(), buffers: Vec::new(), lease })
     }
 
-    /// Draws into [`Pass::target`] and leaves it as a colour attachment.
-    pub(crate) fn record(&mut self, recording: &Recording<'_>, ground: [u8; 4]) -> Result<(), RecordAborted> {
-        for texture in &self.textures {
-            recording.transition(texture, ImageLayout::Undefined, ImageLayout::ShaderRead).map_err(refused)?;
-            texture.attachment().map_err(refused)?;
+    /// Whether this is still the device of the window.
+    pub(crate) fn stands(&self, generation: u64) -> bool {
+        self.lease.generation() == generation && self.lease.handles().is_ok()
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.lease.generation()
+    }
+
+    pub(crate) fn target(&self) -> Result<&OwnerImage, RecordAborted> {
+        self.target.as_ref().ok_or(RecordAborted)
+    }
+
+    /// Makes what `frame` still needs and hands over its bytes. No earlier frame is on the card any more.
+    pub(crate) fn ready(&mut self, resources: &WindowResources<'_>, frame: &KeptFrame) -> Result<(), RecordAborted> {
+        self.lease.handles().map_err(refused)?;
+        let (width, height) = frame.extent();
+        let extent = Extent { width, height };
+        let fits = |target: &OwnerImage| target.attachment().is_ok_and(|made| made.extent == extent);
+        if !self.target.as_ref().is_some_and(fits) {
+            self.target = None;
+            let usage = ImageUsage { color_attachment: true, transfer_src: true, ..ImageUsage::default() };
+            self.target = Some(image(resources, extent, usage)?);
         }
-        recording
-            .transition(&self.target, ImageLayout::Undefined, ImageLayout::ColorAttachment)
-            .map_err(refused)?;
-        self.upload.handles().map_err(refused)?;
-        self.instances.handles().map_err(refused)?;
-        let device = borrowed_device(self.lease.handles().map_err(refused)?, self.capabilities);
-        let target = image_binding(&self.target, device).map_err(refused)?;
-        if recording.generation() != device.generation {
+        let needs = self.objects.needs(SLOT, frame).map_err(refused)?;
+        for texture in needs.textures {
+            let usage = ImageUsage { sampled: true, transfer_dst: true, ..ImageUsage::default() };
+            let made = image(resources, Extent { width: texture.width, height: texture.height }, usage)?;
+            let binding = image_binding(&made, self.device).map_err(refused)?;
+            self.objects.bind_texture(texture, binding).map_err(refused)?;
+            self.images.push(made);
+        }
+        let usage = BufferUsage { transfer_src: true, ..BufferUsage::default() };
+        let upload = self.buffer(resources, needs.upload_bytes, frame.upload_bytes().len(), usage)?;
+        let usage = BufferUsage { vertex: true, ..BufferUsage::default() };
+        let instances = self.buffer(resources, needs.instance_bytes, frame.instance_bytes().len(), usage)?;
+        self.objects.bind_buffers(SLOT, upload, instances).map_err(refused)?;
+        let (upload, instances) = self.objects.buffers(SLOT).ok_or(RecordAborted)?;
+        self.write(upload, frame.upload_bytes())?;
+        self.write(instances, frame.instance_bytes())
+    }
+
+    fn buffer(
+        &mut self,
+        resources: &WindowResources<'_>,
+        wanted: Option<usize>,
+        bytes: usize,
+        usage: BufferUsage,
+    ) -> Result<Option<BufferBinding>, RecordAborted> {
+        let Some(wanted) = wanted else { return Ok(None) };
+        let size = if bytes > ROOMY { bytes } else { wanted } as u64;
+        let made = resources.create_buffer(&BufferRequest { size, usage, memory: BufferMemory::Upload }).map_err(refused)?;
+        let binding = buffer_binding(&made, self.device).map_err(refused)?;
+        self.buffers.push(made);
+        Ok(Some(binding))
+    }
+
+    fn write(&self, to: Option<BufferBinding>, bytes: &[u8]) -> Result<(), RecordAborted> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let to = to.ok_or(RecordAborted)?.buffer;
+        let made = self.buffers.iter().find(|made| made.handles().is_ok_and(|handles| handles.buffer == to));
+        made.ok_or(RecordAborted)?.write(0, bytes).map_err(refused)
+    }
+
+    /// Draws into [`Kept::target`] and leaves it as a colour attachment.
+    pub(crate) fn record(
+        &mut self,
+        recording: &Recording<'_>,
+        frame: &KeptFrame,
+        ground: [u8; 4],
+    ) -> Result<(), RecordAborted> {
+        self.lease.handles().map_err(refused)?;
+        for image in &self.images {
+            image.attachment().map_err(refused)?;
+        }
+        for buffer in &self.buffers {
+            buffer.handles().map_err(refused)?;
+        }
+        if recording.generation() != self.device.generation {
             return Err(RecordAborted);
         }
-        // SAFETY: the owner allowed this command buffer and these images and buffers on this device, and the transitions
-        // above gave them the layouts that the objects need.
-        unsafe { self.objects.record(device, recording.command_buffer(), target, ground) }.map_err(refused)?;
+        let target = self.target()?;
+        recording.transition(target, ImageLayout::Undefined, ImageLayout::ColorAttachment).map_err(refused)?;
+        let target = image_binding(target, self.device).map_err(refused)?;
+        // SAFETY: the owner allowed this command buffer and these images and buffers on this device. The buffers hold
+        // the bytes of this frame and change only after its work is over, and a window's frames go to the owner's one
+        // queue in their order.
+        let recorded =
+            unsafe { self.objects.record(self.device, SLOT, frame, recording.command_buffer(), target, ground) }
+                .map_err(refused)?;
+        self.serial = Some(recorded.serial);
         Ok(())
     }
 
-    /// Destroys the objects once the graphics card is done with them, without waiting for it. `false` means later.
-    pub(crate) fn release(&mut self) -> bool {
-        if self.lease.wait_release(Duration::ZERO).is_err() {
+    /// Whether the graphics card is done with everything here, without waiting for it.
+    pub(crate) fn idle(&self) -> bool {
+        self.lease.wait_release(Duration::ZERO).is_ok()
+    }
+
+    /// Ends the last frame and gives back what no later frame needs. Only when [`Kept::idle`]. `drawn` is whether its
+    /// work was handed over.
+    pub(crate) fn end_frame(&mut self, drawn: bool) -> Result<(), RecordAborted> {
+        self.lease.handles().map_err(refused)?;
+        if let Some(serial) = self.serial {
+            let retired = ReleaseAuthorization::Retired { generation: self.lease.generation() };
+            // SAFETY: the owner confirmed that the work of this lease is over, or never took this frame.
+            unsafe {
+                if drawn {
+                    self.objects.retire(self.device, retired, serial)
+                } else {
+                    self.objects.abandon(self.device, retired, serial)
+                }
+            }
+            .map_err(refused)?;
+            self.serial = None;
+        }
+        for resource in self.objects.released() {
+            match resource {
+                KeptResource::Image(gone) => {
+                    self.images.retain(|made| made.attachment().map_or(true, |made| made.image != gone.image));
+                }
+                KeptResource::Buffer(gone) => {
+                    self.buffers.retain(|made| made.handles().map_or(true, |made| made.buffer != gone.buffer));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Destroys the objects once the graphics card is done with them, without waiting for it, so that all of this can
+    /// be dropped. `false` means later.
+    pub(crate) fn destroy(&mut self) -> bool {
+        if self.objects.is_destroyed() {
+            return true;
+        }
+        if !self.idle() {
             return false;
         }
         let generation = self.lease.generation();
-        let (handles, authorization) = match self.lease.handles() {
-            Ok(handles) => (handles, ReleaseAuthorization::Retired { generation }),
-            Err(_) => {
-                (self.lease.handles_to_release(), ReleaseAuthorization::HandlesToReleaseAfterLoss { generation })
-            }
+        let authorization = match self.lease.handles() {
+            Ok(_) => ReleaseAuthorization::Retired { generation },
+            Err(_) => ReleaseAuthorization::HandlesToReleaseAfterLoss { generation },
         };
-        let device = borrowed_device(handles, self.capabilities);
         // SAFETY: the owner confirmed that this lease's work is over, and everything the objects use is still here.
-        unsafe { self.objects.destroy(device, authorization) }.is_ok()
+        unsafe { self.objects.destroy(self.device, authorization) }.is_ok()
+    }
+
+    pub(crate) fn lease(&self) -> &DeviceLease {
+        &self.lease
     }
 }
 
@@ -112,26 +203,8 @@ fn refused<E>(_: E) -> RecordAborted {
     RecordAborted
 }
 
-fn image(
-    resources: &WindowResources<'_>,
-    (width, height): (u32, u32),
-    usage: ImageUsage,
-) -> Result<OwnerImage, RecordAborted> {
-    let request = ImageRequest { format: AttachmentFormat::Rgba8Unorm, extent: Extent { width, height }, usage };
-    resources.create_image(&request).map_err(refused)
-}
-
-fn filled_buffer(
-    resources: &WindowResources<'_>,
-    bytes: &[u8],
-    usage: BufferUsage,
-) -> Result<OwnerBuffer, RecordAborted> {
-    // A frame that draws nothing has no bytes, and a buffer must have some.
-    let size = (bytes.len() as u64).max(1);
-    let buffer =
-        resources.create_buffer(&BufferRequest { size, usage, memory: BufferMemory::Upload }).map_err(refused)?;
-    buffer.write(0, bytes).map_err(refused)?;
-    Ok(buffer)
+fn image(resources: &WindowResources<'_>, extent: Extent, usage: ImageUsage) -> Result<OwnerImage, RecordAborted> {
+    resources.create_image(&ImageRequest { format: AttachmentFormat::Rgba8Unorm, extent, usage }).map_err(refused)
 }
 
 fn image_binding(image: &OwnerImage, device: BorrowedDevice) -> Result<ImageBinding, AuthorizeRefusal> {

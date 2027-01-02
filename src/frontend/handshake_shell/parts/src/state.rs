@@ -16,8 +16,10 @@ use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::icons::IconSet;
 use kumihimo_ui::semantic::fnv64;
 use kumihimo_ui::text::Text;
+use kumihimo_vulkan::kept::KeptFrames;
 use kumihimo_ui::tokens::Theme;
 
+use crate::draw::kept_frames;
 use crate::keys::Keys;
 use crate::menus::Menus;
 use crate::route::{Pointer, ACCOUNT};
@@ -87,6 +89,8 @@ pub(crate) struct State {
     pub(crate) menus: Menus,
     pub(crate) text: Text,
     pub(crate) icons: IconSet,
+    /// What the graphics card still has of the frames before.
+    pub(crate) frames: KeptFrames,
     pub(crate) design: &'static Design,
     /// Whether a frame was drawn that assistive tools were not told of.
     pub(crate) drawn: bool,
@@ -138,6 +142,7 @@ impl State {
             menus: Menus::default(),
             text,
             icons: IconSet::default(),
+            frames: kept_frames(),
             design: Design::builtin(Theme::Dark),
             drawn: false,
             keys: BTreeMap::new(),
