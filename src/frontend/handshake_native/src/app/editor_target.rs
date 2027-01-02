@@ -4,18 +4,7 @@ use super::*;
 
 impl HandshakeApp {
     pub(super) fn code_command_source_is_open(&self, command: &CodeEditorHostCommand) -> bool {
-        let matches_document = |tab: &TabState| {
-            if !matches!(tab.pane_type, PaneType::CodeSymbol) {
-                return false;
-            }
-            let requested = tab.content_id.as_deref().unwrap_or_default();
-            let mounted = if self.editor_mounts.code_documents.contains(requested) {
-                requested
-            } else {
-                ""
-            };
-            mounted == command.document_id
-        };
+        let matches_document = |tab: &TabState| self.code_file_of(tab) == Some(command.document_id.as_str());
         if let Some(pane_id) = command.pane_id.as_ref() {
             self.panes.bars
                 .get(pane_id)

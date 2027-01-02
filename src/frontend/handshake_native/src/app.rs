@@ -18,7 +18,7 @@ mod graph;
 mod node_menu;
 use handshake_app_state_motion::MotionPreference;
 use handshake_app_state_navigation::start::{page_of, start_panes, start_tabs};
-use handshake_app_state_navigation::{target::Editor, Panes, Place};
+use handshake_app_state_navigation::{target::{Editor, EditorsSeen}, Panes, Place};
 use handshake_app_state_cloud_access::{login::Act as LoginAct, providers::Act as KeyAct};
 use handshake_app_state_session_limit::Act as SessionLimitAct;
 use handshake_app_state_settings::shortcut;
@@ -531,7 +531,7 @@ pub struct HandshakeApp {
     /// Last active editor-document identity per pane. Utility tabs deliberately do not replace this
     /// binding: editor -> Relevant Memory retains context, while editor A -> editor B (directly or via
     /// a utility tab) invalidates A's pane-owned text selection before a proposal request can drain.
-    last_editor_document_by_pane: HashMap<PaneId, (String, PaneType, String)>,
+    editors_seen: EditorsSeen,
     /// WP-KERNEL-012 MT-100: last native terminal-launch outcome. The backend offers no address
     /// for the PTY surface yet, so launching from RUN or the palette records a compact `EndpointMissing`
     /// status here instead of fabricating a terminal session or silently doing nothing.
@@ -1621,7 +1621,7 @@ impl HandshakeApp {
             rename: rename::RenameHost::default(),
             memory_proposals: memory_proposals::MemoryProposalsHost::default(),
             last_editor_memory_context: None,
-            last_editor_document_by_pane: HashMap::new(),
+            editors_seen: EditorsSeen::default(),
             terminal_launch_status: None,
             model_launch: model_launch::ModelLaunchHost::default(),
             statusbar_hidden: std::collections::HashSet::new(),
@@ -2069,18 +2069,8 @@ impl HandshakeApp {
 
     /// The code document `pane_id` shows; the code pane without a file when it shows none.
     fn code_panel_in(&self, pane_id: Option<&PaneId>) -> (String, Arc<CodeEditorPanel>) {
-        let active_tab = pane_id
-            .and_then(|pane_id| self.panes.bars.get(pane_id))
-            .and_then(TabBarState::active)
-            .filter(|tab| matches!(tab.pane_type, PaneType::CodeSymbol));
-        let requested_id = active_tab
-            .and_then(|tab| tab.content_id.clone())
-            .unwrap_or_default();
-        let content_id = if self.editor_mounts.code_documents.contains(&requested_id) {
-            requested_id
-        } else {
-            String::new()
-        };
+        let tab = pane_id.and_then(|pane_id| self.panes.bars.get(pane_id)).and_then(TabBarState::active);
+        let content_id = tab.and_then(|tab| self.code_file_of(tab)).unwrap_or_default().to_owned();
         let panel = self
             .editor_mounts
             .code_documents
@@ -2088,46 +2078,17 @@ impl HandshakeApp {
         (content_id, panel)
     }
 
-    /// Locate the pane whose active code tab owns `content_id`. This is more reliable than the
-    /// shell's transient focus hint when a code-panel action is drained before the split layout has
-    /// marked a pane active in the current frame.
+    fn code_file_of<'a>(&self, tab: &'a TabState) -> Option<&'a str> {
+        tab.code_file(|file| self.editor_mounts.code_documents.contains(file))
+    }
+
+    /// The pane that has this code document in front.
     fn pane_for_active_code_content_id(&self, content_id: &str) -> Option<PaneId> {
-        let mut panes: Vec<PaneId> = self
-            .panes
-            .bars
-            .iter()
-            .filter(|(_, bar)| {
-                bar.active().is_some_and(|tab| {
-                    let requested_id = tab.content_id.as_deref().unwrap_or_default();
-                    let mounted_id = if self.editor_mounts.code_documents.contains(requested_id) {
-                        requested_id
-                    } else {
-                        ""
-                    };
-                    matches!(tab.pane_type, PaneType::CodeSymbol) && mounted_id == content_id
-                })
-            })
-            .map(|(pane_id, _)| pane_id.clone())
-            .collect();
-        panes.sort_by(|left, right| left.as_ref().cmp(right.as_ref()));
-        panes.into_iter().next()
+        self.panes.showing(|tab| self.code_file_of(tab) == Some(content_id))
     }
 
     fn is_code_document_open(&self, content_id: &str) -> bool {
-        self.panes.bars.values().any(|bar| {
-            bar.tabs.iter().any(|tab| {
-                if !matches!(tab.pane_type, PaneType::CodeSymbol) {
-                    return false;
-                }
-                let requested = tab.content_id.as_deref().unwrap_or_default();
-                let mounted = if self.editor_mounts.code_documents.contains(requested) {
-                    requested
-                } else {
-                    ""
-                };
-                mounted == content_id
-            })
-        })
+        self.panes.find(|tab| self.code_file_of(tab) == Some(content_id)).is_some()
     }
 
     /// WP-KERNEL-012 MT-079: the last code-editor host-routed command the shell drained (Save /
@@ -2503,7 +2464,7 @@ impl HandshakeApp {
                     (!self.active_project_id.is_empty()).then(|| self.active_project_id.clone())
                 })
                 .unwrap_or_default();
-            let selection_invalidations = self.editor_tab_selection_invalidations(&workspace_id);
+            let selection_invalidations = self.editors_seen.changed(&workspace_id, &self.panes, crate::editor_pane_factories::is_new_note_id);
             let bus = crate::interop::InteractionBus::get_or_init(ctx);
             let rebound_and_pending = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
                 let rebound = bus.bind_workspace(&workspace_id);
@@ -3453,10 +3414,7 @@ impl HandshakeApp {
                 .expect("pane registry mutex poisoned");
             for pane_id in &lock_requests {
                 if let Some(record) = guard.get_mut(pane_id) {
-                    record.lock_state = match record.lock_state {
-                        LockState::Locked => LockState::Unlocked,
-                        LockState::Unlocked => LockState::Locked,
-                    };
+                    record.lock_state = record.lock_state.turned();
                 }
             }
         }
@@ -3517,20 +3475,8 @@ impl HandshakeApp {
         let popout_documents: std::collections::HashSet<String> = popout_panes
             .iter()
             .filter_map(|pane_id| {
-                tab_bar_states
-                    .get(pane_id)
-                    .and_then(|bar| bar.active())
-                    .and_then(|tab| {
-                        if !matches!(tab.pane_type, PaneType::CodeSymbol) {
-                            return None;
-                        }
-                        let requested = tab.content_id.as_deref().unwrap_or_default();
-                        Some(if self.editor_mounts.code_documents.contains(requested) {
-                            requested.to_owned()
-                        } else {
-                            String::new()
-                        })
-                    })
+                let file = tab_bar_states.get(pane_id)?.active()?.code_file(|file| self.editor_mounts.code_documents.contains(file));
+                file.map(str::to_owned)
             })
             .collect();
         let mut popout_lock_requests: Vec<PaneId> = Vec::new();
@@ -3651,10 +3597,7 @@ impl HandshakeApp {
                 .expect("pane registry mutex poisoned");
             for pane_id in popout_lock_requests {
                 if let Some(record) = registry.get_mut(&pane_id) {
-                    record.lock_state = match record.lock_state {
-                        LockState::Locked => LockState::Unlocked,
-                        LockState::Unlocked => LockState::Locked,
-                    };
+                    record.lock_state = record.lock_state.turned();
                 }
             }
         }
@@ -3662,14 +3605,8 @@ impl HandshakeApp {
             // A close click wins over a background navigation emitted by that same rendered tab.
             for request in &popout_tab_close_requests {
                 let tab = self.panes.bars.get(&request.pane_id).and_then(|bar| bar.tabs.get(request.tab_index));
-                if let Some(tab) = tab.filter(|tab| tab.pane_type == PaneType::CodeSymbol) {
-                    let requested = tab.content_id.as_deref().unwrap_or_default();
-                    let panel = self.editor_mounts.code_documents.panel_for_content_id(
-                        self.editor_mounts
-                            .code_documents
-                            .contains(requested)
-                            .then_some(requested),
-                    );
+                if let Some(file) = tab.and_then(|tab| self.code_file_of(tab)) {
+                    let panel = self.editor_mounts.code_documents.panel_for_content_id(Some(file));
                     let _ = panel.take_pending_cross_file_jump();
                 }
             }

@@ -135,6 +135,15 @@ pub enum LockState {
     Locked,
 }
 
+impl LockState {
+    pub fn turned(self) -> Self {
+        match self {
+            Self::Locked => Self::Unlocked,
+            Self::Unlocked => Self::Locked,
+        }
+    }
+}
+
 /// Whether a pane has unsaved changes. Added by this MT (no React equivalent yet) so later MTs can
 /// gate close/pop-out on unsaved work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

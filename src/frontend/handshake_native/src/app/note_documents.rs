@@ -183,60 +183,23 @@ impl HandshakeApp {
             .filter(|(view, _)| view == pane_id.as_ref()) {
             return Some(binding);
         }
-        let tab = self.panes.bars.get(pane_id)?.active()?;
-        if !matches!(tab.pane_type, PaneType::LoomWikiPage) {
-            return None;
-        }
-        let document_id = tab
-            .content_id
-            .as_ref()
-            .filter(|id| !id.trim().is_empty())
-            .cloned()?;
-        Some((pane_id.to_string(), document_id))
+        let note = self.panes.bars.get(pane_id)?.active()?.note()?;
+        Some((pane_id.to_string(), note.to_owned()))
     }
 
     /// Every currently visible Notes view (the active tab of each layout pane), in stable pane order.
     /// The focused view is moved to the front only after deterministic namespace/document-authority
     /// preparation, so load priority can follow focus without changing canonical identity.
     pub(super) fn visible_rich_document_bindings(&self) -> Vec<RichDocumentViewKey> {
-        let mut bindings: Vec<RichDocumentViewKey> = self
-            .panes
-            .bars
-            .iter()
-            .filter_map(|(pane_id, bar)| {
-                let tab = bar.active()?;
-                if !matches!(tab.pane_type, PaneType::LoomWikiPage) {
-                    return None;
-                }
-                let document_id = tab
-                    .content_id
-                    .as_ref()
-                    .filter(|id| !id.trim().is_empty())?
-                    .clone();
-                Some((pane_id.to_string(), document_id))
-            })
-            .collect();
+        let mut bindings: Vec<RichDocumentViewKey> = self.panes.notes_in_front();
         if self.handpick_notes_context_is_current() {
             bindings.extend(self.handpick_header.visible_note_binding());
         }
         bindings.sort();
         bindings.dedup();
-        let mut start_note_panes: Vec<String> = self
-            .panes
-            .bars
-            .iter()
-            .filter(|(_, bar)| {
-                bar.active().is_some_and(|tab| {
-                    matches!(tab.pane_type, PaneType::LoomWikiPage)
-                        && tab.content_id.as_deref().is_none_or(|id| id.trim().is_empty())
-                })
-            })
-            .map(|(pane_id, _)| pane_id.to_string())
-            .collect();
-        start_note_panes.sort();
         self.editor_mounts.rich_documents.prepare_visible_views(
             &bindings,
-            &start_note_panes,
+            &self.panes.with_start_note(),
             self.front_pane().as_deref(),
         );
         bindings.retain(|(_, id)| !crate::editor_pane_factories::is_new_note_id(id));
@@ -250,10 +213,7 @@ impl HandshakeApp {
     }
 
     pub(super) fn retained_rich_document_views(&self, document_id: &str) -> Vec<String> {
-        let mut remaining: Vec<_> = self.panes.bars.iter().filter_map(|(id, bar)| {
-            bar.tabs.iter().any(|tab| matches!(tab.pane_type, PaneType::LoomWikiPage)
-                && tab.content_id.as_deref() == Some(document_id)).then(|| id.to_string())
-        }).collect();
+        let mut remaining = self.panes.with_note(document_id);
         if self.handpick_notes_context_is_current() {
             remaining.extend(self.handpick_header.retained_note_bindings().into_iter()
                 .filter_map(|(view, document)| (document == document_id).then_some(view)));
@@ -312,44 +272,6 @@ impl HandshakeApp {
         self.editor_mounts
             .rich_documents
             .bind_workspace(&self.active_project_id);
-    }
-
-    /// Record each pane's active editor document and return panes whose editor identity changed. A
-    /// utility tab is intentionally transparent so Relevant Memory can use the retained editor
-    /// context; activating a different editor after that utility tab still compares against the last
-    /// editor identity and invalidates the old selection.
-    pub(super) fn editor_tab_selection_invalidations(&mut self, workspace_id: &str) -> Vec<PaneId> {
-        let active_editors: Vec<(PaneId, PaneType, String)> = self
-            .panes
-            .bars
-            .iter()
-            .filter_map(|(pane_id, tab_bar)| {
-                let tab = tab_bar.active()?;
-                if !matches!(tab.pane_type, PaneType::CodeSymbol | PaneType::LoomWikiPage) {
-                    return None;
-                }
-                let document_id = tab.content_id.as_deref()?.trim();
-                (!document_id.is_empty() && !crate::editor_pane_factories::is_new_note_id(document_id)).then(|| {
-                    (
-                        pane_id.clone(),
-                        tab.pane_type.clone(),
-                        document_id.to_owned(),
-                    )
-                })
-            })
-            .collect();
-        let mut invalidations = Vec::new();
-        for (pane_id, pane_type, document_id) in active_editors {
-            let identity = (workspace_id.to_owned(), pane_type, document_id);
-            if self
-                .last_editor_document_by_pane
-                .insert(pane_id.clone(), identity.clone())
-                .is_some_and(|previous| previous != identity)
-            {
-                invalidations.push(pane_id);
-            }
-        }
-        invalidations
     }
 
     /// WP-KERNEL-012 MT-069 REMEDIATION: run the REAL document export for `format` on the mounted rich

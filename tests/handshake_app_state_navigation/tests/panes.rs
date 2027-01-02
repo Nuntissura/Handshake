@@ -99,3 +99,21 @@ fn stepping_through_the_panes_goes_round() {
     assert_eq!(panes.active, Some(b));
     assert!(!Panes::default().step(true));
 }
+
+#[test]
+fn a_utility_page_does_not_hide_that_the_editor_changed() {
+    use handshake_app_state_navigation::target::EditorsSeen;
+    let (mut panes, a, _) = panes();
+    let mut seen = EditorsSeen::default();
+    let mut show = |panes: &mut Panes, kind: PaneType, id: Option<&str>| {
+        let mut tab = TabState::new(kind);
+        tab.content_id = id.map(str::to_owned);
+        panes.bars.insert(a.clone(), TabBarState::new(a.clone(), vec![tab]));
+        seen.changed("ws", panes, |id| id.starts_with("new-")).len()
+    };
+    show(&mut panes, PaneType::LoomWikiPage, Some("KRD-1"));
+    assert_eq!(show(&mut panes, PaneType::Problems, None), 0);
+    assert_eq!(show(&mut panes, PaneType::LoomWikiPage, Some("new-1")), 0);
+    assert_eq!(show(&mut panes, PaneType::LoomWikiPage, Some("KRD-1")), 0);
+    assert_eq!(show(&mut panes, PaneType::LoomWikiPage, Some("KRD-2")), 1);
+}

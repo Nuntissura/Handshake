@@ -7,7 +7,7 @@ use handshake_app_state_document_lifecycle::code_opening::{Front, Latest, Origin
 use handshake_app_state_document_lifecycle::code_path;
 use handshake_code_editor_files::DiskText;
 
-use super::{CodeEditorPanel, HandshakeApp, PaneId, PaneType, DEFAULT_PROJECT_ID};
+use super::{CodeEditorPanel, HandshakeApp, PaneId, DEFAULT_PROJECT_ID};
 use crate::code_editor::code_nav::CodeNavClient;
 use crate::interop::cross_ref::{resolve_code_ref_with_workspace, CodeRef, CrossRefError};
 use crate::quick_switcher::NavDispatchOutcome;
@@ -104,11 +104,7 @@ impl HandshakeApp {
 
     fn origin_is_still_in_front(&self, origin: &Origin, front: u64) -> bool {
         let tab_is_current = origin.pane.as_ref().is_none_or(|pane| {
-            self.panes.bars.get(pane).and_then(|bar| bar.active()).is_some_and(|tab| {
-                let id = tab.content_id.as_deref().unwrap_or_default();
-                let mounted = if self.editor_mounts.code_documents.contains(id) { id } else { "" };
-                matches!(tab.pane_type, PaneType::CodeSymbol) && mounted == origin.document
-            })
+            self.panes.bars.get(pane).and_then(|bar| bar.active()).is_some_and(|tab| self.code_file_of(tab) == Some(origin.document.as_str()))
         });
         if origin.pane.as_ref().is_some_and(|pane| self.popout_manager.is_popped_out(pane)) {
             return tab_is_current;
