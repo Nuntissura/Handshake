@@ -159,8 +159,9 @@ impl HelpPage {
             }
             blocks.extend(self.text(&section.text));
         }
-        let links = page.links.iter().filter(|name| self.page(name).is_some());
-        let links: Vec<_> = links.map(|name| button(format!("{LINK}{name}"), self.title(name))).collect();
+        // By its number: not every name of a page can stand in an id.
+        let links = page.links.iter().enumerate().filter(|(_, name)| self.page(name).is_some());
+        let links: Vec<_> = links.map(|(at, name)| button(format!("{LINK}{at}"), self.title(name))).collect();
         if !links.is_empty() {
             blocks.push(Block::Heading(Words::new("See also", Look::Strong)));
             blocks.push(Block::Buttons(links));
@@ -253,8 +254,10 @@ impl Page for HelpPage {
             }
             Act::Press(id) if id == AGAIN => self.ask(),
             Act::Press(id) => {
-                if let Some(name) = id.strip_prefix(LINK) {
-                    self.open(name.to_owned());
+                let at = id.strip_prefix(LINK).and_then(|at| at.parse::<usize>().ok());
+                let name = at.zip(self.open.as_ref()).and_then(|(at, page)| page.links.get(at).cloned());
+                if let Some(name) = name {
+                    self.open(name);
                 }
             }
             _ => {}

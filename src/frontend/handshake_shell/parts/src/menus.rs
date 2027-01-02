@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use handshake_menus::{Bar, Item, Menu, Shown, Spot};
-use handshake_shell_accessibility::accesskit::{self, Action, Node, Role};
+use handshake_shell_accessibility::accesskit::{self, Action, HasPopup, Node, Role};
 use handshake_shell_accessibility::{NodeKey, SemanticFrame, SemanticNode};
 use handshake_shell_input::{KeyInput, KeyPhase, LogicalKey, NamedKey};
 use handshake_shell_part::node_key;
@@ -508,10 +508,9 @@ impl State {
             let bar = nodes.group("window.menu-bar", Role::MenuBar, "Menu bar", strip);
             for (number, (menu, area)) in self.menus.bar.iter().zip(&self.menus.titles).enumerate() {
                 let chosen = self.menus.at == Some(number);
-                let mut node = Node::new(Role::MenuItem);
+                let mut node = with_menu(Node::new(Role::MenuItem));
                 node.set_label(menu.title);
                 node.set_access_key(format!("Alt+{}", menu.letter));
-                node.set_expanded(chosen && !self.menus.open.is_empty());
                 let name = format!("window.menu-bar.{}", id(menu.title));
                 let key = nodes.item(bar, &name, node, *area, Asked::Title(number));
                 focus = focus.or(chosen.then_some(key));
@@ -530,7 +529,7 @@ impl State {
                         format!("window.menu-{depth}.{}", id(name))
                     }
                     Item::Menu { title, .. } => {
-                        node.set_expanded(level.chosen == Some(number) && self.menus.open.len() > depth + 1);
+                        node = with_menu(node);
                         format!("window.menu-{depth}.more-{}", id(title))
                     }
                     Item::Line => continue,
@@ -575,6 +574,13 @@ impl Level {
             self.reveal();
         }
     }
+}
+
+/// An item that opens a menu. It does not say whether the menu is open: UI Automation gets no way to press an item that
+/// does. The open menu has a node of its own.
+fn with_menu(mut node: Node) -> Node {
+    node.set_has_popup(HasPopup::Menu);
+    node
 }
 
 /// A name as a part of an id.
