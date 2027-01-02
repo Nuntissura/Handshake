@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use handshake_note_client::NoteClient;
-use handshake_note_interface::{Actor as Who, AllNotes, NoteError, NoteId, NoteText, Notes, Saved};
+use handshake_note_interface::{Actor as Who, AllNotes, Arrange, NoteError, NoteId, NoteText, Notes, Saved};
 use handshake_note_pane::{NotePane, TextDocument, View};
 use handshake_shell_backend::{Backend, Running};
 use handshake_shell_part::PartWaker;
@@ -60,14 +60,22 @@ impl Opened {
     }
 }
 
-/// The name of a note, and its text.
-type Brought = Result<(String, Box<dyn NoteText>), String>;
+/// A note, its name and its text.
+type Brought = Result<(NoteId, String, Box<dyn NoteText>), String>;
 
 struct Coming {
-    id: NoteId,
+    /// `None`: the backend still makes it.
+    id: Option<NoteId>,
     /// What is selected in it when it is there.
     place: Option<Range<usize>>,
     brought: Running<Brought>,
+}
+
+fn open_note(client: &NoteClient, who: &Who, note: NoteId) -> Brought {
+    let all = client.list().map_err(why)?;
+    let info = all.into_iter().find(|info| info.id == note).ok_or_else(|| why(NoteError::NotFound))?;
+    let text = client.open(&note, who).map_err(why)?;
+    Ok((note, info.title, text))
 }
 
 #[derive(Default)]
@@ -153,7 +161,7 @@ impl Notebook {
             }
             return true;
         }
-        if let Some(coming) = self.coming.iter_mut().find(|coming| coming.id == id) {
+        if let Some(coming) = self.coming.iter_mut().find(|coming| coming.id.as_ref() == Some(&id)) {
             coming.place = place.or(coming.place.take());
             return true;
         }
@@ -163,18 +171,46 @@ impl Notebook {
     fn bring(&mut self, id: NoteId, place: Option<Range<usize>>, backend: &Backend) -> bool {
         let Some((owner, client)) = &self.client else { return false };
         let (client, who, note) = (client.clone(), Who::Person(owner.account.clone()), id.clone());
-        let work = move || -> Brought {
+        let work = move || open_note(&client, &who, note);
+        self.expect(Some(id), place, backend, work);
+        true
+    }
+
+    /// Makes an empty note beside the one in front, and opens it. False: nobody is signed in.
+    pub fn make(&mut self, backend: &Backend) -> bool {
+        let Some((owner, client)) = self.client.as_ref().filter(|_| self.is_present) else { return false };
+        let (client, who) = (client.clone(), Who::Person(owner.account.clone()));
+        let beside = self.front().map(|note| note.id.clone());
+        let work = move || {
             let all = client.list().map_err(why)?;
-            let info = all.into_iter().find(|info| info.id == note).ok_or_else(|| why(NoteError::NotFound))?;
-            Ok((info.title, client.open(&note, &who).map_err(why)?))
+            let folder = beside.and_then(|note| all.iter().find(|info| info.id == note).map(|info| info.folder.clone()));
+            let folder = folder.unwrap_or_default();
+            let is_taken = |title: &str| {
+                all.iter().any(|info| info.folder == folder && info.title.to_lowercase() == title.to_lowercase())
+            };
+            let numbered = (1..).map(|number| format!("Untitled {number}"));
+            let title = std::iter::once("Untitled".to_owned()).chain(numbered).find(|title| !is_taken(title));
+            let new = Arrange::New { folder, title: title.unwrap_or_default(), text: String::new() };
+            let made = client.arrange(&new).map_err(why)?.made.pop().ok_or("The backend made no note.")?;
+            open_note(&client, &who, made)
         };
+        self.expect(None, None, backend, work);
+        true
+    }
+
+    fn expect(
+        &mut self,
+        id: Option<NoteId>,
+        place: Option<Range<usize>>,
+        backend: &Backend,
+        work: impl FnOnce() -> Brought + Send + 'static,
+    ) {
         // The client waits for the backend, so this runs on a thread that may wait.
         let work = async move {
             let done = tokio::task::spawn_blocking(work).await;
             done.unwrap_or_else(|_| Err("Opening the note failed.".to_owned()))
         };
         self.coming.push(Coming { id, place, brought: backend.run(work) });
-        true
     }
 
     /// Takes over the notes that arrived. Gives why others did not come.
@@ -184,7 +220,7 @@ impl Notebook {
         let me = Who::Person(owner.account.clone());
         let Self { coming, notes, at, embedded, .. } = self;
         coming.retain_mut(|coming| {
-            let (title, mut note) = match coming.brought.take() {
+            let (id, title, mut note) = match coming.brought.take() {
                 None => return true,
                 Some(Ok(brought)) => brought,
                 Some(Err(why)) => {
@@ -199,15 +235,15 @@ impl Notebook {
             let document = TextDocument::kept_by(Box::new(kept), &text, markdown());
             let mut pane = NotePane::new("notes.text", &title, document, view, waker.clone());
             if let Some(embedded) = embedded {
-                pane.set_embeds(embedded.of(&coming.id, waker));
+                pane.set_embeds(embedded.of(&id, waker));
             }
             if let Some(links) = links {
-                pane.set_assist(links.assist(&coming.id));
+                pane.set_assist(links.assist(&id));
             }
             if let Some(place) = coming.place.take() {
                 pane.select(place);
             }
-            notes.push(Opened { id: coming.id.clone(), title, pane, beside: None, telling });
+            notes.push(Opened { id, title, pane, beside: None, telling });
             *at = notes.len() - 1;
             false
         });

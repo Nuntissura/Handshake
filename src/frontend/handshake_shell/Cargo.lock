@@ -1663,14 +1663,12 @@ dependencies = [
  "handshake_app_state_language_host",
  "handshake_app_state_session",
  "handshake_app_state_start_page",
- "handshake_code_editor_emmet",
  "handshake_code_editor_explorer",
  "handshake_code_editor_explorer_rules",
  "handshake_code_editor_file_history",
  "handshake_code_editor_files",
  "handshake_code_editor_folder_search",
  "handshake_code_editor_language_server",
- "handshake_code_editor_run_tasks",
  "handshake_code_editor_spelling",
  "handshake_code_editor_text_encoding",
  "handshake_code_editor_todo_comments",
@@ -2875,6 +2873,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_remarks_view"
+version = "0.1.0"
+dependencies = [
+ "document_state",
+ "handshake_page_view",
+ "handshake_remarks",
+ "handshake_shell_part",
+ "handshake_text_view_session",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_rename"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=6992220ed3668b754baee488fb2d22500f2aa35d#6992220ed3668b754baee488fb2d22500f2aa35d"
@@ -2982,8 +2992,8 @@ version = "0.1.0"
 dependencies = [
  "document_state",
  "handshake_app_state_start_page",
+ "handshake_code_assist",
  "handshake_code_documents",
- "handshake_code_editor_builtin_languages",
  "handshake_code_editor_editor_config",
  "handshake_code_editor_emmet",
  "handshake_code_editor_explorer",
@@ -3119,6 +3129,7 @@ dependencies = [
  "handshake_note_part",
  "handshake_note_search",
  "handshake_page_view",
+ "handshake_remarks_view",
  "handshake_runtime_instance",
  "handshake_search_card",
  "handshake_settings_catalogue",

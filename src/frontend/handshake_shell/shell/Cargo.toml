@@ -47,6 +47,7 @@ handshake_code_debug_screen = { path = "../../handshake_code_screens/debug/scree
 handshake_source_control_host = { path = "../../handshake_code_screens/source_control/host" }
 handshake_source_control_screen = { path = "../../handshake_code_screens/source_control/screen" }
 handshake_terminal_part = { path = "../../handshake_code_screens/terminal/part" }
+handshake_remarks_view = { path = "../../handshake_workbench/remarks_view" }
 handshake_text_view_session = { path = "../../handshake_text_view/session" }
 handshake_text_part = { path = "../../handshake_text_view/part" }
 handshake_settings_registry = { path = "../../handshake_settings/registry" }

@@ -173,10 +173,28 @@ pub(crate) fn parts(
     };
     let chosen = || Box::new(Chosen { settings: Rc::clone(&settings), languages: languages.clone() });
     let places = handshake_code_places::Places::new(languages.clone());
+    let remarks = {
+        let (seen, asked, opened, moves) = (Rc::clone(app), Rc::clone(&settings), files.clone(), Cell::new(0));
+        handshake_remarks_view::Remarks::new(handshake_remarks_view::Given {
+            backend: Rc::clone(backend),
+            workspace: Box::new(move || seen.seen().workspace.clone()),
+            choices: Box::new(move || asked.borrow().options().remarks.clone()),
+            moved: Box::new(move || {
+                let mut at = moves.get();
+                let moved = opened.moves_since(&mut at);
+                moves.set(at);
+                moved
+            }),
+        })
+    };
+    let threads = remarks.clone();
     let given = handshake_text_part::Given {
         choices: Some(chosen()),
         format: Some(chosen()),
         path_above: Some(Box::new(places.clone())),
+        inset: Some(Box::new(move |document, seen| {
+            Some(threads.inset(document, seen)?.map(|inset| (inset.line, inset.part)))
+        })),
         ..Default::default()
     };
     let asked = Rc::clone(&settings);
@@ -203,11 +221,15 @@ pub(crate) fn parts(
     let (signs, comparisons) = (file_views.signs.clone(), file_views.comparisons.clone());
     let sources = Sources { saves: file_views.saves.clone(), git: margin };
     let views = typing.clone();
-    let assist: handshake_text_part::MakeAssist = Box::new(move || Box::new(views.view()));
+    let signs_of_remarks = remarks.clone();
+    let assist: handshake_text_part::MakeAssist = Box::new(move || {
+        Box::new(handshake_text_view_session::Several::new(vec![Box::new(views.view()), signs_of_remarks.assist(None)]))
+    });
     let tagged = Rc::clone(app);
     let mut parts = vec![
         handshake_explorer_screen::part(files.clone(), signs),
         handshake_text_part::part_with(files.clone(), assist, given),
+        remarks.list(),
         handshake_code_tools::insert_snippet(typing.snippet_target()),
         handshake_note_part::part(notes),
         handshake_note_search::part(note_search),

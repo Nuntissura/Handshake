@@ -27,7 +27,8 @@ use crate::{FrontNote, Given};
 /// The part in which the notes of the workspace are listed.
 pub(crate) const LIST: &str = "explorer";
 /// Commands beside those of the text.
-const OWN: [&str; 7] = [
+const OWN: [&str; 8] = [
+    "new_note",
     "split_reading_view",
     "show_footnotes",
     "next_tab",
@@ -638,6 +639,15 @@ impl Part for NotesPart {
     fn run(&mut self, command: &'static Command, _: Option<&Value>, context: &mut PartContext<'_>) -> bool {
         if matches!(command.name, "navigate_back" | "navigate_forward") {
             return self.go_back(command.name == "navigate_back", context);
+        }
+        if command.name == "new_note" {
+            self.follow(context);
+            if !self.book.make(context.backend) {
+                return false;
+            }
+            self.focus = Focus::Text;
+            context.show("notes");
+            return true;
         }
         if OWN.contains(&command.name) {
             return self.do_own(command.name);

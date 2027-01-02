@@ -70,17 +70,24 @@ impl NoteClient {
         patience: Duration,
     ) -> Result<R, Broken> {
         let account = self.account.read().unwrap_or_else(PoisonError::into_inner).clone();
-        let answer = self.runtime.block_on(async {
-            let address = format!("{}/workspaces/{}{path}", self.address, self.workspace);
-            let mut request = shared_client().request(method, address).timeout(patience);
-            if let Some(body) = body {
-                request = request.json(body);
-            }
-            let request = AuthenticatedRequest::new(shared_client(), Some(account.clone()), request);
-            let answer = request.send().await?;
-            let status = answer.status();
-            Ok((status, answer.bytes().await.map_err(|error| error.to_string())?))
+        let address = format!("{}/workspaces/{}{path}", self.address, self.workspace);
+        let mut request = shared_client().request(method, address).timeout(patience);
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let request = AuthenticatedRequest::new(shared_client(), Some(account.clone()), request);
+        let (told, answer) = std::sync::mpsc::sync_channel(1);
+        self.runtime.spawn(async move {
+            let asked = async {
+                let answer = request.send().await?;
+                let status = answer.status();
+                Ok((status, answer.bytes().await.map_err(|error| error.to_string())?))
+            };
+            // Nobody waits any more when the window closed.
+            let _ = told.send(asked.await);
         });
+        // When the window closes, its runtime drops the request.
+        let answer = answer.recv().unwrap_or_else(|_| Err("Handshake is closing.".to_owned()));
         let (status, body) = match answer {
             Ok(answer) => answer,
             // The person may sign in again; until then the text waits.

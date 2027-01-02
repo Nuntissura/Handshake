@@ -74,6 +74,11 @@ impl FileViews {
         self.signs.set_choices(options.tree);
         self.saves.set_rules(options.history.clone());
         self.comparisons.set_other_encoding(options.other_encoding);
+        self.comparisons.set_choices(handshake_compare_screen::Choices {
+            inline: !options.compare.side_by_side,
+            hides_unchanged: options.compare.hides_unchanged,
+            blanks: !options.compare.ignores_blanks,
+        });
         self.comparisons.set_look(editor::look(host.settings(), None)?);
         Ok(())
     }
