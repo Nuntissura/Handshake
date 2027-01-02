@@ -28,6 +28,7 @@ handshake_shell_app = { path = "../app" }
 handshake_shortcuts = { path = "../../handshake_shortcuts" }
 # The parts of the product window that src/mounted.rs puts into it.
 handshake_code_editor_files = { path = "../../handshake_code_editor/files" }
+handshake_backend_editor_store = { path = "../../handshake_backend/editor_store" }
 handshake_code_assist_view = { path = "../../handshake_code_screens/assist_view" }
 handshake_code_search = { path = "../../handshake_code_screens/search" }
 handshake_code_tools = { path = "../../handshake_code_screens/tools" }

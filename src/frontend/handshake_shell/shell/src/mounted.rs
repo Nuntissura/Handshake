@@ -15,6 +15,7 @@ use handshake_code_editor_files::recovery_dir;
 use handshake_code_choices::Chosen;
 use handshake_code_debug_screen::AccountTrust;
 use handshake_code_language::{Home, Languages};
+use handshake_backend_editor_store::Words;
 use handshake_code_assist_view::CodeHelp;
 use handshake_code_search::{Rules, SearchRules};
 use handshake_explorer_screen::Signs;
@@ -146,6 +147,14 @@ pub(crate) fn parts(
     });
     let wake = waker.wake();
     let typing = CodeHelp::new(files.clone(), runtime.clone(), Rc::clone(&settings), move || wake());
+    let words = |address: &str, account: &Arc<_>| Words::new(address, Some(Arc::clone(account)));
+    typing.set_account(backend.account().map(|account| words(backend.address(), &account)));
+    let (helped, address) = (typing.clone(), backend.address().to_owned());
+    backend.follow(move |event| {
+        if let Event::Account(account) = event {
+            helped.set_account(account.as_ref().map(|account| words(&address, account)));
+        }
+    });
     let views = typing.clone();
     let assist: handshake_text_part::MakeAssist = Box::new(move || Box::new(views.view()));
     let mut parts = vec![

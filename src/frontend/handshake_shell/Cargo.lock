@@ -2815,6 +2815,7 @@ dependencies = [
  "handshake_app_pages",
  "handshake_app_state_debug_export",
  "handshake_app_state_settings_host",
+ "handshake_backend_editor_store",
  "handshake_backend_loom",
  "handshake_code_assist_view",
  "handshake_code_choices",
