@@ -82,7 +82,7 @@ impl ExplorerPart {
                 }
             }
             "explorer_reveal" => match focus.filter(|path| !self.explorer.is_in_place(path)) {
-                Some(path) if actor(context.origin) == Actor::Person => self.error = show_in_windows(&path).err(),
+                Some(path) if actor(context.origin) == Actor::Person => self.error = handshake_file_dialog::reveal(&path).err(),
                 Some(_) => self.error = Some("Only a person can open another program.".to_owned()),
                 None => return false,
             },
@@ -413,22 +413,4 @@ fn what(paths: &[PathBuf]) -> String {
         [one] => format!("“{}”", name_of(one)),
         many => format!("these {} files and folders", many.len()),
     }
-}
-
-/// Opens the folder in Windows Explorer with the file selected.
-#[cfg(windows)]
-fn show_in_windows(path: &Path) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-
-    // Windows Explorer reads its own command line; a path holds no quotation marks.
-    let mut selected = std::ffi::OsString::from("/select,\"");
-    selected.push(path);
-    selected.push("\"");
-    let started = std::process::Command::new("explorer.exe").raw_arg(selected).spawn();
-    started.map(drop).map_err(|error| format!("Windows Explorer could not be opened: {error}"))
-}
-
-#[cfg(not(windows))]
-fn show_in_windows(_path: &Path) -> Result<(), String> {
-    Err("This works only on Windows.".to_owned())
 }

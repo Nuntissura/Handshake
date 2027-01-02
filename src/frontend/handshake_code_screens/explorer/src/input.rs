@@ -73,6 +73,16 @@ impl ExplorerPart {
         });
     }
 
+    /// One click shows a file in a tab that gives way to the next one. A double click or Enter keeps it.
+    fn open_or_look(&self, path: PathBuf, context: &mut PartContext<'_>) {
+        if self.looks && !self.explorer.is_in_place(&path) {
+            self.files.open_preview(&path);
+            context.show("text");
+        } else {
+            self.open(path, context);
+        }
+    }
+
     /// Whether a folder or a place is open.
     pub(crate) fn has_tree(&self) -> bool {
         self.explorer.roots().next().is_some()
@@ -88,11 +98,11 @@ impl ExplorerPart {
                 self.at = None;
                 self.explorer.click(&row.path, keys);
                 if matches!(row.kind, Kind::File { .. }) && keys == Keys::default() {
-                    self.open(row.path, context);
+                    self.open_or_look(row.path, context);
                 }
             }
             Line::Open(file) => match self.around.open.get(file) {
-                Some(FileInfo { path: Some(path), .. }) => self.open(path.clone(), context),
+                Some(FileInfo { path: Some(path), .. }) => self.open_or_look(path.clone(), context),
                 Some(file) => self.files.set_front(Some(file.id)),
                 None => {}
             },
@@ -337,6 +347,7 @@ impl ExplorerPart {
         self.typing = None;
         self.interaction.pointer_down(self.panel.tree(), at);
         self.dragged = None;
+        self.looks = clicks < 2;
         let row = self.line_at(at).and_then(|line| self.row_of(line));
         if let Some(row) = row.filter(|row| self.can_drag(row.kind) && !mods.command && !mods.shift) {
             self.dragged = Some(Dragged { from: at, path: row.path, active: false, at, over: None });
@@ -397,6 +408,7 @@ impl ExplorerPart {
         if let Some(id) = self.interaction.pointer_up(self.panel.tree(), at) {
             self.press_id(&id, Keys { ctrl: mods.command, shift: mods.shift }, context);
         }
+        self.looks = false;
     }
 
     /// The right mouse button, or the menu key at the line with the keyboard.

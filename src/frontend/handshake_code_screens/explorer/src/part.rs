@@ -80,6 +80,7 @@ pub fn part(files: OpenFiles, signs: Signs) -> Box<dyn Part> {
         ids: Vec::new(),
         drag: ScrollDrag::default(),
         dragged: None,
+        looks: false,
         offset: 0.0,
         size: (1.0, 1.0),
         row: 1.0,
@@ -127,6 +128,8 @@ pub(crate) struct ExplorerPart {
     ids: Vec<(String, Line)>,
     pub drag: ScrollDrag,
     pub dragged: Option<Dragged>,
+    /// The press that goes on now is one click, so a file opens only to look at it.
+    pub looks: bool,
     pub offset: f64,
     pub size: (f32, f32),
     pub row: f32,
