@@ -131,6 +131,8 @@ impl TerminalPart {
         }
         self.close_sheet();
         (self.first_opened, self.to_copy, self.said) = (false, None, None);
+        // The yes to closing counted for the programs of this login only.
+        self.may_close = false;
         if let Some(account) = &account {
             self.terminals.sign_in(session::Backend::new(backend.address(), Arc::clone(account)));
         } else {
