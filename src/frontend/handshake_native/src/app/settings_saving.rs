@@ -3,8 +3,7 @@
 use std::sync::mpsc;
 use std::time::Instant;
 
-use handshake_app_state_settings::preferences::{PreferenceWriteKind, PREF_EDITOR_KEYBINDING_OVERRIDES};
-use handshake_app_state_settings::{preferences::keybinding_overrides_value, Answer, NotStored, Notice, Settings};
+use handshake_app_state_settings::{Answer, NotStored, Notice, Settings};
 use handshake_backend_settings::SettingsBackend;
 use tokio::task::JoinHandle;
 
@@ -92,13 +91,6 @@ impl HandshakeApp {
         }
         self.sync_editor_prefs_to_panel();
         self.sync_editor_keymap_to_panel();
-    }
-
-    /// Store the key bindings of the editors, which are one preference.
-    pub(super) fn write_editor_keybindings(&mut self) {
-        let value = keybinding_overrides_value(&self.settings.state.current);
-        let preference_id = PREF_EDITOR_KEYBINDING_OVERRIDES.to_owned();
-        self.settings.state.write(PreferenceWriteKind::Set { preference_id, value });
     }
 
     /// Try again now what waits for a later try: the backend answers again.

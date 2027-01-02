@@ -1,0 +1,11 @@
+# Checks that a changed setting is kept and sent to the backend (MT-218). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_app_state_settings_edits_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+handshake_app_state_settings = { path = "../../src/frontend/handshake_app_state/settings" }

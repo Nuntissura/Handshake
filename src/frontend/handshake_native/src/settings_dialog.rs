@@ -17,7 +17,7 @@
 //! 1. set `app_state.settings_open = true` (HELP menu / palette `settings.open` / direct flag) to open;
 //! 2. read the current theme from `app_state.workspace_settings().theme` (or the `Theme / appearance`
 //!    ComboBox node, author_id [`THEME_COMBO_AUTHOR_ID`]);
-//! 3. toggle it via the ComboBox (the dialog returns [`SettingsOutcome::ThemeChanged`], which the shell
+//! 3. toggle it via the ComboBox (the dialog returns [`SettingsOutcome::Edit`], which the shell
 //!    applies to `current_theme` + persists via `PUT /workspaces/{id}/settings`);
 //! 4. verify the change propagated by re-reading `app_state.current_theme()` /
 //!    `app_state.workspace_settings().theme`.
@@ -65,7 +65,7 @@ use crate::pane_registry::PaneType;
 
 use handshake_app_state_cloud_access::{CloudAccess, KEY_PROVIDERS};
 use handshake_app_state_session_limit::SessionLimit;
-use handshake_app_state_settings::Operation;
+use handshake_app_state_settings::{Edit, Operation};
 use handshake_app_state_settings::model::{
     SwarmLimit, SWARM_LIMITS,
     find_keybinding_conflicts, keybinding_label_for_conflict, normalize_chord_input,
@@ -294,7 +294,7 @@ pub fn cloud_consent_posture_line(provider_label: &str) -> String {
 /// `Close` clears the open flag; `None` leaves the dialog open. At most one outcome per frame (a single
 /// control interaction), so the shell never has to reconcile two simultaneous changes.
 ///
-/// `PartialEq` only (not `Eq`): the MT-072 [`SettingsOutcome::EditorPrefsChanged`] carries an
+/// `PartialEq` only (not `Eq`): the MT-072 [`SettingsOutcome::Edit`] carries an
 /// [`handshake_app_state_settings::model::EditorPrefs`] whose `editor_font_size` is an `f32`. Every call site
 /// compares with `==` (which `PartialEq` satisfies); no `Eq`-requiring use exists.
 #[derive(Debug, Clone, PartialEq)]
@@ -325,51 +325,12 @@ pub enum SettingsOutcome {
     OpenModuleFeature(PaneType),
     PopOut,
     Redock,
-    /// The Theme / appearance ComboBox selected a (different) theme. WIRED.
-    ThemeChanged(WorkspaceTheme),
-    ReduceMotionChanged(bool),
-    /// The View Mode ComboBox selected a (different) mode. WIRED.
-    ViewModeChanged(SettingsViewMode),
-    /// A valid IANA timezone was selected for Calendar local-date projection.
-    CalendarTimezoneChanged(String),
-    /// A keybinding's chord changed to a NON-conflicting value (already normalized). WIRED — the shell
-    /// persists it. A conflicting draft does NOT emit this (it only shows the banner), so a conflicting
-    /// binding is never saved (AC6).
-    KeybindingChanged { action_id: String, chord: String },
-    /// A keybinding Reset button was clicked; restore the action's default chord. WIRED.
-    KeybindingReset { action_id: String },
-    /// The Swarm board default-open checkbox was toggled. WIRED.
-    SwarmBoardDefaultOpenChanged(bool),
-    /// Swarm > Open Lane Diagnostics on launch was switched.
-    SwarmLaneDiagnosticsDefaultOpenChanged(bool),
-    /// Swarm > Open Operator Chat on launch was switched.
-    OperatorChatDefaultOpenChanged(bool),
-    /// Diagnostics > Background resource sampling was switched.
-    ResourceSamplingEnabledChanged(bool),
-    SwarmModelSessionsMaxConcurrentChanged(usize),
-    /// The person chose how many actions of models one screen frame takes.
-    SwarmMaxActionsPerFrameChanged(usize),
-    /// A run limit was set, or with `None` taken away. `key` is one of [`handshake_app_state_settings::model::SWARM_LIMITS`].
-    SwarmLimitChanged { key: &'static str, value: Option<u64> },
+    /// The person changed a setting.
+    Edit(Edit),
     /// The Reset panes & drawers button was clicked (same action as VIEW > Reset Layout). WIRED.
     ResetLayout,
     /// Settings -> Model Session requested the same launch dialog as Run / command palette. WIRED.
     OpenModelSessionLaunch,
-    /// MT-072: the Editor prefs group changed (font/tab/insert-spaces/wrap/whitespace). WIRED — the
-    /// shell stores the new `editor_prefs` and persists via the existing debounced `PUT`.
-    EditorPrefsChanged(handshake_app_state_settings::model::EditorPrefs),
-    /// MT-072: the Syntax palette changed (mode and/or a Custom swatch). WIRED.
-    SyntaxPaletteChanged(handshake_app_state_settings::model::SyntaxPalette),
-    /// MT-072: an editor keybinding override changed to a non-empty chord. WIRED — stored in the
-    /// SEPARATE `editor_keybindings` list (not the WP-011 `keybindings` map — RISK-001).
-    EditorKeybindingChanged { action_id: String, chord: String },
-    /// MT-072: an editor keybinding override was reset to its built-in default (override removed). WIRED.
-    EditorKeybindingReset { action_id: String },
-    /// MT-072 (FAIL_V2 / SET-UI-002): reset every editor scalar preference to its registry default via
-    /// the canonical `.../reset` route. WIRED.
-    EditorPrefsReset,
-    /// MT-072 (FAIL_V2 / SET-UI-002): reset the syntax palette (mode + custom colors) to defaults. WIRED.
-    SyntaxPaletteReset,
     /// MT-102: Settings -> Diagnostics requested a Visual Debugger worksurface JSON dump.
     WorksurfaceInspectorDumpRequested,
     /// Retry the exact failed GET or PUT while retaining the current in-memory settings.
@@ -547,10 +508,10 @@ fn swarm_limit_row(
         if set.clicked() && by_model {
             state.limit_refused = Some(limit.key);
         } else if let (true, Ok(value)) = (set.clicked() && *outcome == SettingsOutcome::None, parsed) {
-            *outcome = SettingsOutcome::SwarmLimitChanged {
+            *outcome = SettingsOutcome::Edit(Edit::SwarmLimit {
                 key: limit.key,
                 value,
-            };
+            });
         }
     });
     let (line, wrong) = if state.limit_refused == Some(limit.key) {
@@ -1360,7 +1321,7 @@ fn render_sections(
                         // "View Mode" in the tree (unambiguous for out-of-process lookup-by-label).
                         set_author_id(ui, combo.response.id, VIEW_MODE_COMBO_AUTHOR_ID);
                         if selected != current && outcome == SettingsOutcome::None {
-                            outcome = SettingsOutcome::ViewModeChanged(selected);
+                            outcome = SettingsOutcome::Edit(Edit::ViewMode(selected));
                         }
                     });
                 }
@@ -1384,7 +1345,7 @@ fn render_sections(
                         // labeled "Theme / appearance" in the tree (unambiguous lookup-by-label).
                         set_author_id(ui, combo.response.id, THEME_COMBO_AUTHOR_ID);
                         if selected != current && outcome == SettingsOutcome::None {
-                            outcome = SettingsOutcome::ThemeChanged(selected);
+                            outcome = SettingsOutcome::Edit(Edit::Theme(selected));
                         }
                     });
                 }
@@ -1394,7 +1355,7 @@ fn render_sections(
                         .on_hover_text("Show interface transitions immediately. Playback and task progress continue.");
                     set_author_id(ui, response.id, "settings.appearance.reduce-motion");
                     if response.changed() && outcome == SettingsOutcome::None {
-                        outcome = SettingsOutcome::ReduceMotionChanged(reduce_motion);
+                        outcome = SettingsOutcome::Edit(Edit::ReduceMotion(reduce_motion));
                     }
                 }
                 if show_calendar_timezone_row {
@@ -1418,9 +1379,9 @@ fn render_sections(
                             && state.calendar_tzid_draft != settings.calendar_view_tzid
                             && outcome == SettingsOutcome::None
                         {
-                            outcome = SettingsOutcome::CalendarTimezoneChanged(
+                            outcome = SettingsOutcome::Edit(Edit::CalendarZone(
                                 state.calendar_tzid_draft.clone(),
-                            );
+                            ));
                         }
                         if !valid {
                             ui.colored_label(ui.visuals().error_fg_color, "Invalid IANA timezone");
@@ -1497,9 +1458,9 @@ fn render_sections(
                             if reset.clicked() && outcome == SettingsOutcome::None {
                                 // Reflect the default in the draft immediately, then emit the reset.
                                 state.set_draft(action.id, action.default_chord.to_owned());
-                                outcome = SettingsOutcome::KeybindingReset {
+                                outcome = SettingsOutcome::Edit(Edit::ChordReset {
                                     action_id: action.id.to_owned(),
-                                };
+                                });
                             }
 
                             // Editable chord input bound to the draft.
@@ -1539,10 +1500,10 @@ fn render_sections(
                                     let mut probe = state.draft_settings(settings);
                                     probe.set_chord(action.id, normalized.clone());
                                     if find_keybinding_conflicts(&probe).is_empty() {
-                                        outcome = SettingsOutcome::KeybindingChanged {
+                                        outcome = SettingsOutcome::Edit(Edit::Chord {
                                             action_id: action.id.to_owned(),
                                             chord: normalized,
-                                        };
+                                        });
                                     }
                                 }
                             }
@@ -1626,7 +1587,7 @@ fn render_sections(
                     let cb = ui.checkbox(&mut checked, cb_label);
                     set_author_id(ui, cb.id, SWARM_BOARD_CHECKBOX_AUTHOR_ID);
                     if cb.changed() && outcome == SettingsOutcome::None {
-                        outcome = SettingsOutcome::SwarmBoardDefaultOpenChanged(checked);
+                        outcome = SettingsOutcome::Edit(Edit::BoardOnLaunch(checked));
                     }
                 });
                 for (title, help, open, author_id) in [
@@ -1655,9 +1616,9 @@ fn render_sections(
                         if cb.changed() && outcome == SettingsOutcome::None {
                             crate::mcp::argus::acknowledge_action_effect(ui.ctx(), author_id);
                             outcome = if author_id == SWARM_OPERATOR_CHAT_CHECKBOX_AUTHOR_ID {
-                                SettingsOutcome::OperatorChatDefaultOpenChanged(checked)
+                                SettingsOutcome::Edit(Edit::ChatOnLaunch(checked))
                             } else {
-                                SettingsOutcome::SwarmLaneDiagnosticsDefaultOpenChanged(checked)
+                                SettingsOutcome::Edit(Edit::LaneDiagnosticsOnLaunch(checked))
                             };
                         }
                     });
@@ -1760,7 +1721,7 @@ fn render_sections(
                         }
                     });
                     if selected != current && !by_model && outcome == SettingsOutcome::None {
-                        outcome = SettingsOutcome::SwarmModelSessionsMaxConcurrentChanged(selected);
+                        outcome = SettingsOutcome::Edit(Edit::ModelSessions(selected));
                     }
                 });
                 ui.horizontal(|ui| {
@@ -1814,7 +1775,7 @@ fn render_sections(
                         crate::mcp::argus::acknowledge_action_effect(ui.ctx(), SWARM_MAX_ACTIONS_COMBO_AUTHOR_ID);
                     }
                     if selected != current && !by_model && outcome == SettingsOutcome::None {
-                        outcome = SettingsOutcome::SwarmMaxActionsPerFrameChanged(selected);
+                        outcome = SettingsOutcome::Edit(Edit::ActionsPerFrame(selected));
                     }
                 });
                 ui.separator();
@@ -2104,7 +2065,7 @@ fn render_sections(
                 set_author_id(ui, checkbox.id, RESOURCE_SAMPLING_CHECKBOX_AUTHOR_ID);
                 if checkbox.changed() && outcome == SettingsOutcome::None {
                     crate::mcp::argus::acknowledge_action_effect(ui.ctx(), RESOURCE_SAMPLING_CHECKBOX_AUTHOR_ID);
-                    outcome = SettingsOutcome::ResourceSamplingEnabledChanged(sampling);
+                    outcome = SettingsOutcome::Edit(Edit::ResourceSampling(sampling));
                 }
                 ui.label(
                     egui::RichText::new(
@@ -2192,16 +2153,16 @@ fn map_editor_outcome(o: crate::settings_editor_section::EditorSectionOutcome) -
     use crate::settings_editor_section::EditorSectionOutcome as E;
     match o {
         E::None => SettingsOutcome::None,
-        E::EditorPrefsChanged(prefs) => SettingsOutcome::EditorPrefsChanged(prefs),
-        E::SyntaxPaletteChanged(p) => SettingsOutcome::SyntaxPaletteChanged(p),
+        E::EditorPrefsChanged(prefs) => SettingsOutcome::Edit(Edit::EditorPrefs(prefs)),
+        E::SyntaxPaletteChanged(p) => SettingsOutcome::Edit(Edit::SyntaxPalette(p)),
         E::EditorKeybindingChanged { action_id, chord } => {
-            SettingsOutcome::EditorKeybindingChanged { action_id, chord }
+            SettingsOutcome::Edit(Edit::EditorChord { action_id, chord })
         }
         E::EditorKeybindingReset { action_id } => {
-            SettingsOutcome::EditorKeybindingReset { action_id }
+            SettingsOutcome::Edit(Edit::EditorChordReset { action_id })
         }
-        E::EditorPrefsReset => SettingsOutcome::EditorPrefsReset,
-        E::SyntaxPaletteReset => SettingsOutcome::SyntaxPaletteReset,
+        E::EditorPrefsReset => SettingsOutcome::Edit(Edit::EditorPrefsReset),
+        E::SyntaxPaletteReset => SettingsOutcome::Edit(Edit::SyntaxPaletteReset),
     }
 }
 
